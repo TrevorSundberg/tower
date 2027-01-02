@@ -19,7 +19,7 @@ test() {
     var after: Seen = default; defer after.output.dispose();
     var ended: u32 = 0; var trapped: u32 = 0;
     for (var seed: u64 = 1 .. 1500) {
-        t.random.random.seed(seed, 0);
+        t.random.random.seed(seed, 0); t.random.joins_tests = seed % 2 == 0; t.random.passes_tests = seed % 5 < 2;
         run_program(&t.random, 1 + t.random.random.below(5), 20 + t.random.random.below(100));
         walks_run(t, false, 30000, &before);
         assert(before.outcome != MeaningOutcome.Unsupported && before.outcome != MeaningOutcome.Resource && !before.undefined, "The model can't run a program of the test");
@@ -36,6 +36,7 @@ test() {
         assert(seen_same(&before, &after), "A program does something else after all walks have seen it twice");
     }
     assert(ended > 800 && trapped > 100, "Most programs have to come to their end, and some have to trap");
+    assert(t.simplify.joined > 250, "Two tests of one value often become one");
 }
 
 fn add(writer: BodyWriter*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return body_add(writer, {code: code, type: type, a: a, b: b, c: c}, 0); }
@@ -95,5 +96,118 @@ test() {
         add(writer, OpCode.Store, 0, next, add(writer, OpCode.Add, word, value, value, 0), other);
         show(writer, add(writer, OpCode.Load, word, data, 0, mine));
         assert(left_of(t, writer).loads == (group == 2 ? 1 : 2), "Only a store of another group leaves the value as it was");
+    }
+}
+
+// Two tests of one number: both lead away in the same manner, or the second stands in the first. What stands
+// between them, and how both lead away.
+enum Between: u8 { Nothing, Sum, Quotient, Load }
+var BetweenCount: u32 = convert(u32, Between.Load) + 1;
+enum Away: u8 { Same, Other, Variable, Farther, Trap, TrapElsewhere, Print }
+var AwayCount: u32 = convert(u32, Away.Print) + 1;
+var Whole: u16 = convert(u16, OpClass.I32);
+fn row(r: RunRandom*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return run_add(r, {code: code, type: type, a: a, b: b, c: c}); }
+fn whole(r: RunRandom*, number: i32): u32 { return run_number(r, OpClass.I32, convert(u64, bits(u32, number))); }
+fn row_list(r: RunRandom*, value: u32): u32 { return body_list(&r.writer, &value, 1); }
+fn row_if(r: RunRandom*, code: OpCode, a: u32, b: u32): void { row(r, OpCode.If, 0, row(r, code, convert(u16, OpClass.Bool), a, b, 0), 0, 0); }
+fn row_end(r: RunRandom*): void { row(r, OpCode.End, 0, 0, 0, 0); }
+fn row_between(r: RunRandom*, between: Between, x: u32, from: u32): u32 {
+    match between {
+        Between.Nothing => { return x; }
+        Between.Sum => { return row(r, OpCode.Add, Whole, x, whole(r, 7), 0); }
+        // Behind the first test nobody has to check it. In front of it that isn't so.
+        Between.Quotient => { return row(r, OpCode.Div, Whole, whole(r, 100), x, 1); }
+        _ => { return row(r, OpCode.Load, Whole, from, 0, 0); }
+    }
+}
+fn row_away(r: RunRandom*, away: Away, sum: u32, block: u32, second: bool, place: u32): void {
+    var other = second && away == Away.Other;
+    match away {
+        Away.Variable | Away.Farther => { row(r, OpCode.Store, 0, sum, whole(r, 1), 0); row(r, OpCode.Leave, 0, 0, 0, block); return; }
+        Away.Trap | Away.TrapElsewhere => {
+            if away == Away.Trap { r.place = place; }
+            row(r, OpCode.Trap, 0, body_constant(&r.writer, {type: run_class_pointer(r, OpClass.U8), kind: OpConstantKind.Text, symbol: body_symbol(&r.writer, run_entity(&r.message)), ..default}), run_number(r, OpClass.USize, 0), 0);
+            return;
+        }
+        Away.Print => { row(r, OpCode.Print, 0, whole(r, 5), 0, 0); }
+        _ => {}
+    }
+    row(r, OpCode.Return, 0, row_list(r, whole(r, other ? 2 : 1)), 1, 0);
+}
+// `form`: the second If stands behind the first, in its Else, or there and with an Else itself. If it stands
+// in the first part, the last form has an Else, which runs if only the first test is wrong.
+fn write_tests(r: RunRandom*, inside: bool, between: Between, away: Away, behind: bool, form: u32): void {
+    run_begin(r, false);
+    r.writer.frame_bytes = 4;
+    var pointer = run_class_pointer(r, OpClass.I32);
+    var x = row(r, OpCode.Param, Whole, 0, 0, 0); var from = row(r, OpCode.Param, pointer, 1, 0, 0);
+    var sum = row(r, OpCode.Local, pointer, 0, 1, 0);
+    row(r, OpCode.Store, 0, sum, whole(r, 0), 0);
+    if inside {
+        row_if(r, OpCode.Ge, x, whole(r, 3));
+        var y = row_between(r, between, x, from);
+        row_if(r, OpCode.Le, x, whole(r, 9));
+        row(r, OpCode.Print, 0, y, 0, 0);
+        row_end(r);
+        if behind { row(r, OpCode.Print, 0, y, 0, 0); }
+        if form == 2 { row(r, OpCode.Else, 0, 0, 0, 0); row(r, OpCode.Print, 0, whole(r, 6), 0, 0); }
+        row_end(r);
+    } else {
+        var outer = away == Away.Farther ? row(r, OpCode.Block, 0, 0, 0, 0) : 0;
+        var block = away == Away.Farther || away == Away.Variable ? row(r, OpCode.Block, 0, 0, 0, 0) : 0; var place = r.place + 100;
+        row_if(r, OpCode.Lt, x, whole(r, 3)); row_away(r, away, sum, block, false, place);
+        if form == 0 { row_end(r); } else { row(r, OpCode.Else, 0, 0, 0, 0); }
+        var y = row_between(r, between, x, from);
+        row_if(r, OpCode.Gt, x, whole(r, 9)); row_away(r, away, sum, outer != 0 ? outer : block, true, place);
+        if form != 2 { row_end(r); } else { row(r, OpCode.Else, 0, 0, 0, 0); }
+        row(r, OpCode.Store, 0, sum, y, 0);
+        for (var i: u32 = 0 .. form) { row_end(r); }
+        if block != 0 { row_end(r); }
+        if outer != 0 { row(r, OpCode.Store, 0, sum, whole(r, 2), 0); row_end(r); }
+    }
+    row(r, OpCode.Return, 0, row_list(r, row(r, OpCode.Load, Whole, sum, 0, 0)), 1, 0);
+    run_finish(r);
+}
+// Prints what it gives for this number.
+fn write_call(r: RunRandom*, x: i32): void {
+    run_begin(r, true);
+    r.writer.frame_bytes = 4;
+    var place = row(r, OpCode.Local, run_class_pointer(r, OpClass.I32), 0, 1, 0);
+    row(r, OpCode.Store, 0, place, whole(r, 77), 0);
+    var values: u32[2] = {whole(r, x), place};
+    row(r, OpCode.Print, 0, row(r, OpCode.Call, Whole, run_callee(r, 0), body_list(&r.writer, &values[0], 2), 2), 0, 0);
+    row(r, OpCode.Return, 0, row_list(r, run_number(r, OpClass.U32, 0)), 1, 0);
+    run_finish(r);
+}
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var r = &t.random;
+    var before: Seen = default; defer before.output.dispose();
+    var after: Seen = default; defer after.output.dispose();
+    for (var kind: u32 = 0 .. BetweenCount * (AwayCount + 2)) {
+        var between = convert(Between, kind % BetweenCount); var number = kind / BetweenCount;
+        var inside = number >= AwayCount; var behind = number > AwayCount; var away = inside ? Away.Same : convert(Away, number);
+        // Nobody may notice what happens in any case now, and only one of two that others notice can stay.
+        var joins = (between == Between.Nothing || between == Between.Sum) && !behind && (away == Away.Same || away == Away.Variable || away == Away.Trap);
+        for (var x: i32 = -2 .. 43) {
+            var form = convert(u32, x + 2) / 15;
+            run_clear(r);
+            r.rows = 40; r.place = 1;
+            write_tests(r, inside, between, away, behind, form);
+            write_call(r, (x + 2) % 15 - 2);
+            walks_run(t, false, 1000, &before);
+            assert(before.outcome == MeaningOutcome.Returned || before.outcome == MeaningOutcome.Trap, "The program has to run");
+            for (var how: u32 = 0 .. 3) {
+                t.target.counts_steps = how == 2;
+                assert(walks_all(t, WalksSimplify | WalksUnused | WalksSelects | (how == 0 ? 0 : WalksRanges)), t.fault);
+                var one = joins && how != 2 && (!inside || form != 2);
+                var tests: u32 = 0; var compares: u32 = 0; var body = &t.bodies[0];
+                for (var at: u32 = 1 .. body.op_count) { if body.ops[at].code == OpCode.If { tests++; } if body.ops[at].type == convert(u16, OpClass.Bool) { compares++; } }
+                assert(tests == (one ? 1 : 2) && compares == tests, "Two tests are one exactly where nobody can notice it");
+                walks_run(t, true, 1000, &after);
+                assert(seen_same(&before, &after), "The joined test decides something else");
+            }
+        }
     }
 }

@@ -49,6 +49,7 @@ extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
 // operation_check.tower.
 struct OpText {
     program: OpProgram*;    // Set before.
+    needed: work_vector(bool);    // The functions that have a text, by their place in the program.
     // What the text has no form for, and the row of which function. Without a problem,
     // result.resource_error tells why there is no text.
     problem: u8*; row: u32; function: void*;
@@ -80,7 +81,7 @@ struct TextWant {
 enum TextPlace: u8 { Value, Pointer, Variable }
 
 fn operation_text_dispose(t: OpText*): void {
-    format_dispose(&t.result);
+    format_dispose(&t.result); t.needed.dispose();
     t.names.dispose(); t.claimed.dispose(); t.open.dispose(); t.words.dispose(); t.meanings.dispose();
     for (var i: u32 = 0 .. TextModules) { t.modules[i].dispose(); }
 }
@@ -91,6 +92,7 @@ fn operation_text(t: OpText*): bool {
     var f = &t.format;
     format_storage_begin(&t.result, t.program.budget);
     *f = {result: &t.result, type_scope: root, ..default};
+    if !operation_program_needed(t.program, &t.needed) { format_storage_fail(&t.result, t.program.error); return false; }
     text_prepare(t, items);
     format_text(f, "import foundation_syntax;\n");
     for (var i: u32 = 0 .. TextModules) {
@@ -122,9 +124,8 @@ fn operation_text(t: OpText*): bool {
     }
     foreach (var item in items) {
         var n = sem_get(item);
-        if n.kind == KFunction && n.index < t.program.places.length && t.program.places.data[n.index] != 0 {
-            text_function(t, item, operation_program_body(t.program, item));
-        }
+        var place = n.kind == KFunction && n.index < t.program.places.length ? t.program.places.data[n.index] : 0;
+        if place != 0 && t.needed.data[place] { text_function(t, item, t.program.functions.data[place].body); }
     }
     text_function(t, root, t.program.functions.data[0].body);
     return !text_failed(t);
@@ -147,8 +148,8 @@ fn text_called(op: Op*): u32 {
 // Its result can have another type than its number, so a call says both.
 fn text_says_types(code: OpCode): bool { return code == OpCode.TruncSat || code == OpCode.CountOnes || code == OpCode.LeadingZeros || code == OpCode.TrailingZeros; }
 fn text_calls_module(t: OpText*, i: u32): bool {
-    foreach (var &function in &t.program.functions) {
-        var body = function.body;
+    for (var place: usize = 0 .. t.program.functions.length) {
+        var body = t.needed.data[place] ? t.program.functions.data[place].body : null;
         for (var row: u32 = 1; body != null && row < body.op_count; row++) {
             if text_called(&body.ops[row]) == i { return true; }
         }
@@ -351,8 +352,11 @@ fn text_row(t: OpText*, row: u32): void {
         if op.type != 0 { format_text(f, "let "); text_name(t, row); format_text(f, ": "); text_row_type(t, row); format_text(f, " = "); }
         text_operation(t, row, op);
     }
-    format_text(f, ";\n");
+    // A program that somebody makes of the text has to prove it again.
+    format_text(f, text_proved(op) ? "; // can't trap\n" : ";\n");
 }
+// Whether a pass has proved that this division or conversion can't trap.
+fn text_proved(op: Op*): bool { return (op.code == OpCode.Div || op.code == OpCode.Rem || op.code == OpCode.Convert) && op.c != 0; }
 fn text_row_type(t: OpText*, row: u32): void { var type = text_type(t, t.body.ops[row].type); format_type(&t.format, &type); }
 fn text_indent(t: OpText*): void {
     // Steps that turn labels into blocks can nest them by the thousand.

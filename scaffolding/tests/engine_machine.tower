@@ -1,0 +1,58 @@
+import tower;
+import engine_runs;
+import .check.emulator;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.clock;
+import .library.file_system;
+import .library.file_tree;
+import .library.text_builder;
+import .library.threads;
+
+// Runs programs for Linux in an emulated machine, and judges them. The machine's clock counts
+// instructions, so it also says how many each program took. check/emulator.tower explains the rest.
+
+struct EngineMachine {
+    options: EmulatorOptions;
+    emulator: Emulator;
+    library: u8*;               // a folder with the C library, for programs that need it
+    input: u8*; output: u8*; errors: u8*;
+    environment: u8*;           // where the programs look for that library
+    runs: u64;
+}
+
+// Reads --qemu FILE, --firmware FOLDER, --kernel FILE, --guest FILE and --library FOLDER. False if the word is another one.
+fn EngineMachine_option(m: EngineMachine*, word: u8*, value: u8*): bool {
+    if word == "--qemu" { m.options.qemu = value; } else if word == "--firmware" { m.options.firmware = value; }
+    else if word == "--kernel" { m.options.kernel = value; } else if word == "--guest" { m.options.guest = value; }
+    else if word == "--library" { m.library = value; } else { return false; }
+    return true;
+}
+// Two texts as one that stays.
+fn machine_text(first: u8*, second: u8*): u8* { var line: TextBuilder = default; return line.text(first).text(second).c_text() ?? "Out of memory"; }
+// Starts the machine for linux-x64 or linux-arm64. The names of its files begin with `place`. The result is null, or why there is none.
+fn EngineMachine_open(m: EngineMachine*, system: u8*, place: u8*): u8* {
+    m.input = machine_text(place, "-input.txt"); m.output = machine_text(place, "-output.txt"); m.errors = machine_text(place, "-errors.txt");
+    m.options.system = system; m.options.folder = machine_text(place, "-machine"); m.options.counts = true;
+    if m.library != null { m.environment = machine_text("QEMU_LD_PREFIX=", m.library); }
+    if directory_create(m.options.folder) != 0 { return "Cannot create its folder"; }
+    return emulator_open(&m.emulator, &m.options) ? null : "There is no emulator for this system";
+}
+// Runs the program once and compares what it does with what it has to do. The result is the number of its
+// instructions. They come in thousands, and some of them are the system's.
+fn EngineMachine_run(m: EngineMachine*, runs: EngineRuns*, run: EngineRun*, engine: u8*, level: u8*, program: u8*, fault: u8**): u64 {
+    *fault = null;
+    if file_write_atomic(m.input, run.input.data ?? "", run.input.length) != 0 { *fault = "Cannot write its input"; return 0; }
+    var arguments: u8*[2] = {program, null}; var environment: u8*[2] = {m.environment, null}; var reads: u8*[2] = {m.library, null}; var result: EmulatorResult = default;
+    var job: EmulatorJob = {arguments: &arguments[0], environment: &environment[0], reads: &reads[0], input: m.input, output: m.output, errors: m.errors, ..default};
+    emulator_start(&m.emulator, &job);
+    while !emulator_poll(&m.emulator, &result) { thread_sleep_until(clock_now() + 1000000); }
+    if result.fault != null { *fault = result.fault; return 0; }
+    var printed: ByteBuffer = default; var said: ByteBuffer = default; defer { bytes_dispose(&printed); bytes_dispose(&said); }
+    if file_read_all(m.output, maxof(usize) - 1, &printed) != 0 || file_read_all(m.errors, maxof(usize) - 1, &said) != 0 { *fault = "Cannot read what it printed"; return 0; }
+    runs.judge_program(run, engine, level, {data: printed.data, length: printed.length}, {data: said.data, length: said.length}, result.status);
+    m.runs++;
+    return result.processor;
+}
+fn EngineMachine_close(m: EngineMachine*): void { emulator_close(&m.emulator); }

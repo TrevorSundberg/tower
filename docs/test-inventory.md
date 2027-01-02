@@ -44,9 +44,9 @@ driver selection runs all ten.
   live scratch and worker reservations, independently calculated field offsets,
   and zero remaining reservations after teardown. The native backend and work
   test profile registers its bounded check as `tower-layout-frontier-smoke`.
-- Five entries in the second native table have unresolved automatic registration:
+- Four entries in the second native table have unresolved automatic registration:
   `narrow_foreign_library.tower`, `sanitizer_memory_probe.tower`,
-  `token_text.tower`, `work_graph_scale.tower` and `work_view_invalid_dispose.tower`.
+  `token_text.tower` and `work_view_invalid_dispose.tower`.
   In A–M, the nested imports diamond ran directly, and `function_values.expected`
   matched direct execution; an automated check for those exact inputs was
   unconfirmed at this revision.
@@ -74,7 +74,6 @@ keep their existing behavior.
 | `narrow_foreign_library.tower` | ABI support. On Linux x64 with execution tests enabled, `tower-narrow-foreign` links this provider and the unchanged `narrow_foreign.tower` caller as separate objects. The three signed-byte, signed-short and unsigned-short calls must return the values checked by the caller. Success exits 0 with empty output. The raw-memory Node test supplies its own JavaScript additions to the same caller. |
 | `sanitizer_memory_probe.tower` | Manual ASan sensitivity control. The [instrumentation recipe](compiler_sanitizer_checks.md#instrument-and-run-a-fixture) expects exit 1 and a heap-buffer-overflow on the one-byte write after the eight-byte allocation. Run it separately from passing guest programs. |
 | `token_text.tower` | `tower-token_text-1` and `tower-token_text-4` run the existing literal and identifier checks through the native interpreter. Each requires exit 0, exactly `0\n` on stdout and empty stderr. |
-| `work_graph_scale.tower` | Manual native benchmark. Compile the source to an executable and time that executable. It requests 64,000 subjects, repeats root edges and prints zero only if every task completes. Success requires exit 0 and exactly `0\n`. The guest drains the graph serially. |
 | `work_view_invalid_dispose.tower` | With POSIX driver tests enabled, `tower-work-view-invalid-dispose` invokes the real compiler in library mode. It requires normal exit 1, the exact nominal type diagnostic at 9:27, empty stdout and preservation of the prior output file. The fixture is never run as a guest. |
 
 The later native kit replaces the single narrow executable gate with
@@ -355,13 +354,6 @@ previously populated output, and an input borrowed from the output buffer.
 A third declaration checks all four little-endian CRC trailer bytes for
 `123456789`. The optional native registration uses the existing guest test
 runtime, UTF-8 object and production allocator archive.
-
-The inventory's standalone `gzip_checks DIRECTORY [PAYLOAD]` selector still
-writes and decodes every pair, checks the decoded bytes against the input,
-and rejects all 29 truncations of the known member. It also checks a reserved
-block, bad checksum, retained decoder output on errors and subsequent
-recovery. Both entries use the same Tower generators and publication checks.
-The optional support archive remains an explicit filesystem input.
 
 ### Struct values, reflected fields and source handles
 

@@ -1,6 +1,7 @@
 import tower;
 import driver_support;
 import dynamic_macho_bind;
+import work_start_macos;
 import .library.bytes_types;
 import .library.bytes_interface;
 
@@ -17,7 +18,6 @@ extern fn dlsym(handle: void*, name: u8*): void*;
 extern fn dlerror(): u8*;
 extern fn getenv(name: u8*): u8*;
 extern fn pthread_self(): usize;
-extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
 extern fn __cxa_atexit(handler: function(void, void*), argument: void*, dso: void*): i32;
 extern fn dynamic_native_target(): u8*;
 
@@ -78,17 +78,4 @@ export fn dynamic_native_foreign(name: u8*, signature: u8*, words: u64*, count: 
     var call = bits(function(u64, u64, u64, u64, u64, u64, u64), address);
     *result = call(words[0], words[1], words[2], words[3], words[4], words[5]);
     return true;
-}
-
-// One worker thread running entry(argument), as on the other platforms. Its
-// pthread_t is one native word.
-export fn work_thread_start(argument: void*, entry: function(void*, void*)): void* {
-    if entry == null { return null; }
-    var thread = alloc(usize, 1);
-    if thread == null { return null; }
-    if pthread_create(thread, null, entry, argument) != 0 {
-        free(thread);
-        return null;
-    }
-    return bits(void*, thread);
 }

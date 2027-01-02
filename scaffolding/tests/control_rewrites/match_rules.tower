@@ -1,93 +1,65 @@
 import tower;
 
-parse MatchSteps = '[' $first:Statement $items:Statement* ']';
 parse MatchCases = '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}';
 parse MatchKey = '(' $expr:TowerExpression ')';
 parse MatchKeys = '[' $keys:MatchKey* ']';
 parse MatchHistory = '[' $arms:MatchKeys* ']';
-parse MatchBoundary = 'begin_match' '(' $value:CoreValue ')' | 'after_match' $test:Identifier $body:CoreBlock;
 // As in a parenthesized TowerExpression, the value edge is the operand.
 // Keep signed literal tokens together for contextual range checking.
 parse TowerExpression |= 'pattern_operand' '(' $value:TowerMatchLiteral ')';
 
-// Inspect the local after binding its initializer. Probing the incoming
+// One arm, and all others in its else branch. The checker reaches each of
+// them on its own: checking every key in the outer run would give a later
+// pattern priority over an earlier arm's ill-typed body. The first one looks
+// at the subject after its initializer, because probing the incoming
 // expression from the outer run can request a generic ahead of its turn.
-parse TowerMatch = 'validate_subject' $subject:CoreLocation ',' $next:Statement => run {
-    if !syntax_info(subject).is_integer && syntax_info(subject).static_type != bool {
+// What is left for the next arm moves along. So no body is copied.
+parse TowerMatch = 'next_arm' $subject:CoreLocation ',' $history:MatchHistory $cases:MatchCases => run {
+    var done = syntax_info(history.arms).child_count;
+    var type = syntax_info(subject).static_type;
+    if done == 0 && !syntax_info(subject).is_integer && type != bool {
         report(checked_output(), "match requires an integer or bool subject");
     }
-    replace { $next };
-};
-
-// Check one comparison when the checker reaches its declaration. Checking
-// every key in the outer run would give a later pattern priority over an
-// earlier arm's ill-typed body.
-parse TowerMatch |= 'compare_pattern' $name:Identifier $subject:CoreLocation ',' $current:MatchKey
-                   $site:TowerMatchLiteral ',' $history:MatchHistory $earlier:MatchKeys ';' => run {
-    var type = syntax_info(subject).static_type;
-    var key = checked_operand(current.expr, type);
-    if !checked_info(key).constant { report(site, "Match patterns must be literals or enum members"); }
-    var arms = syntax_info(history.arms).child_count;
-    for (var i: usize = 0; i <= arms; i++) {
-        var group = i == arms ? earlier : history.arms[i];
-        for (var j = 0 .. syntax_info(group.keys).child_count) {
-            var prior = checked_operand(group.keys[j].expr, type);
-            if checked_info(key).bits == checked_info(prior).bits { report(site, "Duplicate match pattern"); }
-        }
-    }
-    replace { var $name = $subject == $(current.expr); };
-};
-
-// Only build the next arm's header. The remaining bodies stay input syntax
-// until their branch is reached; no quotation contains an expanded suffix.
-parse TowerMatch |= 'continue_match' $subject:Identifier $boundary:MatchBoundary $cases:MatchCases $history:MatchHistory => run {
-    var i = syntax_info(history.arms).child_count;
-    if i == syntax_info(cases.arms).child_count {
-        if i == 0 { replace { { var $subject = $(boundary.value); validate_subject $subject, $(cases.fallback.body) } }; }
-        replace { if $(boundary.test) $(boundary.body) else { $(cases.fallback.body) } };
-    }
-    var earlier = syntax(MatchKeys, []);
-    var arm = cases.arms[i];
-    var choices = arm.patterns;
+    if done == syntax_info(cases.arms).child_count { replace { $(cases.fallback.body) }; }
+    var arm = cases.arms[done];
+    // The rule puts the last pattern outermost.
     var length: usize = 1;
-    while syntax_info(choices).child_count > 1 { length++; choices = choices[0]; }
+    for (var choices = arm.patterns; syntax_info(choices).child_count > 1; choices = choices[0]) { length++; }
     var patterns = alloc(syntax(TowerMatchLiteral), length);
-    choices = arm.patterns;
-    for (var j = length; j != 0; j--) {
+    var choices = arm.patterns;
+    for (var i = length; i != 0; i--) {
         var last = syntax_info(choices).child_count - 1;
-        patterns[j - 1] = syntax(TowerMatchLiteral, $(choices[last]));
+        patterns[i - 1] = syntax(TowerMatchLiteral, $(choices[last]));
         if last != 0 { choices = choices[0]; }
     }
-    var selected = fresh_identifier(syntax(Identifier, hit));
-    var steps = syntax(MatchSteps, [ var $selected = false; ]);
-    for (var j = 0 .. length) {
-        var pat = patterns[j];
+    var test: syntax(TowerExpression);
+    var keys: syntax(MatchKeys);
+    for (var i = 0 .. length) {
+        var pattern = patterns[i];
         var expr: syntax(TowerExpression);
-        if pat is syntax(CoreLocation) {
-            expr = syntax(CoreLocation, $pat);
-        } else {
-            expr = syntax(TowerExpression, pattern_operand($pat));
+        if pattern is syntax(CoreLocation) { expr = syntax(CoreLocation, $pattern); }
+        else { expr = syntax(TowerExpression, pattern_operand($pattern)); }
+        var key = checked_operand(expr, type);
+        if !checked_info(key).constant { report(pattern, "Match patterns must be literals or enum members"); }
+        for (var k: usize = 0; k <= done; k++) {
+            if k == done && i == 0 { break; }
+            var group = k == done ? keys : history.arms[k];
+            for (var j = 0 .. syntax_info(group.keys).child_count) {
+                var earlier = checked_operand(group.keys[j].expr, type);
+                if checked_info(key).bits == checked_info(earlier).bits { report(pattern, "Duplicate match pattern"); }
+            }
         }
-        var cmp = length > 1 ? fresh_identifier(selected) : selected;
-        var key = syntax(MatchKey, ($expr));
-        var test = syntax(Statement, compare_pattern $cmp $subject, $key $pat, $history $earlier;);
-        if length > 1 {
-            steps = syntax(MatchSteps, [ $(steps.first) $(steps.items) $test if $cmp { $selected = true; } else {} ]);
-        } else { steps = syntax(MatchSteps, [ $test ]); }
-        earlier = syntax(MatchKeys, [ $(earlier.keys) $key ]);
+        var equal = syntax(TowerExpression, $subject == $expr);
+        if i == 0 { test = equal; keys = syntax(MatchKeys, [($expr)]); }
+        else { test = syntax(TowerExpression, $test || $equal); keys = syntax(MatchKeys, [$(keys.keys) ($expr)]); }
     }
     free(patterns);
-    var history_next = syntax(MatchHistory, [ $(history.arms) $earlier ]);
-    var next = syntax(Statement, continue_match $subject after_match $selected $(arm.body) $cases $history_next);
-    if i == 0 { replace { { var $subject = $(boundary.value); validate_subject $subject, $(steps.first) $(steps.items) $next } }; }
-    replace { if $(boundary.test) $(boundary.body) else { $(steps.first) $(steps.items) $next } };
+    replace { if $test $(arm.body) else { next_arm $subject, [$(history.arms) $keys] $cases } };
 };
-
 parse TowerMatch |= 'match' $value:CoreValue '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}' => run {
     var count = syntax_info(arms).child_count;
     if count > 128 { report(checked_output(), "match supports at most 128 arms"); }
     if run_block_depth() + count + 3 > 128 { report(checked_output(), "match lowering exceeds Foundation block nesting limit of 128"); }
     var subject = fresh_identifier(syntax(Identifier, subject));
-    var cases = syntax(MatchCases, { $arms $fallback });
-    replace { continue_match $subject begin_match ($value) $cases [] };
+    replace { { var $subject = $value; next_arm $subject, [] { $arms $fallback } } };
 };

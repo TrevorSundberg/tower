@@ -26,9 +26,10 @@ WebAssembly has a stack for the operands of the next instruction, and any number
 
 - **A value that only one row uses stays on that stack**, if it lies on top when the row comes. Then it costs nothing. Constants, the places of variables and values in locals are pushed where the first operand behind them begins. So no row ever moves, and nothing has to be proved about the order of effects.
 - **Every other value gets a local.** Two values share one if they have the same kind and are never needed at the same time. `operation_uses` already says how long each one is needed. So a large function needs few locals. V8 refuses a function with more than 50,000, and through LLVM a small program that Temporal records comes to 52,000 without optimization.
-- **Values that a loop carries** have locals of their own. `next` pushes all new values and then stores them from the last to the first. So values can change places without a copy.
-- **One result** of a block, `if`, `switch` or loop goes over the stack. Several go through locals.
-- **Variables in memory** lie in a part of memory that grows downwards from `__stack_pointer`, as today. A function without such variables doesn't touch it.
+- **Values that become each other share a local**: a variable of a loop, what each round makes of it, and the result of an `if` that changes it on one way only. So nothing is moved at the end of a round, and `if c { x += 1; }` needs no second half. `compiler/operation_places.tower` finds them, as it does for the registers of the bytecode. Where both values are needed at the same time, `next` pushes all new values and then stores them from the last to the first. So they can change places without a copy.
+- **One result** of a block, `if`, `switch` or loop goes over the stack, and one instruction behind its end stores it. If one of the ways has it in the right local already, each of the others stores it itself. Several results go through locals.
+- **A row that gives its operand back has no code**, and its users read the operand: the first field of a struct, an index of 0, and `convert` or `bits` between whole numbers that look the same here. Of a conversion that can fail, only the test is left.
+- **Variables in memory** lie in a part of memory that grows downwards from `__stack_pointer`, as today. A function without such variables doesn't touch it. One that returns at several places gives its part of the stack back at one.
 
 To move rows so that more values can stay on the stack is work for the optimizer. C and shader text need the same for nested expressions.
 
@@ -36,10 +37,11 @@ To move rows so that more values can stay on the stack is work for the optimizer
 
 | Rows | WebAssembly |
 |---|---|
-| `block`, `if`, `else` | The same. An `if` that only leaves becomes `br_if` |
+| `block`, `if`, `else` | The same. A half that only jumps becomes `br_if`, and one that does nothing isn't written |
 | `loop` | `loop`, in a `block` if something leaves it |
 | `switch` | `br_table` if the cases lie close together, else comparisons |
 | `leave`, `next` | `br`. Nothing at all if the target follows anyway |
+| `return` | `return`, or `br` to the end of a `block` around the whole function, behind which the frame is given back |
 | `label`, `jump` | Don't occur behind step 3 |
 | `call` | `call`, or `call_indirect` for a value. 0 is no function, so null is found before the call |
 | `copy`, `fill` | `memory.copy`, `memory.fill` |
@@ -47,10 +49,13 @@ To move rows so that more values can stay on the stack is work for the optimizer
 
 Behind an `end` that no path reaches stands `unreachable`, because WebAssembly's rules can't see that.
 
+**A round ends with one jump.** The optimizer puts the test of a loop at its end: an `if` that leaves, and `next` behind it. Here the condition is turned around and is the `br_if` to the next round. What the `if` holds stands behind that. So the program falls out of the loop there, and most loops need no `block` around them.
+
 ## Numbers and addresses
 
 - `bool`, whole numbers up to 32 bits, pointers and `usize` are `i32`. Narrow ones hold only numbers of their own type, with their sign. So C functions get what they expect. `i64`, `u64`, `f32` and `f64` are what they are.
 - `+`, `-`, `*` and `<<` on narrow numbers are followed by the instruction that brings them back to their width. The count of a shift is taken modulo that width.
+- A load fills 64 bits itself, and a store takes the lower part of 64 bits. So the conversion between them has no instruction.
 - **Wherever a row can trap, the test stands in front of it**, with the message and the place in the source. WebAssembly traps too, but without a message. No test is written if a constant shows that it can't fail, such as in a division by 10.
 - A float that became a NaN gets Tower's one pattern of bits, as today. In native mode it keeps what the processor gave, but `min`, `max`, `sqrt` and the four that round always give that pattern. Conversions to whole numbers compute here what the software routine does today.
 - A constant offset becomes part of a load or store for variables in memory, because their addresses can't wrap around. For variables of the module and for text it is part of the address that the linker fills in. For other pointers it has to wait for `--address-semantics object`.
@@ -73,6 +78,7 @@ For each function the writer also gives a list: from this byte on, the code come
 - Node runs the same modules, all in one process. So a mistake can't hide in our interpreter and our writer alike.
 - The same bytes with 1, 2, 4 and 8 threads, and on every computer.
 - Programs with known results for every engine, `tests/engines.tower`.
+- The compiler of the page, made from rows at level 2, without and with threads, `webassembly/page`. It is the largest program that we have. The bytecode that it writes in Node, with 1 and with 8 workers, has to be that of the compiler of this computer.
 
 ## What counts as done
 
@@ -86,7 +92,7 @@ For each function the writer also gives a list: from this byte on, the code come
 
 `--backend tower` ends with a message for each of these. Nothing goes through LLVM by itself.
 
-- Several sources in one command (`--unit`), tests, pages, Stronghold, and parts of Tower's own runtime (`--runtime`).
+- Several sources in one command (`--unit`), tests, pages and Stronghold.
 - Shaders in a program, modules that a running program exchanges, and recording for Temporal.
 - Vectors and memory that several threads share (`--target-features`), `--cpu`, `--optimize size` and `--small-aggregates registers`.
 
@@ -94,11 +100,7 @@ The compiler in the page doesn't have this writer yet, because its download may 
 
 ### Several threads
 
-**The compiler in the page needs no atomic rows for its threads.** Its version with threads links the same objects as the one without. Threads, semaphores and locks are functions of the WASI SDK's library for `wasip1-threads`. Tower's linker writes the shared memory and the start that copies the data into it once. So these things are missing:
-
-1. What the version without threads needs as well. All 21 parts of it compile from rows, and nobody has linked and run `tower.wasm` from them yet.
-2. `--runtime` for rows. `runtime-allocate`, `runtime-trap`, `legacy-storage` and `work-host-threads` have functions or variables with names that C knows. A tool puts them into LLVM's text today, and the object writer has to give them directly. The version with LLVM has one more of these, `backend-registry`.
-3. The tests of both versions in Node, and a long run with several workers.
+**The compiler in the page needs no atomic rows for its threads.** Its version with threads links the same objects as the one without. Threads, semaphores and locks are functions of the WASI SDK's library for `wasip1-threads`. Tower's linker writes the shared memory and the start that copies the data into it once. Both versions are made from rows in every check, without any part from LLVM, see [Tests](#tests). Nobody has run all tests in Node with them yet, or several workers for a long time.
 
 **Programs with threads** can't be made for WebAssembly today, also not through LLVM. They need:
 

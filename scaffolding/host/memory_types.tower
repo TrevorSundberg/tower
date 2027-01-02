@@ -10,3 +10,10 @@ struct CompilerMemoryState {
 struct CompilerNodeMemoryState {
     live_allocations: usize;
 }
+
+// What host/legacy.tower keeps for a whole process or instance.
+struct CompilerLegacyState {
+    world: void*;
+    memory: CompilerNodeMemoryState;
+    diagnostics: usize;
+}

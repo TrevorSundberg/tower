@@ -43,7 +43,7 @@ fn wasm_shared_check(body: ByteBuffer*, address: u64, value: u64): void {
 
 // A stack-free executable fixture: its bytes and every runtime assertion are
 // authored here in Tower. Absolute addresses are deliberate fixture values;
-// production relocation checks remain in wasm_link_reader.
+// production relocation checks remain in wasm_link_checks.
 fn wasm_shared_object(output: ByteBuffer*, mode: WasmSharedCase, data_size: usize): void {
     var header: u8[8] = default;
     header[1] = 97; header[2] = 115; header[3] = 109; header[4] = 1;

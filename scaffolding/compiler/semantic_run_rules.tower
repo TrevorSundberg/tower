@@ -157,7 +157,7 @@ fn sem_run_start(c: SemanticContext*, site: void*, entry: SyntaxCheckEntry*, dep
     job.run_site = site;
     var work = bits(RunQuoteWork*, sem_allocate(c, sizeof(RunQuoteWork)));
     if work == null { return null; }
-    *work = default;
+    *work = {handler: slot.value, ..default};
     job.run_work = bits(void*, work);
     work.depth = depth;
     sem_body_save(c, &work.lexical);
@@ -189,6 +189,8 @@ fn sem_run_statement_output(c: SemanticContext*, site: void*, entry: SyntaxCheck
     var label = sem_label(result.entity);
     var supplied = supplied_revision == null ? null : sem_syntax_view(supplied_revision, label, sem_length(label));
     if !sem_rule_accepts(c, revision, wanted, supplied) { sem_fail(c, site, "Run function must produce a Statement here"); return null; }
+    sem_run_settle(c, row, &result);
+    if !sem_ok(c) { return null; }
     var output = sem_run_code(c, row, result, 0);
     if output == null { return null; }
     defer entity_release(output);

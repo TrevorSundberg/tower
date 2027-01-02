@@ -179,6 +179,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                 }
                 error = stored_passes(b, passes.data, options);
             }
+            if error == null && backend_opcode_profile(b.execution_profile) { native_widen_flags(b); }
             if error == null && pairs.length != 0 && !native_restore_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }

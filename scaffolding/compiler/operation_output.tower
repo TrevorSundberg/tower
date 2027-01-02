@@ -1,0 +1,73 @@
+import tower;
+import compiler_kernel;
+import format_operations;
+import format_types;
+import foundation_types;
+import operation_body;
+import operation_brightscript;
+import operation_c;
+import operation_output_types;
+import operation_program;
+import operation_source;
+import operation_target;
+import optimizer_api;
+import .library.work_budget_types;
+import .library.work_pool;
+
+// Writes the instructions of a checked program as Foundation, C or BrightScript. Null if `text` has
+// them. Else the reason, and `place` is where it lies in the source, or 0.
+export fn operation_output(root: void*, options: OutputOptions*, budget: WorkBudget*, text: FormatResult*, place: usize*): u8* {
+    *place = 0;
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, options.workers, output_kernel) { return "Cannot start the threads that write instructions"; }
+    defer work_pool_close(&pool);
+    var rows: OpProgram = {budget: budget, kind: CompilerKernelKind.Lower, pointer_bytes: options.pointer_bytes, ..default};
+    defer operation_program_dispose(&rows);
+    // Nobody outside calls a function of a BrightScript program, whatever it exports.
+    var ready = options.text == OutputText.BrightScript ? operation_program(&rows, &pool, root) : operation_library(&rows, &pool, root);
+    if !ready { *place = rows.place; return rows.problem ?? "There is not enough memory for the instructions"; }
+    return operation_output_program(&rows, options, text, place);
+}
+// The same for a program whose instructions are there already. Afterwards it has them as they were.
+export fn operation_output_program(rows: OpProgram*, options: OutputOptions*, text: FormatResult*, place: usize*): u8* {
+    var optimizer: void* = null; defer optimizer_dispose(optimizer);
+    var target = output_target(options);
+    if optimizer_open(rows, rows.budget, &target, options.level, &optimizer) != WorkBudgetError.None { return "There is not enough memory to optimize the instructions"; }
+    if options.text == OutputText.C {
+        var c: CWriter = {source: {program: rows, comments: options.comments, ..default}, ..default};
+        defer c_dispose(&c);
+        return output_take(c_program(&c), &c.source, &c.text, text, place);
+    }
+    if options.text == OutputText.BrightScript {
+        var script: BrsWriter = {source: {program: rows, comments: options.comments, ..default}, optimizer: optimizer, ..default};
+        defer brs_dispose(&script);
+        var written = brs_program(&script);
+        if script.again {
+            brs_dispose(&script);
+            script = {source: {program: rows, comments: options.comments, ..default}, optimizer: optimizer, ..default};
+            written = brs_program(&script);
+        }
+        return output_take(written, &script.source, &script.text, text, place);
+    }
+    var listing: OpText = {program: rows, ..default};
+    defer operation_text_dispose(&listing);
+    if !operation_text(&listing) { return listing.problem ?? "There is not enough memory for the text of the instructions"; }
+    *text = listing.result;
+    listing.result = default;
+    return null;
+}
+// What the optimizer may assume about a text, and what is worth it there.
+fn output_target(options: OutputOptions*): OpTarget {
+    // Every C compiler finds its instruction for two shifts that turn a number.
+    var target: OpTarget = {pointer_bytes: options.pointer_bytes, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, rotates: options.text == OutputText.Instructions, ..default};
+    // BrightScript has no `a ? b : c` and no switch, so an `if` stays one. And its functions can't be long.
+    if options.text == OutputText.BrightScript { target.limits = optimize_limits(options.level); target.limits.select_rows = 0; target.limits.switch_tests = 0; target.limits.grow_rows = 300; }
+    return target;
+}
+fn output_take(written: bool, source: SourceWriter*, from: FormatResult*, text: FormatResult*, place: usize*): u8* {
+    if !written { *place = source.place; return source.problem ?? "There is not enough memory for the text of the program"; }
+    *text = *from;
+    *from = default;
+    return null;
+}
+fn output_kernel(payload: void*): void { operation_rows_kernel(bits(OpLane*, bits(CompilerKernel*, payload).payload)); }

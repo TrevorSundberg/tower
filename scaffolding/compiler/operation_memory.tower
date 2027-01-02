@@ -74,7 +74,8 @@ fn memory_add(m: Memory*, op: Op, origin: u32): u32 {
     var rows = writer.ops.length;
     var value = value_add(v, op, origin);
     if writer.error != WorkBudgetError.None || writer.ops.length == rows { return value; }
-    memory_row(m, value, left);
+    // The door can write several rows for one, such as a sum and a comparison with it.
+    while writer.error == WorkBudgetError.None && m.before.length < writer.ops.length { memory_row(m, convert(u32, m.before.length), left); }
     if plain { memory_note(m, value, op.a, type, op.code == OpCode.Store ? value : m.state); }
     return value;
 }

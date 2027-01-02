@@ -151,7 +151,7 @@ fn spirv_rule_rows(out: vector(SpirvRuleRow)*): bool {
 
 // The functions of GLSL.std.450. The types are for the result and for what a function takes.
 fn spirv_function_rows(out: vector(SpirvRuleRow)*): bool {
-    var rows: SpirvRuleRow[28] = {
+    var rows: SpirvRuleRow[30] = {
         {"sqrt", "Sqrt", SpirvPart.Body, "float ="},
         {"inverse_sqrt", "InverseSqrt", SpirvPart.Body, "float ="},
         {"sin", "Sin", SpirvPart.Body, "float ="},
@@ -178,6 +178,9 @@ fn spirv_function_rows(out: vector(SpirvRuleRow)*): bool {
         {"max", "NMax", SpirvPart.Body, "float = ="},
         {"max", "SMax", SpirvPart.Body, "sint = ="},
         {"max", "UMax", SpirvPart.Body, "uint = ="},
+        // The older entries for colors write fminf and fmaxf like this. What they give for a NaN is open.
+        {null, "FMin", SpirvPart.Body, "float = ="},
+        {null, "FMax", SpirvPart.Body, "float = ="},
         {null, "NClamp", SpirvPart.Body, "float = = ="},
         {null, "UnpackUnorm4x8", SpirvPart.Body, "float4 uint1"}
     };

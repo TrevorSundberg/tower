@@ -68,6 +68,8 @@ fn tls_fixture_body(body: ByteBuffer*, relocations: vector(WasmRelocationRecord)
         tls_local(body, 0); tls_const(body, TlsFixtureStride); wasm_test_byte(body, convert(u8, TlsInstruction.I32Multiply));
         tls_const(body, TlsFixtureRegion); tls_add(body);
         wasm_test_byte(body, convert(u8, TlsInstruction.LocalSet)); wasm_test_index(body, TlsFixtureFirstLocal);
+        // Whatever lay between the two variables has to be gone afterwards.
+        tls_local(body, TlsFixtureFirstLocal); tls_const(body, 4); tls_add(body); tls_const(body, 55); tls_store(body);
         tls_local(body, TlsFixtureFirstLocal);
         tls_reference(body, relocations, WasmOpcode.Call, WasmRelocation.FunctionIndexLeb, TlsSymbol.Init);
         tls_assert_template(body, relocations, pointers);

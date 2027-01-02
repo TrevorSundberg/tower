@@ -18,6 +18,7 @@ import .library.work_vector_types;
 import link_fixture_file;
 import machine_calls;
 import machine_frames;
+import machine_sections;
 
 // Clang makes the tables of the same functions from a text. Both have to say the same.
 //
@@ -145,34 +146,6 @@ fn function_text(out: TextBuilder*, number: usize): void {
     out.text(windows ? "    .seh_endproc\n" : "    .cfi_endproc\n");
 }
 
-fn section_named(file: u8*, at: u64, name: u8*, most: usize): bool { return strncmp(file + at, name, most) == 0; }
-fn section_of(file: u8*, name: u8*): ByteSpan {
-    if system == MachineSystem.Linux {
-        var table = machine_load(file + 40, 8); var texts = machine_load(file + table + machine_load(file + 62, 2) * 64 + 24, 8);
-        for (var i: u64 = 0 .. machine_load(file + 60, 2)) {
-            var at = table + i * 64;
-            if section_named(file, texts + machine_load(file + at, 4), name, 64) { return {data: file + machine_load(file + at + 24, 8), length: convert(usize, machine_load(file + at + 32, 8))}; }
-        }
-    } else if system == MachineSystem.Windows {
-        for (var i: u64 = 0 .. machine_load(file + 2, 2)) {
-            var at = 20 + i * 40;
-            if section_named(file, at, name, 8) { return {data: file + machine_load(file + at + 20, 4), length: convert(usize, machine_load(file + at + 16, 4))}; }
-        }
-    } else {
-        var at: u64 = 32;
-        for (var i: u64 = 0 .. machine_load(file + 16, 4)) {
-            if machine_load(file + at, 4) == 25 {
-                for (var k: u64 = 0 .. machine_load(file + at + 64, 4)) {
-                    var part = at + 72 + k * 80;
-                    if section_named(file, part, name, 16) { return {data: file + machine_load(file + part + 48, 4), length: convert(usize, machine_load(file + part + 40, 8))}; }
-                }
-            }
-            at += machine_load(file + at + 4, 4);
-        }
-    }
-    return {data: null, length: 0};
-}
-
 fn wrong(number: usize, what: u8*): bool {
     var line: TextBuilder = default; defer line.dispose();
     program_print(line.format("Function f{}: {}").value(number + 1).text(what).c_text());
@@ -218,9 +191,9 @@ fn same_entry(a: u8*, b: u8*, from: u64, common: u8*, other: u8*): bool {
 }
 var first: vector(u64); var second: vector(u64);
 fn same_common(ours: u8*, theirs: u8*): bool {
-    var a: Entries = {section: section_of(ours, system == MachineSystem.Linux ? ".eh_frame" : "__eh_frame"), at: 0};
-    var b: Entries = {section: section_of(theirs, system == MachineSystem.Linux ? ".eh_frame" : "__eh_frame"), at: 0};
-    var compact = section_of(ours, "__compact_unwind"); var other = section_of(theirs, "__compact_unwind"); var width: u64 = system == MachineSystem.Linux ? 4 : 8;
+    var a: Entries = {section: section_of(ours, system, system == MachineSystem.Linux ? ".eh_frame" : "__eh_frame"), at: 0};
+    var b: Entries = {section: section_of(theirs, system, system == MachineSystem.Linux ? ".eh_frame" : "__eh_frame"), at: 0};
+    var compact = section_of(ours, system, "__compact_unwind"); var other = section_of(theirs, system, "__compact_unwind"); var width: u64 = system == MachineSystem.Linux ? 4 : 8;
     if a.section.length == 0 || b.section.length == 0 { return wrong(0, "one of both has no table"); }
     var common = next_entry(&a); var its_common = next_entry(&b);
     // The same version and form, the same register with the address to return to, and the same way to write addresses.
@@ -285,7 +258,7 @@ fn same_codes(a: u8*, b: u8*): u32 {
     return convert(u32, first.length);
 }
 fn same_windows(ours: u8*, theirs: u8*): bool {
-    var a = section_of(ours, ".xdata"); var b = section_of(theirs, ".xdata");
+    var a = section_of(ours, system, ".xdata"); var b = section_of(theirs, system, ".xdata");
     if a.length == 0 || b.length == 0 { return wrong(0, "one of both has no table"); }
     if !arm64 { return span_equal(a, b) || wrong(0, "the tables differ"); }
     var one = a.data; var two = b.data;

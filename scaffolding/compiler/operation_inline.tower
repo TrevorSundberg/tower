@@ -25,6 +25,7 @@ enum InlineKnown: u8 { Nothing, Number, Place }
 var InlineRead: u32 = 256;       // Longer functions are not read.
 var InlinePlaces: u32 = 8;       // Only these arguments can be variables.
 var InlineCall: u32 = 5;         // What a call in the callee costs, in rows.
+var InlineDepth: u32 = 64;       // So many calls may stand inside of each other. Each row names all of those by which it came.
 var InlineFrame: u64 = 1024;     // So large the variables of a caller may become. It can call itself again and again.
 
 // The caller may grow up to a limit.
@@ -33,6 +34,7 @@ fn inline_replaces(l: Look*, op: Op*, callee: Callee*): bool {
     var size = callee.summary.size;
     if size > limits.inline_small && limits.inline_rows == 0 || size >= InlineRead { callee_used(l.callees, callee, CalleeSize); return false; }
     callee_used(l.callees, callee, CalleeRows);
+    if l.depth + callee.summary.depth >= InlineDepth { return false; }
     if callee.body.frame_bytes != 0 && callee.body.frame_bytes + l.frame > InlineFrame { return false; }
     if l.rows.length + size > convert(usize, l.functions.data[0].body.op_count) * limits.grow_times + limits.grow_rows { return false; }
     return size <= limits.inline_small || size <= limits.inline_rows || inline_work(l, op, callee.body) <= limits.inline_rows;

@@ -3,13 +3,20 @@ import .execution_source_case;
 import .execution_support;
 import .frontend_units;
 import ..compiler.execution_session;
+import ..compiler.format_types;
+import ..compiler.operation_c_helpers;
+import ..compiler.operation_output_types;
 import ..library.byte_span;
 import ..library.bytes_interface;
 import ..library.bytes_types;
 import ..library.vector;
+import ..library.work_budget_types;
 import helpers;
 
-extern fn c_emit(text: ByteBuffer*, error: ByteBuffer*, root: void*, pointer_bytes: u32, comments: bool): void;
+extern fn operation_output(root: void*, options: OutputOptions*, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
+extern fn compiler_node_world(node: void*): void*;
+extern fn compiler_world_work_budget(world: void*): WorkBudget*;
+extern fn format_dispose(text: FormatResult*): void;
 
 fn check_that(good: bool, what: ByteSpan, where: ByteSpan, name: ByteSpan): void {
     if good { return; }
@@ -24,100 +31,109 @@ fn check_helpers(text: ByteSpan, name: u8*, width: u32): void {
     check_that(missing.length == 0, width == 4 ? " is used before its definition, for 32 bits, in: " : " is used before its definition, for 64 bits, in: ", name, missing);
 }
 
-fn write_c(modules: void*, source: u8*, width: u32, text: ByteBuffer*): void {
-    var session: ExecutionSession = default;
-    var error: ByteBuffer = default;
-    defer { execution_session_close(&session); bytes_dispose(&error); }
+// The C of a program, as `--emit c --level LEVEL` writes it.
+fn write_c(modules: void*, source: u8*, width: u32, level: u32, text: FormatResult*): void {
+    var session: ExecutionSession = default; defer execution_session_close(&session);
     execution_compile(&session, source, width, modules);
-    text.length = 0;
-    c_emit(text, &error, session.program.root, width, true);
-    execution_check(error.length == 0 && text.length != 0 && host_text_terminate(text), "the program becomes C");
+    var root = session.program.root;
+    var options: OutputOptions = {text: OutputText.C, pointer_bytes: width, level: level, comments: true, workers: 1}; var place: usize = 0;
+    var problem = operation_output(root, &options, compiler_world_work_budget(compiler_node_world(root)), text, &place);
+    execution_check(problem == null && text.text.length != 0, problem ?? "the program becomes C");
 }
 
 fn programs_have_their_helpers(modules: void*, root: u8*): void {
     var programs: u8*[14] = {
-        "/tests/c_output/numbers.tower", "/tests/c_output/statements.tower", "/tests/c_output/traps.tower", "/tests/language_enums.tower",
+        "/tests/c_output/numbers.tower", "/tests/c_output/statements.tower", "/tests/atomic_rows.tower", "/tests/language_enums.tower",
         "/tests/backend_import_constants.tower", "/tests/backend_void_returns_direct.tower", "/tests/backend_unsigned_overflow.tower",
         "/examples/execution.tower", "/examples/functions.tower", "/examples/structs.tower", "/examples/memory.tower",
         "/examples/inference.tower", "/examples/templates.tower", "/examples/collections.tower"
     };
-    var text: ByteBuffer = default;
-    defer bytes_dispose(&text);
     foreach (var program in &programs) {
         var source: vector(u8) = default;
         defer vector_dispose(&source);
         units_read(root, program, &source);
         for (var width: u32 = 4; width <= 8; width += 4) {
-            write_c(modules, source.data, width, &text);
-            check_helpers(span_of_buffer(&text), program, width);
+            for (var level: u32 = 0; level <= 2; level += 2) {
+                var text: FormatResult = default; defer format_dispose(&text);
+                write_c(modules, source.data, width, level, &text);
+                check_helpers(text_of(&text), program, width);
+            }
         }
     }
 }
-fn span_of_buffer(text: ByteBuffer*): ByteSpan { return {data: text.data, length: text.length - 1}; }
+fn text_of(text: FormatResult*): ByteSpan { return {data: text.text.data, length: text.text.length}; }
 
-struct HelperOperation { helper: u8*; source: u8*; }
+fn program_has_its_helper(modules: void*, source: u8*, helper: u8*, width: u32, level: u32): void {
+    var text: FormatResult = default; var broken: ByteBuffer = default; var whole: ByteBuffer = default;
+    defer { format_dispose(&text); bytes_dispose(&broken); bytes_dispose(&whole); }
+    execution_check(execution_append_text(&whole, "import tower; ") && execution_append_text(&whole, source) && bytes_push(&whole, 0), "memory for a program");
+    write_c(modules, whole.data, width, level, &text);
+    check_helpers(text_of(&text), source, width);
+    // The reader has to notice when exactly this one is forgotten.
+    without_helper(text_of(&text), helper, &broken);
+    check_that(span_equal(missing_helper({data: broken.data, length: broken.length}), helper), " can be forgotten without notice in: ", source, helper);
+}
 
-fn operations_have_their_helpers(modules: void*, root: u8*): void {
-    var operations: HelperOperation[28] = {
-        {"tc_print_pointer", "var p: u8* = null; print(p);"},
-        {"tc_print_signed", "var n = -5; print(n);"},
-        {"tc_print_unsigned", "var n: u32 = 7; print(n);"},
-        {"tc_trap", "trap(\"stop\", 0);"},
-        {"tc_signed", "var a = -3; var b = 4; print(a < b);"},
-        {"tc_div", "var a = 7; var b = 2; print(a / b);"},
-        {"tc_convert", "var a = 7; print(convert(u8, a));"},
-        {"tc_offset", "var p: u32* = null; print(p + 2);"},
-        {"tc_alloc", "var p = alloc(u32, 3); free(p);"},
-        {"tc_realloc", "var p: u32* = null; p = realloc(u32, p, 3); free(p);"},
-        {"tc_load8", "var p: u8* = null; print(*p);"},
-        {"tc_load16", "var p: u16* = null; print(*p);"},
-        {"tc_load32", "var p: u32* = null; print(*p);"},
-        {"tc_load64", "var p: u64* = null; print(*p);"},
-        {"tc_loadptr", "var p: u8** = null; print(*p);"},
-        {"tc_store8", "var p: u8* = null; *p = 1;"},
-        {"tc_store16", "var p: u16* = null; *p = 1;"},
-        {"tc_store32", "var p: u32* = null; *p = 1;"},
-        {"tc_store64", "var p: u64* = null; *p = 1;"},
-        {"tc_storeptr", "var p: u8* = null;"},
-        {"tc_platform_write", "extern fn platform_write(stream: u32, data: u8*, length: usize): i64; platform_write(1, \"a\", 1);"},
-        {"TC_NORETURN", "fn stop(): void { trap(\"stop\", 0); } stop();"},
-        {"TC_MAIN_END", "trap(\"stop\", 0);"},
-        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } var wide: Wide;"},
-        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } var wide: Wide; fn read(): u64 { return wide.value; } print(read());"},
-        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } fn read(): u64 { var wide: Wide; return wide.value; } print(read());"},
-        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } fn read(p: Wide*): u64 { var wide = *p; return wide.value; } print(read(null));"},
-        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } fn make(): Wide { var wide: Wide; return wide; } print(make().value);"}
+// A text has only the helpers that it uses. So each one needs a small program here, or nobody would notice
+// that it lacks another one. Everybody can call the function, so level 2 keeps it, too.
+fn helpers_have_their_helpers(modules: void*, root: u8*): void {
+    var programs: u8*[CHelperCount] = {
+        "export fn f(a: u32): void { print(a); }",
+        "export fn f(a: i32): void { print(a); }",
+        "export fn f(p: u8*): void { print(p); }",
+        "export fn f(a: u32, b: u32): u32 { return a / b; }",
+        "export fn f(a: u64, b: u64): u64 { return a / b; }",
+        "export fn f(a: i32, b: i32): i32 { return a / b; }",
+        "export fn f(a: i64, b: i64): i64 { return a / b; }",
+        "export fn f(a: u32, b: u32): u32 { return a % b; }",
+        "export fn f(a: u64, b: u64): u64 { return a % b; }",
+        "export fn f(a: i16, b: i16): i16 { return a % b; }",
+        "export fn f(a: i64, b: i64): i64 { return a % b; }",
+        "import library.number_instructions; export fn f(a: u32, n: u32): u32 { return rotate_left(u32, a, n); }",
+        "import library.number_instructions; export fn f(a: i64, n: i64): i64 { return rotate_left(i64, a, n); }",
+        "import library.number_instructions; export fn f(a: i8, n: i8): i8 { return rotate_left(i8, a, n); }",
+        "import library.number_instructions; export fn f(a: u16): i32 { return count_ones(i32, u16, a); }",
+        "import library.number_instructions; export fn f(a: i32): u8 { return leading_zeros(u8, i32, a); }",
+        "import library.number_instructions; export fn f(a: u64): i32 { return trailing_zeros(i32, u64, a); }",
+        "import library.number_instructions; export fn f(a: i16): i16 { return reverse_bytes(i16, a); }",
+        "export fn f(a: u32): u8 { return convert(u8, a); }",
+        "export fn f(a: i32): u8 { return convert(u8, a); }",
+        "export fn f(p: u32*, n: usize): u32* { return p + n; }",
+        "import library.instructions as instructions; export fn f(p: u32*, i: usize): u32* { return instructions.index(p, i, 4); }",
+        "export fn f(n: usize): u8* { return alloc(u8, n); }",
+        "export fn f(p: u8*, n: usize): u8* { return realloc(u8, p, n); }",
+        "export fn f(p: u8*, q: u8*, n: usize): void { copy(p, q, n); }",
+        "export fn f(p: u8*, n: usize): void { fill(p, 0, n); }",
+        "export fn f(p: u8*): u8 { return *p; }",
+        "export fn f(p: u16*): u16 { return *p; }",
+        "export fn f(p: u32*): u32 { return *p; }",
+        "export fn f(p: u64*): u64 { return *p; }",
+        "export fn f(p: u8**): u8* { return *p; }",
+        "export fn f(p: function(void)*): function(void) { return *p; }",
+        "export fn f(p: u8*): void { *p = 1; }",
+        "export fn f(p: u16*): void { *p = 1; }",
+        "export fn f(p: u32*): void { *p = 1; }",
+        "export fn f(p: u64*): void { *p = 1; }",
+        "export fn f(p: u8**): void { *p = null; }",
+        "export fn f(p: function(void)*, g: function(void)): void { *p = g; }",
+        "import library.atomic_instructions; export fn f(p: u32*): u32 { return atomic_load(p); }",
+        "export fn f(g: function(void)): void { g(); }",
+        "extern fn platform_write(stream: u32, data: u8*, length: usize): i64; platform_write(1, \"a\", 1);",
+        "extern fn platform_read(stream: u32, data: u8*, length: usize): i64; platform_read(0, null, 0);"
     };
-    var text: ByteBuffer = default;
-    var source: ByteBuffer = default;
-    var broken: ByteBuffer = default;
-    defer { bytes_dispose(&text); bytes_dispose(&source); bytes_dispose(&broken); }
+    // A variable outside and inside of functions, a copy and a result. Level 2 needs none of these variables.
+    var aligned: u8*[5] = {
+        "struct Wide { value: u64 align(16); } var wide: Wide; wide.value = 1;",
+        "struct Wide { value: u64 align(16); } var wide: Wide; fn read(): u64 { return wide.value; } print(read());",
+        "struct Wide { value: u64 align(16); } fn read(): u64 { var wide: Wide; return wide.value; } print(read());",
+        "struct Wide { value: u64 align(16); } fn read(p: Wide*): u64 { var wide = *p; return wide.value; } print(read(null));",
+        "struct Wide { value: u64 align(16); } fn make(): Wide { var wide: Wide; return wide; } print(make().value);"
+    };
     for (var width: u32 = 4; width <= 8; width += 4) {
-        foreach (var &operation in &operations) {
-            source.length = 0;
-            execution_check(execution_append_text(&source, "import tower; ") && execution_append_text(&source, operation.source)
-                && bytes_push(&source, 0), "memory for a program");
-            write_c(modules, source.data, width, &text);
-            check_helpers(span_of_buffer(&text), operation.source, width);
-            // The program stands behind the helpers that every text has.
-            var program = strstr(text.data, "tc_pointer_width");
-            check_that(program != null && strstr(program, operation.helper) != null, " is not used by its small program: ", operation.source, operation.helper);
-            // The reader has to notice when exactly this one is forgotten.
-            without_helper(span_of_buffer(&text), operation.helper, &broken);
-            check_that(span_equal(missing_helper({data: broken.data, length: broken.length}), operation.helper),
-                " can be forgotten without notice in: ", operation.source, operation.helper);
+        for (var i: u32 = 0 .. CHelperCount) {
+            for (var level: u32 = 0; level <= 2; level += 2) { program_has_its_helper(modules, programs[i], c_helper(convert(CHelper, i)).name, width, level); }
         }
-        // A new helper needs an operation in the list above.
-        write_c(modules, "import tower;", width, &text);
-        var reader: HelperReader = {text: span_of_buffer(&text), ..default};
-        defer reader.helpers.dispose();
-        read_helpers(&reader);
-        foreach (var &helper in &reader.helpers) {
-            if helper.used || (helper.kind != HelperKind.Function && helper.kind != HelperKind.Macro) { continue; }
-            var listed = false;
-            foreach (var &operation in &operations) { listed ||= span_equal(helper.name, operation.helper); }
-            check_that(listed, " needs a small program in this list", "", helper.name);
-        }
+        foreach (var source in &aligned) { program_has_its_helper(modules, source, "TC_ALIGN16", width, 0); }
     }
 }
 
@@ -140,4 +156,4 @@ fn without_helper(text: ByteSpan, name: ByteSpan, out: ByteBuffer*): void {
 }
 
 test() { execution_source_case(programs_have_their_helpers); }
-test() { execution_source_case(operations_have_their_helpers); }
+test() { execution_source_case(helpers_have_their_helpers); }

@@ -38,6 +38,8 @@ struct FoundationStorage {
 
 struct FoundationNode {
     kind: u32;
+    settled: bool; // A generated variable that nothing writes after its declaration. So its readers need no copy of it.
+    generated: bool; // By the checker, for no syntax of its own. A copy of a node is what its original is.
     type: FoundationType;
     op: u32;
     // Exclusive source bound for strict evaluation, including a permitted

@@ -8,6 +8,7 @@ import .library.work_vector_types;
 import operation_blocks;
 import operation_body;
 import operation_callees;
+import operation_chains;
 import operation_groups;
 import operation_inline;
 import operation_look;
@@ -25,20 +26,13 @@ import operation_types;
 import operation_unused;
 import operation_values;
 
-// The limits of a level, for outputs that have no reason for others. Level 1 is for everyday runs: it
-// only takes callees that are hardly longer than their call. Level 2 makes the fastest code.
-fn optimize_limits(level: u32): OpLimits {
-    var limits: OpLimits = {select_rows: 2, select_values: 2, inline_small: 8, loop_header: 16, unroll_rows: 200, grow_times: 4, grow_rows: 1000, ..default};
-    if level >= 2 { limits.inline_rows = 40; limits.inline_single = 400; }
-    return limits;
-}
 
 // What one thread needs to optimize one function after the other.
 struct OptimizeWorker {
     writers: BodyWriter[2];
     values: Values; memory: Memory;
     blocks: OpBlocks; look: Look; simplify: Simplify; unused: Unused;
-    loops: Loops; loop_copy: LoopCopy; ranges: Ranges;
+    loops: Loops; loop_copy: LoopCopy; ranges: Ranges; chains: Chains;
     // If somebody wants to know what becomes of each row: what the last walk did, what it was before the
     // first one, and what all of them did.
     relates: bool;
@@ -50,19 +44,19 @@ fn optimize_worker_dispose(w: OptimizeWorker*): void {
     foreach (var &writer in &w.writers) { body_writer_dispose(writer); }
     memory_dispose(&w.memory); value_dispose(&w.values);
     operation_blocks_dispose(&w.blocks); look_dispose(&w.look); simplify_dispose(&w.simplify); unused_dispose(&w.unused);
-    loops_dispose(&w.loops); loop_copy_dispose(&w.loop_copy); range_dispose(&w.ranges);
+    loops_dispose(&w.loops); loop_copy_dispose(&w.loop_copy); range_dispose(&w.ranges); chains_dispose(&w.chains);
     relation_dispose(&w.step); relation_dispose(&w.begun); relation_dispose(&w.half); relation_dispose(&w.joined);
     work_vector_dispose(&w.used); work_vector_dispose(&w.uses);
 }
 // All of these outlive the worker, and it changes none of them but the budget.
 fn optimize_worker_begin(w: OptimizeWorker*, budget: WorkBudget*, target: OpTarget*, table: RuleTable*): void {
-    w.writers[0].budget = budget; w.writers[1].budget = budget; w.blocks.writer.budget = budget; w.look.budget = budget; w.loops.budget = budget;
+    w.writers[0].budget = budget; w.writers[1].budget = budget; w.blocks.writer.budget = budget; w.look.budget = budget; w.loops.budget = budget; w.chains.budget = budget;
     w.blocks.pointer_bytes = target.pointer_bytes;
     w.look.inlines = target.limits.inline_small == 0 && target.limits.inline_rows == 0 ? null : inline_replaces;
     w.values.writer = &w.writers[0]; w.values.target = target; w.values.table = table;
     w.memory.values = &w.values;
     var step = w.relates ? &w.step : null;
-    w.blocks.relation = step; w.simplify.relation = step; w.unused.relation = step; w.loop_copy.relation = step;
+    w.blocks.relation = step; w.simplify.relation = step; w.unused.relation = step; w.loop_copy.relation = step; w.chains.relation = step;
 }
 // What the last walk did comes behind what was done before it.
 fn optimize_joins(w: OptimizeWorker*, writer: BodyWriter*, before: OpRelation*, result: OpRelation*): void {
@@ -77,7 +71,7 @@ fn optimize_joins(w: OptimizeWorker*, writer: BodyWriter*, before: OpRelation*, 
 // has become of its rows already, or null.
 fn optimize_first(w: OptimizeWorker*, body: Body*, begun: OpRelation*, callees: Callees*, whole_frame: bool, result: Body*, summary: FunctionSummary*): WorkBudgetError {
     var finished = &w.writers[1];
-    w.memory.callees = callees;
+    w.memory.callees = callees; w.values.ranges = &w.ranges;
     look(&w.look, body, callees, w.values.target);
     simplify(&w.simplify, &w.look, &w.memory);
     optimize_joins(w, &w.writers[0], begun, &w.half);
@@ -96,7 +90,7 @@ fn optimize_second(w: OptimizeWorker*, body: Body*, begun: OpRelation*, callees:
     if !loops_find(&w.loops, body, callees, w.values.target) { return WorkBudgetError.None; }
     var looped: Body = default; defer body_dispose(&looped);
     var summary: FunctionSummary = default; defer summary.bytes.dispose();
-    w.memory.callees = callees;
+    w.memory.callees = callees; w.values.ranges = null;
     loops_write(&w.loop_copy, &w.loops, &w.memory);
     optimize_joins(w, writer, begun, &w.joined);
     var error = body_finish(writer, &looped);
@@ -108,7 +102,20 @@ fn optimize_second(w: OptimizeWorker*, body: Body*, begun: OpRelation*, callees:
     optimize_joins(w, writer, &w.joined, &w.half);
     unused_remove(&w.unused, writer, finished, w.values.target, callees, &summary);
     optimize_joins(w, finished, &w.half, &w.joined);
-    w.look.inlines = inlines; w.values.ranges = null;
+    w.look.inlines = inlines;
+    if whole_frame && finished.frame_bytes < body.frame_bytes { finished.frame_bytes = body.frame_bytes; }
+    return body_finish(finished, result);
+}
+
+// The last step: several tests of one value become a switch. Nobody looks at the rows after that, so everything
+// else has to be done before. `result` stays empty if there is nothing to do.
+fn optimize_third(w: OptimizeWorker*, body: Body*, begun: OpRelation*, callees: Callees*, whole_frame: bool, result: Body*): WorkBudgetError {
+    var writer = &w.writers[0]; var finished = &w.writers[1];
+    if !chains_find(&w.chains, body, w.values.target) { return WorkBudgetError.None; }
+    chains_write(&w.chains, writer);
+    optimize_joins(w, writer, begun, &w.half);
+    unused_remove(&w.unused, writer, finished, w.values.target, callees, null);
+    optimize_joins(w, finished, &w.half, &w.joined);
     if whole_frame && finished.frame_bytes < body.frame_bytes { finished.frame_bytes = body.frame_bytes; }
     return body_finish(finished, result);
 }
@@ -151,6 +158,13 @@ fn operation_optimizer_dispose(o: OpOptimizer*): void {
     o.functions.dispose(); o.table.dispose();
     optimize_worker_dispose(&o.worker);
 }
+// One function of the program has its own rows again. Returns false if it has no others.
+fn operation_optimizer_undo(o: OpOptimizer*, i: usize): bool {
+    if i >= o.functions.length || o.functions.data[i].before == null { return false; }
+    o.program.functions.data[i].body = o.functions.data[i].before;
+    o.functions.data[i].before = null;
+    return true;
+}
 // Until the optimizer goes, the program has the new rows. They belong to the optimizer. After an error
 // the program is as it was.
 fn operation_optimize(o: OpOptimizer*, program: OpProgram*): WorkBudgetError {
@@ -175,7 +189,10 @@ fn operation_optimize(o: OpOptimizer*, program: OpProgram*): WorkBudgetError {
     }
     // Nobody reads the rows of another function any more.
     var limits = &o.target.limits;
-    for (var i: usize = 0; i < count && (limits.loop_header | limits.unroll_rows) != 0 && o.error == WorkBudgetError.None; i++) { optimize_loops(o, i); }
+    for (var i: usize = 0; i < count && o.error == WorkBudgetError.None; i++) {
+        if (limits.loop_header | limits.unroll_rows) != 0 { optimize_anew(o, i, optimize_second); }
+        if o.error == WorkBudgetError.None { optimize_anew(o, i, optimize_third); }
+    }
     if o.error != WorkBudgetError.None { return o.error; }
     for (var i: usize = 0 .. count) {
         var function = &o.functions.data[i];
@@ -234,14 +251,15 @@ fn optimize_asks(w: OptimizeWorker*, function: OptimizedFunction*): void {
     function.uses = default;
     foreach (var &noted in &w.used) { w.uses.data[noted.function] = noted.uses; }
 }
-fn optimize_loops(o: OpOptimizer*, i: usize): void {
+// One more step for a function that is done.
+fn optimize_anew(o: OpOptimizer*, i: usize, step: function(WorkBudgetError, OptimizeWorker*, Body*, OpRelation*, Callees*, bool, Body*)): void {
     var function = &o.functions.data[i]; var w = &o.worker; var result: Body = default;
     if function.body.ops == null { return; }
     o.at = convert(u32, i);
     optimize_asks(w, function);
-    o.error = optimize_second(w, &function.body, &function.relation, &o.callees, i == 0, &result);
+    o.error = step(w, &function.body, &function.relation, &o.callees, i == 0, &result);
     optimize_asked(w, function);
-    // It is too much for one body, so the function stays as the first half has left it.
+    // It is too much for one body, so the function stays as it was before this step.
     if optimize_full(w) { o.error = WorkBudgetError.None; }
     if result.ops == null { return; }
     body_dispose(&function.body);

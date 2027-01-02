@@ -1,8 +1,17 @@
 import library.testing;
 import narrow_foreign;
 
+extern fn foreign_invoke(callback: function(i32, i32), value: i32): i32;
+extern fn foreign_invoke_small(callback: function(i8, i8), value: i8): i8;
+extern fn foreign_successor(): function(i32, i32);
+fn twice(value: i32): i32 { return value * 2; }
+fn previous(value: i8): i8 { return value - 1; }
+
 test() {
     assert(foreign_i8_sum() == -127, "i8 foreign arguments/return");
+    var next = foreign_successor();
+    assert(foreign_invoke(twice, 21) == 42 && foreign_invoke_small(previous, -127) == -128 && next(41) == 42,
+        "functions that go to another object and come from it");
 }
 
 test() {

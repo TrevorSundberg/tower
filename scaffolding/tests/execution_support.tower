@@ -52,8 +52,7 @@ fn execution_error(message: u8*, detail: u8*): void { puts(message); puts(detail
 
 extern fn getenv(name: u8*): u8*;
 
-// The size of the pointers that a run covers, so that two runs can share a long suite. 0 is both. It stands in the
-// environment, because bootstrap/linux-x64/tower refuses a library with a variable that changes.
+// The size of the pointers that a run covers, so that two runs can share a long suite. 0 is both.
 fn execution_only_width(): u32 {
     var bytes = getenv("TOWER_POINTER_BYTES");
     if bytes == null { return 0; }

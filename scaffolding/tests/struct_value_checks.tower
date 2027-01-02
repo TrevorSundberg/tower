@@ -59,7 +59,16 @@ fn struct_value_tests(modules: void*, root: u8*): void {
         for(var workers: usize = 1; workers <= 8; workers *= 2) {
             body_runs_trial(source.data, workers, width, bedrock.data, foundation.data, root, &canonical);
         }
+        body_runs_followed(source.data, width, bedrock.data, foundation.data, root, "0\n");
     }
+    // The text of a program says only the name of a variable. So a local that has the name of another module's variable takes that one's value from a step of its own.
+    var names: ExecutionSession = default;
+    defer execution_session_close(&names);
+    execution_compile(&names, "import tower; import tests.step_names as other;\nfn whole(k: i32): i32 { var x = other.x; other.grow(); return x + k; }\nfn part(k: i32): i32 { var x = other.x + k; other.grow(); return x; }\nfn inner(k: i32): i32 { if k > 0 { var x: i32 = other.x; return x; } return 0; }\nprint(whole(1)); print(part(1)); print(inner(1));", 8, modules);
+    execution_check(execution_session_start(&names), "Names of variables start");
+    execution_run(&names, 1000, 100000);
+    execution_check(names.machine.done && execution_text(&names.output, "42\n43\n43\n"), "A local with the name of another module's variable starts with its value");
+    execution_roundtrip(&names, modules, false);
     struct_value_reject(modules, "import tower;struct P{x:i32;}struct Q{x:i32;}var p:P=default;var q:Q=p;", "Expected Q");
     struct_value_reject(modules, "import tower;struct P{x:i32;}struct Q{x:i32;}fn f(p:P):void{}var q:Q=default;f(q);", "Expected P");
     struct_value_reject(modules, "import tower;struct P{x:i32;}struct Q{x:i32;}fn f():P{return init(Q){x:1};}", "Expected P");

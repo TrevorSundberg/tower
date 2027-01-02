@@ -2,5 +2,4 @@ import tower;
 import compiler.units.host_wasi;
 import host.wasi_memory;
 
-// The host of the compilers that run in a page. The old check takes host_wasi alone, with the C library's own sbrk:
-// bootstrap/linux-x64/tower refuses a library whose variables change, and wasi_memory has two of them.
+// The host of the compilers that run in a page. The old recipe takes host_wasi alone, with the C library's own sbrk.

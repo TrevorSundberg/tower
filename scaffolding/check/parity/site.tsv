@@ -3,7 +3,14 @@ backend-worlds.test.mjs: *	node/backend-worlds
 bedrock.test.mjs: *	node/language
 build-packaging.test.mjs: *	site/packaging
 bytecode.test.mjs: *	node/bytecode
-c-source.test.mjs: *	node/whole-programs
+c-source.test.mjs: C consumes the same entities, preserves comments, strips on request and releases storage	execution/source-texts
+c-source.test.mjs: LLVM optimization carries comments through compilable foundation and C	driver/comments behind LLVM, plain
+c-source.test.mjs: LLVM optimization carries comments through compilable foundation and C	driver/comments behind LLVM, optimized
+c-source.test.mjs: increment replacements preserve every example comment in raw and optimized C	execution/source-texts
+c-source.test.mjs: increment replacements preserve every example comment in raw and optimized C	driver/comments behind LLVM, optimized
+c-source.test.mjs: foreign C++ names diagnose instead of producing invalid C	execution/source-texts
+c-source.test.mjs: C ABI signatures retain signed parameters and return types	execution/source-texts
+c-source.test.mjs: bulk comment indexing keeps declaration associations and canonical order	execution/source-texts
 comparison.test.mjs: *	node/language
 compiler-bytes.test.mjs: *	node/whole-programs
 compiler-entities.test.mjs: the browser compiler exposes its real Tower entity store and component query index	node/compiler-entities

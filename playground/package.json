@@ -8,7 +8,6 @@
     "test": "npm run test:ide && npm run test:node",
     "test:ide": "node scripts/test-ide.mjs",
     "test:node": "cd .. && node --test playground/tests/*.test.mjs",
-    "test:roku": "node --test --test-concurrency=1 tests/roku/*.test.mjs",
     "test:browser": "playwright test --shuffle=2412889",
     "test:deployment": "playwright test deployment",
     "profile": "node scripts/profile-execution.mjs"

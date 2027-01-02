@@ -16,6 +16,7 @@ extern fn frontend_modules_create(): void*;
 extern fn frontend_modules_create_result(error: WorkBudgetError*): void*;
 extern fn frontend_modules_bind_world_result(environment: void*, world: void*): WorkBudgetError;
 extern fn frontend_modules_configure(environment: void*, path: u8*, library: u8*): void;
+extern fn frontend_modules_keep_steps(environment: void*): void;
 extern fn frontend_modules_destroy(environment: void*): void;
 extern fn frontend_modules_used_count(environment: void*): usize;
 extern fn frontend_modules_used_name(environment: void*, index: usize): u8*;
@@ -42,6 +43,8 @@ struct ProofRoot {
     path: u8*;                      // the folder with bedrock.tower
     programs: vector(ProofProgram*);
     files: vector(u8*);             // everything that programs were made from, once each
+    ordinary: bool;                 // The checker copies a struct at once, as it does for every program outside of the proofs.
+    workers: usize;                 // How many check one program together. 0 is one.
 }
 
 struct ProofProgram {
@@ -103,12 +106,14 @@ fn proof_world(root: ProofRoot*, path: u8*, width: u32): ProofProgram* {
 fn proof_world_open(p: ProofProgram*, root: ProofRoot*, path: u8*): bool {
     var error = WorkBudgetError.Memory;
     if work_budget_init(&p.budget, 1, ~convert(usize, 0), 1) {
-        error = compiler_world_create_result(1, &p.budget, &p.world);
+        // One budget for several workers would need a gate.
+        error = root.workers > 1 ? compiler_world_create_result(root.workers, null, &p.world) : compiler_world_create_result(1, &p.budget, &p.world);
     }
     if error == WorkBudgetError.None { p.modules = frontend_modules_create_result(&error); }
     if error == WorkBudgetError.None { error = frontend_modules_bind_world_result(p.modules, p.world); }
     if error != WorkBudgetError.None { p.error = sem_resource_message(error); return false; }
     frontend_modules_configure(p.modules, path, root.path);
+    if !root.ordinary { frontend_modules_keep_steps(p.modules); } // The proofs follow a function statement by statement.
     return proof_language(p, root, "/bedrock.tower", false);
 }
 fn proof_language(p: ProofProgram*, root: ProofRoot*, name: u8*, foundation: bool): bool {

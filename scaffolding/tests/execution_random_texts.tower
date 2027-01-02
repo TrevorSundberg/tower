@@ -1,0 +1,63 @@
+import tower;
+import bytecode_text;
+import execution_support;
+import execution_transcript;
+import frontend_units;
+import .compiler.execution_session;
+import .compiler.format_types;
+import .compiler.operation_output_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+import .library.work_vector_types;
+
+// Random programs as C for 64 bits and as BrightScript, with what the model of the instructions says that
+// each of them has to do. Every second one is optimized before. They run together with the programs of
+// tests/engines, so the files have the forms that engines.tower explains: random-N.c and c.txt, random-N.brs
+// and brs.runs.
+
+extern fn check_random_texts(root: void*, width: usize, count: u32, plan: ByteBuffer*, each: function(void, ByteBuffer*, RandomAnswer*)): void;
+extern fn operation_output_program(rows: void*, options: OutputOptions*, text: FormatResult*, place: usize*): u8*;
+extern fn format_dispose(text: FormatResult*): void;
+extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+
+fn execution_random_texts(modules: void*, root: u8*, count: u32): void {
+    var source: vector(u8) = default; defer vector_dispose(&source);
+    units_read(root, "/tests/random_texts.tower", &source);
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        var session: ExecutionSession = default; defer execution_session_close(&session);
+        if !execution_session_compile(&session, source.data, source.length - 1, width, modules) { puts(session.error.data ?? "no message"); exit(1); }
+        var plan: ByteBuffer = default; defer bytes_dispose(&plan);
+        check_random_texts(session.program.root, convert(usize, width), count, &plan, random_text);
+        random_text_file(width == 8 ? "c.txt" : "brs.runs", plan.data, plan.length);
+    }
+    puts("Random programs are written as C and as BrightScript");
+}
+fn random_text_file(name: u8*, data: u8*, length: usize): void { execution_check(driver_write_file(name, data, length), name); }
+// Writes the program, and adds what it has to do to the plan.
+fn random_text(plan: ByteBuffer*, program: RandomAnswer*): void {
+    var c = program.width == 8; var number = program.number;
+    var text: FormatResult = default; var name: ByteBuffer = default; var place: usize = 0;
+    defer { format_dispose(&text); bytes_dispose(&name); }
+    var options: OutputOptions = {text: c ? OutputText.C : OutputText.BrightScript, pointer_bytes: convert(u32, program.width), level: number % 2 == 0 ? 2 : 0, workers: 1, ..default};
+    var problem = operation_output_program(program.rows, &options, &text, &place);
+    execution_check(problem == null, problem ?? "");
+    code_number_text(&name, "random-", convert(u64, number)); code_text(&name, c ? ".c" : ".brs");
+    execution_check(bytes_push(&name, 0), "memory for a name");
+    random_text_file(name.data, text.text.data, text.text.length);
+    var output = program.output; var length = program.length; var message = program.message;
+    if c {
+        // The message of a trap stands behind what the program has printed.
+        code_text(plan, message == null ? "0\t" : "1\t");
+        if message == null && length != 0 && output[length - 1] == b'\n' { length--; }
+        for (var i: usize = 0 .. length) { execution_check(bytes_push(plan, output[i] == b'\n' ? b' ' : output[i]), "memory for a line"); }
+        code_text(plan, message ?? "");
+        code_number_text(plan, "\t\t./c-random-", convert(u64, number)); code_text(plan, "\n");
+        return;
+    }
+    code_text(plan, "= "); code_text(plan, name.data); code_text(plan, "\n");
+    execution_check(bytes_append(plan, output, length), "memory for a run");
+    if message != null { code_text(plan, "! "); code_text(plan, message); code_text(plan, "\n"); }
+}

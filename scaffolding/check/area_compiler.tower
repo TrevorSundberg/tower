@@ -195,9 +195,10 @@ fn compiler_libraries(check: Check*): void {
     unit(check, "core/interpreter", "compiler/units/interpreter.tower");
     unit(check, "core/bytecode", "compiler/units/bytecode.tower");
     unit(check, "core/optimizer", "compiler/units/optimizer.tower");
+    unit(check, "core/text-output", "compiler/units/text_output.tower");
     set(check, "frontend", "core/parser-format core/parser-integration core/syntax-baseline core/graph-components");
     set(check, "frontend", "{frontend} core/semantics core/frontend-units core/entity-store core/entity-lifecycle core/legacy");
-    set(check, "frontend", "{frontend} core/utf8 core/bytes core/bytecode core/optimizer");
+    set(check, "frontend", "{frontend} core/utf8 core/bytes core/bytecode core/optimizer core/text-output");
     archive(check, "core/frontend", "core/parser core/template-build core/legacy-storage {frontend}");
 
     registry_unit(check, "backend-native", "compiler/units/backend_{os}_registry.tower");
@@ -227,6 +228,11 @@ fn compiler_libraries(check: Check*): void {
 fn llvm_targets(check: Check*): void {
     unit(check, "core/foreign", "compiler/units/foreign.tower");
     program(check, "core/foreign", "core/foreign core/runtime");
+    // What the compiler does with the name of a foreign function when it gets no memory, at every
+    // place where it asks for some. The tool has a main of its own.
+    module_unit(check, {name: "core/foreign-checks", source: "tests/foreign_tool_checks.tower", names: "main foreign_tool_main foreign_tool_check_main main", plain: true, ..default});
+    program(check, "core/foreign-checks", "core/foreign-checks core/allocate-counted core/memory");
+    step(check, {name: "core/foreign names without memory", run: "{build}/core/foreign-checks{exe}", shows: "Foreign tool checked-output fixtures passed", ..default});
     step(check, {name: "core/registry targets", makes: "core/registry/tower_backend_native_targets.tower",
         run: "{build}/core/foreign{exe} --llvm-targets {scaffolding}/targets/llvm {build}/core/registry/tower_backend_native_targets.tower",
         ..default});

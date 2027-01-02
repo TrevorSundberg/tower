@@ -16,6 +16,9 @@ on:
       steps:
         description: Steps of the check, with only a semicolon between two of them. Without any, the complete check
         type: string
+      fault:
+        description: 'To see whether the check finds a fault: a command of sed and a file, such as s/FROM/TO/ scaffolding/library/FILE.tower'
+        type: string
 
 permissions:
   contents: read
@@ -114,10 +117,18 @@ jobs:
         env:
           RELEASE: ${{ inputs.release }}
           STEPS: ${{ inputs.steps }}
+          FAULT: ${{ inputs.fault }}
         run: |
           IFS=';' read -ra steps <<< "$STEPS"
           [ -z "$RELEASE" ] || export TOWER_FIRST_ROOT=$RUNNER_TEMP/archive
-          exec sh .githooks/check "${steps[@]}"
+          [ -n "$FAULT" ] || exec sh .githooks/check "${steps[@]}"
+          file=${FAULT##* }
+          sed "${FAULT% *}" "$file" > "$RUNNER_TEMP/faulty"
+          cp "$RUNNER_TEMP/faulty" "$file"
+          if git diff --exit-code; then echo 'That command changes nothing'; exit 1; fi
+          status=0; sh .githooks/check "${steps[@]}" || status=$?
+          if [ $status -ne 1 ]; then echo "The check ended with $status and did not find the fault"; exit 1; fi
+          echo 'The check has found the fault'
       - if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

@@ -1013,7 +1013,7 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
                     if step76 {
                         sem_fail(c, n, "bits requires equal-width numeric values, or integers and pointers");
                     }
-                    if sem_ok(c) && kind == KBits && semantic_float(&value.type) && step62.constant {
+                    if sem_ok(c) && kind == KBits && semantic_float(&value.type) && sem_number_known(c, value.value) {
                         // Canonical floating operands spell their storage bits exactly.
                         // This is representation decoding, not arithmetic evaluation.
                         value.kind = KOperand;

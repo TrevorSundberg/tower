@@ -1,0 +1,235 @@
+import tower;
+import source_random;
+import source_random_types;
+import .library.vector;
+
+// Makes a program of source_random.tower smaller as long as it still fails, because nobody finds a mistake in
+// 150 lines. What it has to do is computed anew each time, so the comparisons stay right.
+//
+//     var x: SrcSmaller = {maker: &s, fails: fails, with: r, limit: 2000, ..default};
+//     source_smaller(&x);
+//
+// Every attempt changes one node, and that stays only if `fails` still says yes. Many of these programs mean
+// nothing, for example because a variable has lost its declaration. For those, `fails` has to say no.
+struct SrcSmaller {
+    maker: SrcMaker*;
+    fails: function(bool, void*); with: void*;
+    limit: u32; tries: u32; kept: u32;
+}
+
+fn source_smaller(x: SrcSmaller*): void {
+    var p = &x.maker.p;
+    loop {
+        var kept = x.kept;
+        smaller_statement(x, p.functions.data[p.main].body);
+        for (var i: u32 = 1; i < p.functions.length; i++) { if i != p.main && !p.functions.data[i].gone { smaller_gone(x, &p.functions.data[i].gone); } }
+        for (var i = x.maker.module.length; i != 0; i--) { smaller_module(x, i - 1); }
+        for (var i: u32 = 0; i < p.types.length; i++) { if p.types.data[i].name != 0 || p.types.data[i].kind == SrcKind.Struct || p.types.data[i].kind == SrcKind.Enum { smaller_type(x, i); } }
+        for (var i: u32 = 1; i < p.functions.length; i++) { var f = p.functions.data[i]; if i != p.main && !f.gone && !f.shared { smaller_statement(x, f.body); } }
+        foreach (var step in &x.maker.module) { smaller_value(x, p.nodes.data[step].b, false); }
+        if x.kept == kept || x.tries >= x.limit { return; }
+    }
+}
+fn smaller_still(x: SrcSmaller*): bool {
+    x.tries++;
+    if x.tries > x.limit || !x.fails(x.with) { return false; }
+    x.kept++;
+    return true;
+}
+fn smaller_gone(x: SrcSmaller*, gone: bool*): void { *gone = true; if !smaller_still(x) { *gone = false; } }
+fn smaller_type(x: SrcSmaller*, type: u32): void {
+    if x.maker.p.types.data[type].gone { return; }
+    x.maker.p.types.data[type].gone = true;
+    if !smaller_still(x) { x.maker.p.types.data[type].gone = false; }
+}
+fn smaller_module(x: SrcSmaller*, at: usize): void {
+    var module = &x.maker.module; var old = module.data[at];
+    for (var i = at; i + 1 < module.length; i++) { module.data[i] = module.data[i + 1]; }
+    module.length--;
+    if smaller_still(x) { return; }
+    module.length++;
+    for (var i = module.length - 1; i > at; i--) { module.data[i] = module.data[i - 1]; }
+    module.data[at] = old;
+}
+// The table of nodes may move meanwhile.
+fn smaller_try(x: SrcSmaller*, n: u32, node: SrcNode): bool {
+    var p = &x.maker.p; var old = p.nodes.data[n];
+    p.nodes.data[n] = node;
+    if smaller_still(x) { return true; }
+    p.nodes.data[n] = old;
+    return false;
+}
+// Takes half of a list away, then a quarter and so on.
+fn smaller_list(x: SrcSmaller*, n: u32): void {
+    var p = &x.maker.p;
+    for (var size = p.nodes.data[n].count; size != 0; size /= 2) {
+        for (var at: u32 = 0; at < p.nodes.data[n].count;) {
+            var node = p.nodes.data[n]; var first = convert(u32, p.lists.length);
+            for (var i: u32 = 0; i < node.count; i++) { var item = p.lists.data[node.first + i]; if i < at || i >= at + size { p.lists.push(item); } }
+            node.first = first; node.count = convert(u32, p.lists.length) - first;
+            if !smaller_try(x, n, node) { p.lists.length = first; at += size; }
+        }
+    }
+}
+
+// A part of a statement in its place. The comparison behind it stays.
+fn smaller_part(x: SrcSmaller*, n: u32, part: u32): bool {
+    var node = x.maker.p.nodes.data[part]; node.fixed = x.maker.p.nodes.data[n].fixed;
+    return smaller_try(x, n, node);
+}
+fn smaller_statement(x: SrcSmaller*, n: u32): void {
+    var p = &x.maker.p;
+    if n == 0 { return; }
+    var node = p.nodes.data[n];
+    var parts: u32[4] = {node.code == SrcCode.If ? node.b : 0, node.code == SrcCode.If ? node.c : 0,
+        node.code == SrcCode.While || node.code == SrcCode.For || node.code == SrcCode.Count || node.code == SrcCode.Loop || node.code == SrcCode.Each || node.code == SrcCode.Repeat ? node.d : node.code == SrcCode.Match ? node.b : 0,
+        node.code == SrcCode.Defer ? node.a : 0};
+    foreach (var part in &parts) { if part != 0 && smaller_part(x, n, part) { smaller_statement(x, n); return; } }
+    if node.code == SrcCode.Match {
+        for (var i: u32 = 0; i < node.count; i++) { if smaller_part(x, n, p.nodes.data[p.lists.data[node.first + i]].a) { smaller_statement(x, n); return; } }
+    }
+    if node.label != 0 && node.code != SrcCode.Break && node.code != SrcCode.Continue && node.code != SrcCode.Yield { var usual = node; usual.label = 0; smaller_try(x, n, usual); }
+    if node.code == SrcCode.Take && node.count == 1 {
+        // A variable that simply has the value instead.
+        var values: vector(u32) = default; defer values.dispose();
+        var name = p.nodes.data[p.lists.data[node.first]];
+        smaller_yields(x, node.a, &values);
+        foreach (var value in &values) {
+            if smaller_try(x, n, {code: SrcCode.Declare, a: name.a, b: value, type: name.type, spelled: true, fixed: node.fixed, ..default}) { smaller_statement(x, n); return; }
+        }
+    }
+    if node.code == SrcCode.Do {
+        // An operand alone instead of everything around it.
+        var inner: vector(u32) = default; defer inner.dispose();
+        smaller_children(x, node.a, &inner);
+        foreach (var child in &inner) { if smaller_try(x, n, {code: SrcCode.Do, a: child, fixed: node.fixed, ..default}) { smaller_statement(x, n); return; } }
+        smaller_value(x, node.a, false);
+        return;
+    }
+    if node.fixed { node.fixed = false; if !smaller_try(x, n, node) { node.fixed = true; } }   // No comparison behind it.
+    if node.code == SrcCode.Block || node.code == SrcCode.Match { smaller_list(x, n); }
+    node = p.nodes.data[n];
+    match node.code {
+        SrcCode.Block => {
+            for (var i: u32 = 0; i < node.count; i++) {
+                var item = p.lists.data[node.first + i]; var inner = p.nodes.data[item];
+                if inner.code == SrcCode.Block && inner.count == 1 { smaller_part(x, item, p.lists.data[inner.first]); }
+                smaller_statement(x, item);
+            }
+        }
+        SrcCode.If => {
+            if node.rule != SrcRule.None { var usual = node; usual.rule = SrcRule.None; smaller_try(x, n, usual); }
+            // `unless` is written without the `!` that belongs to it.
+            smaller_value(x, p.nodes.data[n].rule == SrcRule.None ? node.a : p.nodes.data[node.a].a, false);
+            smaller_statement(x, node.b); smaller_statement(x, node.c);
+        }
+        SrcCode.While => { smaller_value(x, node.a, false); smaller_statement(x, node.d); }
+        SrcCode.For => { smaller_statement(x, node.a); smaller_value(x, node.b, false); smaller_value(x, node.c, false); smaller_statement(x, node.d); }
+        SrcCode.Count => { smaller_value(x, node.b, false); smaller_value(x, node.c, false); smaller_statement(x, node.d); }
+        SrcCode.Each => { smaller_value(x, node.b, false); smaller_statement(x, node.d); }
+        SrcCode.Loop | SrcCode.Repeat => { smaller_statement(x, node.d); }
+        SrcCode.Carry => { for (var i: u32 = 0; i < node.count; i++) { smaller_value(x, p.nodes.data[p.lists.data[node.first + i]].b, false); } smaller_statement(x, node.d); }
+        SrcCode.Take => { smaller_statement(x, node.a); }
+        SrcCode.Yield => { for (var i: u32 = 0; i < node.count; i++) { smaller_value(x, p.lists.data[node.first + i], false); } }
+        SrcCode.Try => { smaller_value(x, node.a, false); }
+        SrcCode.Match => {
+            smaller_value(x, node.a, false); smaller_statement(x, node.b);
+            for (var i: u32 = 0; i < node.count; i++) { smaller_statement(x, p.nodes.data[p.lists.data[node.first + i]].a); }
+        }
+        SrcCode.Defer => { smaller_statement(x, node.a); }
+        SrcCode.Declare => { smaller_value(x, node.b, false); }
+        SrcCode.Return => { smaller_value(x, node.a, false); }
+        _ => {}
+    }
+}
+
+// The first value of everything that hands on results in this statement.
+fn smaller_yields(x: SrcSmaller*, n: u32, out: vector(u32)*): void {
+    var p = &x.maker.p; var node = p.nodes.data[n];
+    if n == 0 { return; }
+    if node.code == SrcCode.Yield && node.count != 0 && node.how != SrcCode.Continue { out.push(p.lists.data[node.first]); return; }
+    if node.code == SrcCode.Block { for (var i: u32 = 0; i < node.count; i++) { smaller_yields(x, p.lists.data[node.first + i], out); } }
+    if node.code == SrcCode.Match { for (var i: u32 = 0; i < node.count; i++) { smaller_yields(x, p.nodes.data[p.lists.data[node.first + i]].a, out); } }
+    if node.code == SrcCode.If || node.code == SrcCode.Match { smaller_yields(x, node.b, out); }
+    if node.code == SrcCode.If { smaller_yields(x, node.c, out); }
+    if node.code == SrcCode.Carry { smaller_yields(x, node.d, out); }
+}
+
+// The expressions of which one consists.
+fn smaller_children(x: SrcSmaller*, n: u32, out: vector(u32)*): void {
+    var p = &x.maker.p; var node = p.nodes.data[n];
+    match node.code {
+        SrcCode.Literal | SrcCode.Null | SrcCode.Default | SrcCode.Variable | SrcCode.Function | SrcCode.Text | SrcCode.Measure | SrcCode.Allocate => { return; }
+        SrcCode.Pick => {
+            out.push(node.b);
+            for (var i: u32 = 0; i < node.count; i++) { var arm = p.nodes.data[p.lists.data[node.first + i]]; out.push(arm.a); if arm.b != 0 { out.push(arm.b); } }
+            out.push(node.a); return;
+        }
+        SrcCode.Guarded => { if node.c != 0 { out.push(node.c); } out.push(node.a); return; }
+        SrcCode.GuardedElement | SrcCode.Within => { if node.c != 0 { out.push(node.c); } out.push(node.a); out.push(node.b); return; }
+        SrcCode.Call | SrcCode.Elements => { for (var i: u32 = 0; i < node.count; i++) { out.push(p.lists.data[node.first + i]); } return; }
+        SrcCode.Fields => { for (var i: u32 = 0; i < node.count; i++) { var entry = p.nodes.data[p.lists.data[node.first + i]]; out.push(entry.b); } if node.a != 0 { out.push(node.a); } return; }
+        SrcCode.Invoke => { out.push(node.a); for (var i: u32 = 0; i < node.count; i++) { out.push(p.lists.data[node.first + i]); } return; }
+        SrcCode.Field => { out.push(node.a); return; }
+        SrcCode.Choice => { out.push(node.b); out.push(node.c); out.push(node.a); return; }
+        _ => { if node.a != 0 { out.push(node.a); } if node.b != 0 { out.push(node.b); } }
+    }
+}
+// Where somebody needs its place, only another place can stand.
+fn smaller_value(x: SrcSmaller*, n: u32, place: bool): void {
+    var p = &x.maker.p;
+    if n == 0 { return; }
+    var node = p.nodes.data[n];
+    if !place && !smaller_simple(x, &node) {
+        for (var choice: u32 = 0; choice < 2; choice++) { var plain = smaller_plain(x, &node, choice); if plain.code != SrcCode.Nothing && smaller_try(x, n, plain) { return; } }
+    }
+    var inner: vector(u32) = default; defer inner.dispose();
+    smaller_children(x, n, &inner);
+    foreach (var child in &inner) {
+        var part = p.nodes.data[child];
+        if part.type != node.type || node.fixed && !part.fixed || place && !src_has_place(part.code) { continue; }
+        if smaller_try(x, n, part) { smaller_value(x, n, place); return; }
+    }
+    if node.code == SrcCode.Fields && node.a != 0 { smaller_list(x, n); }
+    // As it is written without a special form.
+    var usual = p.nodes.data[n];
+    if usual.style != 0 && usual.code == SrcCode.Literal { usual.style = 0; smaller_try(x, n, usual); }
+    if usual.spelled && spells(usual.code) { usual.spelled = false; smaller_try(x, n, usual); }
+    usual = p.nodes.data[n];
+    if usual.rule != SrcRule.None { usual.rule = SrcRule.None; smaller_try(x, n, usual); }
+    inner.length = 0; smaller_children(x, n, &inner);
+    var first = smaller_needs_place(node.code);
+    foreach (var child in &inner) { smaller_value(x, child, first); first = false; }
+}
+fn smaller_needs_place(code: SrcCode): bool {
+    match code {
+        SrcCode.Assign | SrcCode.Update | SrcCode.AddBefore | SrcCode.TakeBefore | SrcCode.AddAfter | SrcCode.TakeAfter | SrcCode.Address | SrcCode.Field | SrcCode.Element => { return true; }
+        _ => { return false; }
+    }
+}
+fn smaller_simple(x: SrcSmaller*, node: SrcNode*): bool {
+    return node.code == SrcCode.Literal || node.code == SrcCode.Null || node.code == SrcCode.Default || node.code == SrcCode.Function
+        || node.code == SrcCode.Convert && x.maker.p.nodes.data[node.a].code == SrcCode.Literal;
+}
+// A value without anything in it, or Nothing. A type has two of them.
+fn smaller_plain(x: SrcSmaller*, node: SrcNode*, choice: u32): SrcNode {
+    var p = &x.maker.p; var t = p.types.data[node.type];
+    var plain: SrcNode = {code: SrcCode.Literal, type: node.type, value: 1 - choice, fixed: node.fixed, ..default};
+    match t.kind {
+        SrcKind.Bool => { return plain; }
+        SrcKind.Enum => { plain.value = p.parts.data[t.first + choice].value; plain.fixed = true; return plain; }
+        SrcKind.Int | SrcKind.Parameter => {
+            if !node.fixed { return plain; }
+            return {code: SrcCode.Convert, type: node.type, a: literal(x.maker, src_plain(SrcPlain.I32), 1 - choice), fixed: true, ..default};
+        }
+        SrcKind.Float => {
+            var one = bits(u64, convert(f64, 1 - choice));
+            if node.fixed { return {code: SrcCode.Convert, type: node.type, a: literal(x.maker, src_plain(SrcPlain.F64), one), fixed: true, ..default}; }
+            plain.value = t.bits == 64 ? one : convert(u64, bits(u32, convert(f32, 1 - choice)));
+            return plain;
+        }
+        SrcKind.Struct | SrcKind.Array => { return choice == 0 ? {code: SrcCode.Default, type: node.type, fixed: true, spelled: true, ..default} : default; }
+        SrcKind.Pointer => { return choice == 0 && !node.fixed ? {code: SrcCode.Null, type: node.type, ..default} : default; }
+        _ => { return default; }
+    }
+}

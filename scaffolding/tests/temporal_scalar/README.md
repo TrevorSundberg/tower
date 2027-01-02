@@ -32,7 +32,7 @@ working directory and the C compiler to `clang`.
 The [guest builder](../../tools/guest_object_linux.tower) passes the tracked
 profile `tower.temporal.scalar.v1` and its final LF through an inherited
 anonymous file. Each tracked object carries the name in `.tower.execution`, on
-Windows among its other constants, as `__tower_temporal_scalar_v1`.
+Windows and macOS among its other constants, as `__tower_temporal_scalar_v1`.
 The LLVM module carries an error-on-conflict profile flag and a module-local
 `!tower.temporal.site` identity on each generated recording call.
 

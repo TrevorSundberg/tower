@@ -18,6 +18,14 @@ fn area_linkers(check: Check*): void {
     tool(check, "linkers/elf-arrays", "tests/elf_hosted_arrays.tower");
     tool(check, "linkers/pe-link", "tests/pe_link_driver.tower");
     tool(check, "linkers/macho-link", "tests/macho_link_driver.tower");
+    tool(check, "linkers/wasm-link", "tests/wasm_link_checks.tower");
+    step(check, {name: "linkers/WebAssembly, object by object", run: "{build}/linkers/wasm-link{exe} {build}/linkers/wasm-images", threads: 4,
+        makes: "linkers/wasm-images/shared.wasm linkers/wasm-images/own.wasm", shows: "Wasm linker reader and world checks passed", ..default});
+    // Eight workers, each with an instance of the image over one memory. The image checks itself.
+    step(check, {name: "linkers/WebAssembly fills shared memory once", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/linkers/wasm-images/shared.wasm",
+        with: "TOWER_TEST_PHASES='cold:8 mutate:1 warm:8 finish:1'", reads: "{scaffolding}/tests/host-wasi.mjs {repo}/playground/src", threads: 8, prints: "Workers finished: 18", ..default});
+    step(check, {name: "linkers/WebAssembly gives each worker its variables", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/linkers/wasm-images/own.wasm",
+        with: "TOWER_TEST_PHASES='check:8 finish:1'", reads: "{scaffolding}/tests/host-wasi.mjs {repo}/playground/src", threads: 8, prints: "Workers finished: 9", ..default});
     tool(check, "linkers/shared-names", "tools/shared_names.tower");
     macos_names(check);
     step(check, {name: "linkers/imports.tbd", run: "{build}/linkers/macho-link{exe} {build}/linkers/imports.tbd --imports", makes: "linkers/imports.tbd", ..default});

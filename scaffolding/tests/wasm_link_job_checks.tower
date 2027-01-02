@@ -169,3 +169,21 @@ fn wasm_test_tls_profiles(): void {
         utility_check(output.data.data[0].passive && output.data.data[1].passive && output.data.data[2].passive == link.shared_memory, "only TLS stays passive for unshared memory");
     }
 }
+
+// The image does not depend on the number of jobs that make it. It is also run, see wasm_test_images.
+fn wasm_test_tls_workers(previous: ByteBuffer*): void {
+    var input: ByteBuffer = default; defer bytes_dispose(&input);
+    wasm_tls_object(&input, true);
+    for (var workers: usize = 1; workers <= 4; workers *= 2) {
+        var link: WasmLink = default; defer wasm_link_close(&link);
+        utility_check(wasm_link_init(&link), "TLS execution world");
+        link.shared_memory = true; link.import_memory = true; link.workers = workers; link.job_grain = 1;
+        utility_check(wasm_link_read_object(&link.world, wasm_text_bytes("tls.o"), init(WasmBytes) { data: input.data, length: input.length })
+            && wasm_link_run(&link), "TLS image");
+        utility_check(link.tls_size == 16 && link.tls_align == 16, "TLS layout includes aligned segment gap");
+        if workers == 1 { utility_check(bytes_append(previous, link.output.data, link.output.length), "save serial TLS result"); continue; }
+        utility_check(wasm_bytes_equal(init(WasmBytes) { data: previous.data, length: previous.length },
+            init(WasmBytes) { data: link.output.data, length: link.output.length }), "parallel TLS image equals serial image");
+        utility_check(link.jobs_run > 1 && link.jobs_peak > 1, "TLS fixture used admitted parallel jobs");
+    }
+}

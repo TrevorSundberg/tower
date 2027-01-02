@@ -25,13 +25,14 @@ struct OpModel {
     prepared_root_bytes: usize;
     results: vector(u64);       // Of the last call.
     trace: vector(OpTraced)*;   // Every row that runs, in order. null if nobody asks.
+    addresses: bool;            // With addresses as they are.
     caller: u32;                // In there the row that calls the next function. Counts from 1.
     // Called in front of each row, with all values of this call. null if nobody asks. `watcher` is for whoever does.
     looks: function(void, OpModel*, OpFunction*, u64*, u32); watcher: void*;
 }
 // A row that has run: which call it belongs to, its function as a place in the program, and its value.
-// A store and a print have the value that they get. Of an address only null is known, because every
-// program has its variables somewhere else.
+// A store and a print have the value that they get. Of an address it only says whether it is null, because
+// every program has its variables somewhere else, or what it is.
 struct OpTraced { caller: u32; function: u32; row: u32; done: bool; value: u64; }
 
 // Runs the program from its root, like foundation_meaning.
@@ -42,21 +43,21 @@ fn operation_meaning(r: OpModel*, width: usize, fuel: usize): void {
     m.stack = MeaningBase;
     if m.memory.length == 0 && !meaning_extend(m, MeaningStack) { return; }
     var none: vector(u64) = default;
-    model_call(r, &r.program.functions.data[0], &none, 0);
-    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return; }
+    if !model_call(r, &r.program.functions.data[0], &none, 0) { return; }
     m.result = r.results.length == 0 ? 0 : r.results.data[0];
     m.outcome = m.undefined == null ? MeaningOutcome.Returned : MeaningOutcome.Undefined;
 }
 
-fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: usize): void {
+// Whether the call has returned. It may do so with the last step that there is.
+fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: usize): bool {
     var m = r.m;
     var body = function.body;
-    if body == null { model_broken(m, "This function has no rows", at); return; }
-    if arguments.length != body.parameter_count { model_broken(m, "The call has another number of values than the function", at); return; }
+    if body == null { model_broken(m, "This function has no rows", at); return false; }
+    if arguments.length != body.parameter_count { model_broken(m, "The call has another number of values than the function", at); return false; }
     var size: usize = 0;
     if !meaning_frame_size(m.depth, m.stack, body.frame_bytes, &size) {
         meaning_fail(m, MeaningOutcome.Trap, m.depth == 0 ? "Tower interpreter stack exhausted" : "Tower call stack limit exceeded", at);
-        return;
+        return false;
     }
     var caller = m.frame;
     if m.depth == 2 { m.call_site = at; }
@@ -69,7 +70,7 @@ fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: u
     meaning_enter(m, size, prepared);
     defer { m.stack = m.frame; m.frame = caller; m.depth--; }
     var values: vector(u64) = default; defer values.dispose();
-    if !values.reserve(body.op_count) { meaning_resource(m); return; }
+    if !values.reserve(body.op_count) { meaning_resource(m); return false; }
     values.length = body.op_count;
     fill(values.data, 0, values.length * sizeof(u64));
     for (var i: usize = 0 .. arguments.length) { values.data[1 + i] = arguments.data[i]; }
@@ -87,6 +88,7 @@ fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: u
         if body.ops[ran].code == OpCode.Leave && body.ops[ran].b == 1 { model_trace(r, function, from, body.ops[body.ops[ran].c].c); model_traced(r, body, values.data, r.caller); }
     }
     r.caller = from;
+    return row == 0 && m.outcome == MeaningOutcome.Running;
 }
 fn model_trace(r: OpModel*, function: OpFunction*, caller: u32, row: u32): void {
     var place = (bits(usize, function) - bits(usize, r.program.functions.data)) / sizeof(OpFunction);
@@ -98,7 +100,7 @@ fn model_traced(r: OpModel*, body: Body*, values: u64*, entry: u32): void {
     var traced = &r.trace.data[entry - 1]; var op = &body.ops[traced.row];
     var value = op.code == OpCode.Store ? op.b : op.code == OpCode.Print ? op.a : traced.row;
     traced.value = model_value(r, body, values, value, 0);
-    if model_class(body, value) == OpClass.Pointer { traced.value = convert(u64, traced.value != 0); }
+    if !r.addresses && model_class(body, value) == OpClass.Pointer { traced.value = convert(u64, traced.value != 0); }
     traced.done = true;
 }
 // Runs one row and returns the number of the next one. 0 when the call has ended.
@@ -106,10 +108,7 @@ fn model_row(r: OpModel*, body: Body*, values: u64*, row: u32, start: usize): u3
     var m = r.m;
     var op = body.ops[row];
     var ops = body.ops;
-    // Places count from the start of the function that the row was written in. Those in front of it wrap around.
-    var source = &body.sources[body.origins[row]];
-    if source.function != 0 { start = sem_get(body.symbols[source.function]).start; }
-    var at = convert(usize, convert(u64, start + source.start) & 4294967295);
+    var at = model_place(body, row, start);
     var facts = operation_facts(op.code);
     if facts.name == null { model_broken(m, "This code does not exist", at); return 0; }
     var a = facts.a.takes == 0 ? 0 : model_value(r, body, values, op.a, at);
@@ -187,6 +186,13 @@ fn model_row(r: OpModel*, body: Body*, values: u64*, row: u32, start: usize): u3
     }
     return next;
 }
+// Where a row stands in the source of the program. Places count from the start of the function that it was written in.
+// Those in front of it wrap around.
+fn model_place(body: Body*, row: u32, start: usize): usize {
+    var source = &body.sources[body.origins[row]];
+    if source.function != 0 { start = sem_get(body.symbols[source.function]).start; }
+    return convert(usize, convert(u64, start + source.start) & 4294967295);
+}
 // The model has one thread, so nobody comes in between.
 fn model_atomic(r: OpModel*, code: OpCode, class: OpClass, value: u64*, address: u64, b: u64, c: u64, at: usize): void {
     var bytes = operation_bytes(class, convert(u32, r.m.width));
@@ -223,28 +229,41 @@ fn model_choose(r: OpModel*, body: Body*, values: u64*, row: u32, value: u64, at
 fn model_run_call(r: OpModel*, body: Body*, values: u64*, row: u32, target: u64, at: usize): void {
     var m = r.m;
     var op = body.ops[row];
-    if target == 0 { meaning_fail(m, MeaningOutcome.Trap, "Cannot call a null function", at); return; }
-    var places = &r.program.places;
-    if target > convert(u64, places.length) || places.data[convert(usize, target - 1)] == 0 {
-        meaning_fail(m, MeaningOutcome.Trap, "Invalid function reference", at); return;
-    }
-    var function = &r.program.functions.data[places.data[convert(usize, target - 1)]];
-    var callee = sem_get(function.entity);
-    if (op.a & OpConstantBit) == 0 {
-        var signature = body.symbols[body.types[body.ops[op.a].type - OpTypeFirst].symbol];
-        if !meaning_signature(callee, sem_get(bits(void*, signature))) { meaning_fail(m, MeaningOutcome.Trap, "Function reference signature mismatch", at); return; }
-    }
+    var function = model_callee(r, body, &op, target, at);
+    if function == null { return; }
     var arguments: vector(u64) = default; defer arguments.dispose();
     for (var i: u32 = 0 .. op.c) { if !arguments.push(model_value(r, body, values, body.list[op.b + i], at)) { meaning_resource(m); return; } }
-    if callee.external {
-        r.results.length = 0;
-        var result = m.foreign == null ? 0 : m.foreign(m, callee, arguments.data, arguments.length, at);
-        if m.foreign == null { model_broken(m, "No foreign meaning", at); }
-        // A host always gives 64 bits. The type says how many of them count.
-        result &= low_bits_mask(operation_bytes(operation_class(body.types, op.type), convert(u32, m.width)) * 8);
-        if !r.results.push(result) { meaning_resource(m); }
-    } else { model_call(r, function, &arguments, at); }
-    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return; }
+    if sem_get(function.entity).external { model_host_call(r, body, &op, function, &arguments, at); if m.outcome != MeaningOutcome.Running { return; } }
+    else if !model_call(r, function, &arguments, at) { return; }
+    model_take(r, body, values, row, at);
+}
+// The function that a call goes to. null if the program ends there.
+fn model_callee(r: OpModel*, body: Body*, op: Op*, target: u64, at: usize): OpFunction* {
+    var m = r.m;
+    if target == 0 { meaning_fail(m, MeaningOutcome.Trap, "Cannot call a null function", at); return null; }
+    var places = &r.program.places;
+    if target > convert(u64, places.length) || places.data[convert(usize, target - 1)] == 0 {
+        meaning_fail(m, MeaningOutcome.Trap, "Invalid function reference", at); return null;
+    }
+    var function = &r.program.functions.data[places.data[convert(usize, target - 1)]];
+    if (op.a & OpConstantBit) == 0 {
+        var signature = body.symbols[body.types[body.ops[op.a].type - OpTypeFirst].symbol];
+        if !meaning_signature(sem_get(function.entity), sem_get(bits(void*, signature))) { meaning_fail(m, MeaningOutcome.Trap, "Function reference signature mismatch", at); return null; }
+    }
+    return function;
+}
+fn model_host_call(r: OpModel*, body: Body*, op: Op*, function: OpFunction*, arguments: vector(u64)*, at: usize): void {
+    var m = r.m;
+    r.results.length = 0;
+    var result = m.foreign == null ? 0 : m.foreign(m, sem_get(function.entity), arguments.data, arguments.length, at);
+    if m.foreign == null { model_broken(m, "No foreign meaning", at); }
+    // A host always gives 64 bits. The type says how many of them count.
+    result &= low_bits_mask(operation_bytes(operation_class(body.types, op.type), convert(u32, m.width)) * 8);
+    if !r.results.push(result) { meaning_resource(m); }
+}
+// The results of a call go to its row, or to those behind it.
+fn model_take(r: OpModel*, body: Body*, values: u64*, row: u32, at: usize): void {
+    var m = r.m; var op = body.ops[row];
     if op.type != 0 {
         if r.results.length != 1 { model_broken(m, "The function has another number of results than the call", at); return; }
         values[row] = r.results.data[0];

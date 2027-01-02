@@ -2,6 +2,7 @@ import tower;
 import library.byte_span;
 import library.bytes;
 import library.bytes_types;
+import library.child_process;
 import library.clock;
 import library.computer;
 import library.file_system;
@@ -264,7 +265,28 @@ fn watch_step(engine: Engine*, work: Work*): void {
     work.quiet = busy ? 0 : work.quiet + passed;
     var limit = trial.machine != null ? trial.machine.limit(engine.pace, work.plan.row.limit) : work.limit;
     if trial.used.processor > limit { stop_trial(trial, "it hangs: it used more processor time than its limit allows"); }
-    else if work.quiet > engine.silence { stop_trial(trial, "it hangs: for minutes it neither computed nor wrote anything"); }
+    else if work.quiet > engine.silence {
+        add_stacks(engine, trial);
+        stop_trial(trial, "it hangs: for minutes it neither computed nor wrote anything");
+    }
+}
+// Where each thread of a step that hangs waits, behind the output of the step. Only macOS has a program that says so about
+// programs of the same user. The process that was started only looks after the program, which has a group of its own.
+fn add_stacks(engine: Engine*, trial: Trial*): void {
+    if engine.judge.check.system != CheckSystem.MacOS || trial.machine != null { return; }
+    var output = output_path(&engine.judge, trial); var id: TextBuilder = default;
+    defer { free(output); id.dispose(); }
+    id.value(trial.process.id);
+    var words: u8*[5] = {"/bin/sh", "-c",
+        "f=$(mktemp); for g in $(pgrep -P $0); do for p in $(pgrep -g $g); do sample $p 1 -file $f > $f.log 2>&1; cat $f.log $f; done; done; rm -f $f $f.log", id.c_text(), null};
+    var options: ProcessOptions = {output: output, append: true, tree: true, ..default};
+    var process: ChildProcess = default;
+    if !process_open(&process, &words[0], &options) { return; }
+    var end = clock_now() + 60 * Second;
+    while !process_ended(&process) {
+        if clock_now() > end { process_stop(&process); }
+        thread_sleep_until(clock_now() + Second / 20);
+    }
 }
 
 fn step_ended(engine: Engine*, index: usize): void {

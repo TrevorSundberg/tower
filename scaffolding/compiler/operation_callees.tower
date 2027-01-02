@@ -17,6 +17,7 @@ struct FunctionSummary {
     effects: u8;       // OpReads, OpWrites and the like, for memory that others can see.
     returns: bool;     // Every call comes back, or ends the program with a message.
     size: u32;         // The rows without the parameters and the last return.
+    depth: u32;        // So many calls stand inside of each other in its rows, each replaced by the rows of its callee.
     // One bit for each of the first 64 parameters. Any other one can do all of this.
     keeps: u64;        // The address may be kept somewhere.
     gives: u64;        // It may come back as a result. So may every one that is kept.

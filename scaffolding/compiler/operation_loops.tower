@@ -394,7 +394,11 @@ fn loops_head(l: Loops*, found: LoopFound*): void {
             // A call takes so long that one jump more doesn't matter. A variable would be there twice.
             OpCode.Loop | OpCode.Next | OpCode.Call | OpCode.Local => { return; }
             OpCode.Leave | OpCode.Return => {
-                if op.code == OpCode.Leave && op.c > found.first { continue; }
+                if op.code == OpCode.Leave && op.c > found.first {
+                    // Who leaves to the end of this If goes on with the round, and there the condition is true.
+                    if op.c == test { test = 0; }
+                    continue;
+                }
                 if inner != 1 || test == 0 { return; }
                 var behind = &ops[row + 2];
                 if behind.code == OpCode.Next && behind.c == found.first { return; }

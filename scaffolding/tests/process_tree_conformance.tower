@@ -14,9 +14,11 @@ import library.process_environment;
 import library.program;
 import library.text_builder;
 import library.threads;
+import file_lock_conformance;
 
-// What ProcessOptions adds to a start, on every system. The children are this program
-// itself, whose path is the first argument. Run it in an empty folder of its own.
+// What ProcessOptions adds to a start, on every system, and what becomes of a lock when the
+// program that holds it ends. The children are this program itself, whose path is the first
+// argument. Run it in an empty folder of its own.
 
 fn pause(milliseconds: u64): void { thread_sleep_until(clock_now() + milliseconds * 1000000); }
 fn write_text(path: u8*, text: u8*): bool { return file_write_atomic(path, text, strlen(text)) == 0; }
@@ -188,7 +190,7 @@ fn check_all(name: u8*): i32 {
     // A program that does not exist.
     var missing: u8*[2] = {"./no such program", null};
     assert(process_open(&process, &missing[0], &options) && process_wait(&process) && process.status == 127, "missing program");
-    program_print("PASS process trees");
+    program_print("PASS process trees and file locks");
     return 0;
 }
 fn process_tree_main(): i32 {
@@ -196,6 +198,8 @@ fn process_tree_main(): i32 {
     defer { bytes_dispose(&first); bytes_dispose(&word); bytes_dispose(&name); }
     if !program_argument(0, &first) { program_print("Give the path of this program"); return 2; }
     if first.data == "child" { return program_argument(1, &word) && program_argument(2, &name) ? child(name.data, word.data) : 2; }
+    if first.data == "lock" { return program_argument(1, &word) && program_argument(2, &name) ? lock_child(name.data, word.data) : 2; }
+    lock_checks(first.data);
     return check_all(first.data);
 }
 program_exit(process_tree_main());

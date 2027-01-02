@@ -1,0 +1,13 @@
+import tower;
+
+// work_thread_start of macOS, for programs that pass the function of a thread themselves. pthread_t is one word of
+// the processor there. work_thread_close in work_macos.tower waits for such a thread.
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
+
+export fn work_thread_start(argument: void*, entry: function(void*, void*)): void* {
+    if entry == null { return null; }
+    var thread = alloc(usize, 1);
+    if thread == null { return null; }
+    if pthread_create(thread, null, entry, argument) != 0 { free(thread); return null; }
+    return bits(void*, thread);
+}

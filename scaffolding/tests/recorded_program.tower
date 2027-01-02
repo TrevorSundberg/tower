@@ -1,0 +1,105 @@
+import tower;
+import proof_program;
+import rows_text;
+import .compiler.foundation_memory;
+import .compiler.foundation_types;
+import .compiler.operation_meaning;
+import .compiler.operation_optimize;
+import .compiler.operation_program;
+import .compiler.operation_record_layout;
+import .compiler.operation_record_meaning;
+import .compiler.operation_record_view;
+import .compiler.operation_target;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_pool;
+
+// A program that is recorded in the model of the rows, from its source on. Tests use it, and tools/print_history.tower.
+//
+//     var p: RecordedProgram = {root: {path: root, ..default}, ..default}; defer recorded_close(&p);
+//     var wrong = recorded_open(&p, path, 2, false);
+//     wrong = wrong ?? recorded_run(&p, &history, &view, fuel);
+//
+// Both say what is wrong, or null.
+struct RecordedProgram {
+    root: ProofRoot; pool: WorkPool; source: ByteBuffer; compiled: ProofProgram*;
+    rows: OpProgram; optimizer: OpOptimizer; tables: RecordTables;
+    function: u32;                                   // What is called. 0 is the program's own code.
+    memory: vector(u8); arguments: vector(u64);      // What it gets. The memory begins at MeaningBase.
+    input: vector(u8);                               // What it reads from its host.
+}
+
+// `unroll`: writes short loops out. Otherwise each round of a loop stays a record of its own.
+fn recorded_open(p: RecordedProgram*, path: u8*, level: u32, unroll: bool): u8* {
+    if !driver_read_file(path, &p.source) { return "The program can't be read"; }
+    proof_file(&p.root, path);
+    return recorded_open_source(p, path, p.source.data, p.source.length, level, unroll);
+}
+// The same for a program that isn't in a file. `path` is where it would stand.
+fn recorded_open_source(p: RecordedProgram*, path: u8*, source: u8*, length: usize, level: u32, unroll: bool): u8* {
+    p.compiled = proof_compile(&p.root, path, source, length, 8);
+    if p.compiled == null { return "There is no memory for a compiler world"; }
+    if p.compiled.error != null { return p.compiled.error; }
+    if !work_pool_open_kernel(&p.pool, 1, rows_execute) { return "There is no pool"; }
+    p.rows = {budget: &p.compiled.budget, pointer_bytes: 8, ..default};
+    if !operation_library(&p.rows, &p.pool, p.compiled.program.root) { return p.rows.problem ?? "There is no memory for the instructions"; }
+    var target: OpTarget = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, rotates: false, counts_steps: false, limits: optimize_limits(level)};
+    if !unroll { target.limits.unroll_rows = 0; }
+    p.optimizer = {budget: &p.compiled.budget, target: target, ..default};
+    if level != 0 && operation_optimize(&p.optimizer, &p.rows) != WorkBudgetError.None { return "The optimizer has no memory"; }
+    return record_tables(&p.tables, &p.rows, record_shape(8)) ? null : "There is no memory for the plans";
+}
+fn recorded_close(p: RecordedProgram*): void {
+    record_tables_dispose(&p.tables); operation_optimizer_dispose(&p.optimizer); operation_program_dispose(&p.rows);
+    proof_release(p.compiled); proof_root_close(&p.root); work_pool_close(&p.pool);
+    bytes_dispose(&p.source); p.memory.dispose(); p.arguments.dispose(); p.input.dispose();
+}
+
+// Records a run, and lists what a reader gets from its history.
+fn recorded_run(p: RecordedProgram*, history: vector(u8)*, view: RecordView*, fuel: usize): u8* {
+    var writer: RecordRun = {tables: &p.tables, forgets: true, ..default}; var written: RecordedHost = default; defer { record_dispose(&writer); written.permits.dispose(); }
+    if !recorded_start(p, &writer, &written, history, fuel) { return "There is no memory for the program"; }
+    while writer.row != 0 { record_next(&writer, history); }
+    if writer.meaning.outcome == MeaningOutcome.Unsupported || writer.meaning.outcome == MeaningOutcome.Resource { return writer.meaning.error ?? "The program can't run here"; }
+    var reader: RecordRun = {tables: &p.tables, reads: true, forgets: true, ..default}; var read: RecordedHost = default; defer { record_dispose(&reader); read.permits.dispose(); }
+    if !recorded_start(p, &reader, &read, history, 0) { return "There is no memory for the program"; }
+    return record_view(view, &reader, history) ? null : reader.fault ?? "There is no memory for the list";
+}
+fn recorded_start(p: RecordedProgram*, run: RecordRun*, host: RecordedHost*, history: vector(u8)*, fuel: usize): bool {
+    var m = &run.meaning;
+    m.foreign = recorded_host; m.context = host; m.input = p.input.data; m.input_length = p.input.length;
+    if !meaning_extend(m, MeaningStack) { return false; }
+    for (var i: usize = 0 .. p.memory.length) { m.memory.data[MeaningBase + i] = p.memory.data[i]; }
+    fill(m.initialized.data + MeaningBase, 1, p.memory.length);
+    m.stack = MeaningBase + p.memory.length;
+    foreach (var argument in &p.arguments) { if !run.arguments.push(argument) { return false; } }
+    record_start(run, history, p.function, fuel);
+    return true;
+}
+
+// The functions of the system that simple programs call. What they write isn't shown.
+struct RecordedHost { permits: vector(u32); }      // Of each signal. Its address stands behind all memory of the program.
+fn recorded_host(m: Meaning*, callee: FoundationNode*, args: u64*, count: usize, at: usize): u64 {
+    var name: ByteSpan = {data: callee.name.data, length: callee.name.length}; var permits = &bits(RecordedHost*, m.context).permits;
+    if count == 3 && span_equal(name, "platform_write") { return args[2]; }
+    if count == 3 && span_equal(name, "platform_read") {
+        var size = convert(usize, args[2]); var left = m.input_length - m.cursor;
+        if size > left { size = left; }
+        for (var i: usize = 0 .. size) { meaning_write(m, args[1] + convert(u64, i), 1, convert(u64, m.input[m.cursor + i]), at); }
+        m.cursor += size;
+        return convert(u64, size);
+    }
+    if count == 0 && span_equal(name, "work_signal_open") { return permits.push(0) ? convert(u64, MeaningLimit + permits.length * 16) : 0; }
+    var signal = count == 1 ? (convert(usize, args[0]) - MeaningLimit) / 16 - 1 : permits.length;
+    if signal < permits.length {
+        var left = &permits.data[signal];
+        if span_equal(name, "work_signal_post") { *left += 1; return 0; }
+        if span_equal(name, "work_signal_try") { if *left == 0 { return 0; } *left -= 1; return 1; }
+        if span_equal(name, "work_signal_close") { return 0; }
+    }
+    meaning_fail(m, MeaningOutcome.Unsupported, "The program calls another function of the system", at);
+    return 0;
+}

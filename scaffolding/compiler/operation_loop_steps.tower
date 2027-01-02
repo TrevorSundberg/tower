@@ -5,25 +5,34 @@ import operation_types;
 import scalar_arithmetic;
 
 // How the parameters of a loop change from round to round. One that grows by the same number in every
-// round, and a test that stops it at a limit, tell how many rounds there are.
+// round, and a test that stops it at a limit, tell how many rounds there are. An address can grow like
+// this, too.
 //
 // Upstream: go@1.27.5 src/cmd/compile/internal/ssa/loopbce.go findIndVar idea
-// Upstream: llvm@23.1.8 llvm/lib/Analysis/ScalarEvolution.cpp ScalarEvolution::createAddRecFromPHI, ScalarEvolution::computeExitCountExhaustively idea
-//   Differs: only a parameter that grows by a constant number. The rounds are counted one by one
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/ScalarEvolution.cpp ScalarEvolution::createAddRecFromPHI, ScalarEvolution::howManyLessThans, ScalarEvolution::computeExitCountExhaustively idea
+//   Differs: only a parameter that grows by a constant number, and no promise of the source that it never wraps around
 struct LoopStep {
-    by: u64;                // What each round adds, in the bits of its type. 0 if nobody knows.
+    by: u64;                // What each round adds, in the bits of its type.
+    even: bool;             // That is the same in each round. If not, `by` is 0.
     goes: OpCode;           // There is another round only if this comparison with the limit is true. None without such a test.
     limit: u32;             // A value from outside of the loop.
     test: u32;              // The If that leaves.
     next: bool;             // The test looks at the value of the next round, and not at that of this one.
 }
 var LoopStepRows: u32 = 16; // No test with more rows behind its If is looked at.
+var LoopStepWay: u32 = 8;   // A parameter becomes its next value in this many rows at most.
 var LoopStepMany: u32 = maxof(u32);
 
 // Fills a place for each parameter. Only for a loop with one `next`, which is its last row.
 fn loop_steps(body: Body*, first: u32, pointer_bytes: u32, steps: LoopStep*): void {
     var ops = body.ops; var op = &ops[first]; var next = &ops[op.c - 1];
-    for (var i: u32 = 0 .. op.b) { steps[i] = {by: loop_step_by(body, first + 1 + i, body.list[next.a + i], pointer_bytes), ..default}; }
+    for (var i: u32 = 0 .. op.b) {
+        var param = first + 1 + i; var by: u64; var width = loop_step_width(body, ops[param].type, pointer_bytes);
+        steps[i] = default;
+        if width == 0 || loop_step_from(body, first, body.list[next.a + i], &by) != param { continue; }
+        steps[i].by = by & scalar_mask(width / 8);
+        steps[i].even = true;
+    }
     for (var row = first + 1 + op.b; row < op.c; row++) {
         match ops[row].code {
             OpCode.If => {
@@ -35,14 +44,29 @@ fn loop_steps(body: Body*, first: u32, pointer_bytes: u32, steps: LoopStep*): vo
         }
     }
 }
-fn loop_step_by(body: Body*, param: u32, value: u32, pointer_bytes: u32): u64 {
-    if (value & OpConstantBit) != 0 { return 0; }
-    var op = &body.ops[value];
-    if op.code != OpCode.Add && op.code != OpCode.Sub || op.a != param || (op.b & OpConstantBit) == 0 { return 0; }
-    var number = &body.constants[op.b & ~OpConstantBit];
-    var width = loop_step_width(body, op.type, pointer_bytes);
-    if width == 0 || number.kind != OpConstantKind.Number { return 0; }
-    return (op.code == OpCode.Add ? number.bits : 0 - number.bits) & scalar_mask(width / 8);
+// The parameter to which this value only adds constant numbers, and how much they are together. 0 if there is none.
+fn loop_step_from(body: Body*, first: u32, value: u32, by: u64*): u32 {
+    var start = first + 1 + body.ops[first].b;
+    *by = 0;
+    for (var steps: u32 = 0; (value & OpConstantBit) == 0 && value >= start; steps++) {
+        var op = &body.ops[value];
+        if steps == LoopStepWay { return 0; }
+        match op.code {
+            OpCode.Add | OpCode.Sub | OpCode.Index | OpCode.Back => {
+                if (op.b & OpConstantBit) == 0 { return 0; }
+                var number = &body.constants[op.b & ~OpConstantBit];
+                if number.kind != OpConstantKind.Number || loop_step_width(body, number.type, 8) == 0 { return 0; }
+                var far = scalar_widen(operation_class(body.types, number.type), number.bits);
+                if op.code == OpCode.Index || op.code == OpCode.Back { far *= op.type < OpTypeFirst ? 0 : body.types[op.type - OpTypeFirst].bytes; }
+                *by += op.code == OpCode.Add || op.code == OpCode.Index ? far : 0 - far;
+            }
+            OpCode.Field => { *by += op.c; }
+            OpCode.Bits => {}
+            _ => { return 0; }
+        }
+        value = op.a;
+    }
+    return (value & OpConstantBit) == 0 && value > first ? value : 0;
 }
 // The bits of a whole number. 0 for any other type.
 fn loop_step_width(body: Body*, type: u16, pointer_bytes: u32): u32 {
@@ -63,14 +87,12 @@ fn loop_step_test(body: Body*, first: u32, row: u32, steps: LoopStep*): void {
     if (condition & OpConstantBit) != 0 || condition <= first { return; }
     var ops = body.ops; var test = &ops[condition];
     if !range_compares(test.code) { return; }
-    var start = first + 1 + ops[first].b;
     var ways = &body.list[ops[ops[first].c - 1].a];
     for (var side: u32 = 0 .. 2) {
-        var value = side == 0 ? test.a : test.b; var limit = side == 0 ? test.b : test.a;
-        if (value & OpConstantBit) != 0 || value <= first || (limit & OpConstantBit) == 0 && limit > first { continue; }
-        var next = value >= start;
-        var param = next ? ops[value].a : value;
-        if param <= first || param >= start || next && ways[param - first - 1] != value { continue; }
+        var value = side == 0 ? test.a : test.b; var limit = side == 0 ? test.b : test.a; var by: u64;
+        if (limit & OpConstantBit) == 0 && limit > first { continue; }
+        var param = loop_step_from(body, first, value, &by); var next = param != value;
+        if param == 0 || next && ways[param - first - 1] != value { continue; }
         var step = &steps[param - first - 1];
         if step.by == 0 || step.goes != OpCode.None { continue; }
         step.goes = range_inverse(side == 0 ? test.code : range_mirror(test.code));
@@ -88,4 +110,29 @@ fn loop_step_rounds(step: LoopStep*, mask: u64, signed: bool, from: u64, limit: 
         value = next;
     }
     return LoopStepMany;
+}
+
+// Whether the number that the test looks at goes straight to the limit, up or down in the order of its type.
+fn loop_step_counts(step: LoopStep*, mask: u64): bool {
+    if step.goes == OpCode.Ne { return step.by == 1 || step.by == mask; }
+    var down = loop_step_down(step, mask);
+    return step.by != 0 && (step.goes == (down ? OpCode.Gt : OpCode.Lt) || step.goes == (down ? OpCode.Ge : OpCode.Le));
+}
+fn loop_step_down(step: LoopStep*, mask: u64): bool { return step.by > (mask >> 1) + 1; }
+fn loop_step_size(step: LoopStep*, mask: u64): u64 { return loop_step_down(step, mask) ? (0 - step.by) & mask : step.by; }
+// The largest first number and the largest limit for which nothing wraps around on the way, both counted from
+// the end of the type where the way begins. So on the way down they are the distances from its largest number.
+struct LoopRoom { from: u64; limit: u64; }
+fn loop_step_room(step: LoopStep*, mask: u64): LoopRoom {
+    var size = loop_step_size(step, mask);
+    if step.goes == OpCode.Ne { return {from: mask, limit: mask}; }
+    return {from: step.next ? mask - size : mask, limit: step.goes == OpCode.Le || step.goes == OpCode.Ge ? mask - size : mask - size + 1};
+}
+// How many rounds come before the one that the test ends, for numbers that are counted like this and have this room.
+fn loop_step_count(step: LoopStep*, mask: u64, from: u64, limit: u64): u64 {
+    var size = loop_step_size(step, mask);
+    if step.next { from += size; }
+    if step.goes == OpCode.Ne { return (limit - from) & mask; }
+    if step.goes == OpCode.Le || step.goes == OpCode.Ge { limit++; }
+    return from >= limit ? 0 : (limit - from - 1) / size + 1;
 }

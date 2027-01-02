@@ -1,0 +1,376 @@
+import tower;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_records;
+import operation_types;
+
+// How a history holds its records. Whoever writes one, reads it or shows it goes by this table: for each record it
+// names every byte, with the row it belongs to, its place, its width and its form.
+//
+// A history begins with HistoryFront bytes that say how the run has ended. Its records follow, in the order in which
+// they ran and without gaps for alignment. A record has up to three parts:
+//
+//     way      the number of the way that it took, in 0, 1, 2 or 4 bytes. Only choices count that don't follow from the rest
+//     values   what it saves, in the order of its rows
+//     rounds   only if a loop follows whose rounds all go on in the same way: how often it has gone on, and the number of
+//              the way on which it was left. The rounds themselves then save no way. So this part is written last.
+//
+// Who writes a record knows each place in it beforehand, so it moves the end of the history only once.
+//
+// The ways of a record are numbered from 0 on. Where it chooses, one side adds to the number and the other one doesn't,
+// so that the sum tells all its choices in the end. In a loop that counts its rounds, only the ways that leave it have a
+// number. If one value from memory decides about everything, it is saved itself and not the way: code for that has nothing
+// to add up. A value has the same place on each way that leads to it. Ways that meet go on behind the longer one, so
+// some bytes stay unused.
+//
+//     records_lay(&layout, &plan, body, &shape);
+//     record_fields(&layout, &plan, body, rows, count, 0, true, &fields);
+struct RecordLayout {
+    budget: WorkBudget*;         // Set before.
+    error: WorkBudgetError;
+    pointer_bytes: u32;
+    rows: work_vector(LayoutRow);
+    ways: work_vector(LayoutWays);
+    // Each record by the row where it begins. Those that can come to the same row have to agree, so they form a group.
+    roots: work_vector(u32);
+    most: work_vector(u64);
+    open: work_vector(LayoutOpen);
+    // For each row, the value from memory by which one could compute it, or LayoutSeveral. The same for each group: the
+    // value that decides about everything in it.
+    deciders: work_vector(u32); decides: work_vector(u32);
+}
+var LayoutSeveral: u32 = 4294967295;
+struct LayoutRow {
+    place: u32;    // Of what this row saves, from the start of the record on.
+    length: u32;   // For the last row of a record: how long it is. A row that is a record of its own says that for the record in front of it.
+    // What somebody adds to the number of the way who goes on behind an if, an else or a case. For the end of an
+    // if without an else: who goes by.
+    adds: u32;
+    wide: u8;      // The bytes of the way, in the record around this row.
+    rounds: u8;    // For a loop that counts its rounds: how long that part is. Else 0.
+    loop_: u32;    // The innermost loop around the row, or 0.
+    group: u32;    // One of the records that come to this row. 0 if none does.
+}
+// The ways from a row to the end of its record.
+struct LayoutWays {
+    all: u64;
+    outs: u64;       // Those that leave the loop or the function,
+    nexts: u8;       // and those that go on with the loop. 2 means more than one.
+    inside: bool;    // Another record comes before the round ends.
+}
+struct LayoutOpen { first: u32; before: LayoutPlace; arrives: LayoutPlace; halves: bool; }
+struct LayoutPlace { group: u32; at: u32; }
+
+// What stands in some bytes of a history.
+enum RecordForm: u8 {
+    Way,       // The number of the way that the record took.
+    Value,     // The value of a row.
+    Choice,    // What an if or a switch went by, because its record would have too many ways otherwise.
+    Handed,    // A value that the last row of the record hands on.
+    Rounds,    // How often the loop behind the record has gone on,
+    LastWay,   // and the way on which it was left.
+    Unused,    // Another way has something here.
+    // In the front of a history:
+    Complete,  // How many records it has as a whole.
+    Stopped,   // If the program ended in the middle of the next one: the row in front of which that was. Else 0.
+    Reason     // Why it ended.
+}
+struct RecordField {
+    form: RecordForm;
+    place: u32;    // From the start of the record on.
+    bytes: u32;
+    row: u32;      // Whose value it is, or who hands it on. For rounds, the loop.
+    value: u32;    // Which value, as the rows name them.
+}
+var HistoryFront: usize = 16;
+// Whether the number is the value of a row.
+fn record_has_value(form: RecordForm): bool { return form == RecordForm.Value || form == RecordForm.Choice || form == RecordForm.Handed; }
+
+fn layout_dispose(l: RecordLayout*): void { l.rows.dispose(); l.ways.dispose(); l.roots.dispose(); l.most.dispose(); l.open.dispose(); l.deciders.dispose(); l.decides.dispose(); }
+fn layout_column(T: type, l: RecordLayout*, column: work_vector(T)*, count: usize): void {
+    if l.error == WorkBudgetError.None { l.error = column.reserve_result(l.budget, count); }
+    if l.error != WorkBudgetError.None { return; }
+    column.length = count; fill(column.data, 0, count * sizeof(T));
+}
+// The bytes of a value, and of what a row saves: its own value, or what it chose by.
+fn layout_width(l: RecordLayout*, body: Body*, value: u32): u32 {
+    var type = (value & OpConstantBit) != 0 ? body.constants[value & ~OpConstantBit].type : body.ops[value].type;
+    return operation_bytes(operation_class(body.types, type), l.pointer_bytes);
+}
+fn layout_saved(body: Body*, row: u32, means: u16): u32 { return (means & RecordChooses) != 0 ? body.ops[row].a : row; }
+fn layout_wide(ways: u64): u8 { return ways <= 1 ? 0 : ways <= 256 ? 1 : ways <= 65536 ? 2 : 4; }
+// Where the other side of an if begins, and the row that says what it adds.
+fn layout_other(op: Op*): u32 { return op.b != 0 ? op.b + 1 : op.c; }
+fn layout_other_adds(op: Op*): u32 { return op.b != 0 ? op.b : op.c; }
+
+// How the records of a program are laid out. Everybody who reads a history has to know it.
+struct RecordShape {
+    pointer_bytes: u32;
+    most_ways: u64;      // A choice that would make more ways than this is saved as a value: its row gets RecordSaves, too.
+    widest: u32;         // A value from memory is saved instead of the way if it has at most so many bytes.
+}
+fn record_shape(pointer_bytes: u32): RecordShape { return {pointer_bytes: pointer_bytes, most_ways: 65536, widest: 4}; }
+
+fn records_lay(l: RecordLayout*, plan: RecordPlan*, body: Body*, shape: RecordShape*): void {
+    var count = convert(usize, body.op_count);
+    l.error = WorkBudgetError.None; l.pointer_bytes = shape.pointer_bytes;
+    layout_tries(l, plan, body, count, shape.most_ways);
+    if l.error == WorkBudgetError.None && layout_decides(l, plan, body, shape.widest) { records_settle(plan, body); layout_tries(l, plan, body, count, shape.most_ways); }
+    if l.error != WorkBudgetError.None { return; }
+    for (var row: u32 = 1 .. body.op_count) {
+        var place = &l.rows.data[row];
+        if place.group == 0 || layout_counted(l, row) { continue; }
+        place.wide = layout_wide(l.most.data[layout_root(l, place.group)]);
+        place.place += convert(u32, place.wide); place.length += convert(u32, place.wide);
+    }
+}
+fn layout_tries(l: RecordLayout*, plan: RecordPlan*, body: Body*, count: usize, limit: u64): void {
+    l.open.length = 0;
+    layout_column(l, &l.rows, count); layout_column(l, &l.ways, count + 1); layout_column(l, &l.roots, count + 1); layout_column(l, &l.most, count + 1); layout_column(l, &l.deciders, count + 1); layout_column(l, &l.decides, count + 1);
+    if l.error != WorkBudgetError.None { return; }
+    l.ways.data[count].all = 1;
+    layout_loops(l, body);
+    layout_ways(l, plan, body, limit);
+    for (var row: u32 = 1 .. body.op_count) {
+        var ways = &l.ways.data[row + 1];
+        // If nothing has to tell which way a round goes, nobody has to count them.
+        if body.ops[row].code == OpCode.Loop && ways.nexts == 1 && !ways.inside && ways.all > 1 { l.rows.data[row].rounds = convert(u8, l.pointer_bytes) + layout_wide(ways.outs); }
+    }
+    layout_numbers(l, plan, body);
+    layout_places(l, plan, body);
+}
+// Whether the innermost loop around a row counts its rounds.
+fn layout_counted(l: RecordLayout*, row: u32): bool { return l.rows.data[l.rows.data[row].loop_].rounds != 0; }
+
+// The bytes of the way in a record that begins with this row. If a record ends right in front of the next part of an if or
+// a switch, the one behind it runs into that part and goes on behind its end. The row itself then says how the other part
+// begins.
+fn layout_way(l: RecordLayout*, body: Body*, first: u32): u32 {
+    if body.ops[first].code == OpCode.Else { first = body.ops[first].c; }
+    while body.ops[first].code == OpCode.Case { first = body.ops[first].c; }
+    return layout_counted(l, first) ? 0 : convert(u32, l.rows.data[first].wide);
+}
+
+fn layout_loops(l: RecordLayout*, body: Body*): void {
+    var loops: u32 = 0; var ops = body.ops;
+    for (var row: u32 = 1 .. body.op_count) {
+        if ops[row].code == OpCode.End && ops[ops[row].a].code == OpCode.Loop { loops = l.rows.data[ops[row].a].loop_; }
+        l.rows.data[row].loop_ = loops;
+        if ops[row].code == OpCode.Loop { loops = row; }
+    }
+}
+
+// Backwards, because a way ends behind the rows where it begins.
+fn layout_ways(l: RecordLayout*, plan: RecordPlan*, body: Body*, limit: u64): void {
+    var ops = body.ops; var all = l.ways.data;
+    for (var row = body.op_count; row > 1;) {
+        row--;
+        var op = &ops[row]; var means = plan.rows.data[row]; var ways = &all[row];
+        if (means & (RecordEnds | RecordAlone)) != 0 {
+            ways.all = 1;
+            if op.code == OpCode.Next && op.c == l.rows.data[row].loop_ { ways.nexts = 1; }
+            else if op.code == OpCode.Next || op.code == OpCode.Leave || op.code == OpCode.Return || op.code == OpCode.Trap { ways.outs = 1; }
+            else { ways.inside = true; }
+            continue;
+        }
+        var chosen = (means & RecordChooses) != 0;
+        *ways = all[row + 1];
+        if op.code == OpCode.If {
+            var other = &all[layout_other(op)];
+            if chosen && ways.all + other.all > limit { plan.rows.data[row] |= RecordSaves; chosen = false; }
+            layout_joins(ways, other, chosen);
+        } else if op.code == OpCode.Switch {
+            var sum: u64 = 0;
+            for (var part = row + 1; part != op.c; part = ops[part].c) { sum += all[part + 1].all; }
+            if chosen && sum > limit { plan.rows.data[row] |= RecordSaves; chosen = false; }
+            *ways = all[row + 2];
+            for (var part = ops[row + 1].c; part != op.c; part = ops[part].c) { layout_joins(ways, &all[part + 1], chosen); }
+        } else if op.code == OpCode.Else || op.code == OpCode.Case {
+            // Whoever runs into the next part goes on behind the end.
+            var end = op.c;
+            while ops[end].code == OpCode.Case { end = ops[end].c; }
+            *ways = all[end];
+        } else if op.code == OpCode.Leave { *ways = all[ops[op.c].c]; }
+    }
+}
+// If something else tells which side it took, both sides use the same numbers.
+fn layout_joins(a: LayoutWays*, b: LayoutWays*, chosen: bool): void {
+    if chosen { a.all += b.all; a.outs += b.outs; }
+    else {
+        if b.all > a.all { a.all = b.all; }
+        if b.outs > a.outs { a.outs = b.outs; }
+    }
+    // If both sides can go on and only the way tells them apart, the rounds don't all go on in the same way.
+    if chosen { a.nexts = a.nexts + b.nexts > 2 ? 2 : a.nexts + b.nexts; } else if b.nexts > a.nexts { a.nexts = b.nexts; }
+    a.inside = a.inside || b.inside;
+}
+// Finds the records in which one value from memory decides about everything. Its number has to be known then.
+fn layout_decides(l: RecordLayout*, plan: RecordPlan*, body: Body*, widest: u32): bool {
+    var rows = plan.rows.data; var deciders = l.deciders.data; var decides = l.decides.data; var found = false;
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &body.ops[row]; var facts = &plan.facts[convert(u32, op.code)];
+        if op.code == OpCode.Leave && (rows[row] & RecordEnds) == 0 {
+            for (var i: u32 = 0 .. op.b) { var to = &deciders[record_receiver(body, op, row, i)]; *to = layout_decider(*to, layout_decided(l, plan, row, body.list[op.a + i])); }
+        }
+        if (rows[row] & RecordLent) != 0 { deciders[row] = layout_decider(deciders[row], row); }
+        if op.type == 0 || (rows[row] & RecordFollows) != 0 || record_given(plan, body, row) { continue; }
+        if (facts.effects & ~OpTraps) != 0 { deciders[row] = row; continue; }
+        var fields = &facts.a; var values = &op.a;
+        for (var i: u32 = 0 .. 3) { if fields[i].takes != 0 { deciders[row] = layout_decider(deciders[row], layout_decided(l, plan, row, values[i])); } }
+    }
+    for (var row: u32 = 1 .. body.op_count) {
+        // Rounds that are counted save no way.
+        if (rows[row] & (RecordChooses | RecordSaves)) != RecordChooses || layout_counted(l, row) { continue; }
+        var group = &decides[layout_root(l, l.rows.data[row].group)];
+        *group = layout_decider(*group, layout_decided(l, plan, row, body.ops[row].a));
+    }
+    for (var group: u32 = 1 .. body.op_count) {
+        var value = decides[group];
+        if value != 0 && value != LayoutSeveral && layout_width(l, body, value) <= widest { rows[value] |= RecordDecides; found = true; }
+    }
+    return found;
+}
+fn layout_decider(one: u32, other: u32): u32 { return one == 0 ? other : other == 0 || one == other ? one : LayoutSeveral; }
+fn layout_decided(l: RecordLayout*, plan: RecordPlan*, row: u32, value: u32): u32 { return record_follows(plan, row, value) ? 0 : l.deciders.data[value]; }
+// How many numbers the ways from this row on need. In a loop that counts its rounds, the way that goes on has none.
+fn layout_counts(l: RecordLayout*, row: u32): u64 { return layout_counted(l, row) ? l.ways.data[row].outs : l.ways.data[row].all; }
+// Whether the rows of an if add nothing to the number. Otherwise those on its other side add nothing.
+fn layout_own_first(l: RecordLayout*, op: Op*, row: u32): bool {
+    var goes = l.ways.data[row + 1].nexts != 0;
+    return goes == (l.ways.data[layout_other(op)].nexts != 0) ? op.b != 0 : goes;
+}
+fn layout_numbers(l: RecordLayout*, plan: RecordPlan*, body: Body*): void {
+    var ops = body.ops; var rows = l.rows.data; var ways = l.ways.data;
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &ops[row];
+        if (plan.rows.data[row] & (RecordChooses | RecordSaves)) != RecordChooses { continue; }
+        if op.code == OpCode.If {
+            if layout_own_first(l, op, row) { rows[layout_other_adds(op)].adds = convert(u32, layout_counts(l, row + 1)); }
+            else { rows[row].adds = convert(u32, layout_counts(l, layout_other(op))); }
+        } else if op.code == OpCode.Switch {
+            var first = row + 1;
+            while first != op.c && ways[first + 1].nexts == 0 { first = ops[first].c; }
+            if first == op.c { first = row + 1; }
+            var sum = layout_counts(l, first + 1);
+            for (var part = row + 1; part != op.c; part = ops[part].c) {
+                if part != first { rows[part].adds = convert(u32, sum); sum += layout_counts(l, part + 1); }
+            }
+        }
+    }
+}
+
+fn layout_root(l: RecordLayout*, group: u32): u32 {
+    var roots = l.roots.data;
+    while roots[group] != group { roots[group] = roots[roots[group]]; group = roots[group]; }
+    return group;
+}
+fn layout_begins(l: RecordLayout*, row: u32): LayoutPlace {
+    if l.roots.data[row] == 0 { l.roots.data[row] = row; l.most.data[row] = convert(usize, row) < l.rows.length ? layout_counts(l, row) : 1; }
+    return {group: row, at: 0};
+}
+fn layout_meets(l: RecordLayout*, place: LayoutPlace*, other: LayoutPlace): void {
+    if other.group == 0 { return; }
+    if place.group == 0 { *place = other; return; }
+    var a = layout_root(l, place.group); var b = layout_root(l, other.group);
+    if a != b { l.roots.data[b] = a; if l.most.data[b] > l.most.data[a] { l.most.data[a] = l.most.data[b]; } }
+    if other.at > place.at { place.at = other.at; }
+}
+fn layout_places(l: RecordLayout*, plan: RecordPlan*, body: Body*): void {
+    var ops = body.ops; var rows = l.rows.data;
+    var now = layout_begins(l, 1);
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &ops[row]; var means = plan.rows.data[row]; var facts = &plan.facts[convert(u32, op.code)];
+        var part = op.code == OpCode.Else || op.code == OpCode.Case || op.code == OpCode.End;
+        if part {
+            var open = &l.open.data[l.open.length - 1];
+            // The first case stands right behind its switch.
+            if op.code != OpCode.Case || row != open.first + 1 { layout_meets(l, &open.arrives, now); }
+            if op.code != OpCode.End { open.halves = true; now = open.before; }
+            else {
+                if ops[open.first].code == OpCode.If && !open.halves { layout_meets(l, &open.arrives, open.before); }
+                now = open.arrives;
+                l.open.length--;
+            }
+        }
+        rows[row].group = now.group;
+        // The record in front of it ends here. Its own one has no choices and at most one value.
+        if (means & RecordAlone) != 0 { rows[row].length = now.at; now = layout_begins(l, row + 1); continue; }
+        if (means & RecordSaves) != 0 { rows[row].place = now.at; now.at += layout_width(l, body, layout_saved(body, row, means)); }
+        if (facts.effects & OpRegion) != 0 && !part {
+            l.error = l.open.push_result(l.budget, init(LayoutOpen) {first: row, before: now, arrives: default, halves: false});
+            if l.error != WorkBudgetError.None { return; }
+        }
+        if (means & RecordEnds) != 0 {
+            rows[row].place = now.at;
+            for (var i: u32 = 0 .. record_hands_on(facts, op)) {
+                var value = body.list[record_list(facts, op) + i];
+                if record_late(plan, body, row, i, value) { now.at += layout_width(l, body, value); }
+            }
+            rows[row].length = now.at + convert(u32, rows[row].rounds);
+            // The record behind a { } that ended has begun there.
+            now = op.code == OpCode.Leave ? layout_begins(l, ops[op.c].c + 1) : layout_begins(l, row + 1);
+        }
+        if op.code == OpCode.Leave {
+            for (var i = l.open.length; i > 0; i--) {
+                if l.open.data[i - 1].first == op.c { layout_meets(l, &l.open.data[i - 1].arrives, now); break; }
+            }
+        }
+        if (facts.effects & OpLeaves) != 0 { now = default; }
+    }
+}
+
+// What stands in a record, in the order of its bytes. `rows` are those that have run in it. If it ends in front of a row
+// that is a record of its own, `next` is that row. Without `whole` the program has ended in the middle of the record, and
+// the table holds what it has saved until then. False if there is no memory.
+fn record_fields(l: RecordLayout*, plan: RecordPlan*, body: Body*, rows: u32*, count: usize, next: u32, whole: bool, fields: vector(RecordField)*): bool {
+    fields.length = 0;
+    if count == 0 { return true; }
+    var places = l.rows.data; var first = rows[0]; var last = rows[count - 1]; var end: u32 = 0;
+    if (plan.rows.data[first] & RecordAlone) != 0 { return (plan.rows.data[first] & RecordSaves) == 0 || record_field(l, body, fields, &end, RecordForm.Value, 0, first, first); }
+    var wide = layout_way(l, body, first);
+    if wide != 0 && !record_field_bytes(fields, &end, RecordForm.Way, 0, wide, first) { return false; }
+    for (var i: usize = 0 .. count) {
+        var means = plan.rows.data[rows[i]];
+        if (means & RecordSaves) != 0 && !record_field(l, body, fields, &end, (means & RecordChooses) != 0 ? RecordForm.Choice : RecordForm.Value, places[rows[i]].place, rows[i], layout_saved(body, rows[i], means)) { return false; }
+    }
+    if !whole { return true; }
+    var length = places[next != 0 ? next : last].length;
+    if next == 0 {
+        var op = &body.ops[last]; var facts = &plan.facts[convert(u32, op.code)]; var at = places[last].place;
+        for (var i: u32 = 0 .. record_hands_on(facts, op)) {
+            var value = body.list[record_list(facts, op) + i];
+            if !record_late(plan, body, last, i, value) { continue; }
+            if !record_field(l, body, fields, &end, RecordForm.Handed, at, last, value) { return false; }
+            at += layout_width(l, body, value);
+        }
+        var rounds = convert(u32, places[last].rounds);
+        if rounds != 0 {
+            if !record_field_bytes(fields, &end, RecordForm.Rounds, length - rounds, l.pointer_bytes, last) { return false; }
+            return rounds == l.pointer_bytes || record_field_bytes(fields, &end, RecordForm.LastWay, end, rounds - l.pointer_bytes, last);
+        }
+    }
+    return length == end || record_field_bytes(fields, &end, RecordForm.Unused, end, length - end, 0);
+}
+fn record_field(l: RecordLayout*, body: Body*, fields: vector(RecordField)*, end: u32*, form: RecordForm, place: u32, row: u32, value: u32): bool {
+    if !record_field_bytes(fields, end, form, place, layout_width(l, body, value), row) { return false; }
+    fields.data[fields.length - 1].value = value;
+    return true;
+}
+fn record_field_bytes(fields: vector(RecordField)*, end: u32*, form: RecordForm, place: u32, bytes: u32, row: u32): bool {
+    if place > *end && !record_field_bytes(fields, end, RecordForm.Unused, *end, place - *end, 0) { return false; }
+    *end = place + bytes;
+    return fields.push(init(RecordField) {form: form, place: place, bytes: bytes, row: row, value: 0});
+}
+// The same for what the host has given back to a call through an address.
+fn record_host_fields(l: RecordLayout*, body: Body*, row: u32, fields: vector(RecordField)*): bool {
+    var end: u32 = 0; fields.length = 0;
+    return body.ops[row].type == 0 || record_field(l, body, fields, &end, RecordForm.Value, 0, row, row);
+}
+// The same for the front of a history.
+fn history_fields(fields: vector(RecordField)*): bool {
+    var end: u32 = 0; fields.length = 0;
+    return record_field_bytes(fields, &end, RecordForm.Complete, 0, 8, 0) && record_field_bytes(fields, &end, RecordForm.Stopped, 8, 4, 0) && record_field_bytes(fields, &end, RecordForm.Reason, 12, 4, 0);
+}

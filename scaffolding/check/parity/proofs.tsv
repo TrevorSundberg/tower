@@ -58,7 +58,7 @@ tower-proof-export-frames	proofs/functions	case export-frames
 tower-proof-assignment-target	proofs/functions	case assignment-target
 tower-proof-guarded-changes	proofs/arrays	case guarded-changes
 tower-proof-sale-label	proofs/arrays	case sale-label
-tower-proof-export-inventory	proofs/functions	case export-inventory
+tower-proof-export-inventory	proofs/functions	case exported-inventory
 tower-proof-trial-price	proofs/arrays	case trial-price
 tower-proof-capped-price	proofs/arrays	case capped-price
 tower-proof-saved-read	proofs/arrays	case saved-read

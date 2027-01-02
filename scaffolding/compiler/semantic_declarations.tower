@@ -184,6 +184,10 @@ fn sem_declaration_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
             sem_declaration_scan_push(c, scan, sem_member(sem_member(subject, "target"), "name"), false);
             return;
         }
+        if result.expression_mode == SemanticExpressionMode.PrepareType {
+            sem_declaration_scan_push(c, scan, sem_member(subject, "type"), true);
+            return;
+        }
         sem_declaration_scan_push(c, scan, subject, false);
         return;
     }
@@ -1091,7 +1095,7 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
             continue;
         }
         var left = sem_member(node, "left");
-        var right = sem_member(node, "right");
+        var right = sem_member(node, "right") ?? sem_member(node, "result"); // of `left ?? return result`
         if left == null && right == null { return false; }
         if left != null { sem_push_checked(c, pending, left); }
         if right != null { sem_push_checked(c, pending, right); }
@@ -1255,6 +1259,15 @@ fn sem_declaration_worker(c: SemanticContext*, result: SemanticDeclaration*): bo
             if ready { sem_push_checked(c, &result.nodes, subject); sem_push_checked(c, &result.nodes, target); }
             return ready;
         }
+        if result.expression_mode == SemanticExpressionMode.Prepare || result.expression_mode == SemanticExpressionMode.PrepareType {
+            var type = result.expression_mode == SemanticExpressionMode.PrepareType;
+            var ready = (type || sem_declaration_expression(c, subject))
+                && sem_declaration_syntax_read(c, type ? sem_member(subject, "type") : subject, &result.nodes, true, type, &result.needs_evaluation);
+            // Nothing is written here and nothing computed.
+            result.nodes.length = 0;
+            result.needs_evaluation = false;
+            return ready;
+        }
         return sem_declaration_expression(c, subject)
             && sem_declaration_syntax_read(c, subject, &result.nodes, true, false, &result.needs_evaluation);
     }
@@ -1394,6 +1407,7 @@ fn sem_expression_check(c: SemanticContext*, result: SemanticDeclaration*): void
         SemanticExpressionMode.Initializer => { result.value = sem_initial_value(c, result.subject, result.expected_type); }
         SemanticExpressionMode.Discard => { result.value = sem_surface_discard(c, result.subject); }
         SemanticExpressionMode.AssignmentTarget => { result.value = sem_assignment_target(c, result.subject); }
+        SemanticExpressionMode.Prepare | SemanticExpressionMode.PrepareType => {}
         _ => { result.value = sem_expression(c, result.subject, result.expected_type); }
     }
 }

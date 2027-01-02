@@ -288,7 +288,8 @@ keeps the samples for a check. A program for Linux or macOS therefore runs witho
 display and plays nothing. macOS has no Vulkan itself. A program there looks for the
 loader of the Vulkan SDK and draws with a driver such as SwiftShader, but not yet on the
 Mac's own graphics card. `host/target_portable.tower` is for targets that have no backend:
-every call answers that it is unavailable.
+every call answers that it is unavailable. To try it on Linux,
+compile a program with `--providers scaffolding/tests/targets_portable.tower`.
 
 ## Checks
 

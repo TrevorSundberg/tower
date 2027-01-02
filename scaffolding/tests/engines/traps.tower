@@ -1,8 +1,8 @@
 import tower;
 import common;
 
-// The ends of a program by a trap. The standard input chooses one of them. What was printed
-// before it stays, and nothing of what comes after it happens.
+// The ends of a program by a trap. The standard input chooses one of them. What was printed before it stays,
+// and nothing of what comes after it happens. Those with floats are in floats.tower: C and BrightScript have none.
 
 fn divided(a: i32, b: i32): i32 {
     return a / b;
@@ -18,7 +18,7 @@ fn refuse(value: u32): void { if value > 2 { trap("More than two", 0); } print(v
 var which = number();
 var zero = hidden(0); var one = zero + 1; var seven = zero + 7;
 var smallest: i32 = -2147483648; var smallest_long: i64 = -9223372036854775808;
-var minus = -convert(i32, one);
+var minus = -convert(i32, one); var nothing: function(u64, u64) = null;
 print(which);
 if which == 1 { print(divided(7, convert(i32, zero))); }
 if which == 2 { print(convert(u32, 7) % convert(u32, zero)); }
@@ -35,10 +35,6 @@ if which == 12 { print(convert(u32, minus)); }
 if which == 13 { print(convert(i32, smallest_long)); }
 if which == 14 { print(convert(i64, smallest_long - 1)); print(convert(u64, smallest_long)); }
 if which == 15 { print(convert(i64, one << 63)); }
-if which == 16 { print(convert(i32, convert(f64, one) * 2147483648.0)); }
-if which == 17 { print(convert(u32, convert(f32, minus))); }
-if which == 18 { print(convert(u64, convert(f64, one) * 18446744073709551616.0)); }
-if which == 19 { print(convert(i64, convert(f64, zero) / convert(f64, zero))); }
 if which == 20 { print(convert(u16, minus)); }
 if which == 21 { print(late(3)); }
 if which == 22 { refuse(2); refuse(3); }
@@ -54,9 +50,30 @@ if which == 30 { var unused = seven % zero; print(1); }
 if which == 31 { convert(u8, one + 255); print(1); }
 // Both functions are so short that they can stand in the place of their calls. The trap names the line of the inner one.
 if which == 32 { print(both(seven, zero)); print(both(seven, seven * 36)); }
+// C may compute the two sides of a / or the values of a call in any order. Still the first trap is the one that counts.
+if which == 33 { print(nothing(seven / zero)); }
+if which == 34 { print(bits(u32, smallest / minus) / convert(u32, zero)); }
+// The only divisor that isn't 0 and can still trap.
+if which == 35 { print((minus + 1 - 7) / -1); print((smallest + minus + 1) / -1); }
+if which == 36 { print((smallest_long + convert(i64, zero)) % -1); }
+// Short numbers that are just small enough, and others that are not.
+if which == 37 { print(convert(u8, convert(u32, one) * 255)); print(convert(u8, convert(u32, one) * 256)); }
+if which == 38 { print(convert(i8, minus * 128)); print(convert(i8, minus * -128)); }
+// What the loop has asked at its beginning can be true in the rest of a round, so the program has to end there.
+if which == 39 { print(too_far(seven, seven)); print(too_far(seven, seven + 1)); }
+if which == 40 { print(too_far(3, 2)); print(too_far(3, 4)); }
 print(999);
 
 fn narrow(value: u64): u8 {
     return convert(u8, value);
 }
 fn both(a: u64, b: u64): u64 { return narrow(a) + narrow(a + b); }
+fn too_far(limit: u64, last: u64): u64 {
+    var i: u64 = 0;
+    loop {
+        past: if i >= limit { if i < last { break past; } break; }
+        if i >= limit { trap("Too far", 0); }
+        i++;
+    }
+    return i;
+}

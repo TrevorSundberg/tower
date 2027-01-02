@@ -1,0 +1,367 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_types;
+
+// Where the records of a recorded run begin and end, and what each of them saves. Everybody who writes, reads,
+// shows or repairs a history asks this module, so that all of them agree. What a record is and what it is good
+// for stands in docs/temporal-shared-optimizer.md.
+//
+// A record never has a call or a loop inside of it, so its rows only go forwards. It saves only what nobody can find
+// out again without it. Whoever goes through a history then knows without looking at any memory
+//
+// - which way each record has taken,
+// - the number of every value that one record hands to another one,
+// - where in memory each row reads and writes, and how many bytes, and
+// - what each store writes, unless it only moves bytes that stood somewhere else.
+//
+// `i + 1` is never saved, because whoever knows `i` knows it. The same holds for a place that follows from such numbers,
+// and for the answer to `i < 8`. `h * 31 + c` is saved if another record gets it: otherwise one had to run all the
+// records in front of it again. So is a value from memory from which a place follows. If such a value decides where the
+// record goes on, that is saved as a number for the whole way, see operation_record_layout.
+//
+// Often a record reads something for the next one, like the next letter of a text. If that one only compares it or writes
+// it somewhere, nobody saves it. It is lent: whoever wants to know it reads it where the record in front did, as it stood
+// there then. So both of them are readers of this place.
+//
+//     records_plan(&plan, body);
+//     if (plan.rows.data[row] & RecordSaves) != 0 { ... }
+//
+// The rows have { } and no labels.
+struct RecordPlan {
+    budget: WorkBudget*;         // Set before.
+    error: WorkBudgetError;
+    rows: work_vector(u16);      // What each row means for its record, see below.
+    begins: work_vector(u32);    // For each row, the last place in front of it where a record may have begun on a way there.
+    // For each row with a value: the one from which it follows by adding numbers that the way knows, or by multiplying
+    // with one. That may be itself. 0 if the way alone tells it.
+    roots: work_vector(u32);
+    seen: work_vector(u32);      // While the plan is made.
+    open: work_vector(RecordOpen);
+    facts: OpFacts[OpCodeCount];
+}
+var RecordEnds: u16 = 1;      // This is the last row of its record.
+var RecordAlone: u16 = 2;     // This row is a record of its own.
+var RecordChooses: u16 = 4;   // The way of the record says how it went on from here, because nothing else does.
+var RecordSaves: u16 = 8;     // The record saves the value of this row. Of a row that chooses: what it chose by.
+var RecordNeeded: u16 = 16;   // Another record may use the value, so its number has to be known there.
+var RecordTold: u16 = 32;     // The number has to be known inside of the record: a place follows from it, or what goes there.
+var RecordStored: u16 = 64;   // It goes into memory as it is.
+var RecordFollows: u16 = 128; // It can be computed from what the record gets and saves, without any memory.
+var RecordLent: u16 = 256;    // The record gets it from the one in front, and that one has read it from memory. Nobody saves it.
+var RecordCould: u16 = 512;   // It can be computed if the values that are lent are known as well.
+var RecordDecides: u16 = 1024; // It alone decides which way its record goes, so it is saved in place of the way. The layout finds that out.
+
+// A { } that is open. `before`: where a record may have begun in front of it. `arrives`: the same for its end, 0 as
+// long as no way leads there.
+struct RecordOpen { first: u32; loops: u32; before: u32; arrives: u32; halves: bool; }
+
+fn records_dispose(plan: RecordPlan*): void {
+    plan.rows.dispose(); plan.begins.dispose(); plan.roots.dispose(); plan.seen.dispose(); plan.open.dispose();
+}
+
+// What a row does to its record. Nobody else decides this. `loops` is the innermost loop around the row, or 0.
+fn record_cut(plan: RecordPlan*, body: Body*, op: Op*, loops: u32): u16 {
+    match op.code {
+        OpCode.Loop | OpCode.Next | OpCode.Return | OpCode.Trap => { return RecordEnds; }
+        OpCode.Leave => { return op.c <= loops ? RecordEnds : 0; }
+        // A function of this program goes on with its own records. Nobody knows yet where an address leads. If that is the
+        // host, what it gives back is a record of its own.
+        OpCode.Call => { return (op.a & OpConstantBit) == 0 || body.constants[op.a & ~OpConstantBit].kind == OpConstantKind.Function ? RecordEnds : RecordAlone; }
+        OpCode.Load | OpCode.Store => { return op.c != 0 && body.accesses[op.c].order != OpOrder.None ? RecordAlone : 0; }
+        _ => { return (plan.facts[convert(u32, op.code)].effects & (OpAllocates | OpOutside | OpTogether)) != 0 ? RecordAlone : 0; }
+    }
+}
+
+fn record_column(T: type, plan: RecordPlan*, column: work_vector(T)*, count: usize): void {
+    if plan.error == WorkBudgetError.None { plan.error = column.reserve_result(plan.budget, count); }
+    if plan.error != WorkBudgetError.None { return; }
+    column.length = count; fill(column.data, 0, count * sizeof(T));
+}
+fn records_plan(plan: RecordPlan*, body: Body*): void {
+    if plan.facts[1].name == null { for (var i: u32 = 0 .. OpCodeCount) { plan.facts[i] = operation_facts(convert(OpCode, i)); } }
+    var count = convert(usize, body.op_count);
+    plan.error = WorkBudgetError.None; plan.open.length = 0;
+    record_column(plan, &plan.rows, count); record_column(plan, &plan.begins, count); record_column(plan, &plan.roots, count); record_column(plan, &plan.seen, count);
+    if plan.error == WorkBudgetError.None { records_cut(plan, body); }
+    if plan.error != WorkBudgetError.None { return; }
+    // Nothing has to be known yet, so this only says from what each value follows.
+    records_keep(plan, body);
+    records_lend(plan, body);
+    records_settle(plan, body);
+}
+// What has to be known, and what the records save for that.
+fn records_settle(plan: RecordPlan*, body: Body*): void {
+    var rows = plan.rows.data; var asked = true;
+    while asked {
+        for (var row: u32 = 1 .. body.op_count) {
+            if (rows[row] & (RecordNeeded | RecordTold | RecordDecides)) != 0 { rows[row] &= ~RecordLent; }
+            rows[row] &= ~(RecordNeeded | RecordTold | RecordStored);
+            if (rows[row] & RecordDecides) != 0 { rows[row] |= RecordTold; }
+        }
+        records_keep(plan, body);
+        records_need(plan, body);
+        // What somebody has to know isn't lent. More follows from it then, so the others may have to know less.
+        asked = false;
+        for (var row: u32 = 1 .. body.op_count) { if (rows[row] & RecordLent) != 0 && (rows[row] & (RecordNeeded | RecordTold)) != 0 { asked = true; } }
+    }
+    records_keep(plan, body);
+}
+
+// Forwards: where records end, and where the one that comes to a row may have begun. While a { } is open, the entry of
+// its first row holds its place in `open`.
+fn records_cut(plan: RecordPlan*, body: Body*): void {
+    var ops = body.ops; var begins = plan.begins.data;
+    var now: u32 = 1; var loops: u32 = 0;
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &ops[row]; var effects = plan.facts[convert(u32, op.code)].effects;
+        var part = op.code == OpCode.Else || op.code == OpCode.Case || op.code == OpCode.End;
+        var first = (effects & OpRegion) != 0 && !part;
+        if part {
+            var open = &plan.open.data[plan.open.length - 1];
+            if now > open.arrives { open.arrives = now; }
+            if op.code != OpCode.End {
+                // The first case stands right behind its switch.
+                if op.code == OpCode.Case && row == open.first + 1 { open.arrives = 0; }
+                open.halves = true;
+                now = open.before;
+            } else {
+                // An if without an else also goes by.
+                if ops[open.first].code == OpCode.If && !open.halves && open.before > open.arrives { open.arrives = open.before; }
+                now = open.arrives; loops = open.loops;
+                begins[open.first] = open.before;
+                plan.open.length--;
+            }
+        }
+        begins[row] = now;
+        var cut = record_cut(plan, body, op, loops);
+        plan.rows.data[row] = cut;
+        if cut == RecordAlone { begins[row] = row; }
+        if first {
+            plan.error = plan.open.push_result(plan.budget, init(RecordOpen) {first: row, loops: loops, before: now, arrives: 0, halves: false});
+            if plan.error != WorkBudgetError.None { return; }
+            begins[row] = convert(u32, plan.open.length - 1);
+            if op.code == OpCode.Loop { loops = row; }
+        }
+        if cut != 0 { now = row + 1; }
+        if op.code == OpCode.Leave {
+            // Behind the end of a loop, another record begins. If that end has a value, it counts as its first row.
+            var open = &plan.open.data[begins[op.c]]; var end = ops[op.c].c; var there = cut == 0 ? now : op.b == 1 ? end : end + 1;
+            if there > open.arrives { open.arrives = there; }
+        }
+        if (effects & OpLeaves) != 0 { now = 0; }
+    }
+}
+
+// From which value each one follows, what a record saves, and what it can compute then.
+fn records_keep(plan: RecordPlan*, body: Body*): void {
+    records_follow(plan, body);
+    if records_know(plan, body) { records_follow(plan, body); }
+}
+// Forwards. `seen` holds for an end or a result what isn't true for one of the values that it gets.
+fn records_follow(plan: RecordPlan*, body: Body*): void {
+    var rows = plan.rows.data; var seen = plan.seen.data; var both = RecordFollows | RecordCould;
+    fill(seen, 0, plan.seen.length * sizeof(u32));
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &body.ops[row];
+        rows[row] &= ~(RecordChooses | RecordSaves | both);
+        if op.code == OpCode.Leave && (rows[row] & RecordEnds) == 0 {
+            for (var i: u32 = 0 .. op.b) { seen[record_receiver(body, op, row, i)] |= both & ~record_knows(plan, row, body.list[op.a + i]); }
+        }
+        if (op.code == OpCode.If || op.code == OpCode.Switch) && !record_follows(plan, row, op.a) { rows[row] |= RecordChooses; }
+        if op.type == 0 { continue; }
+        if record_given(plan, body, row) { plan.roots.data[row] = row; rows[row] |= (rows[row] & RecordLent) != 0 ? RecordCould : both & ~convert(u16, seen[row]); continue; }
+        if op.code == OpCode.Local { rows[row] |= both; continue; }
+        plan.roots.data[row] = record_root(plan, body, row);
+        var facts = &plan.facts[convert(u32, op.code)]; var fields = &facts.a; var values = &op.a;
+        var knows = (facts.effects & ~OpTraps) == 0 ? both : 0;
+        for (var i: u32 = 0 .. 3) { if fields[i].takes != 0 { knows &= record_knows(plan, row, values[i]); } }
+        // Another record gets the number of each value, so that nobody has to go back from one to the next. Inside of the
+        // record, it can be computed again.
+        if plan.roots.data[row] == row && ((rows[row] & RecordNeeded) != 0 || (rows[row] & RecordTold) != 0 && (knows & RecordFollows) == 0) { rows[row] |= RecordSaves; knows = both; }
+        rows[row] |= knows;
+    }
+}
+// Whether the value of this row comes from one in front of it that gives it on purpose: the end of a { } or one of its
+// results, a parameter, or the row of a call to another function of the program.
+fn record_given(plan: RecordPlan*, body: Body*, row: u32): bool {
+    var code = body.ops[row].code;
+    return code == OpCode.End || code == OpCode.Result || code == OpCode.Param || code == OpCode.Call && (plan.rows.data[row] & RecordEnds) != 0;
+}
+// The row that gets value `i` of a loop, a next or a leave.
+fn record_receiver(body: Body*, op: Op*, row: u32, i: u32): u32 {
+    if op.code == OpCode.Leave { return body.ops[op.c].c + (op.b != 1 ? 1 + i : 0); }
+    return (op.code == OpCode.Loop ? row : op.c) + 1 + i;
+}
+fn record_follows(plan: RecordPlan*, row: u32, value: u32): bool { return (record_knows(plan, row, value) & RecordFollows) != 0; }
+fn record_knows(plan: RecordPlan*, row: u32, value: u32): u16 {
+    var both = RecordFollows | RecordCould;
+    return (value & OpConstantBit) != 0 || value < plan.begins.data[row] ? both : plan.rows.data[value] & both;
+}
+fn record_root_of(plan: RecordPlan*, value: u32): u32 { return (value & OpConstantBit) != 0 ? 0 : plan.roots.data[value]; }
+fn record_root(plan: RecordPlan*, body: Body*, row: u32): u32 {
+    var op = &body.ops[row]; var facts = &plan.facts[convert(u32, op.code)];
+    // What memory or the host has.
+    if (facts.effects & ~OpTraps) != 0 { return row; }
+    var fields = &facts.a; var values = &op.a; var root: u32 = 0;
+    var number = (operation_takes(operation_class(body.types, op.type)) & (OpTakesInteger | OpTakesPointer)) != 0;
+    for (var i: u32 = 0 .. 3) {
+        if fields[i].takes == 0 { continue; }
+        var from = record_root_of(plan, values[i]);
+        if from == 0 { continue; }
+        if root != 0 && root != from || !record_carries(plan, body, op, i, number) { return row; }
+        root = from;
+    }
+    return root;
+}
+// Whether the row only adds a number to this operand, or multiplies it with one, if the others are known. The marks in
+// the table of operations say that.
+fn record_carries(plan: RecordPlan*, body: Body*, op: Op*, i: u32, number: bool): bool {
+    var facts = &plan.facts[convert(u32, op.code)]; var fields = &facts.a; var values = &op.a;
+    var moves = fields[i].moves;
+    if moves == OpMoves.Same { return true; }
+    if moves == OpMoves.Exact || moves == OpMoves.Asked || moves == OpMoves.Place { return false; }
+    // A bool as a number moves as little as a float does, but it can be computed.
+    var takes = operation_takes(operation_class(body.types, body.ops[values[i]].type));
+    if !number || (takes & (OpTakesInteger | OpTakesPointer | OpTakesBool)) == 0 { return false; }
+    return moves != OpMoves.Times || facts.a.moves != OpMoves.Times || record_root_of(plan, values[1 - i]) == 0;
+}
+
+// Which values are lent, as long as nobody asks for their number: one of the records that hand them on has just read it from
+// memory, and the others know theirs. `seen` says for each row that gets a value from others what they give.
+var GivesRead: u32 = 1;      // What stood in memory, as it is.
+var GivesGot: u32 = 2;       // Something that follows from what the record has got. It is known if somebody asks for that.
+var GivesOther: u32 = 4;     // Something else that the way doesn't tell.
+var GivesHere: u32 = 8;      // Somebody gives it in the same record,
+var GivesFront: u32 = 16;    // and somebody in the one in front.
+fn records_lend(plan: RecordPlan*, body: Body*): void {
+    var seen = plan.seen.data;
+    fill(seen, 0, plan.seen.length * sizeof(u32));
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &body.ops[row];
+        if op.code != OpCode.Loop && op.code != OpCode.Next && op.code != OpCode.Leave { continue; }
+        for (var i: u32 = 0 .. op.b) { seen[record_receiver(body, op, row, i)] |= record_reads(plan, body, row, body.list[op.a + i]) | ((plan.rows.data[row] & RecordEnds) != 0 ? GivesFront : GivesHere); }
+    }
+    for (var row: u32 = 1 .. body.op_count) { if (seen[row] & (GivesRead | GivesOther | GivesFront)) == (GivesRead | GivesFront) { plan.rows.data[row] |= RecordLent; } }
+}
+// What this row gives if it hands on that value. 0 if the way or another record tells it.
+fn record_reads(plan: RecordPlan*, body: Body*, row: u32, value: u32): u32 {
+    while (value & OpConstantBit) == 0 && body.ops[value].code == OpCode.Bits { value = body.ops[value].a; }
+    var root = record_root_of(plan, value);
+    if root < plan.begins.data[row] { return 0; }
+    if body.ops[value].code == OpCode.Load { return GivesRead; }
+    if record_got(plan, body, root) { return GivesGot; }
+    // The end of a { } that has it from rows of this record.
+    var seen = plan.seen.data[value];
+    return (seen & (GivesGot | GivesOther | GivesHere | GivesFront)) == GivesHere ? seen & GivesRead : GivesOther;
+}
+// Whether the value of this row comes from another record, whichever way leads there.
+fn record_got(plan: RecordPlan*, body: Body*, row: u32): bool {
+    if !record_given(plan, body, row) { return false; }
+    if body.ops[row].code == OpCode.Result { row -= 1 + body.ops[row].a; }
+    return body.ops[row].code != OpCode.End || body.ops[body.ops[row].a].code == OpCode.Loop;
+}
+// Whether the next record gets value `i` of this row without anybody saving it.
+fn record_lends(plan: RecordPlan*, body: Body*, row: u32, i: u32): bool {
+    var op = &body.ops[row];
+    return (plan.rows.data[row] & RecordEnds) != 0 && (op.code == OpCode.Loop || op.code == OpCode.Next || op.code == OpCode.Leave) && (plan.rows.data[record_receiver(body, op, row, i)] & RecordLent) != 0;
+}
+// If all who give a value save it anyway, it isn't lent. True if there is one.
+fn records_know(plan: RecordPlan*, body: Body*): bool {
+    var rows = plan.rows.data; var seen = plan.seen.data; var found = false;
+    fill(seen, 0, plan.seen.length * sizeof(u32));
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &body.ops[row];
+        for (var i: u32 = 0 .. op.code == OpCode.Loop || op.code == OpCode.Next || op.code == OpCode.Leave ? op.b : 0) {
+            if record_lends(plan, body, row, i) && !record_follows(plan, row, body.list[op.a + i]) { seen[record_receiver(body, op, row, i)] = 1; }
+        }
+    }
+    for (var row: u32 = 1 .. body.op_count) { if (rows[row] & RecordLent) != 0 && seen[row] == 0 { rows[row] &= ~RecordLent; found = true; } }
+    return found;
+}
+
+// Backwards: which numbers have to be known. All rows that use a value have said so when its turn comes. `seen` holds for
+// a value the last row of a record that hands on something that follows from it.
+fn records_need(plan: RecordPlan*, body: Body*): void {
+    var rows = plan.rows.data;
+    fill(plan.seen.data, 0, plan.seen.length * sizeof(u32));
+    for (var row = body.op_count; row > 1;) {
+        row--;
+        var op = &body.ops[row]; var facts = &plan.facts[convert(u32, op.code)];
+        record_asks(plan, body, row);
+        record_uses(plan, body, row);
+        if (rows[row] & RecordAlone) != 0 { continue; }
+        match op.code {
+            OpCode.Load => { record_tells(plan, row, op.a); }
+            OpCode.Store => { record_tells(plan, row, op.a); record_stores(plan, body, row, op.b); }
+            OpCode.Copy => { record_tells(plan, row, op.a); record_tells(plan, row, op.b); record_tells(plan, row, op.c); }
+            OpCode.Fill => { record_tells(plan, row, op.a); record_stores(plan, body, row, op.b); record_tells(plan, row, op.c); }
+            OpCode.Trap => { record_tells(plan, row, op.a); record_tells(plan, row, op.b); }
+            OpCode.Call | OpCode.Loop | OpCode.Next | OpCode.Return | OpCode.Leave => {
+                // Which function a call goes to.
+                if op.code == OpCode.Call { record_tells(plan, row, op.a); }
+                for (var i: u32 = 0 .. record_hands_on(facts, op)) { record_hands(plan, body, row, i, body.list[record_list(facts, op) + i]); }
+            }
+            _ => {}
+        }
+    }
+}
+// How many values a row hands on, and where they stand in the list.
+fn record_hands_on(facts: OpFacts*, op: Op*): u32 { return facts.a.holds == OpHolds.List ? op.b : facts.b.holds == OpHolds.List ? op.c : 0; }
+fn record_list(facts: OpFacts*, op: Op*): u32 { return facts.a.holds == OpHolds.List ? op.a : op.b; }
+// Every value that comes from another record has to be known.
+fn record_uses(plan: RecordPlan*, body: Body*, row: u32): void {
+    var op = &body.ops[row]; var facts = &plan.facts[convert(u32, op.code)]; var fields = &facts.a; var values = &op.a;
+    for (var i: u32 = 0 .. 3) { if fields[i].takes != 0 { record_comes(plan, row, values[i]); } }
+    for (var i: u32 = 0 .. record_hands_on(facts, op)) { record_comes(plan, row, body.list[record_list(facts, op) + i]); }
+}
+fn record_comes(plan: RecordPlan*, row: u32, value: u32): void {
+    if (value & OpConstantBit) == 0 && value < plan.begins.data[row] { plan.rows.data[value] |= RecordNeeded; }
+}
+// Whoever has to know a value asks for the one from which it follows, or for all that are lent if only these are missing.
+fn record_asks(plan: RecordPlan*, body: Body*, row: u32): void {
+    var means = plan.rows.data[row]; var root = plan.roots.data[row];
+    if root == 0 || (means & RecordNeeded) == 0 && ((means & RecordTold) == 0 || (means & RecordFollows) != 0) { return; }
+    if root != row { plan.rows.data[root] |= root < plan.begins.data[row] ? RecordNeeded : means & (RecordNeeded | RecordTold); return; }
+    if (means & (RecordNeeded | RecordCould)) != RecordCould || record_given(plan, body, row) { return; }
+    var op = &body.ops[row]; var facts = &plan.facts[convert(u32, op.code)]; var fields = &facts.a; var values = &op.a;
+    for (var i: u32 = 0 .. 3) { if fields[i].takes != 0 { record_tells(plan, row, values[i]); } }
+}
+// A place follows from this value.
+fn record_tells(plan: RecordPlan*, row: u32, value: u32): void {
+    if !record_follows(plan, row, value) { plan.rows.data[value] |= RecordTold; }
+}
+// It goes into memory. Who only moves bytes saves nothing: they are where they came from.
+fn record_stores(plan: RecordPlan*, body: Body*, row: u32, value: u32): void {
+    if record_follows(plan, row, value) { return; }
+    while body.ops[value].code == OpCode.Bits { value = body.ops[value].a; }
+    if value < plan.begins.data[row] || body.ops[value].code == OpCode.Load { return; }
+    plan.rows.data[value] |= record_given(plan, body, value) ? RecordStored : RecordTold;
+}
+// A value is handed on by this row, as number `i` of several.
+fn record_hands(plan: RecordPlan*, body: Body*, row: u32, i: u32, value: u32): void {
+    if (value & OpConstantBit) != 0 { return; }
+    var rows = plan.rows.data; var op = &body.ops[row];
+    if (rows[row] & RecordEnds) == 0 {
+        // Inside of the record, its receiver has said what it is good for.
+        var means = rows[record_receiver(body, op, row, i)];
+        if (means & RecordNeeded) != 0 { rows[value] |= RecordNeeded; }
+        if (means & RecordTold) != 0 { record_tells(plan, row, value); }
+        if (means & RecordStored) != 0 { record_stores(plan, body, row, value); }
+        return;
+    }
+    // What is left of it is saved by the last row. Only if two values follow from one, that is saved once, in its own row.
+    var root = plan.roots.data[value];
+    if root == 0 || record_lends(plan, body, row, i) && !record_got(plan, body, root) { return; }
+    if root < plan.begins.data[row] || record_given(plan, body, root) || plan.seen.data[root] == row { rows[root] |= RecordNeeded; return; }
+    plan.seen.data[root] = row;
+}
+// Whether the last row of a record saves this value that it hands on as number `i`.
+fn record_late(plan: RecordPlan*, body: Body*, row: u32, i: u32, value: u32): bool {
+    if (value & OpConstantBit) != 0 || (plan.rows.data[row] & RecordEnds) == 0 || value < plan.begins.data[row] { return false; }
+    var root = plan.roots.data[value];
+    if root == 0 || root < plan.begins.data[row] || record_given(plan, body, root) || (plan.rows.data[root] & RecordSaves) != 0 || record_lends(plan, body, row, i) { return false; }
+    return true;
+}

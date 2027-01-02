@@ -1,0 +1,420 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_intervals;
+import operation_ranges;
+import operation_relation;
+import operation_rules;
+import operation_rules_typed;
+import operation_target;
+import operation_types;
+import operation_values;
+import scalar_arithmetic;
+
+// Several tests of one value, one behind the other, become a single `switch`. So an interpreter asks once what
+// its next instruction is, and not eighty times. Programs write such a chain as tests that each lead away, as
+// `else if` or as `match`:
+//
+//     if x == 1 { A continue; }
+//     if x == 2 || x == 3 { B } else { if x != 4 { C } }
+//     D
+//
+// The walk follows the way on which no test was true so far, which is C here. What stands on the other ways
+// becomes the cases, and C comes behind the switch or into its last case. A case goes on where it went on before:
+// A to the next round, and B behind a }, to D. So each such } stays as that of a block, unless only a jump stands
+// behind it. Then the case does that jump by itself.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/SimplifyCFG.cpp SimplifyCFGOpt::simplifyBranchOnICmpChain, SimplifyCFGOpt::foldValueComparisonIntoPredecessors, ConstantComparesGatherer::matchInstruction idea
+//   Differs: one walk over the whole chain, and a limit says from how many tests on it pays
+struct Chains {
+    budget: WorkBudget*;         // Set before.
+    relation: OpRelation*;       // null if nobody asks what becomes of the rows.
+    error: WorkBudgetError;
+    body: Body*;
+    source: BodyWriter;          // Only its columns, which are those of the body. So what reads the rows of a writer can read these.
+    values: Values;              // And only what reads in there.
+    shapes: OpShape[OpCodeCount];
+    left: work_vector(u32);      // 1 for the first row of each { } that a Leave leaves.
+    // Of all chains that were written, and of the one that is read.
+    tests: work_vector(ChainTest); levels: work_vector(ChainLevel); numbers: work_vector(ChainNumber);
+    front: work_vector(u32);     // Rows between two tests. They stand in front of the switch now.
+    passed: work_vector(u32);    // For each If whose } only a jump follows: its place in `levels`, counted from 1.
+    lists: work_vector(u32);     // The values that these jumps hand over.
+    work: work_vector(ChainWork);
+    copy: BodyCopy;
+    found: u32;                  // How many switches it has written, for tests.
+}
+struct Chain {
+    value: u32;                  // What all tests look at.
+    first_test: u32; first_level: u32; first_number: u32; first_front: u32;
+    rest: u32;                   // The row where the way goes on that no test has taken.
+    meets: bool;                 // Some case goes on there, too.
+}
+struct ChainTest {
+    row: u32; value: u32;        // The If, and what it looks at.
+    level: u32;                  // Its place in `levels` if its case goes to the } of this If. ChainNone if not:
+    falls: bool;                 // then it can go on where the next test is, or it always leads away.
+    first: u32; end: u32;        // The rows of the case. None if both are the same.
+    numbers: u32; count: u32;    // Those of its numbers that no test in front of it has taken.
+    choice: u32;                 // The row with the switch.
+}
+// An If in one of whose parts the chain goes on.
+struct ChainLevel {
+    row: u32; until: u32;        // The If, and the Else or End where that part ends.
+    jump: OpCode;                // If a jump follows its }: Leave or Next,
+    to: u32; first: u32; count: u32;     // where it goes, and its values in `lists`. Results of this } are still in there.
+}
+struct ChainNumber { number: u64; test: u32; }
+enum ChainDo: u8 { Rows, Case, Away, End, Close }
+// What is still to be written, the next one last.
+//   Rows:    the old rows from `a` to the one before `b`.
+//   Case:    that of the test `a`, or the last one with ChainNone. Then `b` is the If of the last test.
+//   Away:    from the end of a case, the old row `b`, to the } of level `a`.
+//   End:     the } of level `a`, with its results.
+//   Close:   the } of a switch that is no old one. `a` is its first If.
+struct ChainWork { what: ChainDo; a: u32; b: u32; }
+
+var ChainNone: u32 = maxof(u32);
+var ChainPlaces: u64 = 8;        // Numbers lie close if they have fewer places than this for each of them. Then a switch can be a jump through a table.
+var ChainMost: u32 = 8;          // A comparison with more numbers than this stays one.
+var ChainNumbers: u32 = 32;      // And so many numbers in one test,
+var ChainAll: u32 = 1024;        // and in one chain, so that the search among them stays short.
+var ChainBeside: u32 = 2;        // So many rows between all tests can be for something else. They are done in any case then.
+var ChainStretch: u32 = 64;      // The rows between two tests have to fit into the bits of a word.
+
+fn chains_dispose(c: Chains*): void {
+    work_vector_dispose(&c.left); work_vector_dispose(&c.tests); work_vector_dispose(&c.levels); work_vector_dispose(&c.numbers); work_vector_dispose(&c.front);
+    work_vector_dispose(&c.passed); work_vector_dispose(&c.lists); work_vector_dispose(&c.work);
+    body_copy_dispose(&c.copy);
+}
+fn chain_push(T: type, c: Chains*, column: work_vector(T)*, element: T): void {
+    if c.error == WorkBudgetError.None { c.error = work_vector_push_result(column, c.budget, element); }
+}
+
+// Whether a function has such a chain. If not, it can stay as it is.
+fn chains_find(c: Chains*, body: Body*, target: OpTarget*): bool {
+    if c.shapes[convert(u32, OpCode.End)].effects == 0 { operation_shapes(&c.shapes[0]); value_flags(&c.values); }
+    c.error = WorkBudgetError.None; c.body = body;
+    c.source.ops.data = body.ops; c.source.types.data = body.types; c.source.constants.data = body.constants;
+    c.values.writer = &c.source; c.values.target = target; c.values.rules.writer = &c.source; c.values.rules.target = target;
+    c.tests.length = 0; c.levels.length = 0; c.numbers.length = 0; c.front.length = 0; c.lists.length = 0; c.work.length = 0;
+    var ops = body.ops; var tests: u32 = 0;
+    for (var row: u32 = 1 .. body.op_count) { if ops[row].code == OpCode.If { tests++; } }
+    if target.limits.switch_tests == 0 || tests < target.limits.switch_tests || !target.leaves_blocks { return false; }
+    c.error = work_vector_reserve_result(&c.left, c.budget, body.op_count);
+    if c.error != WorkBudgetError.None { return true; }
+    fill(c.left.data, 0, convert(usize, body.op_count) * sizeof(u32));
+    for (var row: u32 = 1 .. body.op_count) { if ops[row].code == OpCode.Leave { c.left.data[ops[row].c] = 1; } }
+    var chain: Chain;
+    for (var row: u32 = 1 .. body.op_count) {
+        if ops[row].code == OpCode.If && chain_read(c, row, &chain) || c.error != WorkBudgetError.None { return true; }
+    }
+    return false;
+}
+
+// Reads the chain that begins with this If. Returns whether a switch is better. If not, nothing is kept.
+fn chain_read(c: Chains*, start: u32, chain: Chain*): bool {
+    var ops = c.body.ops;
+    *chain = {first_test: convert(u32, c.tests.length), first_level: convert(u32, c.levels.length), first_number: convert(u32, c.numbers.length), first_front: convert(u32, c.front.length), ..default};
+    var at = start; var beside: u32 = 0; var set: ChainSet;
+    while c.error == WorkBudgetError.None {
+        var row = at;
+        while row - at < ChainStretch && row < c.body.op_count && value_harmless(&c.values, &ops[row]) { row++; }
+        if row == c.body.op_count || ops[row].code != OpCode.If { break; }
+        // What leads away is what happens for a few numbers.
+        var op = &ops[row]; var few = chain_numbers(c, op.a, true, &set);
+        if !few && !chain_numbers(c, op.a, false, &set) || chain.value != 0 && set.value != chain.value { break; }
+        beside += chain_beside(c, at, row);
+        if beside > ChainBeside || !chain_takes(c, chain, &set) { break; }
+        chain.value = set.value;
+        for (var i = at .. row) { chain_push(c, &c.front, i); }
+        var number = convert(u32, c.tests.length);
+        var test: ChainTest = {row: row, value: set.value, level: ChainNone, numbers: convert(u32, c.numbers.length), count: set.count, ..default};
+        for (var i: u32 = 0 .. set.count) { chain_push(c, &c.numbers, init(ChainNumber) {number: set.numbers[i], test: number}); }
+        if few { test.first = row + 1; test.end = op.b != 0 ? op.b : op.c; } else if op.b != 0 { test.first = op.b + 1; test.end = op.c; }
+        if few && op.b == 0 {
+            test.falls = c.left.data[row] != 0 || (c.shapes[convert(u32, ops[op.c - 1].code)].effects & OpLeaves) == 0;
+            if test.falls { chain.meets = true; }
+            at = op.c + 1;
+        } else {
+            test.level = convert(u32, c.levels.length);
+            chain_push(c, &c.levels, init(ChainLevel) {row: row, until: few || op.b == 0 ? op.c : op.b, ..default});
+            at = few ? op.b + 1 : row + 1;
+        }
+        chain_push(c, &c.tests, test);
+    }
+    chain.rest = at;
+    if c.error == WorkBudgetError.None && chain_pays(c, chain) { return true; }
+    c.tests.length = chain.first_test; c.levels.length = chain.first_level; c.numbers.length = chain.first_number; c.front.length = chain.first_front;
+    return false;
+}
+fn chain_pays(c: Chains*, chain: Chain*): bool {
+    var tests = convert(u32, c.tests.length) - chain.first_test; var count = c.numbers.length - chain.first_number; var limits = &c.values.target.limits;
+    if tests < limits.switch_tests { return false; }
+    if tests >= limits.switch_any { return true; }
+    var class = rule_class_of(&c.values.rules, chain.value); var mask = scalar_mask(operation_bytes(class, c.values.target.pointer_bytes)); var sign = interval_sign(class, mask);
+    var least = mask; var most: u64 = 0;
+    for (var i: usize = chain.first_number .. c.numbers.length) {
+        var number = c.numbers.data[i].number ^ sign;
+        if number < least { least = number; }
+        if number > most { most = number; }
+    }
+    return most - least < convert(u64, count) * ChainPlaces;
+}
+// How many of the rows from `at` on this test doesn't need.
+fn chain_beside(c: Chains*, at: u32, test: u32): u32 {
+    var ops = c.body.ops; var needed: u64 = 0; var count: u32 = 0;
+    for (var row = test + 1; row > at; row--) {
+        var op = &ops[row - 1]; var used = row - 1 == test;
+        if !used && (needed >> convert(u64, row - 1 - at) & 1) == 0 { count++; continue; }
+        var shape = &c.shapes[convert(u32, op.code)];
+        for (var i: u32 = 0 .. shape.values) {
+            var value = *operation_operand(shape, op, c.body.list, i);
+            if (value & OpConstantBit) == 0 && value >= at { needed |= convert(u64, 1) << convert(u64, value - at); }
+        }
+    }
+    return count;
+}
+// Leaves only those numbers that no test has taken. Returns false if none is left, or if the case of one of them
+// can come to this test.
+fn chain_takes(c: Chains*, chain: Chain*, set: ChainSet*): bool {
+    var kept: u32 = 0;
+    for (var i: u32 = 0 .. set.count) {
+        var number = set.numbers[i]; var taken = false;
+        for (var k: usize = chain.first_number .. c.numbers.length) {
+            if c.numbers.data[k].number != number { continue; }
+            if c.tests.data[c.numbers.data[k].test].falls { return false; }
+            taken = true;
+        }
+        if !taken { set.numbers[kept++] = number; }
+    }
+    set.count = kept;
+    return kept != 0 && c.numbers.length - chain.first_number + convert(usize, kept) <= convert(usize, ChainAll);
+}
+
+// The numbers of one value for which a condition is true, or false.
+struct ChainSet { value: u32; count: u32; numbers: u64[ChainNumbers]; }
+struct ChainAsks { row: u32; truth: bool; }
+// Returns false if those are too many, or if the condition looks at something else.
+fn chain_numbers(c: Chains*, condition: u32, truth: bool, set: ChainSet*): bool {
+    var open: ChainAsks[ChainNumbers]; var count: u32 = 1; var run = &c.values.rules;
+    open[0] = {row: condition, truth: truth};
+    set.value = 0; set.count = 0;
+    for (var steps: u32 = 0; count != 0; steps++) {
+        var asks = open[--count]; var number: u64 = 0;
+        if (asks.row & OpConstantBit) != 0 || steps == 2 * ChainNumbers { return false; }
+        var op = &c.body.ops[asks.row];
+        if op.code == (asks.truth ? OpCode.Or : OpCode.And) {
+            // One of them is enough for this answer, and each has a number of its own.
+            if count + 2 > ChainNumbers { return false; }
+            open[count++] = {row: op.a, truth: asks.truth};
+            open[count++] = {row: op.b, truth: asks.truth};
+        } else if op.code == OpCode.Eq && rule_class_of(run, op.a) == OpClass.Bool && typed_number(run, op.b, &number) {
+            open[count++] = {row: op.a, truth: asks.truth == (number != 0)};
+        } else if !chain_compared(c, asks.row, asks.truth, set) { return false; }
+    }
+    return set.count != 0;
+}
+// The same for one comparison with a number.
+fn chain_compared(c: Chains*, row: u32, truth: bool, set: ChainSet*): bool {
+    var run = &c.values.rules; var tested: Tested;
+    if !interval_read(run, row, &tested) || (tested.value & OpConstantBit) != 0 { return false; }
+    var mask = scalar_mask(operation_bytes(tested.class, run.target.pointer_bytes)); var inside = truth ? tested.inside : interval_outside(tested.inside, mask);
+    // If all bits but one are looked at, each number comes with this bit and without it.
+    var op = &c.body.ops[tested.value]; var value = tested.value; var kept: u64 = 0; var bit: u64 = 0;
+    if op.code == OpCode.And && typed_number(run, op.b, &kept) && (kept ^ mask) != 0 && ((kept ^ mask) & (kept ^ mask) - 1) == 0 { bit = kept ^ mask; value = op.a; }
+    if inside.more >= convert(u64, ChainMost) || set.value != 0 && set.value != value { return false; }
+    set.value = value;
+    for (var i: u64 = 0 .. inside.more + 1) {
+        var number = (inside.first + i) & mask;
+        if (number & bit) != 0 { continue; }
+        if !chain_collects(set, number) || bit != 0 && !chain_collects(set, number | bit) { return false; }
+    }
+    return true;
+}
+fn chain_collects(set: ChainSet*, number: u64): bool {
+    for (var i: u32 = 0 .. set.count) { if set.numbers[i] == number { return true; } }
+    if set.count == ChainNumbers { return false; }
+    set.numbers[set.count++] = number;
+    return true;
+}
+
+// Writes the function with its chains as switches. What nobody needs any more is for the next walk, such as the
+// comparisons, and a block that nobody leaves. All errors are in the writer.
+fn chains_write(c: Chains*, writer: BodyWriter*): void {
+    var body = c.body; var ops = body.ops; var copy = &c.copy;
+    writer.asked = c.relation == null ? null : &c.relation.asked;
+    body_begin(writer, body.op_count);
+    body_copy_begin(copy, writer, body);
+    body_copy_empty(writer, &c.passed, body.op_count);
+    c.tests.length = 0; c.levels.length = 0; c.numbers.length = 0; c.front.length = 0;
+    chain_later(c, ChainDo.Rows, 1, body.op_count);
+    while c.work.length != 0 && writer.error == WorkBudgetError.None && c.error == WorkBudgetError.None {
+        c.work.length--;
+        var next = c.work.data[c.work.length];
+        match next.what {
+            ChainDo.Rows => { chain_rows(c, next.a, next.b); }
+            ChainDo.Case => { chain_case(c, next.a, next.b); }
+            ChainDo.Away => { chain_away(c, next.a, next.b); }
+            ChainDo.End => {
+                var end = ops[c.levels.data[next.a].row].c;
+                for (var row = end .. chain_behind(c, end)) { body_copy_row(copy, row); }
+            }
+            _ => { chain_add(c, {code: OpCode.End, ..default}, next.a); }
+        }
+    }
+    if writer.error == WorkBudgetError.None { writer.error = c.error; }
+    body_copy_end(copy);
+    writer.frame_bytes = body.frame_bytes;
+    if c.relation != null { chains_relate(c, writer); }
+}
+fn chain_later(c: Chains*, what: ChainDo, a: u32, b: u32): void { chain_push(c, &c.work, init(ChainWork) {what: what, a: a, b: b}); }
+// The row behind an End and its results.
+fn chain_behind(c: Chains*, end: u32): u32 { var results = c.body.ops[end].b; return end + 1 + (results > 1 ? results : 0); }
+
+fn chain_rows(c: Chains*, from: u32, to: u32): void {
+    var ops = c.body.ops; var writer = c.copy.writer; var chain: Chain;
+    for (var row = from; row < to && writer.error == WorkBudgetError.None; row++) {
+        // That can only be a jump that all ways there have done by themselves.
+        if writer.left && (body_code_traits(writer, ops[row].code).flags & BodyDivides) == 0 { continue; }
+        if ops[row].code == OpCode.Leave && c.passed.data[ops[row].c] != 0 { c.copy.rows.data[row] = chain_jump(c, c.passed.data[ops[row].c] - 1, row, row); continue; }
+        if ops[row].code == OpCode.If && chain_read(c, row, &chain) {
+            chain_later(c, ChainDo.Rows, c.levels.length == chain.first_level ? chain.rest : chain_behind(c, ops[c.levels.data[chain.first_level].row].c), to);
+            chain_write(c, &chain);
+            return;
+        }
+        body_copy_row(&c.copy, row);
+    }
+}
+fn chain_write(c: Chains*, chain: Chain*): void {
+    var copy = &c.copy; var ops = c.body.ops;
+    for (var i: usize = chain.first_front .. c.front.length) { body_copy_row(copy, c.front.data[i]); }
+    var levels = convert(u32, c.levels.length); var tests = convert(u32, c.tests.length); var own = ChainNone;
+    for (var i = chain.first_level .. levels) {
+        chain_passes(c, i, i == chain.first_level);
+        if c.levels.data[i].jump == OpCode.None { own = i; }
+    }
+    // The rest can stand in the last case if nobody else has to come there. Then the } of the switch is the last one that stays.
+    var inside = levels != chain.first_level && !chain.meets;
+    if !inside { own = ChainNone; }
+    for (var i = chain.first_level .. levels) {
+        var level = &c.levels.data[i];
+        if level.jump == OpCode.None && i != own { copy.rows.data[level.row] = chain_add(c, {code: OpCode.Block, ..default}, level.row); }
+    }
+    var choice = chain_add(c, {code: OpCode.Switch, a: body_copy_value(copy, chain.value), ..default}, c.tests.data[chain.first_test].row);
+    for (var i = chain.first_test .. tests) {
+        var test = &c.tests.data[i];
+        test.choice = choice;
+        if test.level == ChainNone { copy.rows.data[test.row] = choice; }
+    }
+    if own != ChainNone { copy.rows.data[c.levels.data[own].row] = choice; }
+    c.found++;
+    // From the last one to the first.
+    var first = c.tests.data[chain.first_test].row;
+    if inside && own == ChainNone { chain_later(c, ChainDo.Close, first, 0); }
+    for (var i = chain.first_level .. levels) {
+        var level = &c.levels.data[i];
+        if i != chain.first_level { chain_later(c, ChainDo.Rows, chain_behind(c, ops[level.row].c), c.levels.data[i - 1].until); }
+        if level.jump == OpCode.None { chain_later(c, ChainDo.End, i, 0); }
+    }
+    // Where the rest ends, the jump behind the } comes by itself.
+    if levels != chain.first_level { chain_later(c, ChainDo.Rows, chain.rest, c.levels.data[levels - 1].until); }
+    if !inside { chain_later(c, ChainDo.Close, first, 0); }
+    chain_later(c, ChainDo.Case, ChainNone, c.tests.data[tests - 1].row);
+    for (var i = tests; i > chain.first_test; i--) {
+        var test = &c.tests.data[i - 1];
+        if test.level != ChainNone && test.level != own { chain_later(c, ChainDo.Away, test.level, test.first == test.end ? test.row : test.end); }
+        chain_later(c, ChainDo.Rows, test.first, test.end);
+        chain_later(c, ChainDo.Case, i - 1, 0);
+    }
+}
+fn chain_case(c: Chains*, number: u32, last: u32): void {
+    var copy = &c.copy; var writer = copy.writer;
+    if number == ChainNone { chain_add(c, {code: OpCode.Case, ..default}, last); return; }
+    var test = c.tests.data[number]; var type = body_copy_type(copy, c.body.ops[test.value].type);
+    var first = convert(u32, writer.list.length);
+    for (var i: u32 = 0 .. test.count) {
+        body_push(writer, &writer.list, body_constant(writer, {bits: c.numbers.data[test.numbers + i].number, type: type, kind: OpConstantKind.Number, ..default}));
+    }
+    chain_add(c, {code: OpCode.Case, a: first, b: test.count, ..default}, test.row);
+}
+
+// Which result of this If a value is, or ChainNone.
+fn chain_result(c: Chains*, first: u32, value: u32): u32 {
+    var end = c.body.ops[first].c; var results = c.body.ops[end].b;
+    if results == 1 { return value == end ? 0 : ChainNone; }
+    return value > end && value <= end + results ? value - end - 1 : ChainNone;
+}
+// If nothing but a jump follows the } of a level, whoever comes there can do it at once. Several such } can follow
+// each other, and the levels around this one know already where they lead.
+fn chain_passes(c: Chains*, number: u32, outermost: bool): void {
+    var ops = c.body.ops; var list = c.body.list; var level = &c.levels.data[number]; var next = chain_behind(c, ops[level.row].c);
+    level.first = convert(u32, c.lists.length);
+    if !outermost && next == c.levels.data[number - 1].until {
+        var outer = &c.levels.data[number - 1];
+        level.jump = OpCode.Leave; level.to = outer.row;
+        if outer.jump != OpCode.None { level.jump = outer.jump; level.to = outer.to; level.first = outer.first; level.count = outer.count; }
+    } else if next < c.body.op_count && (ops[next].code == OpCode.Leave || ops[next].code == OpCode.Next) {
+        var op = &ops[next]; var passed = op.code == OpCode.Leave ? c.passed.data[op.c] : 0;
+        level.jump = op.code; level.to = op.c; level.count = op.b;
+        if passed == 0 { for (var i: u32 = 0 .. op.b) { chain_push(c, &c.lists, list[op.a + i]); } }
+        else {
+            var outer = &c.levels.data[passed - 1];
+            level.jump = outer.jump; level.to = outer.to; level.count = outer.count;
+            for (var i: u32 = 0; i < outer.count && c.error == WorkBudgetError.None; i++) {
+                var value = c.lists.data[outer.first + i]; var result = chain_result(c, outer.row, value);
+                chain_push(c, &c.lists, result == ChainNone ? value : list[op.a + result]);
+            }
+        }
+    } else { return; }
+    c.passed.data[level.row] = number + 1;
+}
+// Does the jump that follows the } of this level. `from` is the Leave that comes there, with values for its results, or 0.
+fn chain_jump(c: Chains*, number: u32, from: u32, asks: u32): u32 {
+    var copy = &c.copy; var writer = copy.writer; var level = c.levels.data[number]; var first = convert(u32, writer.list.length);
+    for (var i: u32 = 0; i < level.count && writer.error == WorkBudgetError.None; i++) {
+        var value = c.lists.data[level.first + i]; var result = from == 0 ? ChainNone : chain_result(c, level.row, value);
+        body_push(writer, &writer.list, body_copy_value(copy, result == ChainNone ? value : c.body.list[c.body.ops[from].a + result]));
+    }
+    return chain_add(c, {code: level.jump, a: level.count == 0 ? 0 : first, b: level.count, c: copy.rows.data[level.to], ..default}, asks);
+}
+fn chain_add(c: Chains*, op: Op, asks: u32): u32 {
+    var writer = c.copy.writer;
+    writer.asks = asks;
+    var row = body_add(writer, op, body_copy_source(&c.copy, c.body.origins[asks]));
+    writer.asks = 0;
+    return row;
+}
+// Goes from the end of a case to the } of this level. `from` is the Else or End where it was, or the If if nothing
+// stood there.
+fn chain_away(c: Chains*, number: u32, from: u32): void {
+    if c.copy.writer.left { return; }
+    var level = &c.levels.data[number];
+    var row = level.jump != OpCode.None ? chain_jump(c, number, 0, from) : chain_add(c, {code: OpCode.Leave, c: c.copy.rows.data[level.row], ..default}, from);
+    if c.body.ops[from].code != OpCode.If { c.copy.rows.data[from] = row; }
+}
+
+// What became of the rows.
+fn chains_relate(c: Chains*, writer: BodyWriter*): void {
+    var relation = c.relation; var body = c.body; var ops = body.ops; var rows = c.copy.rows.data;
+    relation_clear(relation);
+    relation_copy(relation, writer, body, 0, null, null);
+    for (var row: u32 = 1; row < body.op_count && writer.error == WorkBudgetError.None; row++) {
+        var leads = relation_leads(writer, ops[row].code) && ops[row].type == 0;
+        relation_note(relation, writer, row, rows[row], leads ? OpWhy.Straight : OpWhy.Unneeded, OpWhy.Carried);
+    }
+    // All tests of a chain are decided by its switch now.
+    foreach (var &test in &c.tests) { relation_note(relation, writer, test.row, test.choice, OpWhy.Straight, OpWhy.Shared); }
+    // What came out of a } comes out where the jump behind it leads.
+    foreach (var &level in &c.levels) {
+        for (var i: u32 = 0; level.jump != OpCode.None && i < level.count && writer.error == WorkBudgetError.None; i++) {
+            var result = chain_result(c, level.row, c.lists.data[level.first + i]); var end = ops[level.to].c;
+            if result == ChainNone { continue; }
+            var to = level.jump == OpCode.Next ? level.to + 1 + i : ops[end].b == 1 ? end : end + 1 + i;
+            end = ops[level.row].c;
+            relation_note(relation, writer, ops[end].b == 1 ? end : end + 1 + result, rows[to], OpWhy.Unneeded, OpWhy.Carried);
+        }
+    }
+}

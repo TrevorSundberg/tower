@@ -1,0 +1,219 @@
+import tower;
+import library.testing;
+import library.graphics.native_window;
+import presentation_abi;
+import presentation_device;
+import presentation_types;
+import readback_abi;
+import readback_clear;
+import readback_device;
+import sdl3_presentation;
+import swapchain;
+
+// This program plays Vulkan and SDL itself, but only the functions that it needs. The optimizer
+// drops the rest of the library with all its calls. Its driver lends another handle for every
+// swapchain, never has an image ready, and counts what the library asks.
+struct Driver {
+    caps: SurfaceCaps; caps_result: i32; queries: u32;
+    mode_counts: u32; mode_lists: u32; modes_result: i32;
+    created: SwapchainInfo; create_result: i32; creates: u32; destructions: u32;
+    handles: u32[6]; active: VkSwapchainHandle*; idle: bool;
+    view: VkImageViewHandle*; view_result: i32; fence: VkFenceHandle*;
+    acquisitions: u32; acquired: VkSwapchainHandle*;
+}
+fn played(driver: Driver*): PresentDevice {
+    return {physical: bits(VkPhysicalDeviceHandle*, driver), device: bits(VkDeviceHandle*, driver), ..default};
+}
+export fn vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, caps: SurfaceCaps*): i32 {
+    var driver = bits(Driver*, physical);
+    driver.queries++; *caps = driver.caps; return driver.caps_result;
+}
+export fn vkGetPhysicalDeviceSurfaceFormatsKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, count: u32*, formats: SurfaceFormat*): i32 {
+    *count = 1;
+    if formats != null { formats[0] = {format: VkBgra8Unorm, space: VkSrgbSpace}; }
+    return 0;
+}
+export fn vkGetPhysicalDeviceSurfacePresentModesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, count: u32*, modes: u32*): i32 {
+    var driver = bits(Driver*, physical);
+    if modes == null { driver.mode_counts++; *count = 1; return 0; }
+    driver.mode_lists++;
+    assert(*count == 1, "room for the one mode");
+    if driver.modes_result == 0 { modes[0] = VkFifoMode; }
+    return driver.modes_result;
+}
+export fn vkCreateSwapchainKHR(device: VkDeviceHandle*, info: SwapchainInfo*, allocator: VkAllocationCallbacks*, chain: VkSwapchainHandle**): i32 {
+    var driver = bits(Driver*, device);
+    assert(driver.active == null && convert(usize, driver.creates) < countof(driver.handles), "one swapchain at a time");
+    driver.created = *info;
+    // Also when it refuses. Only a swapchain that it has made belongs to the library.
+    *chain = bits(VkSwapchainHandle*, &driver.handles[driver.creates]); driver.creates++;
+    if driver.create_result == 0 { driver.active = *chain; driver.idle = false; }
+    return driver.create_result;
+}
+export fn vkGetSwapchainImagesKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, count: u32*, images: VkImageHandle**): i32 {
+    assert(chain == bits(Driver*, device).active, "images of the swapchain that lives");
+    *count = 1;
+    if images != null { images[0] = bits(VkImageHandle*, chain); }
+    return 0;
+}
+export fn vkCreateImageView(device: VkDeviceHandle*, info: VkImageViewCreateInfo*, allocator: VkAllocationCallbacks*, view: VkImageViewHandle**): i32 {
+    var driver = bits(Driver*, device);
+    *view = bits(VkImageViewHandle*, info.image);
+    if driver.view_result == 0 { driver.view = *view; }
+    return driver.view_result;
+}
+export fn vkCreateFence(device: VkDeviceHandle*, info: VkFenceCreateInfo*, allocator: VkAllocationCallbacks*, fence: VkFenceHandle**): i32 {
+    var driver = bits(Driver*, device);
+    driver.fence = bits(VkFenceHandle*, driver.active); *fence = driver.fence; return 0;
+}
+export fn vkAcquireNextImageKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, timeout: u64, ready: VkSemaphoreHandle*, fence: VkFenceHandle*, index: u32*): i32 {
+    var driver = bits(Driver*, device);
+    assert(chain == driver.active && fence == driver.fence && fence != null, "an image of the swapchain that lives");
+    driver.acquisitions++; driver.acquired = chain; return VkTimeout;
+}
+export fn vkDeviceWaitIdle(device: VkDeviceHandle*): i32 {
+    var driver = bits(Driver*, device);
+    assert(driver.active != null && !driver.idle, "wait once before the swapchain goes");
+    driver.idle = true; return 0;
+}
+export fn vkDestroyImageView(device: VkDeviceHandle*, view: VkImageViewHandle*, allocator: VkAllocationCallbacks*): void {
+    var driver = bits(Driver*, device);
+    assert(driver.idle && view != null && view == driver.view, "the view goes after the wait"); driver.view = null;
+}
+export fn vkDestroyFence(device: VkDeviceHandle*, fence: VkFenceHandle*, allocator: VkAllocationCallbacks*): void {
+    var driver = bits(Driver*, device);
+    assert(driver.idle && fence != null && fence == driver.fence, "the fence goes after the wait"); driver.fence = null;
+}
+export fn vkDestroySwapchainKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, allocator: VkAllocationCallbacks*): void {
+    var driver = bits(Driver*, device);
+    assert(driver.idle && chain != null && chain == driver.active && driver.view == null && driver.fence == null, "the swapchain goes last");
+    driver.active = null; driver.destructions++;
+}
+// No image is ever ready, so nothing may be drawn, sent or shown.
+fn never(): void { assert(false, "no image was ready"); }
+export fn vkCreateInstance(info: VkInstanceCreateInfo*, allocator: VkAllocationCallbacks*, instance: VkInstanceHandle**): i32 { never(); return 0; }
+export fn vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32 { never(); return 0; }
+export fn vkResetFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**): i32 { never(); return 0; }
+export fn vkQueuePresentKHR(queue: VkQueueHandle*, info: PresentInfo*): i32 { never(); return 0; }
+export fn vkQueueSubmit(queue: VkQueueHandle*, count: u32, batches: VkSubmitInfo*, fence: VkFenceHandle*): i32 { never(); return 0; }
+export fn vkResetCommandBuffer(command: VkCommandBufferHandle*, flags: u32): i32 { never(); return 0; }
+export fn vkBeginCommandBuffer(command: VkCommandBufferHandle*, info: VkCommandBufferBeginInfo*): i32 { never(); return 0; }
+export fn vkEndCommandBuffer(command: VkCommandBufferHandle*): i32 { never(); return 0; }
+export fn vkCmdBeginRendering(command: VkCommandBufferHandle*, info: VkRenderingInfo*): void { never(); }
+export fn vkCmdEndRendering(command: VkCommandBufferHandle*): void { never(); }
+export fn vkCmdPipelineBarrier(command: VkCommandBufferHandle*, from: u32, to: u32, dependencies: u32, memory_count: u32, memory: VkMemoryBarrier*,
+    buffer_count: u32, buffers: VkBufferMemoryBarrier*, image_count: u32, images: VkImageMemoryBarrier*): void { never(); }
+
+var drawable: PresentDrawable = {pixels: {width: 720, height: 450}, display: 1};
+fn frame_as(device: PresentDevice*, swap: WindowSwapchain*, usage: u32): FrameStatus {
+    var mode = VkFifoMode;
+    return present_frame_commands(u32, device, swap, drawable, &mode, false, default, 0, null, usage, unexpected);
+}
+fn unexpected(command: VkCommandBufferHandle*, swap: WindowSwapchain*, index: u32, data: u32): bool { never(); return false; }
+fn frame(device: PresentDevice*, swap: WindowSwapchain*): FrameStatus { return present_frame(device, swap, drawable, VkFifoMode, default); }
+
+// A mode that the surface doesn't have is refused while the old swapchain keeps its images.
+test() {
+    var chain: VkSwapchainHandle; var index: u32;
+    var driver: Driver = {active: &chain, fence: bits(VkFenceHandle*, &chain), caps_result: VkDeviceLost, ..default}; var device = played(&driver);
+    var swap: WindowSwapchain = {chain: &chain, fence: driver.fence, usage: VkColorAttachmentUsage, drawable: drawable.pixels, display: 1, mode: VkFifoMode, ..default};
+    var immediate = convert(u32, QueuePresentMode.Immediate); var selected = immediate;
+    var status = present_frame_selection_with(u32, &device, &swap, drawable, &selected, true, default, 0, present_clear_only);
+    assert(status == FrameStatus.Retry && selected == VkFifoMode && swap.chain == &chain && !swap.dirty, "back to the mode that it had");
+    assert(driver.mode_counts == 1 && driver.mode_lists == 1 && driver.acquisitions == 1 && driver.acquired == &chain, "asked once");
+    status = present_frame_selection_with(u32, &device, &swap, drawable, &selected, true, default, 0, present_clear_only);
+    assert(status == FrameStatus.Retry && driver.mode_lists == 1 && driver.acquisitions == 2, "the mode that it has needs no question");
+    // The display still has the last frame. That also counts after a refusal.
+    selected = immediate;
+    status = present_acquire_frame(&device, &swap, drawable, &selected, true, true, &index);
+    assert(status == FrameStatus.Suspended && selected == VkFifoMode && driver.acquisitions == 2 && driver.mode_lists == 2);
+    driver.modes_result = VkDeviceLost; selected = immediate;
+    status = present_frame_selection_with(u32, &device, &swap, drawable, &selected, true, default, 0, present_clear_only);
+    assert(status == FrameStatus.Failed && swap.chain == &chain && driver.acquisitions == 2 && driver.mode_lists == 3, "the driver is lost");
+    // Who wants to read the image needs one that is whole and not turned, also if the usage would do.
+    var usage = VkColorAttachmentUsage | VkTransferSrcUsage;
+    selected = VkFifoMode; swap.usage = usage; swap.clipped = 1; swap.transform = VkSurfaceTransformIdentity;
+    assert(present_acquire_frame_usage(&device, &swap, drawable, &selected, false, true, usage, &index) == FrameStatus.Failed && driver.queries == 1, "clipped");
+    swap.clipped = 0; swap.transform = 2;
+    assert(present_acquire_frame_usage(&device, &swap, drawable, &selected, false, true, usage, &index) == FrameStatus.Failed && driver.queries == 2, "turned");
+    swap.transform = VkSurfaceTransformIdentity;
+    assert(present_acquire_frame_usage(&device, &swap, drawable, &selected, false, true, usage, &index) == FrameStatus.Suspended && driver.queries == 2, "as it is");
+    // With SDL it waits for an event in the meantime.
+    var pending: WlProxy; var feedback: WaylandFrames = {callback: &pending, ..default};
+    assert(sdl_acquire_frame(&device, &swap, drawable, &selected, false, usage, &feedback, &index) == FrameStatus.Suspended
+        && feedback.callback == &pending && driver.queries == 2 && driver.acquisitions == 2);
+}
+
+// From drawing to reading the image and back, with one swapchain for both where that is possible.
+test() {
+    var reading = VkColorAttachmentUsage | VkTransferSrcUsage;
+    var driver: Driver = {caps: {minimum: 1, maximum: 1, current: drawable.pixels, transform: 1, alpha: 1, usage: reading, ..default}, ..default};
+    var device = played(&driver); var swap: WindowSwapchain = default;
+    assert(frame(&device, &swap) == FrameStatus.Retry && driver.creates == 1 && driver.created.usage == VkColorAttachmentUsage && driver.created.clipped == 1);
+    var first = driver.active;
+    assert(frame(&device, &swap) == FrameStatus.Retry && driver.acquisitions == 1 && driver.acquired == first, "the next frame takes it");
+    assert(frame_as(&device, &swap, reading) == FrameStatus.Retry && driver.queries == 2 && driver.creates == 2 && driver.acquisitions == 1
+        && driver.destructions == 1 && driver.active != first && driver.created.usage == reading && driver.created.clipped == 0
+        && driver.created.transform == 1, "another one to read from");
+    var readable = driver.active;
+    for (var i: u32 = 0 .. 2) { assert(frame_as(&device, &swap, reading) == FrameStatus.Retry && driver.acquired == readable, "which stays"); }
+    assert(frame(&device, &swap) == FrameStatus.Retry && driver.acquired == readable && driver.acquisitions == 4 && driver.creates == 2
+        && driver.queries == 2, "also to draw");
+    assert(frame_as(&device, &swap, reading | VkTransferDstUsage) == FrameStatus.Failed && driver.queries == 3 && driver.active == readable
+        && driver.acquisitions == 4 && driver.creates == 2, "the surface can't do more, and keeps it");
+    assert(present_release(&device, &swap) && driver.destructions == 2);
+
+    driver.caps.transform = 2; driver.caps.usage = VkColorAttachmentUsage;
+    assert(frame(&device, &swap) == FrameStatus.Retry && driver.created.transform == 2, "a turned surface is fine to draw");
+    first = driver.active; driver.caps.transform = 1;
+    assert(frame_as(&device, &swap, reading) == FrameStatus.Failed && driver.queries == 5, "but this one can't be read");
+    driver.caps.transform = 2; driver.caps.usage = reading;
+    assert(frame_as(&device, &swap, reading) == FrameStatus.Failed && driver.queries == 6 && driver.creates == 3 && driver.acquisitions == 4
+        && driver.active == first && driver.destructions == 2, "nor this one");
+    assert(frame(&device, &swap) == FrameStatus.Retry && driver.acquisitions == 5 && driver.acquired == first && driver.queries == 6);
+
+    driver.caps.transform = 1; driver.create_result = VkOutOfDate;
+    assert(frame_as(&device, &swap, reading) == FrameStatus.Retry && swap.chain == null && driver.active == null && driver.acquisitions == 5
+        && driver.destructions == 3, "out of date is tried again");
+    driver.create_result = VkDeviceLost;
+    assert(frame_as(&device, &swap, reading) == FrameStatus.Failed && swap.chain == null && driver.destructions == 3, "what was not made is not ended");
+    driver.create_result = 0; driver.view_result = VkDeviceLost;
+    assert(frame_as(&device, &swap, reading) == FrameStatus.Failed && driver.acquisitions == 5);
+    assert(present_release(&device, &swap) && driver.active == null && driver.destructions == 4, "half a swapchain ends, too");
+}
+
+// A window of SDL, on a display that somebody has just taken away.
+struct Window { display: u32; }
+fn of(window: NativeWindow*): Window* { return bits(Window*, window); }
+export fn SDL_GetDisplayForWindow(window: NativeWindow*): u32 { return of(window).display; }
+export fn SDL_GetWindowFlags(window: NativeWindow*): u64 { return SdlFullscreen | SdlResizable; }
+export fn SDL_GetWindowFullscreenMode(window: NativeWindow*): NativeDisplayMode* { return null; }
+export fn SDL_GetCurrentDisplayMode(display: u32): NativeDisplayMode* { return null; }
+export fn SDL_GetDesktopDisplayMode(display: u32): NativeDisplayMode* { return null; }
+export fn SDL_GetWindowPosition(window: NativeWindow*, x: i32*, y: i32*): bool { *x = 0; *y = 0; return true; }
+export fn SDL_GetWindowSize(window: NativeWindow*, width: i32*, height: i32*): bool { *width = 1600; *height = 1000; return true; }
+export fn SDL_GetWindowSizeInPixels(window: NativeWindow*, width: i32*, height: i32*): bool { *width = 2400; *height = 1500; return true; }
+export fn SDL_GetCurrentVideoDriver(): u8* { return "none"; }
+export fn SDL_strcmp(a: u8*, b: u8*): i32 { return strcmp(a, b); }
+export fn SDL_GetError(): u8* { return "the display is gone"; }
+export fn SDL_GetTicks(): u64 { return 1000; }
+export fn SDL_Delay(milliseconds: u32): void { never(); }
+export fn SDL_WaitEventTimeout(event: NativeEvent*, milliseconds: i32): bool {
+    assert(event == null && milliseconds == 50, "waits without taking the event"); return false;
+}
+
+test() {
+    var own: Window = {display: 1}; var window = bits(NativeWindow*, &own); var state: WindowState;
+    assert(window_read_state(window, &state, 1) && state.display == 0 && state.mode == WindowMode.Desktop && state.resizable && state.current.width == 0
+        && state.width == 1600 && state.height == 1000 && state.pixels_w == 2400 && state.pixels_h == 1500, "its size stays, its display goes");
+    state.display = 73;
+    assert(!window_read_state(window, &state, 2) && state.display == 73, "another display is gone");
+    assert(!window_state(window, &state) && state.display == 73, "none is gone");
+    // The same size and frequency on another display than the one that was asked for.
+    var mode: NativeDisplayMode = {display: 2, width: 1920, height: 1080, numerator: 60, denominator: 1, ..default};
+    state = {mode: WindowMode.Exclusive, display: 2, current: mode, desktop: mode, ..default};
+    var wanted: RequestedWindowMode = {mode: WindowMode.Exclusive, display: 1, timing: window_display_timing(&mode)};
+    assert(!window_check_mode(&state, wanted), "the wrong display");
+    wanted.display = 2; assert(window_check_mode(&state, wanted), "the right one");
+    state.current.numerator = 50; assert(!window_check_mode(&state, wanted), "another frequency");
+}

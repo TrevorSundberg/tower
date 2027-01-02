@@ -5,6 +5,7 @@ import foundation_types;
 import semantic_aggregates;
 import semantic_context;
 import semantic_control;
+import semantic_defer;
 import semantic_expression_lowering;
 import semantic_expressions;
 import semantic_flow;
@@ -45,13 +46,14 @@ struct AsyncLocal {
     segment: usize;
     framed: bool;
     late: bool;      // of a parameter: used after the first step
+    given: bool;     // of a pointer: a call gets it, and can keep it
     offset: usize;
     pointer: void*;  // step local holding the address in the frame
     element: void*;  // the same address as a pointer to an array's elements
 }
 
-// `holder` keeps a pointer computed from `subject`.
-struct AsyncAlias { holder: void*; subject: void*; }
+// `holder` keeps a pointer computed from `subject`. `named`: it is the address of this variable, which the source declares.
+struct AsyncAlias { holder: void*; subject: void*; named: bool; }
 
 struct AsyncPass {
     c: SemanticContext*;
@@ -267,6 +269,28 @@ fn sem_async_local(p: AsyncPass*, declaration: void*): AsyncLocal* {
     return null;
 }
 
+// The variable that an address leads into.
+fn sem_async_root(p: AsyncPass*, address: void*): AsyncLocal* {
+    var place = sem_get(address).value;
+    while sem_get(place).left != null && !sem_get(place).indirect { place = sem_get(place).left; }
+    return sem_async_local(p, sem_get(place).binding);
+}
+fn sem_async_keep(local: AsyncLocal*): void { local.framed = true; local.late = true; }
+
+// A call can keep an address that it gets, as a method can with its receiver. The address of a copy
+// that the compiler made for an argument is gone after the call in every function.
+fn sem_async_give(p: AsyncPass*, argument: void*): void {
+    var value = sem_get(argument);
+    if value.kind == KOperand && value.type.pointers != 0 {
+        var pointer = sem_async_local(p, value.binding);
+        if pointer != null { pointer.given = true; }
+    }
+    if value.kind == KAddress {
+        var local = sem_async_root(p, argument);
+        if local != null && !sem_get(local.declaration).generated { sem_async_keep(local); }
+    }
+}
+
 fn sem_async_use(p: AsyncPass*, node: void*, segment: usize, holder: void*): void {
     if node == null || !sem_ok(p.c) { return; }
     var value = sem_get(node);
@@ -278,17 +302,19 @@ fn sem_async_use(p: AsyncPass*, node: void*, segment: usize, holder: void*): voi
             if local.segment != segment { local.framed = true; }
             if segment != 0 { local.late = true; }
             if holder != null {
-                var alias: AsyncAlias = { holder: holder, subject: value.binding };
+                var alias: AsyncAlias = { holder: holder, subject: value.binding, ..default };
                 if sem_async_failed(p, p.aliases.push(alias)) { return; }
             }
         }
     }
-    // An address that the source takes can be stored anywhere.
-    if value.kind == KAddress && sem_match(node) != null {
-        var place = value.value;
-        while sem_get(place).left != null && !sem_get(place).indirect { place = sem_get(place).left; }
-        var local = sem_async_local(p, sem_get(place).binding);
-        if local != null { local.framed = true; local.late = true; }
+    if value.kind == KAddress {
+        var local = sem_async_root(p, node);
+        // An address that the source takes can be stored anywhere.
+        if local != null && !value.generated { sem_async_keep(local); }
+        else if local != null && holder != null && !sem_get(local.declaration).generated {
+            var alias: AsyncAlias = { holder: holder, subject: local.declaration, named: true };
+            if sem_async_failed(p, p.aliases.push(alias)) { return; }
+        }
     }
     if value.kind == KDeclare { holder = value.type.pointers != 0 ? node : null; }
     if value.kind == KAssign {
@@ -302,7 +328,10 @@ fn sem_async_use(p: AsyncPass*, node: void*, segment: usize, holder: void*): voi
     sem_async_use(p, value.target, segment, null);
     sem_async_use(p, value.body, segment, null);
     sem_async_use(p, value.otherwise, segment, null);
-    foreach (var item in &value.items) { sem_async_use(p, item, segment, null); }
+    foreach (var item in &value.items) {
+        if value.kind == KCall { sem_async_give(p, item); }
+        sem_async_use(p, item, segment, null);
+    }
 }
 
 fn sem_async_bind(p: AsyncPass*, node: void*, pointer: void*): void {
@@ -320,6 +349,15 @@ fn sem_async_pointer(p: AsyncPass*, base: void*): void {
     if local == null || !local.framed { return; }
     var read = sem_aggregate_load(p.c, p.loads, sem_control_read(p.c, p.loads, local.pointer), &sem_get(base).type);
     if sem_ok(p.c) { sem_async_bind(p, base, sem_control_local(p.c, p.loads, read)); }
+}
+
+// Statements that each write one field of a record can share the node of this record, also when a wait
+// stands between them. The rewrite changes nodes, so every statement first gets its own.
+fn sem_async_own(p: AsyncPass*, parent: void*, node: void*): void* {
+    if node == null || !sem_ok(p.c) { return node; }
+    var value = sem_get(node);
+    if value == null || value.kind != KOperand && value.kind != KLoad && value.kind != KField && value.kind != KIndex { return node; }
+    return sem_defer_clone(p.c, parent, node, sem_table(p.c), sem_list(p.c));
 }
 
 // Rewrites a statement and appends it, behind the loads that it needs.
@@ -355,6 +393,11 @@ fn sem_async_rewrite(p: AsyncPass*, node: void*): void {
         foreach (var item in statements) { sem_async_statement(p, item, &value.items); }
         return;
     }
+    value.left = sem_async_own(p, node, value.left);
+    value.right = sem_async_own(p, node, value.right);
+    value.value = sem_async_own(p, node, value.value);
+    value.target = sem_async_own(p, node, value.target);
+    if !sem_ok(p.c) { return; }
     var projection = value.kind == KField || value.kind == KIndex;
     if value.kind == KLoad { sem_async_pointer(p, value.value); }
     if projection && value.indirect { sem_async_pointer(p, value.left); }
@@ -416,6 +459,18 @@ fn sem_async_take(p: AsyncPass*, parameter: void*, pointer: void*, type: Foundat
     sem_lift_append(c, p.body, call);
 }
 
+// Everything that is declared in these statements, also in their blocks and loops.
+fn sem_async_declared(c: SemanticContext*, items: vector(void*)*, declared: SemanticTable*): void {
+    foreach (var item in items) {
+        if item == null || !sem_ok(c) { continue; }
+        var value = sem_get(item);
+        if value.kind == KDeclare { sem_state(c, declared, item); }
+        if value.kind == KBlock { sem_async_declared(c, &value.items, declared); }
+        if value.body != null && value.kind != KLabel && value.kind != KJump { sem_async_declared(c, &sem_get(value.body).items, declared); }
+        if value.otherwise != null { sem_async_declared(c, &sem_get(value.otherwise).items, declared); }
+    }
+}
+
 fn sem_async_function(p: AsyncPass*, start: void*, take: void*): void {
     var c = p.c;
     var source = sem_get(p.source);
@@ -473,9 +528,10 @@ fn sem_async_function(p: AsyncPass*, start: void*, take: void*): void {
         changed = false;
         foreach (var &alias in &p.aliases) {
             var holder = sem_async_local(p, alias.holder); var subject = sem_async_local(p, alias.subject);
-            if holder != null && holder.framed && !(subject.framed && subject.late) {
-                subject.framed = true;
-                subject.late = true;
+            if holder == null { continue; }
+            if holder.given && !subject.given { subject.given = true; changed = true; }
+            if (holder.framed || holder.given && alias.named) && !(subject.framed && subject.late) {
+                sem_async_keep(subject);
                 changed = true;
             }
         }
@@ -517,15 +573,17 @@ fn sem_async_function(p: AsyncPass*, start: void*, take: void*): void {
         if local.late { sem_async_take(p, local.declaration, local.pointer, type, take, &handle); }
         if !sem_ok(c) { return; }
     }
-    // Each local now belongs to one function.
+    // Each local now belongs to one function. Those of the loops that copy an argument stay with the arguments.
+    var declared = sem_table(c);
+    sem_async_declared(c, &prelude.items, declared);
+    if !sem_ok(c) { return; }
     var previous = sem_list(c);
     foreach (var local in &source.locals) { sem_push_checked(c, previous, local); }
     source.locals.length = 0;
     source.frame_size = 0;
     foreach (var local in previous) {
         var state = sem_async_local(p, local);
-        var kept = sem_get(local).kind == KParameter;
-        for (var i: usize = 0; !kept && i < received; i++) { kept = p.locals.data[i].declaration == local; }
+        var kept = sem_get(local).kind == KParameter || sem_find(declared, null, local) != null;
         c.current = kept ? p.source : p.step;
         if kept || state == null || !state.framed { sem_add_local(c, local); }
         if !sem_ok(c) { return; }

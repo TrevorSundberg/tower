@@ -58,6 +58,13 @@ fn sem_evaluation_dependency(c: SemanticContext*, node: void*): IMDependency* {
     return dependency;
 }
 
+// Whether the checker may read the number of this constant. That of a `comptime` comes from a job of its own,
+// and its node holds 0 until then. The answer is also no when the job is done already, because the same source
+// has to become the same program, whichever worker was faster.
+fn sem_number_known(c: SemanticContext*, node: void*): bool {
+    return sem_get(node).constant && sem_evaluation_dependency(c, node) == null;
+}
+
 // Deferred cleanup clones canonical operations before stages run. Keep their
 // literal results linked to the original producer instead of copying its zero
 // placeholder as if it were a completed compile-time value.

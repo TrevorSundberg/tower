@@ -1,0 +1,8 @@
+import tower;
+import library.checked;
+import statement_steps;
+
+// Who writes a check clause follows the statements of the program one by one, as Stronghold does. So none is left out.
+parse Statement |= 'followed' $function:CoreFunction
+    => replace { $function }
+    check { var node = checked_output(); };

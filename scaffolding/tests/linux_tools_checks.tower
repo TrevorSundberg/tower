@@ -1,0 +1,188 @@
+import tower;
+import utility_checks;
+import .host.driver_files;
+import .library.bytes;
+import .library.bytes_types;
+import .library.program;
+import .library.vector;
+import .tools.tool_capture_linux;
+import .tools.tool_files_linux;
+import .tools.tool_files_posix;
+import .tools.tool_process_linux;
+import .tools.tool_streams_posix;
+
+// linux_tools_checks ITSELF
+//     The processes and files of the tools that only run on Linux: those in distribution/, the
+//     proofs and the measurements against Burst. Everything else uses library/child_process.tower
+//     and library/file_tree.tower.
+
+extern fn raise(signal: i32): i32;
+extern fn symlink(target: u8*, path: u8*): i32;
+
+var FixtureExit: i32 = 37;
+var ExecLikeExit: i32 = 127;
+var TerminateSignal: i32 = 15;
+var BinaryChunk: usize = 256;
+var BinaryRepeats: usize = 512;
+
+fn process_check_run(path: u8*, mode: u8*): ToolProcessResult {
+    var args: vector(u8*) = default;
+    defer vector_dispose(&args);
+    utility_check(tool_process_argument(&args, path) && tool_process_argument(&args, "--child")
+        && tool_process_argument(&args, mode) && tool_process_argument(&args, "literal spaces;$(no_command)")
+        && tool_process_argument(&args, "") && tool_process_argument(&args, null), "child argument storage");
+    return tool_process(path, args.data);
+}
+
+// What this program does as a child.
+fn process_child(mode: u8*, spaces: u8*, empty: u8*): i32 {
+    var unexpected_return: i32 = 1;
+    utility_check(strcmp(spaces, "literal spaces;$(no_command)") == 0 && empty[0] == 0, "child received exact shell-free arguments including empty string");
+    if strcmp(mode, "signal") == 0 { raise(TerminateSignal); return unexpected_return; }
+    if strcmp(mode, "exec-like") == 0 { return ExecLikeExit; }
+    if strcmp(mode, "copy") == 0 {
+        var data: u8[3];
+        if read(0, &data[0], 3) != 3 || write(1, &data[0], 2) != 2
+            || write(2, &data[2], 1) != 1 { return unexpected_return; }
+        return 0;
+    }
+    if strcmp(mode, "both") == 0 {
+        var stdout_stream: i32 = 1; var stderr_stream: i32 = 2;
+        var stdout_data: u8[3]; stdout_data[0] = 42; stdout_data[1] = 0; stdout_data[2] = 17;
+        var stderr_data: u8[2]; stderr_data[0] = 9; stderr_data[1] = 0;
+        var stdout_bytes: usize = 3; var stderr_bytes: usize = 2;
+        utility_check(write(stdout_stream, &stdout_data[0], stdout_bytes) == convert(i64, stdout_bytes)
+            && write(stderr_stream, &stderr_data[0], stderr_bytes) == convert(i64, stderr_bytes), "separate binary writes");
+        return FixtureExit;
+    }
+    if strcmp(mode, "capture") == 0 {
+        var data: u8[256]; var stdout_stream: i32 = 1;
+        for (var at: usize = 0; at < BinaryChunk; at++) { data[at] = convert(u8, at); }
+        for (var at: usize = 0; at < BinaryRepeats; at++) {
+            utility_check(write(stdout_stream, &data[0], BinaryChunk) == convert(i64, BinaryChunk), "child binary output");
+        }
+        return 0;
+    }
+    return FixtureExit;
+}
+fn process_checks(own: u8*): void {
+    var ordinary = process_check_run(own, "ordinary");
+    utility_check(ordinary.kind == ToolProcessKind.Exited && ordinary.exit_code == FixtureExit
+        && tool_process_status(ordinary) == FixtureExit, "exact ordinary exit status");
+    var special = process_check_run(own, "exec-like");
+    utility_check(special.kind == ToolProcessKind.Exited && special.exit_code == ExecLikeExit,
+        "real exit 127 distinguished from exec failure");
+    var signaled = process_check_run(own, "signal");
+    utility_check(signaled.kind == ToolProcessKind.Signaled && signaled.signal == TerminateSignal, "signal status preserved");
+    var missing: ByteBuffer = default;
+    defer bytes_dispose(&missing);
+    utility_check(bytes_append(&missing, own, strlen(own))
+        && bytes_append(&missing, ".missing", strlen(".missing")) && bytes_push(&missing, 0), "missing executable path");
+    var failed = process_check_run(missing.data, "ordinary");
+    var no_entry: i32 = 2;
+    utility_check(failed.kind == ToolProcessKind.ExecFailed && failed.error == no_entry, "exec failure errno preserved");
+    var args: vector(u8*) = default; var captured: ByteBuffer = default;
+    defer vector_dispose(&args); defer bytes_dispose(&captured);
+    utility_check(tool_process_argument(&args, own) && tool_process_argument(&args, "--child")
+        && tool_process_argument(&args, "capture") && tool_process_argument(&args, "literal spaces;$(no_command)")
+        && tool_process_argument(&args, "") && tool_process_argument(&args, null), "capture arguments");
+    var limit = BinaryChunk * BinaryRepeats;
+    utility_check(tool_capture(own, args.data, limit, &captured) == 0 && captured.length == limit, "capture exceeds pipe capacity");
+    for (var at: usize = 0; at < captured.length; at++) {
+        utility_check(captured.data[at] == convert(u8, at % BinaryChunk), "exact binary capture including NUL");
+    }
+    var saved = captured.data;
+    utility_check(tool_capture(own, args.data, limit - 1, &captured) != 0
+        && captured.data == saved && captured.length == limit, "capture limit preserves output");
+    var invalid_descriptor: i32 = 2147483647; var bad_descriptor: i32 = 9;
+    var redirected = tool_process_output(own, args.data, invalid_descriptor);
+    utility_check(redirected.kind == ToolProcessKind.RedirectFailed && redirected.error == bad_descriptor, "redirect failure distinguished");
+    args.data[2] = "ordinary";
+    utility_check(tool_capture(own, args.data, limit, &captured) == FixtureExit && captured.data == saved, "capture propagates failed child status");
+    var out_file = tmpfile(); var err_file = tmpfile();
+    utility_check(out_file != null && err_file != null, "separate capture files");
+    defer fclose(out_file); defer fclose(err_file);
+    args.data[2] = "both";
+    var both = tool_process_streams(own, args.data, fileno(out_file), fileno(err_file));
+    utility_check(both.kind == ToolProcessKind.Exited && both.exit_code == FixtureExit, "stderr capture retains nonzero exit");
+    var seek_start: i32 = 0;
+    utility_check(fseek(out_file, 0, seek_start) == 0 && fseek(err_file, 0, seek_start) == 0, "capture descriptors remain caller owned");
+    utility_check(tool_read_stream(out_file, limit, &captured) && captured.length == 3
+        && captured.data[0] == 42 && captured.data[1] == 0 && captured.data[2] == 17, "exact binary stdout kept separate");
+    utility_check(tool_read_stream(err_file, limit, &captured) && captured.length == 2
+        && captured.data[0] == 9 && captured.data[1] == 0, "exact binary stderr kept separate");
+    var bad_stderr = tool_process_streams(own, args.data, fileno(out_file), invalid_descriptor);
+    utility_check(bad_stderr.kind == ToolProcessKind.RedirectFailed && bad_stderr.error == bad_descriptor, "stderr redirect failure distinguished");
+    args.data[2] = "copy";
+    var input = fileno(out_file); var merged = fileno(err_file);
+    var bad_input = tool_process_stdio(own, args.data, invalid_descriptor, merged, merged);
+    utility_check(bad_input.kind == ToolProcessKind.RedirectFailed && bad_input.error == bad_descriptor, "stdin redirect failure distinguished");
+    utility_check(tool_process_stdio(own, args.data, input, 0, merged).kind == ToolProcessKind.RedirectFailed
+        && tool_process_stdio(own, args.data, input, merged, 0).kind == ToolProcessKind.RedirectFailed, "cannot source a redirected stdin");
+    utility_check(fseek(out_file, 0, seek_start) == 0 && fseek(err_file, 0, seek_start) == 0, "reuse files for stdin and merged output");
+    var copied = tool_process_stdio(own, args.data, input, merged, merged);
+    utility_check(tool_process_status(copied) == 0 && fseek(err_file, 0, seek_start) == 0
+        && tool_read_stream(err_file, limit, &captured) && captured.length == 3 && captured.data[0] == 42
+        && captured.data[1] == 0 && captured.data[2] == 17, "binary stdin and merged writes share their file offsets");
+}
+
+fn files_checks(root: u8*): void {
+    var directory_mode: u32 = 448;
+    utility_check(mkdir(root, directory_mode) == 0, "new isolated root");
+    var path: ByteBuffer = default; var stage: ByteBuffer = default; var destination: ByteBuffer = default;
+    var data: ByteBuffer = default; var names: vector(u8*) = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&stage); defer bytes_dispose(&destination);
+    defer bytes_dispose(&data); defer tool_paths_dispose(&names);
+    utility_check(tool_join(&path, root, "tree/nested/data") && tool_output_parents(path.data)
+        && driver_write_file(path.data, "abc", 3), "regular tree file");
+    utility_check(bytes_assign_text(&data, "keep", 4), "previous read result");
+    var saved = data.data;
+    utility_check(!tool_read_file(path.data, 2, &data) && data.data == saved && data.length == 4,
+        "bounded file read preserves destination");
+    utility_check(tool_read_file(path.data, 3, &data) && data.length == 3 && utility_equal(data.data, "abc", 3),
+        "exact bounded file read");
+    utility_check(tool_join(&path, root, "tree/file_link") && symlink("nested/data", path.data) == 0
+        && tool_file_kind(path.data, false) == ToolFileKind.Symlink
+        && tool_file_kind(path.data, true) == ToolFileKind.Regular, "explicit symlink follow policy");
+    utility_check(tool_join(&path, root, "tree/dir_link") && symlink("nested", path.data) == 0, "directory symlink");
+    utility_check(tool_join(&path, root, "tree/missing_link") && symlink("absent", path.data) == 0, "dangling symlink");
+    utility_check(tool_tree_files(root, "tree", 0, &names), "collect tree");
+    tool_paths_sort(&names);
+    var expected_files: usize = 2;
+    utility_check(names.length == expected_files && strcmp(names.data[0], "tree/file_link") == 0
+        && strcmp(names.data[1], "tree/nested/data") == 0, "lexical file aliases retained, directory links not traversed");
+    utility_check(!tool_tree_files(root, "absent", 0, &names), "missing resource directory rejected");
+    utility_check(tool_join(&stage, root, "stage_first") && mkdir(stage.data, directory_mode) == 0
+        && tool_join(&path, stage.data, "marker") && driver_write_file(path.data, "abc", 3)
+        && tool_join(&destination, root, "published") && tool_publish_directory(stage.data, destination.data),
+        "complete candidate directory publication");
+    utility_check(tool_file_kind(stage.data, false) == ToolFileKind.Missing
+        && tool_join(&path, destination.data, "marker") && tool_read_file(path.data, 3, &data)
+        && utility_equal(data.data, "abc", 3), "published directory preserves contents");
+    utility_check(tool_join(&stage, root, "stage_second") && mkdir(stage.data, directory_mode) == 0
+        && !tool_publish_directory(stage.data, destination.data), "existing directory never replaced");
+    utility_check(tool_join(&destination, root, "destination_link") && symlink("published", destination.data) == 0
+        && !tool_publish_directory(stage.data, destination.data)
+        && tool_file_kind(destination.data, false) == ToolFileKind.Symlink, "existing symlink never replaced");
+    utility_check(tool_join(&destination, root, "destination_dangling") && symlink("absent", destination.data) == 0
+        && !tool_publish_directory(stage.data, destination.data), "dangling destination never replaced");
+    utility_check(tool_join(&destination, root, "destination_file") && driver_write_file(destination.data, "keep", 4)
+        && !tool_publish_directory(stage.data, destination.data) && tool_read_file(destination.data, 4, &data)
+        && utility_equal(data.data, "keep", 4) && tool_file_kind(stage.data, false) == ToolFileKind.Directory,
+        "file collision preserves both candidate and destination");
+}
+
+fn linux_tools_checks(): i32 {
+    var words: ByteBuffer[4] = default;
+    defer { foreach (var &word in &words) { bytes_dispose(word); } }
+    if !program_argument(0, &words[0]) { puts("linux_tools_checks ITSELF"); return 2; }
+    if strcmp(words[0].data, "--child") == 0 {
+        for (var at: usize = 1; at < 4; at++) { if !program_argument(at, &words[at]) { return 2; } }
+        return process_child(words[1].data, words[2].data, words[3].data);
+    }
+    process_checks(words[0].data);
+    files_checks("files");
+    puts("PASS processes and files of the tools for Linux");
+    return 0;
+}
+program_exit(linux_tools_checks());

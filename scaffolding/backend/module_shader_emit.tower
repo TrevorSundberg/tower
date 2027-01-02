@@ -132,33 +132,35 @@ fn sm_init_pointer(aliases: vector(SmInitAlias)*, entity: void*, out: SmInitAlia
         *out = *alias;
         return true;
     }
-    if n.kind == KAddress {
-        var place = sem_get(n.value);
-        if place.kind == KOperand && !place.constant && sem_get(place.binding).global {
-            *out = {declaration: null, global: place.binding, depth: 0, decayed: false, ..default};
-            return true;
-        }
-        if place.kind == KField && place.indirect {
-            if !sm_init_pointer(aliases, place.left, out) || out.decayed || out.depth >= 8 { return false; }
-            var owner = sem_get(place.left).type;
-            out.path[out.depth++] = convert(u64, sm_field_index(owner.record, place.binding));
-            return true;
-        }
-        if place.kind == KIndex && place.indirect {
-            var index = sem_get(place.right);
-            if !index.constant || !sm_init_pointer(aliases, place.left, out) || !out.decayed || out.depth >= 8 { return false; }
-            out.path[out.depth++] = index.bits;
-            out.decayed = false;
-            return true;
-        }
-        return false;
-    }
+    if n.kind == KAddress { return sm_init_place(aliases, n.value, out); }
     if n.kind == KBits {
         if !sm_init_pointer(aliases, n.value, out) { return false; }
         out.decayed = true;
         return true;
     }
     return false;
+}
+
+// The same for a place: a global, a part of one, or what a pointer leads to.
+fn sm_init_place(aliases: vector(SmInitAlias)*, entity: void*, out: SmInitAlias*): bool {
+    var n = sem_get(entity);
+    if n.kind == KOperand && !n.constant {
+        *out = {declaration: null, global: n.binding, depth: 0, decayed: false, ..default};
+        return sem_get(n.binding).global;
+    }
+    if n.kind == KLoad { return sm_init_pointer(aliases, n.value, out); }
+    if n.kind != KField && n.kind != KIndex { return false; }
+    if !(n.indirect ? sm_init_pointer(aliases, n.left, out) : sm_init_place(aliases, n.left, out)) || out.depth >= 8 { return false; }
+    if n.kind == KField {
+        if out.decayed { return false; }
+        out.path[out.depth++] = convert(u64, sm_field_index(sem_get(n.left).type.record, n.binding));
+        return true;
+    }
+    var index = sem_get(n.right);
+    if !index.constant || out.decayed != n.indirect { return false; }
+    out.path[out.depth++] = index.bits;
+    out.decayed = false;
+    return true;
 }
 
 fn sm_init_value(m: SmModule*, entity: void*, type: SmType*): SmExpr* {
@@ -239,10 +241,8 @@ fn sm_initialize_global(m: SmModule*, v: SmVariable*): bool {
             continue;
         }
         if n.kind == KAssign {
-            var target = sem_get(n.target);
-            if target.kind != KLoad { continue; }
             var place: SmInitAlias = default;
-            if !sm_init_pointer(&aliases, target.value, &place) || place.global != v.declaration { continue; }
+            if !sm_init_place(&aliases, n.target, &place) || place.global != v.declaration { continue; }
             if place.decayed { if place.depth >= 8 { continue; } place.path[place.depth++] = 0; place.decayed = false; }
             var part_type = sm_type_at(v.type, &place.path[0], place.depth);
             if part_type == null || !sm_scalar_kind(part_type.kind) {

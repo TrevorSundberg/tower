@@ -1,0 +1,289 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_callees;
+import operation_loop_steps;
+import operation_memory;
+import operation_ranges;
+import operation_strides;
+import operation_types;
+import scalar_arithmetic;
+
+// Whether several rounds of a loop can be done at once: each row does all of them before the next row begins.
+// It is only about what the program reads and writes, and whether it could end in the middle. Whoever writes
+// these rows decides what is worth it, and which of them still do one round after the other, in their order.
+//
+// What nobody knows before the program runs becomes a check in front of the loop. If one of them says no, the
+// loop runs as it was written. Two addresses with the same step need one subtraction and one comparison.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/LoopAccessAnalysis.cpp RuntimePointerChecking::groupChecks, RuntimePointerChecking::tryToCreateDiffCheck idea
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Vectorize/LoopVectorizationLegality.cpp LoopVectorizationLegality::canVectorizeInstrs idea
+//   Differs: a group can be anywhere outside of an interval, so an array may also be changed in place, and a check
+//   says for which rounds a number never wraps around
+struct Rounds {
+    strides: Strides;                   // Its budget and target are set before the first loop.
+    at_once: u32;                       // So many rounds, a power of two. 1 if it has to stay one after the other.
+    why: RoundsWhy; row: u32;           // And then what is in the way, and in which row.
+    whole: bool;                        // The test is the last thing in a round. So the one that it ends counts, too.
+    total: u64;                         // How many rounds count. 0 if nobody knows.
+    checks: work_vector(RoundsCheck);
+    last: u64;                          // The number of the last round must not be larger.
+    needs: u64;                         // The claims that have to be checked.
+    links: work_vector(RoundsLink);     // For each access.
+    shapes: OpShape[OpCodeCount];
+}
+// The sum `low` must not be larger than `high`, both taken as numbers of so many bits without a sign. A step
+// counts once for each round up to the last one. Both are computed when the loop begins.
+struct RoundsCheck { low: Stride; high: Stride; width: u32; }
+// The accesses whose addresses stay equally far apart: the first one of them, and the next one, or 0.
+struct RoundsLink { first: u32; next: u32; }
+enum RoundsWhy: u8 { None, Inner, Ways, Count, Few, Seen, Ends, Address, Near, Many }
+fn rounds_text(why: RoundsWhy): u8* {
+    match why {
+        RoundsWhy.None => { return ""; }
+        RoundsWhy.Inner => { return "there is a loop in it"; }
+        RoundsWhy.Ways => { return "there is another way out of it, or to its next round"; }
+        RoundsWhy.Count => { return "nobody knows how many rounds it has"; }
+        RoundsWhy.Few => { return "it has one round"; }
+        RoundsWhy.Seen => { return "others notice when this is done"; }
+        RoundsWhy.Ends => { return "the program could end here"; }
+        RoundsWhy.Address => { return "nobody knows this address before the round begins"; }
+        RoundsWhy.Near => { return "a round needs what another one has just written"; }
+        _ => { return "it needs too many checks"; }
+    }
+}
+// So the time never grows faster than the function.
+var RoundsAccesses: u32 = 64;
+var RoundsChecks: u32 = 12;
+var RoundsLast: u64 = 4294967295;       // So no sum with a step leaves 64 bits.
+
+fn rounds_dispose(r: Rounds*): void { strides_dispose(&r.strides); work_vector_dispose(&r.checks); work_vector_dispose(&r.links); }
+// Looks at one loop, and finds out how many rounds can be done at once, up to `most`.
+fn rounds_find(r: Rounds*, rows: MemoryRows*, ranges: Range*, around: u32, most: u32): void {
+    var s = &r.strides; var ops = rows.body.ops;
+    if r.shapes[convert(u32, OpCode.End)].effects == 0 { operation_shapes(&r.shapes[0]); }
+    r.at_once = most; r.why = RoundsWhy.None; r.row = 0; r.whole = false; r.total = 0; r.last = maxof(u64); r.needs = 0;
+    r.checks.length = 0; r.links.length = 0;
+    for (var row = around + 1 .. ops[around].c) {
+        if ops[row].code == OpCode.Loop { rounds_no(r, RoundsWhy.Inner, row); return; }
+        if ops[row].code == OpCode.Label || ops[row].code == OpCode.Jump { rounds_no(r, RoundsWhy.Ways, row); return; }
+    }
+    strides_find(s, rows, ranges, around, 0, 0);
+    if s.counts == 0 { rounds_no(r, RoundsWhy.Count, around); return; }
+    rounds_count(r);
+    var test = s.steps.data[s.counts - s.first].test;
+    for (var row = s.first; row < s.end && r.at_once > 1; row++) {
+        // Who leaves has no other round.
+        if row > test && row < ops[test].c { row = ops[test].c; }
+        rounds_row(r, row, &ops[row]);
+    }
+    if r.at_once > 1 { rounds_near(r); }
+    if r.at_once > 1 { rounds_far(r); }
+    if r.at_once > 1 { rounds_claims(r); }
+}
+fn rounds_no(r: Rounds*, why: RoundsWhy, row: u32): void {
+    r.at_once = 1;
+    if r.why == RoundsWhy.None { r.why = why; r.row = row; }
+}
+// Both sums are right in so many bits.
+fn rounds_check(r: Rounds*, low: Stride*, high: Stride*, width: u32): void {
+    var s = &r.strides;
+    if r.checks.length == RoundsChecks { rounds_no(r, RoundsWhy.Many, s.around); return; }
+    if s.error == WorkBudgetError.None { s.error = r.checks.push_result(s.budget, {low: *low, high: *high, width: width}); }
+    if s.error != WorkBudgetError.None { rounds_no(r, RoundsWhy.Many, s.around); }
+}
+
+// How many rounds there are, and what has to be true for that.
+fn rounds_count(r: Rounds*): void {
+    var s = &r.strides; var body = &s.rows.body; var ops = body.ops;
+    var step = &s.steps.data[s.counts - s.first]; var order = stride_order(s, s.counts);
+    var from = body.list[ops[s.around].a + s.counts - s.first];
+    var room = loop_step_room(step, order.mask); var down = loop_step_down(step, order.mask);
+    r.whole = ops[step.test].c + 2 == s.end;
+    var first = rounds_room(r, from, room.from, down); var limit = rounds_room(r, step.limit, room.limit, down);
+    if r.at_once == 1 || !range_single(first) || !range_single(limit) { return; }
+    r.total = loop_step_count(step, order.mask, first.low, limit.low) + (r.whole ? 1 : 0);
+    if r.total < 2 { rounds_no(r, RoundsWhy.Few, s.around); }
+}
+// A number must not be closer to the end of its type, to which the steps go. Returns how far it is from the other one.
+fn rounds_room(r: Rounds*, value: u32, room: u64, down: bool): Range {
+    var s = &r.strides; var order = stride_order(s, value); var range = stride_range(s, value);
+    if down { range = range_mirrored(range, order.mask); }
+    if range.high <= room { return range; }
+    if range.low > room { rounds_no(r, RoundsWhy.Count, s.around); return range; }
+    var number: Stride = {offset: down ? order.mask - room : room, ..default}; var sum = stride_of(s, value);
+    sum.offset += order.sign;
+    rounds_check(r, down ? &number : &sum, down ? &sum : &number, stride_width(s, value));
+    return range;
+}
+
+fn rounds_row(r: Rounds*, row: u32, op: Op*): void {
+    var s = &r.strides; var body = &s.rows.body;
+    match op.code {
+        OpCode.Leave => { if op.c <= s.around { rounds_no(r, RoundsWhy.Ways, row); } return; }
+        OpCode.Next => { if row + 1 != s.end { rounds_no(r, RoundsWhy.Ways, row); } return; }
+        OpCode.Return | OpCode.Trap => { rounds_no(r, RoundsWhy.Ways, row); return; }
+        OpCode.Load | OpCode.Store => { if body.accesses[op.c].order != OpOrder.None { rounds_no(r, RoundsWhy.Seen, row); } return; }
+        OpCode.Copy | OpCode.Fill => { return; }
+        OpCode.Call => {
+            var callee = callee_of(s.rows.callees, body.constants, body.symbols, op.a, CalleeEffects);
+            if callee.summary == null || callee.summary.effects != 0 || !callee.summary.returns { rounds_no(r, RoundsWhy.Seen, row); }
+            return;
+        }
+        OpCode.Index => {
+            if op.c == 0 || !s.target.traps { return; }
+            var order = stride_order(s, op.b); var most = convert(u64, op.c - 1);
+            rounds_inside(r, row, op.b, &order, {low: order.sign, high: most < order.mask - order.sign ? order.sign + most : order.mask});
+            return;
+        }
+        OpCode.Convert => {
+            if op.c != 0 || !s.target.traps || stride_class(s, row) == OpClass.Bool || stride_class(s, op.a) == OpClass.Bool { return; }
+            if stride_width(s, row) == 0 { return; }
+            if stride_width(s, op.a) == 0 { rounds_no(r, RoundsWhy.Ends, row); return; }
+            var from = stride_order(s, op.a); var to = stride_order(s, row);
+            rounds_inside(r, row, op.a, &from, range_shared(&from, &to));
+            return;
+        }
+        OpCode.Div | OpCode.Rem => { if op.c == 0 && s.target.traps && stride_width(s, row) != 0 { rounds_no(r, RoundsWhy.Ends, row); } return; }
+        _ => {}
+    }
+    if (r.shapes[convert(u32, op.code)].effects & ~OpRegion) != 0 { rounds_no(r, RoundsWhy.Seen, row); }
+}
+// A number has to be one of these in all rounds, or the program ends in this row. If its sum is one of them,
+// the number has not wrapped around, either.
+fn rounds_inside(r: Rounds*, row: u32, value: u32, order: RangeOrder*, range: Range): void {
+    var s = &r.strides;
+    if range_inside(stride_range(s, value), range) { return; }
+    var sum = stride_of(s, value);
+    if stride_varies(s, &sum) { rounds_no(r, RoundsWhy.Ends, row); return; }
+    rounds_claim(r, row, RoundsWhy.Ends, &sum, bits(i64, range.low - order.sign), bits(i64, range.high - order.sign));
+}
+
+// Two rounds can't be done at once if the row that comes first needs what the other one does in an earlier round.
+fn rounds_near(r: Rounds*): void {
+    var s = &r.strides; var count = convert(u32, s.accesses.length);
+    if count > RoundsAccesses { rounds_no(r, RoundsWhy.Many, s.accesses.data[RoundsAccesses].row); return; }
+    if s.error == WorkBudgetError.None { s.error = r.links.reserve_result(s.budget, count); }
+    if s.error != WorkBudgetError.None { rounds_no(r, RoundsWhy.Many, s.around); return; }
+    r.links.length = count;
+    for (var later: u32 = 0 .. count) {
+        var b = &s.accesses.data[later];
+        r.needs |= b.sum.needs;
+        r.links.data[later] = {first: later, next: 0};
+        for (var i: u32 = 0; i < later && r.at_once > 1; i++) {
+            var a = &s.accesses.data[i];
+            if stride_alike(s, &a.sum, &b.sum) {
+                if r.links.data[i].first == i { r.links.data[later].first = i; }
+                if r.links.data[i].first == r.links.data[later].first && r.links.data[i].next == 0 { r.links.data[i].next = later; }
+            }
+            if !rounds_matters(s, a, b) { continue; }
+            var meets = stride_meets(s, a, b, 1, r.at_once);
+            if meets < r.at_once { r.at_once = meets; if meets == 1 { rounds_no(r, RoundsWhy.Near, b.row); } }
+            if meets != StrideUnknown { continue; }
+            if stride_varies(s, &a.sum) || a.bytes == 0 || a.bytes > StrideFar { rounds_no(r, RoundsWhy.Address, a.row); }
+            else if stride_varies(s, &b.sum) || b.bytes == 0 || b.bytes > StrideFar || r.links.data[i].first == r.links.data[later].first { rounds_no(r, RoundsWhy.Address, b.row); }
+        }
+    }
+    while (r.at_once & (r.at_once - 1)) != 0 { r.at_once &= r.at_once - 1; }
+}
+// Whether somebody could notice that they change places. The two accesses of a Copy never do.
+fn rounds_matters(s: Strides*, a: StrideAccess*, b: StrideAccess*): bool { return (a.writes || b.writes) && a.row != b.row && !stride_apart(s, a, b); }
+
+// Checks for all that isn't in the same group.
+fn rounds_far(r: Rounds*): void {
+    var count = convert(u32, r.links.length);
+    for (var later: u32 = 1 .. count) {
+        if r.links.data[later].first != later { continue; }
+        for (var i: u32 = 0; i < later && r.at_once > 1; i++) { if r.links.data[i].first == i { rounds_between(r, i, later); } }
+    }
+}
+fn rounds_between(r: Rounds*, first: u32, second: u32): void {
+    var s = &r.strides; var accesses = s.accesses.data; var links = r.links.data;
+    var one = accesses[first].sum; var other = accesses[second].sum;
+    var equal = one.step == other.step; var step = bits(i64, one.step); var more = bits(i64, other.step); var far = bits(i64, StrideFar);
+    if step > far || step < 0 - far || more > far || more < 0 - far { rounds_no(r, RoundsWhy.Address, accesses[second].row); return; }
+    // The distances between the first two that would be wrong, and the bytes of both groups, counted from their first address.
+    var low = maxof(i64); var high = minof(i64);
+    var one_low = maxof(i64); var one_high = minof(i64); var other_low = maxof(i64); var other_high = minof(i64);
+    var i = first;
+    loop {
+        var a = &accesses[i]; var at = stride_distance(s, &one, &a.sum); var size = bits(i64, a.bytes);
+        for (var j = second; j != 0; j = links[j].next) {
+            var b = &accesses[j]; var there = stride_distance(s, &other, &b.sum); var length = bits(i64, b.bytes);
+            if !rounds_matters(s, a, b) { continue; }
+            if at > far || at < 0 - far || there > far || there < 0 - far { rounds_no(r, RoundsWhy.Address, b.row); return; }
+            if at < one_low { one_low = at; } if at + size > one_high { one_high = at + size; }
+            if there < other_low { other_low = there; } if there + length > other_high { other_high = there + length; }
+            if !equal { continue; }
+            // The one that comes first in a round is up to at_once - 1 steps further.
+            var near = a.row < b.row ? step : 0 - step; var wide = near * convert(i64, r.at_once - 1);
+            var least = (near < wide ? near : wide) - length + 1 - (there - at); var most = (near < wide ? wide : near) + size - 1 - (there - at);
+            if least < low { low = least; } if most > high { high = most; }
+        }
+        i = links[i].next;
+        if i == 0 { break; }
+    }
+    if one_low > one_high { return; }
+    var width = s.rows.pointer_bytes * 8; var mask = scalar_mask(s.rows.pointer_bytes);
+    var apart = other; var bound: Stride = default;
+    if !stride_add(&apart, &one, maxof(u64)) { rounds_no(r, RoundsWhy.Many, accesses[second].row); return; }
+    if equal {
+        // None of them goes around all addresses.
+        if step > far / convert(i64, r.at_once) || 0 - step > far / convert(i64, r.at_once) || bits(u64, high - low) >= mask >> 1 { rounds_no(r, RoundsWhy.Address, accesses[second].row); return; }
+        apart.offset -= bits(u64, high + 1); apart.step = 0;
+        bound.offset = mask - bits(u64, high - low + 1);
+        rounds_check(r, &apart, &bound, width);
+        return;
+    }
+    // All bytes of one of them over all rounds, and then all of the other one. The way down begins at its last round.
+    var up = step < 0 ? 0 - step : step; var more_up = more < 0 ? 0 - more : more;
+    apart.offset += bits(u64, other_low - one_high);
+    apart.step = bits(u64, (more < 0 ? more : 0) - (step < 0 ? step : 0) - up);
+    bound.offset = bits(u64, one_low - one_high + other_low - other_high); bound.step = bits(u64, 0 - up - more_up);
+    // Together they have fewer bytes than there are addresses.
+    if 0 - bound.offset > mask { rounds_no(r, RoundsWhy.Address, accesses[second].row); return; }
+    rounds_last(r, (mask + bound.offset) / bits(u64, up + more_up));
+    rounds_check(r, &apart, &bound, width);
+}
+fn rounds_last(r: Rounds*, last: u64): void {
+    if last > RoundsLast { last = RoundsLast; }
+    if last < r.last { r.last = last; }
+}
+
+// What the sums need becomes a check. A claim can need others, which were made before it.
+fn rounds_claims(r: Rounds*): void {
+    var s = &r.strides;
+    for (var i = convert(u32, s.claims.length); i > 1 && r.at_once > 1; i--) {
+        if (r.needs >> convert(u64, i - 1) & 1) == 0 { continue; }
+        var claim = &s.claims.data[i - 1];
+        rounds_claim(r, claim.row, RoundsWhy.Address, &s.sums.data[claim.row - s.first], claim.low, claim.high);
+    }
+    if r.at_once == 1 || r.last == maxof(u64) { return; }
+    var order = stride_order(s, s.counts);
+    if r.total != 0 { if r.total - 1 > r.last { rounds_no(r, RoundsWhy.Address, s.around); } return; }
+    // Nobody can count further with fewer bits.
+    if order.mask <= r.last { return; }
+    var number: Stride = {step: 1, ..default}; var limit: Stride = {offset: r.last, ..default};
+    rounds_check(r, &number, &limit, 64);
+}
+// A number goes straight on from round to round. So it is inside if it begins and ends there.
+fn rounds_claim(r: Rounds*, row: u32, why: RoundsWhy, sum: Stride*, low: i64, high: i64): void {
+    r.needs |= sum.needs;
+    var step = bits(i64, sum.step); var size: Stride = {offset: bits(u64, high - low), ..default};
+    if step > bits(i64, StrideFar) || step < 0 - bits(i64, StrideFar) { rounds_no(r, why, row); return; }
+    var at = *sum;
+    at.offset -= bits(u64, low); at.step = 0;
+    if at.count != 0 {
+        rounds_check(r, &at, &size, 64);
+        if step == 0 { return; }
+        at.step = sum.step;
+        rounds_last(r, RoundsLast);
+        rounds_check(r, &at, &size, 64);
+        return;
+    }
+    // Nothing but the number of the round is open.
+    if at.offset > size.offset { rounds_no(r, why, row); return; }
+    if step != 0 { rounds_last(r, step > 0 ? (size.offset - at.offset) / bits(u64, step) : at.offset / bits(u64, 0 - step)); }
+}

@@ -83,7 +83,7 @@ A failure is never kept. If a step writes into the files under test, the whole r
 A check leaves out the steps whose names begin with `release/` or `compare/`, and its last line names them.
 
 - `release/` builds and starts what only people get who download Tower, such as the compilers for other systems. `check release` runs all of them, and `check --copy release=FOLDER` copies what they made when they have passed. Jenkins and the program that makes a release use the same word, so nothing is released that was not built and started.
-- `compare/` asks a tool of others about something that our own steps test in every check. `check compare` runs all of them. They can need something that not every computer allows. Its rows `compare/benchmarks` are tables of times, see [Benchmarks](../benchmarks.md).
+- `compare/` asks a tool of others about something that our own steps test in every check. `check compare` runs all of them. They can need something that not every computer allows. Its rows `compare/benchmarks` are tables of times, see [Benchmarks](../benchmarks.md). `check compare/lean` shows Lean 4.37.0 every text that the proof tests write, and both Lean's kernel and ours read what it exports. That takes about four hours of processor time, up to 5.3 GB of memory for one text, and a download of 1 GB. `TOWER_LEAN_ROOT` names a folder that has Lean already.
 
 The objects and programs that only such steps use have names that begin so, too. The check refuses the name for a step that an ordinary one needs, and for one that stands for an old test in `parity/`.
 
@@ -131,7 +131,7 @@ The compiler of this tree also compiles itself. If its modules differ from what 
 
 ## The same on every engine
 
-Tower runs a program in several ways: the interpreter that can stop after every step, the fast one, bytecode, machine code and WebAssembly. They have to do the same. [engines.tower](../../scaffolding/tests/engines.tower) runs each program in `tests/engines` in all these ways, with pointers of 4 and of 8 bytes, and with and without optimizing. It compares what the program prints, its exit status, and the text and the place of a trap. Machine code runs on this computer, and for Linux x64 and arm64 in an emulator ([engines_linux.tower](../../scaffolding/tests/engines_linux.tower)). WebAssembly runs in Node. The judge is a second evaluator, [foundation_meaning.tower](../../scaffolding/compiler/foundation_meaning.tower), which shares no code with the interpreters.
+Tower runs a program in several ways: the interpreter that can stop after every step, the fast one, bytecode, machine code and WebAssembly. They have to do the same. [engines.tower](../../scaffolding/tests/engines.tower) runs each program in `tests/engines` in all these ways, with pointers of 4 and of 8 bytes, and with and without optimizing. It compares what the program prints, its exit status, and the text and the place of a trap. Machine code runs on this computer, and for Linux x64 and arm64 in an emulator ([engines_linux.tower](../../scaffolding/tests/engines_linux.tower)). WebAssembly runs in Node. Each program also becomes C and BrightScript, directly from Tower's instructions, and so do some random programs. The C runs on Linux x64, elsewhere in an emulator, and the BrightScript in a simulator of a Roku. The judge is a second evaluator, [foundation_meaning.tower](../../scaffolding/compiler/foundation_meaning.tower), which shares no code with the interpreters.
 
 So LLVM is not the judge, and it has faults of its own. Releases 19.1.1 to 23.1.8 turn `x * 2 >> 1` into `x + (x >> 1)` where the product is marked as one that cannot overflow (`visitLShr` and `visitAShr` in `InstCombineShifts.cpp`). Tower sets that mark only for the sizes of array elements, and LLVM itself turns such a product into a shift before it marks it. `idioms.tower` has the expression for every type.
 
@@ -185,7 +185,7 @@ No test goes or gets smaller for that. Compile once and use the result in severa
 
 ## Slow computers
 
-There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes. Programs in the small Linux machine get 20 seconds in place of 600, times what the machine has measured for its own speed when it started.
+There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes. On a Mac its output then ends with the place where each of its threads waits. Programs in the small Linux machine get 20 seconds in place of 600, times what the machine has measured for its own speed when it started.
 
 The check runs as many steps at once as there are threads and free memory. `TOWER_BUILD_JOBS=4` lets it keep only four threads busy. The step on which the longest chain waits comes first. While it lacks only memory, nothing larger than a 30th of the computer's memory starts, until it fits.
 
@@ -195,7 +195,7 @@ Other programs can take the memory while a step runs. Then it may say that it ca
 
 A row with `machine: "linux-x64"` or `"linux-arm64"` has a program for that system. On another computer it runs in [an emulator](../../scaffolding/check/emulator.tower), with only the files that the row names.
 
-Outside of Linux that is a whole small machine. There is one for each system, and its steps take turns. It takes 0.6 GB of memory for x64 and 1.1 GB for arm64, so it starts only when 3 GB are free, or a quarter of the memory of a small computer. It ends after ten seconds without a step. On Linux, QEMU translates only the program, and nothing waits.
+Outside of Linux that is a whole small machine. There is one for each system, and its steps take turns. It takes 0.6 GB of memory for x64 and 1.1 GB for arm64, so it starts only when 3 GB are free, or a quarter of the memory of a small computer. It ends after ten seconds without a step. Windows on Arm translates the check itself from x64, and there the emulator is the one made for Arm. On Linux, QEMU translates only the program, and nothing waits.
 
 ## Graphics, sound and windows
 

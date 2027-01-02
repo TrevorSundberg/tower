@@ -1,15 +1,9 @@
 import tower;
 import memory_types;
 
-// Compatibility transport only: one coordinator owns these process/instance
-// slots. Compiler jobs use explicit worlds and compiler_buffer_allocate/free.
-// The target artifact initializes the slots; ordinary Tower module effects are
-// not repurposed as C static initialization. No worker may enter this adapter.
-struct CompilerLegacyState {
-    world: void*;
-    memory: CompilerNodeMemoryState;
-    diagnostics: usize;
-}
+// Compatibility transport only: one coordinator owns the slots of CompilerLegacyState.
+// Compiler jobs use explicit worlds and compiler_buffer_allocate/free. The target
+// artifact initializes the slots. No worker may enter this adapter.
 
 extern fn compiler_legacy_storage(): CompilerLegacyState*;
 extern fn compiler_host_world_create(): void*;

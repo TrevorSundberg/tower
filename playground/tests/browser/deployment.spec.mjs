@@ -233,10 +233,13 @@ test('the browser itself tells on which system it runs', {tag:'@desktop-only'}, 
   const page = await context.newPage();
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#target-options input:checked')).toHaveCount(4);
+  // Windows on Arm translates this program and the browser. The browser says so, and Tower has no target for that system.
+  const translated = process.platform === 'win32' && await page.evaluate(async () =>
+    (await navigator.userAgentData.getHighEntropyValues(['architecture'])).architecture === 'arm');
+  await expect(page.locator('#target-options input:checked')).toHaveCount(translated ? 3 : 4);
   await expect(page.locator('#target-wasm')).toBeChecked();
-  await expect(page.locator('#target-' + system)).toBeChecked();
-  console.log('The page selects ' + targets[system].label + ' for this browser.');
+  await expect(page.locator('#target-' + system)).toBeChecked({checked:!translated});
+  console.log('The page selects ' + (translated ? 'only WebAssembly' : targets[system].label) + ' for this browser.');
   await context.close();
 });
 

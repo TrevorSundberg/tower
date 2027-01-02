@@ -1121,6 +1121,11 @@ an emitted replacement. A `check { … }` after the run inspects its checked
 output, and `report(site, text)` can reject it. Neither hook produces a proof.
 See [the nested rule fixture](../scaffolding/tests/run_rules.tower).
 
+A rule can take one element of a list after the other. Its output is then a
+statement of the same rule with the elements that are left. `match` in
+`tower.tower` goes through its arms like this. A capture that stands once in
+the output of a run moves into the next one, so nothing is copied on the way.
+
 In a statement `run`, `fresh_identifier(hint)` takes a `syntax(Identifier)`
 and returns a new identifier with the same spelling. Splicing that handle
 twice gives a declaration and a use of the same name. Calling
@@ -1139,6 +1144,11 @@ with type `usize`. A helper can take the same node as a parameter.
 Use `checked_info(node).item_count` to find the number of items and
 `checked_item(node, i)` to read one. The indexed operation takes an
 argument, so it is a separate call.
+
+In a program with a `check`, each read, each operation and each write of a
+function is a statement of its own, so a rule can follow them one by one.
+The same goes for `--profile stronghold` and for the text of `--emit foundation`.
+Everywhere else a statement does all that nothing can change in between.
 
 Run [checked_successor.tower](../scaffolding/examples/checked_successor.tower)
 to see `checked_operand`, `report` and a syntax hole together. The example
@@ -2433,13 +2443,13 @@ string has a distinct meaning.
 `import library.integer_bits;` provides `leading_zeros(value)`,
 `trailing_zeros(value)` and `population_count(value)` for an integer of 8,
 16, 32 or 64 bits, read as unsigned. Each returns a `u32`; zero has as many
-leading and trailing zeros as its type has bits. The LLVM backend compiles
-each count to the target's instruction, such as Wasm `i32.clz`, `i32.ctz`
+leading and trailing zeros as its type has bits. Machine code and WebAssembly
+have the target's instruction for each count, such as Wasm `i32.clz`, `i32.ctz`
 and `i32.popcnt` or x86-64 `LZCNT`, `TZCNT` and `POPCNT` (or a short
-sequence where the target has none), wherever the call is inlined. The
-interpreter, compile-time evaluation and the other emitters run a loop with
+sequence where the target has none). Bytecode has one instruction, too.
+Compile-time evaluation, shaders and the other emitters run a loop with
 the same result. The per-width functions carry `bit_count(...)`, a library
-attribute that only the LLVM backend reads.
+attribute that tells this.
 
 ```tower
 import tower;
@@ -2562,6 +2572,44 @@ var limit: usize = 9;
 var fits = narrow < limit;      // narrow widens to usize
 var back = convert(u32, limit); // narrowing stays explicit
 ```
+
+### The type that an operation computes in
+
+Where a type is asked for, the operands become that type first, and then the
+operation computes in it. A declaration with a type, an assignment, an
+argument, a returned value and a field each ask for theirs.
+
+```tower
+import tower;
+var a: u8 = 200;
+var b: u8 = 100;
+var sum: u32 = a + b;   // 300: both bytes become u32 before they are added
+var own = a + b;        // 44: nothing asks for a type, so the sum wraps as a u8
+```
+
+The same goes for the parts of such an operation: what stands in brackets, the
+operand of `-` and `~`, both arms of `? :`, the value behind a comma and the
+left operand of a shift. Operands that don't convert to the type by
+themselves, as two `i8` for a `u32`, compute in their own, and the result
+narrows as described above.
+
+It stops in these places, where the operands keep their own type:
+
+- The second operand of a shift. The sum in `wide << (a + b) / 100` is 44. A
+  count can have any integer type, and only its low bits matter.
+- A comparison, and every other operation that isn't asked for a type. The
+  left operand computes in its own type and asks the right one for that type.
+  So with a `u32` of 1000, `wide + (a + b)` is 1300 and `(a + b) + wide` is
+  1044, and `wide > a + b` compares with 300.
+- An argument that tells a generic function its type, as in `id(a + b)`. In
+  `id(u32, a + b)` the function asks for a `u32`.
+- The value of `convert` and `bits`, an index, and the value that a `match` or
+  a `switch` looks at.
+- The right operand of an operator that a struct has.
+
+[This program](../scaffolding/tests/asked_types.tower) has a line for each.
+
+### Enums and conversions of your own
 
 For example, a byte-backed enum can supply an array index. To get a floating
 value, convert explicitly or supply a conversion for the enum.
@@ -3339,8 +3387,8 @@ addresses.
 
 ```tower
 fn kind(name: u8*): i32 {
-    return 1 if name == "convert";
-    return 2 if "bits" == name;
+    if name == "convert" { return 1; }
+    if "bits" == name { return 2; }
     return 0;
 }
 ```
@@ -3360,8 +3408,10 @@ try write(&out, bytes);                 // returns the error unless it is zero
 - `VALUE ?? return RESULT` returns `RESULT` from the function when `VALUE` is
   null and otherwise produces `VALUE`, so a declaration such as
   `var found = find(key) ?? return null;` sees a non-null pointer. The returned
-  value extends over every operator after it. Only `return` is allowed after
-  `??`; a loop exit is written with an ordinary `if`.
+  value extends over every operator that binds more tightly than `? :`, so
+  `p ?? return a + b` returns the sum. Write `p ?? return (ok ? a : b)` with
+  parentheses, because `p ?? return ok ? a : b` means `(p ?? return ok) ? a : b`.
+  Only `return` is allowed after `??`; a loop exit is written with an ordinary `if`.
 - `try VALUE;` evaluates the value once with the function's return type and
   returns it unless it is the type's zero value, which error enums such as
   `WorkBudgetError` name `None`.

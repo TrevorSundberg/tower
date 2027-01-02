@@ -16,6 +16,7 @@ import semantic_statements;
 import semantic_modules;
 import semantic_regions;
 import semantic_defines;
+import semantic_evaluation;
 import semantic_work_ids;
 import .library.work_budget_types;
 import node_data;
@@ -1445,7 +1446,8 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
     var result: FoundationNode* = null;
     var chosen: void* = null;
     var tail = &chosen;
-    if !subject.constant {
+    var decided = sem_number_known(c, input);
+    if !decided {
         local = sem_control_binding(c, n, input);
         if local == null { return n; }
         result = sem_node_result(c, n, SurfaceScoped);
@@ -1492,7 +1494,7 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
                 if sem_get(seen.data[k]).bits == pattern.bits { sem_fail(c, site, "Duplicate match pattern"); return n; }
             }
             if !sem_push_checked(c, seen, key) { return n; }
-            if subject.constant {
+            if decided {
                 if pattern.bits == subject.bits { matched = true; }
                 continue;
             }
@@ -1534,8 +1536,8 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
             return n;
         }
         // Keep checking after a definitive answer without attaching dead arms.
-        if tail == null || subject.constant && !matched { continue; }
-        if test == null || sem_get(test).constant {
+        if tail == null || decided && !matched { continue; }
+        if test == null || sem_number_known(c, test) {
             if test != null && sem_get(test).bits == 0 { continue; }
             *tail = answer;
             tail = null;
@@ -1549,7 +1551,7 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
             tail = &branch.right;
         }
     }
-    if subject.constant { return chosen; }
+    if decided { return chosen; }
     sem_set_type(&result.type, target);
     return sem_surface_expected(c, n, expected_type);
 }

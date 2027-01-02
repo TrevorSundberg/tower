@@ -1,19 +1,23 @@
 import tower;
+import area_wasm;
 import build;
 import library.text_builder;
 import steps;
+import used_files;
 
 // What an object file from the driver holds, for a program, for a library, for code that can lie
-// anywhere, and without the host's functions: every symbol, and everything that the code and the
-// data leave open. Eight workers write the same bytes as one.
+// anywhere, without the host's functions, and for two parts of Tower's runtime: every symbol, and
+// everything that the code and the data leave open. Eight workers write the same bytes as one.
 fn tower_objects(check: Check*): void {
     tool(check, "webassembly/object-list", "tests/wasm_object_list.tower");
     tower_object(check, "program", "--target wasm32-wasip1");
     tower_object(check, "library", "--target wasm32-wasip1 --library");
     tower_object(check, "movable", "--target wasm32-wasip1 --library --relocation-model pic");
     tower_object(check, "quiet", "--target wasm32-unknown-unknown --library --no-tower-imports");
-    step(check, {name: "webassembly/object files", shows: "4 object files hold what they should",
-        run: "{build}/webassembly/object-list{exe} {build}/webassembly {scaffolding}/tests/objects/webassembly program library movable quiet", ..default});
+    tower_object(check, "runtime", "--target wasm32-wasip1 --library --runtime");
+    tower_object(check, "runtime_quiet", "--target wasm32-unknown-unknown --library --runtime --no-tower-imports");
+    step(check, {name: "webassembly/object files", shows: "6 object files hold what they should",
+        run: "{build}/webassembly/object-list{exe} {build}/webassembly {scaffolding}/tests/objects/webassembly program library movable quiet runtime runtime_quiet", ..default});
 }
 fn tower_object(check: Check*, name: u8*, options: u8*): void {
     set(check, "object", name);
@@ -29,10 +33,42 @@ fn tower_object(check: Check*, name: u8*, options: u8*): void {
     step(check, {name: "webassembly/{object}.o is the same for every number of workers", run: "{check} do same {build}/webassembly/{object}.o {build}/webassembly/{object}-8.o", silent: true, ..default});
 }
 
+// The compiler of the page, made from rows, without and with threads. It is the largest program that we have, and
+// the bytecode that it writes has to be the same as from the compiler that runs here.
+fn tower_page(check: Check*): void {
+    var programs: NamedUnit[4] = {
+        {"control", "tests/engines/control.tower"}, {"floats", "tests/engines/floats.tower"},
+        {"json", "benchmarks/programs/json.tower"}, {"lzma", "benchmarks/programs/lzma.tower"}
+    };
+    var line: TextBuilder = default; var files: TextBuilder = default; defer { line.dispose(); files.dispose(); }
+    files.text("scaffolding/tests/page_bytecode.mjs scaffolding/tower.tower");
+    foreach (var &program in &programs) {
+        set(check, "program", program.name); set(check, "program-file", program.source);
+        step(check, {name: "webassembly/page/{program}.towerbc", makes: "webassembly/page/{program}.towerbc", depfile: "{build}/webassembly/page/{program}.towerbc.d",
+            run: "{tower} {scaffolding}/{program-file} --emit bytecode --backend tower --level 0 --jobs 1 --target wasm32-unknown-unknown --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/webassembly/page/{program}.towerbc --depfile {build}/webassembly/page/{program}.towerbc.d", ..default});
+        line.text(" ").text(program.source).text(" {build}/webassembly/page/").text(program.name).text(".towerbc");
+        files.text(" scaffolding/").text(program.source);
+    }
+    set(check, "wasi-system", "wasip1-threads");
+    link_module(check, {name: "tower-threads", options: "{threaded-options}", units: "{threaded-units}", libraries: "", page: true, folder: "webassembly/page", rows: true});
+    page_writes(check, "tower-threads", "1,8", &files, &line);
+    set(check, "wasi-system", "wasip1");
+    link_module(check, {name: "tower", options: "{page-options}", units: "compiler-ide {page-units}", libraries: "", page: true, folder: "webassembly/page", rows: true});
+    page_writes(check, "tower", "1", &files, &line);
+}
+fn page_writes(check: Check*, module: u8*, workers: u8*, files: TextBuilder*, programs: TextBuilder*): void {
+    set(check, "module", module); set(check, "workers", workers);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{node} {scaffolding}/tests/page_bytecode.mjs {build}/webassembly/page/{module}.wasm {workers}").text(line_text(programs));
+    test_with_files(check, line_text(files), {name: "webassembly/page/{module} writes the same bytecode", run: line_text(&line),
+        shows: "4 programs have the bytecode that the compiler of this computer writes. Workers: {workers}", memory: 900, ..default});
+}
+
 // WebAssembly from rows, as docs/webassembly-rows.md describes it. `--backend tower` makes it.
 // `wasm/` are the checks of the compiler as a WebAssembly module.
 fn area_webassembly(check: Check*): void {
     tower_objects(check);
+    tower_page(check);
     native_tests(check, "webassembly/places", "backend/wasm_places_test.tower", 5, "{texts}");
     native_tests(check, "webassembly/rules", "backend/wasm_rules_test.tower", 3, "{texts}");
     native_tests(check, "webassembly/code", "backend/wasm_code_test.tower", 7, "{texts}");

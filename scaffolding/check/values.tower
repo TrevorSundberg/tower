@@ -56,6 +56,7 @@ fn this_system(check: Check*): void {
     check.system = computer.system == ComputerSystem.Windows ? CheckSystem.Windows
         : computer.system == ComputerSystem.Linux ? CheckSystem.Linux : CheckSystem.MacOS;
     check.arm64 = computer.arm64;
+    check.translated = computer.translated;
 }
 
 // What every row can use. `state` is the folder of the check.
@@ -97,10 +98,11 @@ fn system_values(check: Check*, state: u8*, cache: u8*): void {
 }
 // Folders that this computer has already, in place of a download. See downloads.tower.
 fn given_tools(check: Check*): void {
-    var names: u8*[24] = {"TOWER_FIRST_ROOT", "given-first", "TOWER_LLVM_ROOT", "given-llvm", "TOWER_NODE_ROOT", "given-node",
+    var names: u8*[26] = {"TOWER_FIRST_ROOT", "given-first", "TOWER_LLVM_ROOT", "given-llvm", "TOWER_NODE_ROOT", "given-node",
         "TOWER_CHROMIUM_ROOT", "given-chromium", "TOWER_SPIRV_ROOT", "given-spirv", "TOWER_VULKAN_LAYERS_ROOT", "given-vulkan-layers",
         "TOWER_WASI_SYSROOT", "given-wasi-sysroot", "TOWER_WASI_BUILTINS", "given-wasi-builtins", "TOWER_LLVM_WASM", "given-llvm-wasm",
-        "TOWER_QEMU_ROOT", "given-qemu", "TOWER_LINUX_KERNELS_ROOT", "given-linux-kernels", "TOWER_LINUX_LIBC_ROOT", "given-linux-libc"};
+        "TOWER_QEMU_ROOT", "given-qemu", "TOWER_LINUX_KERNELS_ROOT", "given-linux-kernels", "TOWER_LINUX_LIBC_ROOT", "given-linux-libc",
+        "TOWER_LEAN_ROOT", "given-lean"};
     for (var i: usize = 0; i < countof(names); i += 2) {
         var folder = getenv_or(names[i], null);
         if folder != null && folder[0] != 0 { set(check, names[i + 1], plain_text(folder, "")); }

@@ -91,6 +91,17 @@ fn deep(depth: u32, seed: u64): u64 {
     return below * 3 + own[0] + own[depth % 5];
 }
 
+// A text is one place in memory, also when the function that names it was copied into others.
+fn words(): u8* { return "one text"; }
+fn words_from(start: u64): u8* { return words() + start; }
+fn words_to(end: u64): u8* { return words() + (8 - end); }
+fn texts(seed: u64): u64 {
+    var ways: function(u8*, u64)[2] = {words_from, words_to}; var sum: Sum = default;
+    for (var i: u64 = 0 .. 9) { sum.any(ways[i % 2](i) == ways[(i + seed) % 2](8 - i)); sum.any(ways[seed % 2](i)[0]); }
+    sum.any(bits(usize, ways[seed % 2](4)) == bits(usize, ways[(seed + 1) % 2](4)));
+    return sum.value;
+}
+
 fn run(name: u8*, what: function(u64, u64)): void {
     var sum: Sum = default;
     for (var seed: u64 = 0 .. 4) { sum.add(what(hidden(seed * 0x0123456789ABCDEF))); }
@@ -105,4 +116,4 @@ fn numbers(seed: u64): u64 {
     return sum.value;
 }
 fn recursion(seed: u64): u64 { return deep(60, seed); }
-run("numbers", numbers); run("small", small); run("structs", structs); run("order", evaluated); run("pointers", pointers); run("recursion", recursion);
+run("numbers", numbers); run("small", small); run("structs", structs); run("order", evaluated); run("pointers", pointers); run("recursion", recursion); run("texts", texts);

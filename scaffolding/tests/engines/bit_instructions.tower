@@ -1,0 +1,23 @@
+import tower;
+import common;
+import library.number_instructions;
+
+// The functions of library/number_instructions.tower for the bits of whole numbers. A count has the type that
+// the call names first. Floats have a program of their own, number_instructions.tower, because some engines have none.
+print(count_ones(i32, u32, 305419896)); print(count_ones(u64, i64, -1)); print(count_ones(u8, u16, 0));
+print(leading_zeros(i32, u32, 1)); print(leading_zeros(u32, i8, -1)); print(leading_zeros(u8, i16, 255)); print(leading_zeros(u64, u64, 0));
+print(trailing_zeros(i32, u32, 80)); print(trailing_zeros(i8, i64, minof(i64))); print(trailing_zeros(u16, u8, 0));
+print(rotate_left(u8, 129, 1)); print(rotate_left(i8, -127, 9)); print(rotate_left(u16, 4660, 4)); print(rotate_left(u16, 4660, 0)); print(rotate_left(i16, 4660, -4));
+print(rotate_left(u32, 305419896, 8)); print(rotate_left(i32, minof(i32), 1)); print(rotate_left(u64, 81985529216486895, 32)); print(rotate_left(i64, 1, -1));
+print(reverse_bytes(u8, 18)); print(reverse_bytes(i16, -2)); print(reverse_bytes(u32, 305419896)); print(reverse_bytes(u64, 81985529216486895));
+print(reverse_bits(u8, 18)); print(reverse_bits(i8, 1)); print(reverse_bits(u16, 4660)); print(reverse_bits(i32, 1)); print(reverse_bits(u32, 305419896)); print(reverse_bits(u64, 81985529216486895));
+
+// The same with numbers that no optimizer knows.
+var total: u64 = 0;
+for (var i: u32 = 0; i < 64; i++) {
+    var word = hidden(81985529216486895) >> convert(u64, i); var half = convert(u32, word & 4294967295); var small = convert(u8, word & 255);
+    total = rotate_left(u64, total, 7) ^ rotate_left(u64, word, convert(u64, i)) + reverse_bits(u64, word) + reverse_bytes(u64, word);
+    total += convert(u64, count_ones(u32, u64, word) + leading_zeros(u32, u64, word) * 100 + trailing_zeros(u32, u64, word) * 10000);
+    total += convert(u64, rotate_left(u32, half, i)) + convert(u64, reverse_bytes(u32, half)) * 3 + convert(u64, rotate_left(u8, small, convert(u8, i)));
+}
+print(total);

@@ -4,6 +4,7 @@ import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.operation_body;
 import .compiler.operation_callees;
+import .compiler.operation_chains;
 import .compiler.operation_check;
 import .compiler.operation_look;
 import .compiler.operation_meaning;
@@ -32,7 +33,7 @@ struct Walks {
     table: RuleTable*;
     writers: BodyWriter[2];
     values: Values; ranges: Ranges; memory: Memory;
-    look: Look; simplify: Simplify; unused: Unused;
+    look: Look; simplify: Simplify; unused: Unused; chains: Chains;
     callees: Callees;
     bodies: Body[RunFunctionsMost];                 // What came out for each function,
     summaries: FunctionSummary[RunFunctionsMost];   // and what its callers may know.
@@ -47,6 +48,7 @@ var WalksRanges: u32 = 4;
 var WalksCallees: u32 = 8;      // Callees take the place of their calls.
 var WalksSelects: u32 = 16;
 var WalksSummaries: u32 = 32;   // Callers know what their callees do.
+var WalksChains: u32 = 64;      // Several tests of one value become a switch.
 
 // How a program ended, and what it has printed.
 struct Seen { outcome: MeaningOutcome; undefined: bool; result: u64; error: u8*; offset: usize; rows: usize; output: vector(u8); }
@@ -56,7 +58,7 @@ fn walks_dispose(t: Walks*): void {
     foreach (var &writer in &t.writers) { body_writer_dispose(writer); }
     foreach (var &body in &t.bodies) { body_dispose(body); }
     memory_dispose(&t.memory); value_dispose(&t.values); range_dispose(&t.ranges);
-    look_dispose(&t.look); simplify_dispose(&t.simplify); unused_dispose(&t.unused);
+    look_dispose(&t.look); simplify_dispose(&t.simplify); unused_dispose(&t.unused); chains_dispose(&t.chains);
     operation_checker_dispose(&t.checker);
     t.program.functions.dispose(); t.program.places.dispose();
     t.model.results.dispose(); meaning_close(&t.meaning);
@@ -65,8 +67,8 @@ fn walks_dispose(t: Walks*): void {
 fn walks_prepare(t: Walks*): void {
     t.table = alloc(RuleTable, 1);
     rules_build(t.table);
-    t.target = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, counts_steps: false,
-        limits: {select_rows: 6, select_values: 3, inline_rows: 40, ..default}};
+    t.target = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, rotates: true, counts_steps: false,
+        limits: {select_rows: 6, select_values: 3, switch_tests: 3, switch_any: 8, inline_rows: 40, ..default}};
     t.values.writer = &t.writers[0]; t.values.target = &t.target; t.values.table = t.table;
     t.memory.values = &t.values;
     t.callees = {program: bits(void*, t), find: walks_find, ..default};
@@ -101,9 +103,22 @@ fn walks_function(t: Walks*, body: Body*, how: u32, number: u32): bool {
     if number + 1 == t.random.count && writer.frame_bytes < body.frame_bytes { writer.frame_bytes = body.frame_bytes; }
     var result: Body = default;
     if body_finish(writer, &result) != WorkBudgetError.None { t.fault = "The writer refuses the function"; t.fault_in = number; return false; }
+    if (how & WalksChains) != 0 && chains_find(&t.chains, &result, &t.target) && !walks_chains(t, callees, number, &result) { body_dispose(&result); return false; }
     body_dispose(&t.bodies[number]);
     t.bodies[number] = result;
     t.summaries[number] = summary;
+    return true;
+}
+fn walks_chains(t: Walks*, callees: Callees*, number: u32, body: Body*): bool {
+    var writer = &t.writers[0]; var finished = &t.writers[1]; var result: Body = default;
+    chains_write(&t.chains, writer);
+    if !walks_right(t, writer, number) { return false; }
+    unused_remove(&t.unused, writer, finished, &t.target, callees, null);
+    if !walks_right(t, finished, number) { return false; }
+    if number + 1 == t.random.count && finished.frame_bytes < body.frame_bytes { finished.frame_bytes = body.frame_bytes; }
+    if body_finish(finished, &result) != WorkBudgetError.None { t.fault = "The writer refuses the function"; t.fault_in = number; return false; }
+    body_dispose(body);
+    *body = result;
     return true;
 }
 fn walks_copy(t: Walks*, writer: BodyWriter*, body: Body*): void {
@@ -134,15 +149,18 @@ fn walks_again(t: Walks*, how: u32): bool {
     return true;
 }
 
-// Runs the program as it was written, or what came out. One that breaks a rule before any walk would
-// say nothing about them.
+// Runs the program as it was written, or what came out.
 fn walks_run(t: Walks*, after: bool, fuel: usize, seen: Seen*): void {
     walks_program(t, after);
-    for (var i: usize = 0; !after && i < t.program.functions.length; i++) {
-        var fault = operation_check(&t.checker, t.program.functions.data[i].body, t.target.pointer_bytes);
+    if !after { walks_checked(t); }
+    walks_meaning(t, fuel, seen);
+}
+// A program that breaks a rule before any walk would say nothing about them.
+fn walks_checked(t: Walks*): void {
+    foreach (var &function in &t.program.functions) {
+        var fault = operation_check(&t.checker, function.body, t.target.pointer_bytes);
         if fault.rule != null { trap(fault.rule, convert(usize, fault.at)); }
     }
-    walks_meaning(t, fuel, seen);
 }
 fn walks_program(t: Walks*, after: bool): void {
     var p = &t.program; var r = &t.random;
@@ -157,6 +175,8 @@ fn walks_program(t: Walks*, after: bool): void {
 fn walks_meaning(t: Walks*, fuel: usize, seen: Seen*): void {
     var m = &t.meaning;
     t.model.m = m; t.model.program = &t.program;
+    // A program that reads what nobody has written finds the same there each time.
+    var memory = meaning_take_memory(m); meaning_give_memory(m, &memory); m.strings.length = 0;
     m.outcome = MeaningOutcome.Running; m.error = null; m.undefined = null; m.offset = 0; m.depth = 0; m.output.length = 0; m.truncated = false; m.result = 0;
     operation_meaning(&t.model, convert(usize, t.target.pointer_bytes), fuel);
     seen.outcome = m.outcome; seen.undefined = m.undefined != null; seen.result = m.result; seen.error = m.error; seen.offset = m.offset;
@@ -172,7 +192,9 @@ fn assert_done(done: bool): void { if !done { trap("There is no memory for the t
 fn seen_same(one: Seen*, other: Seen*): bool {
     if one.outcome != other.outcome || one.output.length != other.output.length { return false; }
     for (var i: usize = 0 .. one.output.length) { if one.output.data[i] != other.output.data[i] { return false; } }
-    if one.outcome == MeaningOutcome.Returned { return one.result == other.result; }
+    if one.outcome == MeaningOutcome.Running { return true; }
+    // A program that has read what nobody wrote can also come to its end.
+    if one.error == null || other.error == null { return one.error == other.error && one.result == other.result; }
     return one.offset == other.offset && walks_text_equal(one.error, other.error);
 }
 fn walks_text_equal(one: u8*, other: u8*): bool {

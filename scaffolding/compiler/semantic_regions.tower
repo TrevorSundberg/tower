@@ -7,6 +7,7 @@ import semantic_context_types;
 import semantic_control;
 import semantic_declarations;
 import semantic_defer;
+import semantic_evaluation;
 import semantic_expression_lowering;
 import semantic_expressions;
 import semantic_modules;
@@ -63,12 +64,55 @@ fn sem_region_blocks(c: SemanticContext*, source: void*): vector(void*)* {
     return blocks;
 }
 
+// The types and values that a statement with one of these forms needs when it begins, in their order. A type
+// function can have statements of its own, and those run before this one begins. A written type is in the
+// list as the node that has it.
+fn sem_region_parts(c: SemanticContext*, n: void*): vector(void*)* {
+    var parts = sem_list(c);
+    if parts == null { return null; }
+    if sem_region_syntax(n) {
+        if sem_is(n, Rule.CoreLetRegion) {
+            if sem_member(n, "results") == null { sem_push_checked(c, parts, n); }
+            else { sem_region_also(c, parts, sem_region_names(c, n), 0); }
+        }
+        var source = sem_region_source(n);
+        var value = sem_member(source, sem_is(source, Rule.CoreIf) ? "condition" : "value");
+        if value != null { sem_push_checked(c, parts, value); }
+        var carried = sem_collect(c, sem_member(source, "carried"), Rule.CoreCarried);
+        if carried == null { return null; }
+        foreach (var item in carried) { sem_push_checked(c, parts, item); sem_push_checked(c, parts, sem_member(item, "value")); }
+    }
+    else if sem_is(n, Rule.CoreLabel) { sem_region_also(c, parts, sem_region_names(c, n), 0); }
+    else if sem_is(n, Rule.CoreYield) || sem_is(n, Rule.CoreBreak) || sem_is(n, Rule.CoreContinue) {
+        sem_region_also(c, parts, sem_collect(c, sem_member(n, "values"), Rule.CoreCallArgument), 0);
+    }
+    else if sem_label_arguments(c, n) {
+        // The jump can come first. Then it is the one that needs the types of the label.
+        var call = sem_control_call(c, n, "jump");
+        var target = sem_label_identifier(c, call);
+        var label = target == null ? null : sem_owned(c.labels, sem_lexical_mark(target), sem_identifier(c, target));
+        if label != null { sem_region_also(c, parts, sem_region_names(c, label), 0); }
+        sem_region_also(c, parts, sem_collect(c, sem_member(call, "args"), Rule.CoreCallArgument), 1);
+    }
+    return sem_ok(c) ? parts : null;
+}
+fn sem_region_also(c: SemanticContext*, parts: vector(void*)*, more: vector(void*)*, first: usize): void {
+    if more == null || !sem_ok(c) { return; }
+    for (var i = first; i < more.length; i++) { if !sem_push_checked(c, parts, more.data[i]) { return; } }
+}
+// Whether such a part is the node that has a written type.
+fn sem_region_typed(part: void*): bool {
+    return sem_is(part, Rule.CoreLetRegion) || sem_is(part, Rule.CoreParameter) || sem_is(part, Rule.CoreCarried);
+}
+
 fn sem_region_text(c: SemanticContext*, before: u8*, name: u8*, after: u8*): u8* { return sem_cat(c, before, sem_cat(c, name, after)); }
 
-// A variable that the exits write, for the value of this name in the source.
-fn sem_region_slot(c: SemanticContext*, node: void*, type: void*): void* {
+// A variable that the exits write, for the value of this name in the source. `typed` has its type.
+fn sem_region_slot(c: SemanticContext*, node: void*, typed: void*): void* {
     var slot = sem_control_node(c, node, KDeclare);
-    var found = slot == null ? null : sem_type(c, type);
+    // In a function, sem_body_parts has prepared the type.
+    if slot != null && sem_control_module(c) { sem_module_expression(c, typed, null, SemanticExpressionMode.PrepareType); }
+    var found = slot == null || !sem_ok(c) ? null : sem_type(c, sem_member(typed, "type"));
     if !sem_ok(c) { return null; }
     var n = sem_get(slot);
     sem_set_type(&n.type, found);
@@ -125,11 +169,11 @@ fn sem_region_cut(c: SemanticContext*, block: void*, kind: u32, about: void*): v
     var n = sem_get(cut); var around = sem_get(block);
     n.op = kind; n.binding = about; n.start = around.start; n.end = around.end;
 }
-// An operand that is a constant, or a name that nothing changes. All others get a variable first.
+// An operand that is a known number, or a name that nothing changes. All others get a variable first.
 fn sem_region_value(c: SemanticContext*, block: void*, value: void*): void* {
     if !sem_ok(c) { return null; }
     var n = sem_get(value);
-    if n.kind == KOperand && (n.constant || n.binding != null && sem_region_fixed(n.binding)) { return value; }
+    if n.kind == KOperand && (sem_number_known(c, value) || n.binding != null && sem_region_fixed(n.binding)) { return value; }
     return sem_control_read(c, block, sem_control_local(c, block, value));
 }
 fn sem_region_operand(c: SemanticContext*, block: void*, source: void*, type: FoundationType*): void* {
@@ -183,7 +227,7 @@ fn sem_region_begin(c: SemanticContext*, n: void*, depth: u32, block: void*): Se
         if carried == null { return null; }
         r.carried = carried;
         foreach (var item in carried) {
-            var slot = sem_region_slot(c, item, sem_member(item, "type"));
+            var slot = sem_region_slot(c, item, item);
             if slot == null || !sem_push_checked(c, &d.parameters, slot) { return null; }
             sem_get(slot).value = sem_region_operand(c, n, sem_member(item, "value"), &sem_get(slot).type);
         }
@@ -205,7 +249,7 @@ fn sem_region_results(c: SemanticContext*, r: SemanticRegion*, d: FoundationNode
     if results == null { return sem_ok(c); }
     if block == null || block == c.program.root { sem_fail(c, n, "A name for the result of a block cannot stand outside of all functions and blocks yet"); return false; }
     foreach (var result in results) {
-        var slot = sem_region_slot(c, result, sem_member(result, "type") ?? sem_member(n, "type"));
+        var slot = sem_region_slot(c, result, sem_member(n, "type") == null ? result : n);
         if slot == null || !sem_push_checked(c, &d.locals, slot) || !sem_region_add(c, block, slot) { return false; }
     }
     return true;
@@ -498,7 +542,7 @@ fn sem_region_values(c: SemanticContext*, n: void*, given: vector(void*)*, first
         return null;
     }
     for (var i: usize = 0 .. wanted.length) {
-        var value = sem_operand(c, given.data[first + i], &sem_get(wanted.data[i]).type);
+        var value = sem_control_expression(c, given.data[first + i], &sem_get(wanted.data[i]).type, SemanticExpressionMode.Operand);
         if !sem_push_checked(c, values, sem_region_value(c, n, value)) { return null; }
     }
     return sem_ok(c) ? values : null;
@@ -517,7 +561,7 @@ fn sem_label_ready(c: SemanticContext*, label: void*): bool {
     var names = n.parameters.length != 0 ? null : sem_region_names(c, label);
     if names == null { return sem_ok(c); }
     foreach (var name in names) {
-        var slot = sem_region_slot(c, name, sem_member(name, "type"));
+        var slot = sem_region_slot(c, name, name);
         if slot == null || !sem_push_checked(c, &n.parameters, slot) { return false; }
     }
     return true;

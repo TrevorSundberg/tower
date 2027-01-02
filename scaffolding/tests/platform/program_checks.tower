@@ -4,7 +4,9 @@ import library.libc;
 import library.bytes_types;
 import library.bytes;
 import library.program;
+import library.clock;
 import library.clock_test;
+import library.threads;
 
 // Runs start, paced frames and stop on the target's backend. Pass the
 // arguments: first "two words"
@@ -32,19 +34,25 @@ fn conformance_start(context: void*): bool {
     thread_cases();
     return true;
 }
+// How long 30 sleeps of 10 ms take here, one behind the other. Some computers wake each thread late, such as a virtual Mac.
+fn time_of_sleeps(): u64 {
+    var from = clock_now();
+    for (var i: u64 = 1 .. 31) { thread_sleep_until(from + i * 10000000); }
+    return clock_now() - from;
+}
 fn conformance_frame(context: void*, frame: ProgramFrame*): bool {
     assert(state.started && !state.ended && frame.index == state.frames, "frames follow start in order, and none follows one that returned false");
     assert((frame.elapsed == 0) == (frame.index == 0), "every frame but the first took time");
-    if frame.index == 0 { state.first = frame.now; }
+    // The frame behind the sleeps is late, and begins the next 30.
+    if frame.index == 0 || frame.index % 30 == 1 && frame.index != 1 { state.first = frame.now; }
     state.frames++;
     if frame.index == 0 || frame.index % 30 != 0 { return true; }
-    // 30 periods of 10 ms. A late frame does not delay the next one, so after it there may be 29.
-    var taken = frame.now - state.first;
-    state.first = frame.now;
-    assert(taken >= (frame.index == 30 ? 299000000 : 289000000), "no frame is early");
+    // 30 periods of 10 ms, and after the sleeps 29. A late frame does not delay the next one, so there it may be 28.
+    var taken = frame.now - state.first; var limit = time_of_sleeps() / 3 * 4;
+    assert(taken >= (frame.index == 30 ? 299000000 : 279000000), "no frame is early");
     // A busy computer may take longer for a while, but not each time.
-    state.ended = taken < 400000000;
-    assert(state.ended || frame.index < 30000, "paces frames at the requested rate");
+    state.ended = taken < limit;
+    if !state.ended && frame.index == 3000 { print(taken); print(limit); assert(false, "paces frames at the requested rate"); }
     return !state.ended;
 }
 fn conformance_stop(context: void*): void {

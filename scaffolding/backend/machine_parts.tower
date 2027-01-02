@@ -115,7 +115,12 @@ fn machine_layout(o: MachineObject*, start: u64, relocation_bytes: u64, many: u6
 
 // Others can find only these by their names.
 fn machine_is_public(symbol: ObjectSymbol*): bool { return (symbol.flags & ObjectPrivate) == 0; }
-fn machine_has_name(o: MachineObject*, symbol: u32): bool { return object_name(o.symbols, symbol)[0] != 0; }
+// The code that a library doesn't have, in the function with the statements between its functions, gets none. Or else
+// each linker would look for it.
+fn machine_has_name(o: MachineObject*, symbol: u32): bool {
+    var flags = o.symbols.symbols.data[symbol].flags;
+    return object_name(o.symbols, symbol)[0] != 0 && ((flags & ObjectFunction) == 0 || (flags & ObjectOutside) != 0 || o.spots.data[symbol].part != 0);
+}
 fn machine_has_landmarks(o: MachineObject*): bool { return o.arm64 && o.system != MachineSystem.Linux; }
 fn machine_landmarks(o: MachineObject*, part: MachinePart*): u32 { return machine_has_landmarks(o) ? convert(u32, part.size >> MachineLandmark) + 1 : 1; }
 // The name of a landmark, as LLVM writes it. `name` has room for 16 bytes.

@@ -1,0 +1,9 @@
+import tower;
+// Memory for the compiler in a page, when rows compile it. Compiled code calls these functions by their
+// link names. The unit needs --library --runtime.
+import host.memory_runtime;
+import library.link_name;
+
+[link_name("tower_allocate")] export fn reactor_allocate(count: usize, size: usize): void* { return compiler_runtime_allocate(count, size); }
+[link_name("tower_reallocate")] export fn reactor_reallocate(pointer: void*, count: usize, size: usize): void* { return compiler_runtime_reallocate(pointer, count, size); }
+[link_name("tower_deallocate")] export fn reactor_deallocate(pointer: void*): void { compiler_runtime_deallocate(pointer); }

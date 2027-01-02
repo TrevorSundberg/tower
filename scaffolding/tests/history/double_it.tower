@@ -1,0 +1,6 @@
+import tower;
+
+struct Player { health: u32; doubled: u32; }
+export fn double_it(player: Player*): void {
+    player.doubled = player.health * 2;
+}

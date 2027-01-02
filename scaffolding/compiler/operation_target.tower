@@ -9,16 +9,27 @@ struct OpTarget {
     leaves_blocks: bool;     // A leave can go out of several { } at once.
     joins_addresses: bool;   // A select can choose between two addresses.
     odd_floats: bool;        // Infinity and NaN can be constants.
+    rotates: bool;           // It has an instruction that turns a number.
     counts_steps: bool;      // Somebody counts the rows of level 0 that have run. So at each trap, and where ways meet, their number has to follow from the way that was taken.
     limits: OpLimits;
 }
 // All of them count rows, values or depth. So the result never depends on the computer.
 struct OpLimits {
     select_rows: u32; select_values: u32;   // An if becomes selects if its parts have at most this many rows, and values.
+    switch_tests: u32;       // So many tests of one value become a switch if their numbers lie close, or none with 0,
+    switch_any: u32;         // and so many whatever their numbers are.
     inline_small: u32;       // A call of a function with at most this many rows is always inlined,
     inline_rows: u32;        // and one of whose rows at most this many stay with the arguments of this call.
     inline_single: u32;      // The same for the only call of a function.
     loop_header: u32;        // The rows in front of a loop's test that are written twice.
     unroll_rows: u32;        // The rows that a loop may become.
     grow_times: u32; grow_rows: u32;        // A function may become this many times as long, and this many rows longer.
+}
+
+// The limits of a level, for outputs that have no reason for others. Level 1 is for everyday runs: it
+// only takes callees that are hardly longer than their call. Level 2 makes the fastest code.
+fn optimize_limits(level: u32): OpLimits {
+    var limits: OpLimits = {select_rows: 2, select_values: 2, switch_tests: 3, switch_any: 8, inline_small: 8, loop_header: 16, unroll_rows: 200, grow_times: 4, grow_rows: 1000, ..default};
+    if level >= 2 { limits.inline_rows = 40; limits.inline_single = 400; }
+    return limits;
 }

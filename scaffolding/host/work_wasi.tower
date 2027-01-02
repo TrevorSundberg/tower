@@ -30,8 +30,8 @@ extern fn __errno_location(): i32*;
 // wasi-sdk 34's wasm32 timespec is i64 seconds and i32 nanoseconds.
 struct WorkDeadline { seconds: i64; nanoseconds: i32; }
 
-// What all threads share about their heap. It is zero at the start. host/runtime_bind.tower gives it a place,
-// because the compiler in bootstrap/ refuses a library whose variables change.
+// What all threads share about their heap. It is zero at the start. In an object from LLVM
+// host/runtime_bind.tower gives it a place, in one from rows compiler/units/reactor_threads.tower.
 struct WorkHeap {
     free: u32[4]; // a sem_t: 1 while no thread uses the heap
     pages: u32;   // how large the memory was when the last thread left the heap

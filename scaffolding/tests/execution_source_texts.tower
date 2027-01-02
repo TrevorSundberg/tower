@@ -1,0 +1,161 @@
+import tower;
+import execution_graph;
+import execution_support;
+import frontend_units;
+import .compiler.execution_session;
+import .compiler.format_types;
+import .compiler.operation_output_types;
+import .host.driver_api;
+import .library.byte_span;
+import .library.text_builder;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+
+// Programs as C and as BrightScript, at every level. That they do what they should is tested with real
+// compilers, see area_c.tower and area_engines.tower. Here a program without a text says why, the program
+// stays as it was and no memory is kept, the comments are all there or none of them, and what others call
+// keeps its name and its types.
+extern fn operation_output(root: void*, options: OutputOptions*, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
+extern fn format_dispose(text: FormatResult*): void;
+extern fn frontend_modules_location(modules: void*, offset: usize, line: usize*, column: usize*): u8*;
+
+// A program in both languages, and the memory for that.
+struct SourceTexts { budget: WorkBudget; text: FormatResult[2]; problem: u8*[2]; place: usize[2]; }
+var SourceBytes: usize = 268435456;
+
+fn source_write(texts: SourceTexts*, session: ExecutionSession*, level: u32, comments: bool): void {
+    *texts = default;
+    execution_check(work_budget_init(&texts.budget, 1, SourceBytes, 1), "memory for texts");
+    for (var i: u32 = 0; i < 2; i++) {
+        var options: OutputOptions = {text: i == 0 ? OutputText.C : OutputText.BrightScript, pointer_bytes: session.program.pointer_bytes, level: level, comments: comments, workers: 1};
+        texts.problem[i] = operation_output(session.program.root, &options, &texts.budget, &texts.text[i], &texts.place[i]);
+        execution_check((texts.problem[i] == null) == (texts.text[i].text.length != 0), "there is a text or a reason for none");
+    }
+}
+fn source_texts_dispose(texts: SourceTexts*): void {
+    format_dispose(&texts.text[0]); format_dispose(&texts.text[1]);
+    execution_check(texts.budget.peak_bytes != 0 && texts.budget.used_bytes == 0 && work_budget_dispose(&texts.budget), "writing a text keeps no memory");
+}
+fn source_span(text: FormatResult*): ByteSpan { return {data: text.text.data, length: text.text.length}; }
+fn source_has(text: FormatResult*, part: ByteSpan): bool { var at: usize = 0; return span_find(source_span(text), part, 0, &at); }
+
+// Why there is no C and no BrightScript, and the column in `source` that this is about at level 0. 0 is the whole program.
+struct SourceRefusal { source: u8*; width: u32; c: u8*; c_column: usize; script: u8*; script_column: usize; }
+
+fn source_column(modules: void*, place: usize): usize {
+    var line: usize = 0; var column: usize = 0;
+    if place != 0 { frontend_modules_location(modules, place, &line, &column); }
+    return line <= 1 ? column : 0;
+}
+fn source_refusals(modules: void*): void {
+    var floats = "This source backend does not yet implement strict floating-point values; use LLVM native/Wasm output";
+    var types = "This source backend does not yet implement type values; use LLVM native/Wasm output";
+    var refusals: SourceRefusal[6] = {
+        {"import tower; var half: f64 = 0.5; print(half);", 4, floats, 36, floats, 36},
+        {"import tower; fn kind(): type { return i32; } print(kind() == i32);", 4, types, 47, types, 47},
+        {"import tower; print(sizeof(usize));", 8, null, 0, "Roku source requires the explicit 32-bit little endian profile", 0},
+        {"import tower; extern fn missing(): void; missing();", 4, null, 0, "Roku target supports only the foreign functions platform_write and platform_read; provide a Tower implementation", 42},
+        {"import tower; extern fn platform_write(stream: i32, data: u8*, length: usize): i64; platform_write(1, \"a\", 1);", 4, null, 0, "Roku platform_write and platform_read require (u32, u8*, usize): i64", 85},
+        {"import foundation; extern fn `cpp_name(void space::function())`(): void; `cpp_name(void space::function())`();", 4,
+            "C target needs a plain C identifier for extern/export; namespace or member declarations require a C ABI wrapper", 20,
+            "Roku target supports only the foreign functions platform_write and platform_read; provide a Tower implementation", 74}
+    };
+    foreach (var &refusal in &refusals) {
+        var session: ExecutionSession = default; defer execution_session_close(&session);
+        // Without execution_compile, which would put another text in its place.
+        execution_check(execution_session_compile(&session, refusal.source, strlen(refusal.source), refusal.width, modules), "the program compiles");
+        for (var level: u32 = 0; level <= 2; level++) {
+            var texts: SourceTexts; source_write(&texts, &session, level, true); defer source_texts_dispose(&texts);
+            for (var i = 0; i < 2; i++) {
+                var wanted = i == 0 ? refusal.c : refusal.script; var column = source_column(modules, texts.place[i]);
+                // The optimizer can find the answer of a question about types.
+                if level != 0 && wanted == types { continue; }
+                var right = wanted == null ? texts.problem[i] == null : texts.problem[i] != null && span_equal(texts.problem[i], wanted);
+                if right && (level != 0 || column == (i == 0 ? refusal.c_column : refusal.script_column)) { continue; }
+                var line: TextBuilder = default; defer line.dispose();
+                execution_check(false, line.text(refusal.source).text(" says at column ").value(column).text(": ").text(texts.problem[i] ?? "nothing").c_text());
+            }
+        }
+    }
+}
+
+// The same text every time, and the program stays as it was.
+fn source_reachability(modules: void*, root: u8*): void {
+    var source: vector(u8) = default; defer vector_dispose(&source);
+    units_read(root, "/tests/source_execution_reachability.tower", &source);
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, source.data, 4, modules);
+    var original = execution_graph_hash(&session.program);
+    for (var level: u32 = 0; level <= 2; level++) {
+        var one: SourceTexts; var two: SourceTexts; var plain: SourceTexts;
+        source_write(&one, &session, level, true); source_write(&two, &session, level, true); source_write(&plain, &session, level, false);
+        defer { source_texts_dispose(&one); source_texts_dispose(&two); source_texts_dispose(&plain); }
+        for (var i = 0; i < 2; i++) {
+            execution_check(one.problem[i] == null, "a private function with a type that nobody calls needs no text");
+            execution_check(span_equal(source_span(&one.text[i]), source_span(&two.text[i])), "the same program has the same text");
+            // Nobody outside of a BrightScript program can call it.
+            execution_check(source_has(&one.text[i], "An uncalled export remains") == (i == 0) && !source_has(&plain.text[i], "An uncalled export remains"), "an exported function that nobody calls has its comment in C");
+        }
+        execution_check(source_has(&one.text[0], "visible_answer(void)\n{"), "an exported function that nobody calls keeps its definition in C");
+    }
+    execution_check(execution_graph_hash(&session.program) == original, "writing a text leaves the program as it was");
+    execution_run(&session, 7, 10000);
+    execution_check(execution_text(&session.output, "42\n1\n"), "recursive direct calls and module effects remain executable");
+    execution_compile(&session, "import tower; export fn signed32(value: i32): i32 { return value; } export fn signed64(value: i64): i64 { return value; }", 8, modules);
+    for (var level: u32 = 0; level <= 2; level++) {
+        var texts: SourceTexts; source_write(&texts, &session, level, true); defer source_texts_dispose(&texts);
+        execution_check(source_has(&texts.text[0], "int32_t signed32(int32_t ") && source_has(&texts.text[0], "int64_t signed64(int64_t "), "an exported function keeps its signed types");
+    }
+}
+
+// Every comment of the source stands in each text once, and in none without comments.
+fn source_has_comments(session: ExecutionSession*, comments: ByteSpan, name: u8*): void {
+    for (var level: u32 = 0; level <= 2; level++) {
+        var texts: SourceTexts; var plain: SourceTexts;
+        source_write(&texts, session, level, true); source_write(&plain, session, level, false);
+        defer { source_texts_dispose(&texts); source_texts_dispose(&plain); }
+        for (var i = 0; i < 2; i++) {
+            execution_check(texts.problem[i] == null && plain.problem[i] == null, texts.problem[i] ?? plain.problem[i] ?? "");
+            var lines = span_lines(comments);
+            foreach (var &line in &lines) {
+                var at: usize = 0; var again: usize = 0; var text = source_span(&texts.text[i]);
+                var once = span_find(text, line, 0, &at) && !span_find(text, line, at + line.length, &again);
+                if once && !source_has(&plain.text[i], line) { continue; }
+                var problem: TextBuilder = default; defer problem.dispose();
+                execution_check(false, problem.text(name).text(once ? ": stays without comments: " : ": is not there once: ").text(line).c_text());
+            }
+        }
+        // While nothing is optimized, a comment stays at the place of its statement.
+        var at: usize = 0; var main: usize = 0; var text = source_span(&texts.text[0]);
+        if level == 0 { execution_check(span_find(text, "int main(void)", 0, &main) && (!span_find(text, "5: the old value", 0, &at) || at > main), "a comment between statements stays between them"); }
+    }
+}
+fn source_comments(modules: void*, root: u8*): void {
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    execution_compile(&session, "import foundation;\n// original note\nfn answer(): i32 { /* body note */ return 42; } print(answer()); // end note\n", 4, modules);
+    source_has_comments(&session, "original note\nbody note\nend note", "three places");
+
+    var source: vector(u8) = default; defer vector_dispose(&source);
+    units_read(root, "/examples/increment.tower", &source);
+    execution_compile(&session, source.data, 4, modules);
+    var wanted: TextBuilder = default; defer wanted.dispose();
+    var lines = span_lines({data: source.data, length: text_length(source.data)});
+    foreach (var &line in &lines) { if span_starts_with(line, "// ") { wanted.text(wanted.buffer.length != 0 ? "\n" : "").text(span_slice(line, 3, line.length)); } }
+    source_has_comments(&session, wanted.span(), "examples/increment.tower");
+
+    // Many functions, each with a comment of its own.
+    var program: TextBuilder = default; defer program.dispose();
+    wanted.clear(); program.text("import foundation;\n");
+    for (var i: u32 = 0; i < 128; i++) { program.text("/* note ").value(i).text(". */\nfn f").value(i).text("(): void {}\n"); wanted.text(i != 0 ? "\n" : "").text("note ").value(i).text("."); }
+    for (var i: u32 = 0; i < 128; i++) { program.text("f").value(i).text("();\n"); }
+    execution_compile(&session, program.c_text(), 4, modules);
+    source_has_comments(&session, wanted.span(), "128 functions");
+}
+
+fn execution_source_texts_tests(modules: void*, root: u8*): void {
+    source_refusals(modules);
+    source_reachability(modules, root);
+    source_comments(modules, root);
+    puts("C and BrightScript at every level: refusals, comments, names and memory are right.");
+}

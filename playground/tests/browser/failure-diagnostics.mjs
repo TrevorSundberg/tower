@@ -24,7 +24,10 @@ function displayedExecution() {
       try { stream = JSON.parse(pane.dataset.stream || 'null'); }
       catch (error) { streamError = error.message; }
       const error = pane.parentElement.querySelector('.runner-error:not([hidden])')?.textContent;
+      // How many entries each row of a recorded script ran again, and which run that was.
+      const entries = [...pane.querySelectorAll(':scope > span')].slice(0,16).map(row => row.dataset.entries ?? null);
       return {id, outputPrefix:output.slice(0,96), outputLength:output.length, streamError, error,
+        entries, generation:pane.dataset.generation,
         revision:stream?.revision, previousRevision:stream?.previousRevision,
         executed:stream?.newSteps, reused:stream?.reusedSteps};
     }),

@@ -246,6 +246,8 @@ fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, c
         } else {
             if c.syntax_source_count >= SyntaxPrivateRoots - 1 { sem_fail(c, roots[i], "Too many source syntax roots"); return; }
             entry.number = c.syntax_source_count++;
+            // The `check` of a grammar rule can read the statements of any function.
+            if fn_node != null && sem_check_is_definition(fn_node) { program.every_step = true; }
         }
     }
     sem_import_index(c);
@@ -270,8 +272,9 @@ fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, c
     sem_async_functions(c);
     sem_flows(c);
     sem_checks_run(c, roots, bases, count);
-    sem_publish_check_queries(c);
-    sem_publish_syntax_queries(c);
+    var questions = sem_syntax_questions(c);
+    sem_publish_check_queries(c, questions);
+    sem_publish_syntax_queries(c, questions);
     sem_observe(c, GrammarPhase.SemanticFinish, false, 0, 0);
 }
 

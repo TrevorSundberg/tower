@@ -1,4 +1,6 @@
 import tower;
+import .atomic_rows;
+import library.atomic_instructions;
 
 // Faults that end a program with a message of their own. The first character of the standard
 // input says which one. It comes from a function that the C library has.
@@ -10,4 +12,7 @@ if which == b'1' { print(-2147483648 / -1); }
 if which == b'2' { var least: i64 = -9223372036854775808; print(least % -1); }
 if which == b'3' { var less: i32 = -1; print(convert(u32, less)); }
 if which == b'4' { var large: u64 = 18446744073709551615; print(convert(i64, large)); }
+// The address is null, or no multiple of 4.
+if which == b'6' || which == b'7' { print(atomic_load(bits(u32*, convert(usize, which - b'6')))); }
+if which == b'8' { var nothing: function(u64, u64) = null; print(nothing(7)); }
 print(which);

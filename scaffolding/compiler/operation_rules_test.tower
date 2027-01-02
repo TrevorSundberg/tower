@@ -135,7 +135,7 @@ fn sides_agree(t: Sides*, row: RuleRow*): bool {
 fn code_weight(code: OpCode): u64 {
     match code {
         OpCode.Eq | OpCode.Ne | OpCode.Add | OpCode.And | OpCode.Or => { return 4; }
-        OpCode.Xor | OpCode.ShiftLeft | OpCode.ShiftRight | OpCode.Lt | OpCode.Gt | OpCode.Select | OpCode.Min | OpCode.Max | OpCode.Convert => { return 6; }
+        OpCode.Xor | OpCode.ShiftLeft | OpCode.ShiftRight | OpCode.Lt | OpCode.Gt | OpCode.Select | OpCode.Min | OpCode.Max | OpCode.RotateLeft | OpCode.Convert => { return 6; }
         OpCode.Sub => { return 8; }
         // More than < with another number, and less than == false of it.
         OpCode.Le | OpCode.Ge => { return 9; }
@@ -271,7 +271,7 @@ struct Runs {
 }
 fn Runs_prepare(r: Runs*, seed: u64): void {
     r.random.seed(seed, 1);
-    r.target = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default};
+    r.target = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, rotates: true, ..default};
     r.rules = {table: the_rules(), target: &r.target, counts: &r.counts[0], ..default};
 }
 fn Runs_mask(r: Runs*): u64 { return r.class == OpClass.Bool ? 1 : scalar_mask(operation_bytes(r.class, 8)); }
@@ -436,12 +436,26 @@ test() {
     rules_are_right();
 }
 
+// Two shifts that turn a number, as programs write them: by a number, or by a value and what is left of the width. Or nearly so.
+fn Runs_turn(r: Runs*, type: u16): void {
+    var width = convert(u64, operation_bytes(operation_class(r.writer.types.data, type), 8) * 8);
+    var x = r.pick(type); var joins: OpCode[3] = {OpCode.Or, OpCode.Xor, OpCode.Add};
+    var count = r.random.below(2) == 0 ? r.pick(type) : r.constant(type, convert(u64, r.random.below(convert(u32, width) + 2)));
+    if r.random.below(6) == 0 { width += convert(u64, r.random.below(3)) * (width / 2); }
+    var rest = r.apply({code: OpCode.Sub, type: type, a: r.constant(type, width), b: count, ..default}, "sub");
+    var left = r.random.below(2) == 0;
+    var one = r.apply({code: OpCode.ShiftLeft, type: type, a: x, b: left ? count : rest, ..default}, "shift_left");
+    var other = r.apply({code: OpCode.ShiftRight, type: type, a: r.random.below(8) == 0 ? r.pick(type) : x, b: left ? rest : count, ..default}, "shift_right");
+    r.apply({code: joins[r.random.below(3)], type: type, a: one, b: other, ..default}, "two shifts");
+}
+
 // Any operations one after the other. So a rule also meets what other rules have left behind.
 test() {
+    var turned: u32[2] = default;
     var r = &runs; defer body_writer_dispose(&r.writer);
     r.prepare(11);
     for (var round: u32 = 0 .. 3000) {
-        r.target.traps = round % 20 < 10;
+        r.target.traps = round % 20 < 10; r.target.rotates = round % 3 != 0;
         r.begin(run_class(round % 10));
         var type = convert(u16, r.class);
         var truth = convert(u16, OpClass.Bool);
@@ -457,10 +471,13 @@ test() {
             op.a = r.pick(choice ? truth : wanted);
             op.b = r.pick(wanted);
             if choice { op.c = r.pick(wanted); }
+            if r.random.below(12) == 0 && type != truth { r.turn(type); continue; }
             // Where a run has ended nothing is compared any more, so that is seldom.
             if r.ends(&op) == 0 || r.random.below(8) == 0 { r.apply(op, operation_facts(code).name); }
         }
+        foreach (var &op in &r.writer.ops) { if op.code == OpCode.RotateLeft { turned[convert(u32, r.target.rotates)]++; } }
     }
+    assert(turned[0] == 0 && turned[1] > 2000, "rotations");
 }
 // A value of the type: a number, or one of the last rows more often than others.
 fn Runs_pick(r: Runs*, type: u16): u32 {

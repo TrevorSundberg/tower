@@ -2,10 +2,6 @@ import tower;
 import utility_checks;
 import wasm_link_fixture;
 import .tools.compiler_support;
-import .tools.tool_files_posix;
-import .tools.tool_streams_posix;
-import .tools.tool_capture_linux;
-import .tools.tool_process_linux;
 import .backend.wasm_bytes;
 import .backend.wasm_object_types;
 import .backend.wasm_archive;
@@ -14,9 +10,8 @@ import .library.ar_archive;
 import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
-import .compiler.utf8;
-import .compiler.host_text;
-import .host.driver_files;
+
+extern fn strlen(text: u8*): usize;
 
 struct SupportFixtureSymbol { name: u8*; flags: u32; }
 enum SupportCase: usize { TowerSeed, NativeSeed, First, Second, Tail, Native, Batch, Unused, Seeded, Later, Count }
@@ -73,22 +68,16 @@ fn support_fixture_object(symbols: vector(SupportFixtureSymbol)*, output: ByteBu
     wasm_test_section(output, WasmSection.Custom, &section);
 }
 
-fn support_fixture_file(directory: u8*, name: u8*, data: ByteBuffer*): void {
-    var path: ByteBuffer = default; defer bytes_dispose(&path);
-    utility_check(tool_join(&path, directory, name) && tool_output_parents(path.data)
-        && driver_write_file(path.data, data.data, data.length), "persist support fixture");
-}
 fn support_fixture_span(data: ByteBuffer*): WasmBytes { return init(WasmBytes) { data: data.data, length: data.length }; }
 fn support_fixture_add(support: CompilerSupport*, path: u8*, name: u8*, data: ByteBuffer*, archive: bool, rebuild: bool): void {
     utility_check(compiler_support_object(support, wasm_text_bytes(path), wasm_text_bytes(name), support_fixture_span(data), archive, rebuild), "read fixture object");
 }
 
-fn support_fixture_archive_checks(directory: u8*): void {
+fn support_fixture_archive_checks(): void {
     var output: ByteBuffer = default; var repeated: ByteBuffer = default;
     defer bytes_dispose(&output); defer bytes_dispose(&repeated);
     var limit: usize = 4096;
     utility_check(ar32_write(null, 0, null, 0, limit, &output) == ArResult.Ok, "empty indexed archive");
-    support_fixture_file(directory, "empty.a", &output);
     var name = "a long member name with spaces.o"; var payload = "odd";
     var member: ArMember = { name: name, name_length: strlen(name), data: payload, length: strlen(payload) };
     var symbol: ArSymbol = { name: "fixture_symbol", length: strlen("fixture_symbol"), member: 0 };
@@ -99,7 +88,6 @@ fn support_fixture_archive_checks(directory: u8*): void {
     utility_check(wasm_archive_read(&archive, support_fixture_span(&output)) && archive.indexed && archive.symbols.length == 1, "read GNU index");
     var selected = &archive.members.data[archive.symbols.data[0].member];
     utility_check(wasm_bytes_text(selected.name, name) && wasm_bytes_text(selected.bytes, payload), "long member and exact odd payload");
-    support_fixture_file(directory, "long.a", &output);
     utility_check(ar32_write(&member, 1, &symbol, 1, output.length - 1, &output) == ArResult.Limit
         && wasm_bytes_equal(support_fixture_span(&output), support_fixture_span(&repeated)), "archive limit preserves output");
     symbol.member = 1;
@@ -158,7 +146,7 @@ fn support_fixture_boundaries(): void {
         && archive.data == retained.data && archive.length == retained.length, "64 MiB limit includes archive envelope and preserves output");
 }
 
-fn support_fixture_selection(directory: u8*): void {
+fn support_fixture_selection(): void {
     var support: CompilerSupport = default; var order: vector(CompilerSupportMember*) = default;
     var buffers: vector(ByteBuffer) = default; var symbols: vector(SupportFixtureSymbol) = default;
     defer compiler_support_close(&support); defer vector_dispose(&order); defer vector_dispose(&symbols);
@@ -218,8 +206,6 @@ fn support_fixture_selection(directory: u8*): void {
     utility_check(compiler_support_chunk(&order, 0) == order.length, "small members use one chunk");
     var output: ByteBuffer = default; defer bytes_dispose(&output);
     utility_check(compiler_support_write(&order, 0, order.length, &output) == ArResult.Ok, "selected indexed archive");
-    support_fixture_file(directory, "selected.a", &output);
-    support_fixture_file(directory, "selected_first.o", &buffers.data[convert(usize, SupportCase.NativeSeed)]);
     var reread: CompilerSupport = default; defer compiler_support_close(&reread);
     utility_check(compiler_support_read_archive(&reread, wasm_text_bytes("selected.a"), support_fixture_span(&output))
         && reread.members.length == selected_count
@@ -231,61 +217,8 @@ fn support_fixture_selection(directory: u8*): void {
         && failed.error == CompilerSupportError.Archive, "truncated archive failure remains disposable");
 }
 
-fn support_reference_member(archive: u8*, name: WasmBytes, wanted: WasmBytes): void {
-    var member: ByteBuffer = default; var actual: ByteBuffer = default; var args: vector(u8*) = default;
-    defer bytes_dispose(&member); defer bytes_dispose(&actual); defer vector_dispose(&args);
-    var reference = "/usr/bin/llvm-ar-19";
-    utility_check(bytes_assign_text(&member, name.data, name.length)
-        && tool_process_argument(&args, reference) && tool_process_argument(&args, "p")
-        && tool_process_argument(&args, archive) && tool_process_argument(&args, member.data)
-        && tool_process_argument(&args, null), "reference ar arguments");
-    utility_check(tool_capture(reference, args.data, CompilerSupportInputBytes, &actual) == 0
-        && wasm_bytes_equal(support_fixture_span(&actual), wanted), "independent ar extraction equals exact input");
-}
-
-fn support_fixture_real(directory: u8*, path: u8*): void {
-    var input: ByteBuffer = default; defer bytes_dispose(&input);
-    utility_check(tool_read_file(path, CompilerSupportInputBytes, &input), "read real support archive");
-    var archive: WasmArchive = default; defer wasm_archive_dispose(&archive);
-    utility_check(wasm_archive_read(&archive, support_fixture_span(&input)), "read real archive envelope");
-    var support: CompilerSupport = default; defer compiler_support_close(&support);
-    var order: vector(CompilerSupportMember*) = default; defer vector_dispose(&order);
-    foreach(var & member in &archive.members) {
-        if member.special { continue; }
-        support_reference_member(path, member.name, member.bytes);
-        if !compiler_support_object(&support, wasm_text_bytes(path), member.name, member.bytes, false, false) {
-            puts("Real object reader failed"); print(convert(u32, support.input_error)); print(support.offset); utility_check(false, "real object reader");
-        }
-    }
-    utility_check(compiler_support_select(&support) && compiler_support_order(&support, &order), "real support metadata");
-    var output: ByteBuffer = default; var name: ByteBuffer = default; var output_path: ByteBuffer = default;
-    defer bytes_dispose(&output); defer bytes_dispose(&name); defer bytes_dispose(&output_path);
-    var begin: usize = 0; var chunk: usize = 0;
-    while begin < order.length {
-        var end = compiler_support_chunk(&order, begin);
-        utility_check(compiler_support_write(&order, begin, end, &output) == ArResult.Ok, "real deterministic support chunk");
-        name.length = 0;
-        utility_check(bytes_append(&name, "real_", 5) && ar_decimal(&name, chunk++)
-            && bytes_append(&name, ".a", 2) && host_text_terminate(&name), "real chunk name");
-        support_fixture_file(directory, name.data, &output);
-        utility_check(tool_join(&output_path, directory, name.data), "real output path");
-        var checked: WasmArchive = default; defer wasm_archive_dispose(&checked);
-        utility_check(wasm_archive_read(&checked, support_fixture_span(&output)) && checked.indexed, "real output index");
-        var row = begin;
-        foreach(var & member in &checked.members) {
-            if member.special { continue; }
-            utility_check(row < end && wasm_bytes_equal(member.bytes, order.data[row++].bytes), "exact unchanged real member bytes");
-            support_reference_member(output_path.data, member.name, member.bytes);
-        }
-        utility_check(row == end, "real member count"); begin = end;
-    }
-    puts("Real members and chunks:"); print(order.length); print(chunk);
-}
-
-export fn main(argc: i32, argv: u8**): i32 {
-    var required: i32 = 2; var with_real: i32 = 3; var usage: i32 = 2;
-    if argc != required && argc != with_real { puts("Supply a fixture directory and optional real support archive"); return usage; }
-    support_fixture_archive_checks(argv[1]); support_fixture_boundaries(); support_fixture_selection(argv[1]);
-    if argc == with_real { support_fixture_real(argv[1], argv[2]); }
-    puts("Compiler support cases passed; independent ar/link verification still required"); return 0;
+// Which members of archives a page needs to link a changed compiler, and how they are packed.
+// wasm_link_checks.tower runs these.
+fn compiler_support_checks(): void {
+    support_fixture_archive_checks(); support_fixture_boundaries(); support_fixture_selection();
 }

@@ -63,6 +63,7 @@ extern fn frontend_module_comments(module: void*, count: usize*): usize*;
 
 extern fn frontend_module_size(module: void*): usize;
 extern fn frontend_modules_large(environment: void*): bool;
+extern fn frontend_modules_every_step(environment: void*): bool;
 extern fn frontend_modules_defined(environment: void*, values: u8***, count: usize*): void;
 extern fn frontend_module_source_prefix(module: void*): usize;
 extern fn frontend_module_source_resume(module: void*): usize;
@@ -290,6 +291,7 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
     if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
         sem_require(source.push(0));
         program.large = frontend_modules_large(environment);
+        program.every_step = frontend_modules_every_step(environment);
         frontend_modules_defined(environment, &program.defines, &program.define_count);
         sem_compile_mapped(program, roots.data, bases.data, roots.length, source.data,
             program.large ? SemanticLargeComponentBudgetBytes : SemanticComponentBudgetBytes,

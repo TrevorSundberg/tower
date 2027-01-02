@@ -22,7 +22,11 @@ var mask: u16 = 65535;
 mask += 1; // zero: arithmetic wraps at the declared width
 ```
 
-There are no C-style integer promotions: an operation keeps its operands' type.
+There are no C-style integer promotions: where nothing asks for a type, an
+operation keeps its operands' type. With two `u8` of 200 and 100,
+`var sum = a + b;` is 44. Where a type is asked for, the operands become that
+type first, so `var sum: u32 = a + b;` is 300. [Tower's guide](tower.md#the-type-that-an-operation-computes-in)
+says where that stops.
 A value does convert implicitly where it keeps every value, as `u8` to `u32`
 or `u16` to `i32`, through the conversions the type prelude declares (see
 [implicit conversions](tower.md#implicit-conversions)); a mixed-width operation

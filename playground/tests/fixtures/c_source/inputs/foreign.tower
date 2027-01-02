@@ -1,1 +1,0 @@
-import foundation; extern fn `cpp_name(void space::function())`():void; `cpp_name(void space::function())`();

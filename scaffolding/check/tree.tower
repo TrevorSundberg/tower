@@ -543,7 +543,7 @@ fn say_first_check(place: Place*, whole: u8*): void {
     var costs = first_costs(check.system == CheckSystem.Windows);
     llvm(&check);
     run.have_tools = directory_exists(value_of(&check, "llvm"));       // It is the first of them
-    run.others = directory_exists(plain_text(parent.data, "/common/results"));
+    run.others = directory_exists(plain_text(parent.data, "/common/passed"));
     var free_bytes: u64 = 0;
     disk_space(place.state, &free_bytes);
     run.free = free_bytes / 1000000000;

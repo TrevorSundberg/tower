@@ -107,8 +107,8 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         }
         if n.kind == KAssign {
             var target = sem_get(n.target);
-            if target.kind != KLoad { out.error = "expected a clip component store"; return false; }
-            var lane = vertex_place(out, target.value);
+            if target.kind != KLoad && target.kind != KField { out.error = "expected a clip component store"; return false; }
+            var lane = target.kind == KLoad ? vertex_place(out, target.value) : vertex_field(out, target);
             if lane >= ClipComponents { out.error = "expected a clip component address"; return false; }
             out.clip[lane] = compute_expression(out, n.value);
             return out.clip[lane] != 0;
@@ -137,13 +137,14 @@ fn vertex_place(out: ComputeEmission*, entity: void*): usize {
         if n.kind == KOperand && !n.constant {
             foreach (var &place in &out.places) { if n.binding == place.declaration { return place.id; } }
         }
-        if n.kind == KAddress {
-            var field = sem_get(n.value);
-            if field.kind == KField && field.indirect && vertex_place(out, field.left) == ClipComponents {
-                for (var i: usize = 0; i < out.output_record.items.length; i++) {
-                    if field.binding == out.output_record.items.data[i] { return i; }
-                }
-            }
+        if n.kind == KAddress { return vertex_field(out, sem_get(n.value)); }
+    }
+    return ClipComponents + 1;
+}
+fn vertex_field(out: ComputeEmission*, field: FoundationNode*): usize {
+    if field.kind == KField && field.indirect && vertex_place(out, field.left) == ClipComponents {
+        for (var i: usize = 0; i < out.output_record.items.length; i++) {
+            if field.binding == out.output_record.items.data[i] { return i; }
         }
     }
     return ClipComponents + 1;

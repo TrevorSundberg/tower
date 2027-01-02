@@ -69,6 +69,29 @@ fn attribute_intrinsics(functions: vector(void*)*): void* {
     return null;
 }
 
+// The record of [bit_count(...)] from library.integer_bits in a program with these functions, or null.
+fn attribute_counts(functions: vector(void*)*): void* {
+    foreach (var entity in functions) {
+        var record = attribute_record(sem_get(entity), "tower_bit_count_v1");
+        if record != null && sem_get(record).items.length == 1 && attribute_field(record, 0, "kind", SU32) != null { return record; }
+    }
+    return null;
+}
+
+// What a function with a Tower body is marked to count in the bits of its only parameter, a whole
+// number of a known size: 1 for the zeros above its highest 1, 2 for those below its lowest 1, and 3
+// for the ones. 0 for every other function.
+fn attribute_count(f: FoundationNode*, record: void*): u32 {
+    var mark = record == null || f.external || f.attributes.length == 0 ? null : foundation_attribute_get(f, record);
+    var kind: u64 = 0;
+    if mark == null || mark.items.length != 1 || !attribute_constant(mark.items.data[0], &kind) || kind > 3 { return 0; }
+    if f.parameters.length != 1 || f.type.pointers != 0 || f.type.scalar != SU32 { return 0; }
+    var type = &sem_get(f.parameters.data[0]).type;
+    var whole = type.scalar == SU8 || type.scalar == SI8 || type.scalar == SU16 || type.scalar == SI16
+        || type.scalar == SU32 || type.scalar == SI32 || type.scalar == SU64 || type.scalar == SI64;
+    return type.pointers == 0 && whole ? convert(u32, kind) : 0;
+}
+
 // Adds the intrinsic that a function with a Tower body is marked with to an empty text. Without
 // a mark, that stays empty. Returns what is wrong with the mark, or null.
 fn attribute_intrinsic(f: FoundationNode*, record: void*, name: vector(u8)*): u8* {

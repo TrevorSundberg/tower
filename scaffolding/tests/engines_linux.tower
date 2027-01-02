@@ -1,45 +1,44 @@
 import tower;
+import engine_machine;
 import engine_runs;
 import .backend.elf_link;
 import .backend.elf_link_world;
 import .backend.elf_types;
 import .backend.wasm_bytes;
-import .check.emulator;
 import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
-import .library.clock;
 import .library.entities;
 import .library.entity_types;
 import .library.file_system;
 import .library.file_tree;
 import .library.program;
 import .library.text_builder;
-import .library.threads;
 import .library.vector;
 import .tools.tool_failure;
 
-// Links what engines.tower has compiled for Linux, runs each program at both levels, and judges
-// what it does. An emulated machine makes that possible on every computer. Its clock counts the
-// instructions of those programs that are there for it.
+// Links what engines.tower has compiled for Linux, runs each program at every level, and judges
+// what it does. LLVM has written the code, and Tower's own writer has, too. An emulated machine
+// makes that possible on every computer. It counts the instructions of those programs that
+// are there for it, see engine_machine.tower.
 //
 //     engines_linux SYSTEM.tsv --runtime FILE --qemu FILE --firmware FOLDER --kernel FILE --guest FILE -- PROGRAM.tower...
 //
 // SYSTEM is linux-x64 or linux-arm64. SYSTEM.tsv gets the counts for engines_list.tower, and the
 // objects are beside it. The runtime is Tower's own, because the machine has no C library.
-// check/emulator.tower explains the other options.
 
 var CountedRuns: u32 = 3;
 
+// Who has written an object, the end of its name, and the level.
+struct LinuxCode { engine: u8*; file: u8*; level: usize; }
 struct LinuxRuns {
     system: u8*;
     folder: u8*;        // with the slash at its end
-    options: EmulatorOptions;
-    emulator: Emulator;
+    machine: EngineMachine;
     runtime: ByteSpan;
-    program: u8*; input: u8*; output: u8*; errors: u8*;
+    program: u8*;
     list: TextBuilder;
-    programs: u64; runs: u64; wrong: usize;
+    programs: u64; wrong: usize;
 }
 
 fn stop(problem: u8*, detail: u8*, why: u8*): void { tool_failed(problem, detail, why); program_exit(1); }
@@ -66,40 +65,39 @@ fn link_program(all: LinuxRuns*, object: u8*): void {
         && elf_link_input(&link, wasm_text_bytes("runtime.o"), {data: all.runtime.data, length: all.runtime.length}) && elf_link_run(&link), "Cannot link", object);
     write_file(all.program, {data: link.output.data, length: link.output.length});
 }
-// Runs the program once. The result is the number of its instructions.
-fn run_once(all: LinuxRuns*, runs: EngineRuns*, run: EngineRun*, level: usize): u64 {
-    write_file(all.input, run.input);
-    var arguments: u8*[2] = {all.program, null}; var result: EmulatorResult = default;
-    var job: EmulatorJob = {arguments: &arguments[0], input: all.input, output: all.output, errors: all.errors, ..default};
-    emulator_start(&all.emulator, &job);
-    while !emulator_poll(&all.emulator, &result) { thread_sleep_until(clock_now() + 1000000); }
-    if result.fault != null { stop("The emulator failed for", runs.name, result.fault); }
-    var printed: ByteBuffer = default; var said: ByteBuffer = default; defer { bytes_dispose(&printed); bytes_dispose(&said); }
-    runs.judge_program(run, all.system, engine_level(level), read_file(all.output, &printed), read_file(all.errors, &said), result.status);
-    all.runs++;
-    return result.processor;
+// The result is the number of its instructions.
+fn run_once(all: LinuxRuns*, runs: EngineRuns*, run: EngineRun*, engine: u8*, level: usize): u64 {
+    var fault: u8* = null; var steps = all.machine.run(runs, run, engine, engine_level(level), all.program, &fault);
+    if fault != null { stop("The emulator failed for", runs.name, fault); }
+    return steps;
 }
 fn run_program(all: LinuxRuns*, source: u8*): void {
     var name = engine_name(source, ".tower"); need(name != null, "Not a Tower program:", source);
     var known: ByteBuffer = default; var runs: EngineRuns = {name: name, ..default}; defer { bytes_dispose(&known); vector_dispose(&runs.all); }
     var path = text_copy(span_slice(source, 0, text_length(source) - text_length(".tower"))) ?? "";
     need(runs.read(read_file(joined(path, ".expected", ""), &known)), "Out of memory", "");
-    var counts: u64[2] = default;
-    for (var level: usize = 0; level <= 2; level += 2) {
-        link_program(all, joined(joined(all.folder, name, "-"), all.system, level == 0 ? "-0.o" : "-2.o"));
-        var first: u64 = 0;
+    var ours = joined(all.system, " from rows", "");
+    var codes: LinuxCode[5] = {{all.system, "-0.o", 0}, {all.system, "-2.o", 2}, {ours, "-rows-0.o", 0}, {ours, "-rows-1.o", 1}, {ours, "-rows-2.o", 2}};
+    var counts: u64[5] = default;
+    for (var c: usize = 0 .. countof(codes)) {
+        var code = &codes[c]; var first: u64 = 0;
+        link_program(all, joined(joined(all.folder, name, "-"), all.system, code.file));
         foreach (var &run in &runs.all) {
             if !run.fits(8) { continue; }
             // The system interrupts a program now and then. The lowest count has the least of that.
             var least: u64 = maxof(u64); var again: u32 = runs.counts() && (run.native || run == runs.all.data) ? CountedRuns : 1;
-            for (var i: u32 = 0 .. again) { var count = run_once(all, &runs, run, level); if count < least { least = count; } }
-            if run.native { counts[level / 2] = least > first ? least - first : 0; } else if run == runs.all.data { first = least; }
+            for (var i: u32 = 0 .. again) { var steps = run_once(all, &runs, run, code.engine, code.level); if steps < least { least = steps; } }
+            if run.native { counts[c] = least > first ? least - first : 0; } else if run == runs.all.data { first = least; }
         }
     }
     all.programs++; all.wrong += runs.wrong;
-    if runs.counts() {
-        all.list.text(name).text("\tinstructions of ").text(all.system).format("\t{}\t{}\n").value(counts[0]).value(counts[1]);
-    }
+    if !runs.counts() { return; }
+    list_counts(all, name, all.system, counts[0], counts[1]);
+    list_counts(all, name, ours, counts[2], counts[4]);
+}
+// At level 0 and at level 2.
+fn list_counts(all: LinuxRuns*, name: u8*, engine: u8*, slow: u64, fast: u64): void {
+    all.list.text(name).text("\tinstructions of ").text(engine).format("\t{}\t{}\n").value(slow).value(fast);
 }
 fn run_all(): bool {
     var words: vector(u8*) = default; var all: LinuxRuns = default; var at: usize = 1; var runtime: ByteBuffer = default;
@@ -110,27 +108,19 @@ fn run_all(): bool {
     }
     for (; at + 1 < words.length && words.data[at] != "--"; at += 2) {
         var word = words.data[at]; var value = words.data[at + 1];
-        if word == "--runtime" { all.runtime = read_file(value, &runtime); }
-        else if word == "--qemu" { all.options.qemu = value; }
-        else if word == "--firmware" { all.options.firmware = value; }
-        else if word == "--kernel" { all.options.kernel = value; }
-        else if word == "--guest" { all.options.guest = value; }
-        else { stop("Unknown option", word, ""); }
+        if word == "--runtime" { all.runtime = read_file(value, &runtime); } else if !all.machine.option(word, value) { stop("Unknown option", word, ""); }
     }
     if at + 1 >= words.length { program_print("usage: engines_linux SYSTEM.tsv --runtime FILE --qemu FILE --firmware FOLDER --kernel FILE --guest FILE -- PROGRAM.tower..."); return false; }
     var list = words.data[0];
     all.system = engine_name(list, ".tsv") ?? ""; all.folder = text_copy(span_slice(list, 0, text_length(list) - text_length(all.system) - text_length(".tsv")));
-    var place = joined(all.folder, all.system, "");
-    all.program = joined(place, "-program", ""); all.input = joined(place, "-input.txt", ""); all.output = joined(place, "-output.txt", ""); all.errors = joined(place, "-errors.txt", "");
-    all.options.system = all.system; all.options.folder = joined(place, "-machine", ""); all.options.counts = true;
-    need(directory_create(all.options.folder) == 0, "Cannot create", all.options.folder);
-    need(emulator_open(&all.emulator, &all.options), "There is no emulator for", all.system);
-    defer { emulator_close(&all.emulator); all.list.dispose(); }
+    var place = joined(all.folder, all.system, ""); all.program = joined(place, "-program", "");
+    var fault = all.machine.open(all.system, place); if fault != null { stop("There is no machine for", all.system, fault); }
+    defer { all.machine.close(); all.list.dispose(); }
     for (var i = at + 1; i < words.length; i++) { run_program(&all, words.data[i]); }
     write_file(list, all.list.span());
     if all.wrong != 0 { return false; }
     var line: TextBuilder = default; defer line.dispose();
-    program_print(line.format("{} runs of {} programs on {} are the same").value(all.runs).value(all.programs).text(all.system).c_text() ?? "");
+    program_print(line.format("{} runs of {} programs on {} are the same").value(all.machine.runs).value(all.programs).text(all.system).c_text() ?? "");
     return true;
 }
 program_exit(run_all() ? 0 : 1);

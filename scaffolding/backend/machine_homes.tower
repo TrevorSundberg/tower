@@ -1,0 +1,272 @@
+import tower;
+import machine_code_types;
+import machine_look;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .compiler.operation_uses;
+import .library.bit_set;
+import .library.integer_bits;
+import .library.stable_sort;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// At levels 1 and 2, a value that is needed for long gets a register before the walk over the rows
+// begins, and keeps it until nobody needs it any more. That is its home. So a loop has its numbers in
+// registers, and its next round finds them there. A value without a home lies in the frame, and the
+// walk brings it into one of the other registers wherever somebody needs it, as at level 0.
+//
+// A home is worth all loads and stores that aren't written because of it, as often as their rows
+// probably run. The most valuable ones choose first.
+
+// A guess: a loop runs so often, and each half of an `if` every second time.
+var HomeRounds: u32 = 8;
+// What a row weighs that runs once, and the most that one can weigh.
+var HomeOnce: u32 = 64;
+var HomeMost: u32 = 4194304;
+var HomeFull: u32 = 2147483648;
+
+fn machine_homes_dispose(h: MachineHomes*): void { h.stays.dispose(); h.opened.dispose(); h.wishes.dispose(); BitSet_dispose(&h.taken); }
+
+// Gives out the homes of a function. What is left in `values` is for everything else.
+fn machine_homes(m: MachineCode*): void {
+    var look = &m.look; var h = &m.keeper; var count = look.body.op_count; var rows = look.rows.data;
+    m.values = look.calls.values; m.homes = 0;
+    if m.level == 0 { return; }
+    h.stays.length = 0; h.opened.length = 0; h.wishes.length = 0;
+    h.all = look.calls.homes | (m.few ? 0 : look.calls.more);
+    look.error = h.stays.reserve_result(look.budget, count);
+    if look.error != WorkBudgetError.None { return; }
+    h.stays.length = count;
+    fill(h.stays.data, 0, convert(usize, count) * sizeof(MachineStay));
+    var next: MachineArguments = default; var place: u32 = 0;
+    for (var i: u32 = 1; i <= look.body.parameter_count; i++) { h.stays.data[i].arrives = machine_argument(look.calls, &next, machine_class(look.body, i), &place); }
+    homes_walk(h, look, false);
+    homes_walk(h, look, true);
+    for (var i: u32 = 1; i < count && look.error == WorkBudgetError.None; i++) {
+        var row = &rows[i]; var saves = h.stays.data[i].saves;
+        if saves == 0 || !(row.kind == MachineKind.Frame || (row.early && (row.kind == MachineKind.Value || row.own))) { continue; }
+        look.error = h.wishes.push_result(look.budget, {saves: saves, rows: machine_last(&m.look, i) - i, value: i});
+    }
+    var wishes = h.wishes.length;
+    if wishes == 0 { return; }
+    // A bit for each row, in each register that can be a home.
+    h.stride = (count + 63) & ~convert(u32, 63);
+    if look.error == WorkBudgetError.None { look.error = BitSet_reset(&h.taken, look.budget, h.stride * population_count(h.all)); }
+    if look.error == WorkBudgetError.None { look.error = h.wishes.reserve_result(look.budget, wishes * 2); }
+    if look.error != WorkBudgetError.None { return; }
+    stable_sort(h.wishes.data, h.wishes.data + wishes, wishes);
+    for (var i: usize = 0 .. wishes) { homes_give(m, h.wishes.data[i].value); }
+    if m.homes == 0 { return; }
+    // What is handed over to one with a home is computed right there, if nobody else is in it. So are the numbers
+    // from which that is made, back to where the first one begins.
+    for (var i = count; i > 1;) {
+        i--;
+        var op = &look.body.ops[i];
+        if homes_hands_over(op.code) { for (var k: u32 = 0 .. op.b) { homes_share(m, look.body.list[op.a + k], rows[homes_target(look.body, i) + k].home); } }
+        else if rows[i].home != MachineNowhere && rows[i].kind == MachineKind.Value {
+            var other: u32; var first = homes_first(look, i, &other);
+            if (first == 0 || !homes_share(m, first, rows[i].home)) && other != 0 { homes_share(m, other, rows[i].home); }
+        }
+    }
+    m.values &= ~m.homes;
+}
+// Gives a value that has no home this one. Whether it has it now.
+fn homes_share(m: MachineCode*, value: u32, home: u8): bool {
+    value = machine_resolve(&m.look, value);
+    if home == MachineNowhere || (value & OpConstantBit) != 0 { return false; }
+    var row = &m.look.rows.data[value];
+    if row.home != MachineNowhere { return row.home == home; }
+    if row.kind != MachineKind.Value || (homes_for(m, value) & machine_bit(home)) == 0 || !homes_is_free(m, home, value) { return false; }
+    homes_take(m, home, value);
+    return true;
+}
+// The operand over which a row writes its result, or 0. `other` is one that can change places with it.
+fn homes_first(look: MachineLook*, i: u32, other: u32*): u32 {
+    var op = &look.body.ops[i]; var code = op.code; var number = !machine_is_float(machine_class(look.body, i)); *other = 0;
+    if code == OpCode.Select { return homes_ends(look, op.c, i); }
+    var writes = machine_between(code, OpCode.Add, OpCode.Xor) ? !number || (code != OpCode.Div && code != OpCode.Rem)
+        : code == OpCode.ShiftLeft || code == OpCode.ShiftRight || code == OpCode.RotateLeft || machine_between(code, OpCode.Min, OpCode.Abs)
+            || code == OpCode.CountOnes || code == OpCode.ReverseBytes || code == OpCode.ReverseBits;
+    if !writes { return 0; }
+    if number && (code == OpCode.Add || code == OpCode.Mul || machine_between(code, OpCode.And, OpCode.Xor)) { *other = homes_ends(look, op.b, i); }
+    return homes_ends(look, op.a, i);
+}
+// A value that nobody needs behind this row, or 0.
+fn homes_ends(look: MachineLook*, value: u32, i: u32): u32 {
+    value = machine_resolve(look, value);
+    return (value & OpConstantBit) == 0 && machine_last(look, value) == i ? value : 0;
+}
+
+// The registers that this value may have.
+fn homes_for(m: MachineCode*, value: u32): u64 {
+    var calls = m.look.calls; var stay = &m.keeper.stays.data[value];
+    var all = m.keeper.all & (machine_is_float(machine_class(m.look.body, value)) ? ~MachineNumberSet : MachineNumberSet);
+    if stay.crosses { return all & calls.kept; }
+    // The arguments come all at once. So each one has its own register or none of these.
+    return value > m.look.body.parameter_count ? all : all & (~calls.more | (stay.arrives == MachineNowhere ? 0 : machine_bit(stay.arrives)));
+}
+fn homes_give(m: MachineCode*, value: u32): void {
+    var h = &m.keeper; var stay = &h.stays.data[value]; var calls = m.look.calls;
+    var all = homes_for(m, value); var best = MachineNowhere; var least: u32 = 4; var near = homes_near(m, value);
+    for (var left = all; left != 0; left &= left - 1) {
+        var register = convert(u8, trailing_zeros(left)); var bit = machine_bit(register);
+        // One that a function has to give back costs a store and a load, but only once.
+        var cost: u32 = (near & bit) != 0 ? 0 : (calls.kept & bit) == 0 ? 1 : (m.homes & bit) != 0 ? 2 : 3;
+        if (cost == 3 || (cost == 0 && (calls.kept & ~m.homes & bit) != 0)) && stay.saves <= HomeOnce * 2 { continue; }
+        if cost < least && homes_is_free(m, register, value) { best = register; least = cost; }
+    }
+    if best != MachineNowhere { homes_take(m, best, value); }
+}
+// The registers in which the values are from which this one comes, and which come from this one. Nobody has to move
+// anything if it is in the same one.
+fn homes_near(m: MachineCode*, value: u32): u64 {
+    var look = &m.look; var rows = look.rows.data; var near: u64 = 0; var other: u32; var beside = m.keeper.stays.data[value].beside;
+    if beside != 0 { near |= homes_bit(&rows[beside]); }
+    // The one that a call expects.
+    if rows[value].wanted != MachineNowhere { near |= machine_bit(rows[value].wanted); }
+    if rows[value].kind == MachineKind.Value {
+        var first = homes_first(look, value, &other);
+        if first != 0 { near |= homes_bit(&rows[first]); } else if other != 0 { near |= homes_bit(&rows[other]); }
+    }
+    var last = machine_last(look, value);
+    if last != value && rows[last].kind == MachineKind.Value && rows[last].home != MachineNowhere {
+        var first = homes_first(look, last, &other);
+        if first == value || other == value { near |= homes_bit(&rows[last]); }
+    }
+    return near;
+}
+fn homes_bit(row: MachineRow*): u64 { return row.home == MachineNowhere ? 0 : machine_bit(row.home); }
+// Where the rows of a register begin in `taken`.
+fn homes_place(m: MachineCode*, register: u8): u32 { return population_count(m.keeper.all & (machine_bit(register) - 1)) * m.keeper.stride; }
+// A value needs its register in front of each row from the next one to the last that reads it. So the
+// result of that one can have the same.
+fn homes_is_free(m: MachineCode*, register: u8, value: u32): bool {
+    var place = homes_place(m, register);
+    return m.keeper.taken.next(place + value + 1) > place + machine_last(&m.look, value);
+}
+fn homes_take(m: MachineCode*, register: u8, value: u32): void {
+    var place = homes_place(m, register);
+    m.look.rows.data[value].home = register;
+    m.homes |= machine_bit(register);
+    m.keeper.taken.add_range(place + value + 1, place + machine_last(&m.look, value) + 1);
+}
+
+fn homes_hands_over(code: OpCode): bool { return code == OpCode.Loop || code == OpCode.Leave || code == OpCode.Next || code == OpCode.Jump; }
+// The first row that gets one of the values.
+fn homes_target(body: Body*, i: u32): u32 {
+    var op = &body.ops[i];
+    return op.code == OpCode.Loop ? i + 1 : op.code == OpCode.Leave ? body.ops[op.c].c + (op.b == 1 ? 0 : 1) : op.c + 1;
+}
+fn homes_later(call: u32*, other: u32): void { if *call < other { *call = other; } }
+// A row in the innermost part goes to the end of the part that begins at `row`, or to its next round.
+fn homes_leaves(h: MachineHomes*, row: u32): void {
+    if h.opened.length == 0 { return; }
+    var open = &h.opened.data[h.opened.length - 1];
+    if row < open.row && (open.out == 0 || row < open.out) { open.out = row; }
+}
+// Whether the registers of a call are lost behind this row.
+fn homes_calls(look: MachineLook*, op: Op*): bool {
+    return op.code == OpCode.Call || op.code == OpCode.Print || machine_between(op.code, OpCode.Allocate, OpCode.Free) || ((op.code == OpCode.Copy || op.code == OpCode.Fill) && !machine_is_short(look, op));
+}
+// What the rows of one part of a choice weigh. Its last row says whether it can run again.
+fn homes_weight(h: MachineHomes*, body: Body*, last: u32, weight: u32): u32 {
+    var op = &body.ops[last]; var most = weight;
+    if op.code == OpCode.Trap { return 0; }
+    if op.code == OpCode.Return { most = HomeOnce; }
+    if op.code == OpCode.Leave { foreach (var &open in &h.opened) { if open.row == op.c { most = open.weight; } } }
+    return ((most < weight ? most : weight) + 1) / 2;
+}
+
+// Goes over the rows twice: first it finds out which call can have happened in front of each place,
+// and then it counts.
+fn homes_walk(h: MachineHomes*, look: MachineLook*, counts: bool): void {
+    var body = look.body; var rows = look.rows.data; var stays = h.stays.data;
+    var at: MachineOpened = {weight: HomeOnce, stretch: 1, ..default}; var stretches: u32 = 1; var reached = true;
+    for (var i: u32 = 1; i < body.op_count && look.error == WorkBudgetError.None; i++) {
+        var op = &body.ops[i]; var code = op.code;
+        if code == OpCode.Else || code == OpCode.Case {
+            // This part goes on from where the choice began.
+            var open = h.opened.data[h.opened.length - 1];
+            if reached { homes_later(&stays[body.ops[open.row].c].call, at.call); }
+            at.call = open.call; at.stretch = open.stretch; at.weight = homes_weight(h, body, op.c - 1, open.weight);
+            reached = true;
+            continue;
+        }
+        if code == OpCode.End {
+            var open = h.opened.data[--h.opened.length]; var ways = rows[op.a].ways; var first = body.ops[op.a].code;
+            if reached { homes_later(&stays[i].call, at.call); }
+            if first == OpCode.If && body.ops[op.a].b == 0 { homes_later(&stays[i].call, open.call); }
+            var stretch = ways == 1 && reached ? at.stretch : ++stretches;
+            at = open;
+            at.stretch = stretch; at.call = stays[i].call;
+            // The rounds before the last one have called something, too. Whoever leaves the loop past its end finds that as well.
+            if first == OpCode.Loop {
+                var call = stays[op.a].call;
+                homes_later(&at.call, call);
+                for (var k = h.opened.length; open.out != 0 && k != 0 && h.opened.data[k - 1].row >= open.out; k--) {
+                    var around = h.opened.data[k - 1].row;
+                    homes_later(&stays[body.ops[around].c].call, call);
+                    if body.ops[around].code == OpCode.Loop { homes_later(&stays[around].call, call); }
+                }
+            }
+            if open.out != 0 { homes_leaves(h, open.out); }
+            reached = ways != 0;
+        }
+        if counts { homes_count(h, look, &at, i); }
+        if homes_calls(look, op) || code == OpCode.Label { at.call = i; at.stretch = ++stretches; }
+        if counts && op.type != 0 && (rows[i].kind == MachineKind.Value || rows[i].own) {
+            stays[i].stretch = at.stretch;
+            if rows[i].early { homes_saves(&stays[i], at.weight); }
+        }
+        if code == OpCode.Next { homes_later(&stays[op.c].call, at.call); homes_leaves(h, op.c); }
+        if code == OpCode.Leave { homes_later(&stays[body.ops[op.c].c].call, at.call); homes_leaves(h, op.c); }
+        if machine_between(code, OpCode.Block, OpCode.If) || code == OpCode.Switch {
+            var open = at;
+            open.row = i; open.out = 0;
+            look.error = h.opened.push_result(look.budget, open);
+            if code == OpCode.Loop {
+                stays[i].beside = at.round;
+                at.weight = at.weight < HomeMost / HomeRounds ? at.weight * HomeRounds : HomeMost; at.stretch = ++stretches; at.round = i;
+            } else if code == OpCode.If { at.weight = homes_weight(h, body, (op.b != 0 ? op.b : op.c) - 1, at.weight); }
+        }
+        if code == OpCode.Label { reached = true; } else if (look.shapes[convert(u32, code)].effects & OpLeaves) != 0 || code == OpCode.Switch { reached = false; }
+    }
+}
+fn homes_saves(stay: MachineStay*, weight: u32): void { stay.saves = stay.saves + weight < HomeFull ? stay.saves + weight : HomeFull; }
+// What a row reads where it stands, and which values it hands over.
+fn homes_count(h: MachineHomes*, look: MachineLook*, at: MachineOpened*, i: u32): void {
+    var body = look.body; var op = &body.ops[i]; var row = &look.rows.data[i]; var code = op.code;
+    if row.kind == MachineKind.Same { if row.checked { homes_use(h, look, at, op.a); } return; }
+    if row.kind == MachineKind.Address { if row.own || (code == OpCode.Index && op.c != 0) { homes_use(h, look, at, op.b); } return; }
+    if row.kind != MachineKind.Value { return; }
+    var shape = &look.shapes[convert(u32, code)];
+    for (var k: u32 = 0 .. operation_operands(shape, op)) { homes_use(h, look, at, *operation_operand(shape, op, body.list, k)); }
+    if !homes_hands_over(code) { return; }
+    for (var k: u32 = 0 .. op.b) {
+        var target = homes_target(body, i) + k; var stay = &h.stays.data[target]; var value = machine_resolve(look, body.list[op.a + k]);
+        if look.rows.data[target].kind == MachineKind.Frame { homes_saves(stay, at.weight); }
+        if (value & OpConstantBit) != 0 { continue; }
+        // The value of the next round matters more than the first one.
+        if stay.beside == 0 || code == OpCode.Next { stay.beside = value; }
+        if h.stays.data[value].beside == 0 || code == OpCode.Next { h.stays.data[value].beside = target; }
+    }
+}
+// Somebody needs a value in a register here.
+fn homes_use(h: MachineHomes*, look: MachineLook*, at: MachineOpened*, value: u32): void {
+    value = machine_resolve(look, value);
+    if (value & OpConstantBit) != 0 { return; }
+    var row = &look.rows.data[value]; var op = &look.body.ops[value];
+    if row.kind == MachineKind.Address {
+        homes_use(h, look, at, row.value);
+        if row.scale != 0 && !row.own { homes_use(h, look, at, row.index); }
+        if !row.own { return; }
+    } else if row.kind == MachineKind.Operand { homes_use(h, look, at, op.a); return; }
+    else if row.kind == MachineKind.Condition { homes_use(h, look, at, op.a); homes_use(h, look, at, op.b); return; }
+    else if row.kind != MachineKind.Value && row.kind != MachineKind.Frame { return; }
+    var stay = &h.stays.data[value];
+    if stay.stretch != at.stretch { stay.stretch = at.stretch; homes_saves(stay, at.weight); }
+    stay.crosses ||= at.call > value;
+    // A call further down in a loop comes before the next round, and that one needs the value again.
+    for (var round = at.round; round > value && !stay.crosses; round = h.stays.data[round].beside) { stay.crosses = h.stays.data[round].call > round; }
+}

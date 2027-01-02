@@ -1,6 +1,7 @@
 import tower;
 import library.atomics;
 import linux_calls;
+import loader_parts;
 
 // Runs a program for Windows on Linux x64, so that every computer can try what Tower's linker
 // writes for Windows:
@@ -13,57 +14,12 @@ import linux_calls;
 // others, it does not start. area_linkers.tower starts programs with it.
 
 // Numbers of calls on x64.
-var SysSeek: i64 = 8;
-var SysMap: i64 = 9;
-var SysProtect: i64 = 10;
-var SysUnmap: i64 = 11;
 var SysEndThread: i64 = 60;
 var SysThread: i64 = 186;
 var SysWord: i64 = 202;               // futex: waits until a word changes, or tells who waits
-var Page: usize = 4096;
-
-fn quit(status: i64): void { call(SysExit, status, 0, 0); }
-fn say(text: u8*): void { call(SysWrite, 2, address(text), bits(i64, length_of(text))); }
-fn refuse(what: u8*, detail: u8*): void { say("windows_loader: "); say(what); say(detail); say("\n"); quit(126); }
-// Empty memory for reading and writing, or null.
-fn memory(bytes: usize): u8* {
-    var start = system_call(SysMap, 0, bits(i64, bytes), 3, 34, -1, 0);
-    return start < 0 && start > -4096 ? null : bits(u8*, start);
-}
-fn whole_pages(bytes: usize): usize { return (bytes + Page - 1) / Page * Page; }
 
 // ---- The image ----
 
-var file: u8*; var file_size: usize;
-fn read_file(path: u8*): void {
-    var opened = system_call(SysOpenAt, Here, address(path), ReadOnly, 0, 0, 0);
-    if opened < 0 { refuse("cannot open ", path); }
-    file_size = convert(usize, call(SysSeek, opened, 0, 2));
-    call(SysSeek, opened, 0, 0);
-    file = memory(file_size + 1);
-    if file == null { refuse("no memory for ", path); }
-    for (var at: usize = 0; at < file_size;) {
-        var count = call(SysRead, opened, address(file + at), bits(i64, file_size - at));
-        if count <= 0 { refuse("cannot read ", path); }
-        at += convert(usize, count);
-    }
-    call(SysClose, opened, 0, 0);
-}
-fn number(data: u8*, bytes: usize): usize {
-    var value: usize = 0;
-    for (var i = bytes; i != 0; i--) { value = value << 8 | convert(usize, data[i - 1]); }
-    return value;
-}
-fn field(at: usize, bytes: usize): usize {
-    if at > file_size || bytes > file_size - at { refuse("the file is cut off", ""); }
-    return number(file + at, bytes);
-}
-
-var image: u8*; var image_size: usize;
-fn in_image(at: usize, bytes: usize): u8* {
-    if at > image_size || bytes > image_size - at { refuse("an address lies outside of the image", ""); }
-    return image + at;
-}
 // Returns the place where the program starts. The numbers are those of Microsoft's "PE Format".
 fn load_image(): usize {
     if field(0, 2) != 23117 { refuse("this is no program for Windows", ""); }              // MZ
@@ -73,11 +29,9 @@ fn load_image(): usize {
     if field(header + 4, 2) != 34404 || field(optional, 2) != 523 { refuse("this program is not for x64", ""); }
     if field(optional + 68, 2) != 3 { refuse("this is no program for a console", ""); }
     if field(optional + 32, 4) != Page { refuse("its sections do not start at pages", ""); }
-    image_size = field(optional + 56, 4);
+    open_image(field(optional + 56, 4));
     var headers = field(optional + 60, 4);
-    image = memory(image_size);
-    if image == null { refuse("no memory for the image", ""); }
-    field(headers, 0);
+    in_file(headers, 0);
     copy(in_image(0, headers), file, headers);
     // Windows wants the sections without gaps in between.
     var sections = optional + field(header + 20, 2);
@@ -88,7 +42,7 @@ fn load_image(): usize {
         var size = field(section + 8, 4); var stored = field(section + 16, 4);
         if field(section + 12, 4) != next { refuse("its sections have gaps", ""); }
         if stored > size { stored = size; }
-        field(field(section + 20, 4) + stored, 0);
+        in_file(field(section + 20, 4) + stored, 0);
         copy(in_image(next, size), file + field(section + 20, 4), stored);
         next += whole_pages(size);
     }
@@ -98,19 +52,17 @@ fn load_image(): usize {
     if directory(optional, 1) != 0 { bind_imports(directory(optional, 1)); }
     // Threads have no variables of their own here.
     if directory(optional, 9) != 0 { refuse("it has variables for each thread", ""); }
-    protect(0, headers, 1);
+    allow(0, headers, 1);
     for (var i: usize = 0 .. count) {
         var section = sections + i * 40;
         var rights = field(section + 36, 4);
-        protect(field(section + 12, 4), field(section + 8, 4), (rights >> 30 & 1) | (rights >> 31 & 1) << 1 | (rights >> 29 & 1) << 2);
+        allow(field(section + 12, 4), field(section + 8, 4), (rights >> 30 & 1) | (rights >> 31 & 1) << 1 | (rights >> 29 & 1) << 2);
     }
+    protect_image();
     return field(optional + 16, 4);
 }
 fn directory(optional: usize, which: usize): usize { return which < field(optional + 108, 4) ? field(optional + 112 + which * 8, 4) : 0; }
 fn directory_size(optional: usize, which: usize): usize { return which < field(optional + 108, 4) ? field(optional + 116 + which * 8, 4) : 0; }
-fn protect(at: usize, bytes: usize, rights: usize): void {
-    if bytes != 0 && call(SysProtect, address(in_image(at, bytes)), bits(i64, whole_pages(bytes)), bits(i64, rights)) != 0 { refuse("cannot protect a section", ""); }
-}
 
 // Every address in the image moves by the same distance. Most programs have none.
 fn relocate(table: usize, bytes: usize, distance: i64): void {
@@ -175,11 +127,6 @@ fn bind_imports(table: usize): void {
         }
     }
 }
-fn same(left: u8*, right: u8*): bool {
-    var i: usize = 0;
-    while left[i] != 0 && left[i] == right[i] { i++; }
-    return left[i] == right[i];
-}
 // Names of libraries are the same in large and small letters.
 fn same_name(name: u8*, small: u8*): bool {
     var i: usize = 0;
@@ -196,36 +143,10 @@ var last_error: u32 = 0;
 export fn GetLastError(): u32 { return last_error; }
 export fn ExitProcess(status: u32): void { quit(convert(i64, status)); }
 
-// The memory of a block ends at a page that nobody may touch, and starts out as nonsense. So a
-// program stops here if it uses what is not its own, or what it never wrote.
-struct Block { bytes: usize; pages: usize; }
 export fn GetProcessHeap(): usize { return 1; }
-export fn HeapAlloc(heap: usize, flags: u32, bytes: usize): u8* {
-    var pages = whole_pages(bytes + 15 + sizeof(Block)) / Page;
-    var start = memory((pages + 1) * Page);
-    if start == null { return null; }
-    var end = start + pages * Page;
-    call(SysProtect, address(end), bits(i64, Page), 0);
-    var data = end - (bytes + 15) / 16 * 16; // Windows promises multiples of 16
-    *bits(Block*, data - sizeof(Block)) = {bytes: bytes, pages: pages};
-    if (flags & 8) == 0 { fill(data, 205, bytes); } // HEAP_ZERO_MEMORY
-    return data;
-}
-export fn HeapFree(heap: usize, flags: u32, data: u8*): i32 {
-    if data == null { return 1; }
-    var block = *bits(Block*, data - sizeof(Block));
-    var end = data + (block.bytes + 15) / 16 * 16;
-    call(SysUnmap, address(end - block.pages * Page), bits(i64, (block.pages + 1) * Page), 0);
-    return 1;
-}
-export fn HeapReAlloc(heap: usize, flags: u32, data: u8*, bytes: usize): u8* {
-    var moved = HeapAlloc(heap, flags, bytes);
-    if moved == null { return null; }
-    var before = bits(Block*, data - sizeof(Block)).bytes;
-    copy(moved, data, before < bytes ? before : bytes);
-    HeapFree(heap, flags, data);
-    return moved;
-}
+export fn HeapAlloc(heap: usize, flags: u32, bytes: usize): u8* { return block_open(bytes, (flags & 8) != 0); } // HEAP_ZERO_MEMORY
+export fn HeapFree(heap: usize, flags: u32, data: u8*): i32 { block_close(data); return 1; }
+export fn HeapReAlloc(heap: usize, flags: u32, data: u8*, bytes: usize): u8* { return block_move(data, bytes); }
 
 // Handles 16, 17 and 18 are standard input, output and error.
 export fn GetStdHandle(which: u32): usize {
@@ -256,9 +177,9 @@ export fn windows_atoi(text: u8*): i32 {
     while *text >= *"0" && *text <= *"9" { value = value * 10 + convert(i32, *text++ - *"0"); }
     return value;
 }
-export fn windows_malloc(bytes: usize): u8* { return HeapAlloc(1, 0, bytes); }
-export fn windows_realloc(data: u8*, bytes: usize): u8* { return data == null ? HeapAlloc(1, 0, bytes) : HeapReAlloc(1, 0, data, bytes); }
-export fn windows_free(data: u8*): void { HeapFree(1, 0, data); }
+export fn windows_malloc(bytes: usize): u8* { return block_open(bytes, false); }
+export fn windows_realloc(data: u8*, bytes: usize): u8* { return block_move(data, bytes); }
+export fn windows_free(data: u8*): void { block_close(data); }
 export fn windows_abort(): void { refuse("the program has called abort", ""); }
 
 // There are no timers, and nobody finds a function by its name.
@@ -307,7 +228,7 @@ fn thread_open(code: void*, argument: void*, work: Work*): Thread* {
     if thread == null {
         var stack = memory(ThreadRoom);
         if stack == null { refuse("no memory for a thread", ""); }
-        call(SysProtect, address(stack), bits(i64, Page), 0);
+        call(SysProtect, address(stack), bits(i64, OwnPage), 0);
         thread = bits(Thread*, stack + ThreadRoom - 64);
         thread.next = threads; threads = thread;
     }
@@ -422,14 +343,8 @@ export fn GetSystemTimeAsFileTime(time: i64*): void { *time = clock(0) + 1164447
 // ---- The start ----
 
 fn windows_loader(): void {
-    // The start code for programs without a C library does not hand over the arguments.
-    var words: u8[8192];
-    var opened = system_call(SysOpenAt, Here, address("/proc/self/cmdline"), ReadOnly, 0, 0, 0);
-    var length = call(SysRead, opened, address(&words[0]), 8191);
-    var first: usize = 0;
-    if length > 0 { words[length] = 0; first = length_of(&words[0]) + 1; }
-    if length <= 0 || first >= convert(usize, length) { refuse("which program?", ""); }
-    read_file(&words[first]);
+    loader_name = "windows_loader";
+    read_file(program_path());
     // Without the room on the stack that Windows gives every function, this one would write into
     // what lies there.
     var start = bits(function(u32, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64), image_start());

@@ -9,10 +9,16 @@ struct WindowsMemory {
 }
 extern fn GlobalMemoryStatusEx(memory: WindowsMemory*): i32;
 extern fn GetActiveProcessorCount(group: u32): u32;
+extern fn GetCurrentProcess(): void*;
+// What the program is built for, or 0 if the processor runs it as it is, and what the processor is.
+extern fn IsWow64Process2(process: void*, program: u16*, processor: u16*): i32;
+var WindowsArm64: u16 = 43620;
 
 export fn computer_look(computer: Computer*): bool {
     var threads = GetActiveProcessorCount(65535);      // of all processor groups
     *computer = {system: ComputerSystem.Windows, threads: threads == 0 ? 1 : threads, ..default};
+    var program: u16 = 0; var processor: u16 = 0;
+    computer.translated = IsWow64Process2(GetCurrentProcess(), &program, &processor) != 0 && processor == WindowsArm64;
     var memory: WindowsMemory = default;
     memory.size = convert(u32, sizeof(WindowsMemory));
     if GlobalMemoryStatusEx(&memory) == 0 { return false; }

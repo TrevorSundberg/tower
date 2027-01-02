@@ -1,0 +1,12 @@
+import tower;
+
+// Puts a star in place of each letter that is the same as the one in front of it. So each round reads a letter that the
+// next one compares, and may have put a star there before that one begins.
+export fn stars(text: u8*, length: usize): void {
+    var before: u8 = 0;
+    for (var i: usize = 0 .. length) {
+        var letter = text[i];
+        if letter == before { text[i] = b'*'; }
+        before = letter;
+    }
+}

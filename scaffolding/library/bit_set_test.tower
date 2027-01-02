@@ -30,7 +30,7 @@ test() {
             var which = random.below(2);
             var set = &sets[which]; var list = &plain[which];
             var at = random.below(limit);
-            var choice = random.below(40);
+            var choice = random.below(44);
             if choice < 24 {
                 assert(set.add(at) != list.has[at], "whether it is new");
                 list.has[at] = true;
@@ -44,6 +44,10 @@ test() {
                     plain[0].has[i] ||= plain[1].has[i];
                 }
                 assert(sets[0].add_all(&sets[1]) == news, "whether any was new");
+            } else if choice > 39 {
+                var end = at + random.below(limit - at + 1);
+                set.add_range(at, end);
+                for (var i = at .. end) { list.has[i] = true; }
             } else {
                 for (var i: u32 = 0 .. limit) { plain[1].has[i] = plain[1].has[i] && !plain[0].has[i]; }
                 sets[1].remove_all(&sets[0]);

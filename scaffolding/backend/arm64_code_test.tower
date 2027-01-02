@@ -1,0 +1,23 @@
+import tower;
+import .tests.arm64_run;
+import .tests.machine_trials;
+
+// The code for arm64, compared with the model of the rows. tests/machine_trials.tower says how.
+
+test() { trials_wholes(arm64_cpu()); }
+test() { trials_floats(arm64_cpu()); }
+test() { trials_numbers(arm64_cpu()); }
+test() { trials_single(arm64_cpu()); }
+test() { trials_switches(arm64_cpu()); }
+test() { trials_calls(arm64_cpu()); }
+test() { trials_addresses(arm64_cpu()); }
+test() { trials_distances(arm64_cpu()); }
+test() { trials_atomics(arm64_cpu()); }
+test() { trials_copies(arm64_cpu()); }
+test() { trials_heap(arm64_cpu()); }
+test() { trials_frames(arm64_cpu()); }
+test() { trials_far(arm64_cpu()); }
+test() { trials_circles(arm64_cpu()); }
+test() { trials_asks(arm64_cpu()); }
+test() { trials_rows(arm64_cpu()); }
+test() { trials_programs(arm64_cpu()); }

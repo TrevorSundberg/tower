@@ -131,6 +131,13 @@ fn image_value_source(value: void*, counter: void*): void* {
 
 fn image_initializer(entity: void*): FoundationNode* { return sem_get(image_value_source(entity, null)); }
 
+// The place that a store writes: the store names it, or a local pointer has its address.
+fn image_stored_place(target: FoundationNode*): FoundationNode* {
+    if target.kind != KLoad { return target; }
+    var address = image_initializer(target.value);
+    return address.kind == KAddress ? sem_get(address.value) : null;
+}
+
 fn image_parameter(node: FoundationNode*, parameter: void*): bool {
     return node.kind == KOperand && !node.constant && node.binding == parameter;
 }
@@ -174,10 +181,8 @@ fn image_lane_math(callee: FoundationNode*, record: void*, scale: bool): bool {
             return false;
         }
         if n.kind != KAssign { return false; }
-        var target = sem_get(n.target);
-        if target.kind != KLoad { return false; }
-        var address = image_initializer(target.value);
-        if address.kind != KAddress || !image_lane(sem_get(address.value), dest, field) { return false; }
+        var target = image_stored_place(sem_get(n.target));
+        if target == null || !image_lane(target, dest, field) { return false; }
         var op = image_initializer(n.value);
         if !image_lane_binary(op, field, left, right, scale) { return false; }
         lane++;
@@ -231,15 +236,24 @@ fn image_lane_iterations(block: FoundationNode*, count: usize*): void* {
     var stop = &sem_get(branch.otherwise).items;
     if stop.length != 1 || sem_get(stop.data[0]).kind != KBreak { return null; }
 
-    var address = image_loop_definition(steps, &next, KAddress);
-    var load = image_loop_definition(steps, &next, KLoad);
-    var add = image_loop_definition(steps, &next, KBinary);
+    // What is left counts one further: lane = lane + 1, with or without locals for the address, the old and the new value.
+    var address: FoundationNode* = null; var load: FoundationNode* = null; var add: FoundationNode* = null;
     var store = image_loop_step(steps, &next);
-    if address == null || !image_parameter(sem_get(address.value), counter) || load == null || image_initializer(load.value) != address
-        || add == null || add.op != OAdd || image_initializer(add.left) != load || !image_count_literal(image_initializer(add.right), 1)
-        || store == null || store.kind != KAssign || image_initializer(store.value) != add || next != steps.length { return null; }
-    var dest = sem_get(store.target);
-    if dest.kind != KLoad || image_initializer(dest.value) != address { return null; }
+    while store != null && store.kind == KDeclare && store.value != null {
+        var v = sem_get(store.value);
+        if v.kind == KAddress && address == null && image_parameter(sem_get(v.value), counter) { address = v; }
+        else if v.kind == KLoad && load == null && image_initializer(v.value) == address { load = v; }
+        else if v.kind == KBinary && add == null { add = v; }
+        else { return null; }
+        store = image_loop_step(steps, &next);
+    }
+    if store == null || store.kind != KAssign || next != steps.length { return null; }
+    var sum = image_initializer(store.value);
+    if sum.kind != KBinary || sum.op != OAdd || add != null && add != sum || !image_count_literal(image_initializer(sum.right), 1) { return null; }
+    var old = sem_get(image_value_source(sum.left, counter));
+    if !image_parameter(old, counter) && (load == null || old != load) { return null; }
+    var dest = image_stored_place(sem_get(store.target));
+    if dest == null || !image_parameter(dest, counter) { return null; }
     *count = convert(usize, bound.bits);
     return branch.body;
 }
@@ -266,10 +280,12 @@ struct ImageLaneMath { left: void*; right: void*; destination: void*; scale: boo
 fn image_loop_math(protocol: ArrayTexelProtocol*, block: FoundationNode*, counter: void*, width: usize, op: ImageLaneMath*): bool {
     if block.kind != KBlock || block.items.length == 0 { return false; }
     var store = sem_get(block.items.data[block.items.length - 1]);
-    if store.kind != KAssign || sem_get(store.target).kind != KLoad { return false; }
-    var address = image_initializer(sem_get(store.target).value);
-    if address.kind != KAddress { return false; }
-    op.destination = image_indexed_vector(protocol, sem_get(address.value), counter, width);
+    if store.kind != KAssign { return false; }
+    var target = sem_get(store.target);
+    var address = target.kind == KLoad ? image_initializer(target.value) : null;
+    target = image_stored_place(target);
+    if target == null { return false; }
+    op.destination = image_indexed_vector(protocol, target, counter, width);
     var binary = image_initializer(store.value);
     if op.destination == null || binary.kind != KBinary || !(binary.op == OAdd || binary.op == OMul) { return false; }
     op.left = image_indexed_vector(protocol, image_initializer(binary.left), counter, width);
@@ -373,10 +389,36 @@ fn image_copy_field(cursor: ImageCopyCursor*, record: void*, field: void*, base:
     return image_copy_snapshots(cursor, address);
 }
 
+fn image_same_local(left: void*, right: void*): bool {
+    var a = sem_get(left); var b = sem_get(right);
+    return a.kind == KOperand && !a.constant && a.binding != null && image_parameter(b, a.binding);
+}
+
+// A vector copied with one store for each lane, in order, and nothing in between.
+fn image_copy_fields(protocol: ArrayTexelProtocol*, items: vector(void*)*, start: usize, move: ImageCopy*): bool {
+    var first = sem_get(sem_get(items.data[start]).target);
+    if first.kind != KField { return false; }
+    var type = &sem_get(first.left).type;
+    var width = image_local_width(protocol, type);
+    if width == 0 || items.length - start < width { return false; }
+    var fields = &sem_get(type.record).items;
+    *move = {destination: first.left, width: width, end: start + width, ..default};
+    for (var lane: usize = 0; lane < width; lane++) {
+        var store = sem_get(items.data[start + lane]);
+        if store.kind != KAssign { return false; }
+        var to = sem_get(store.target); var from = sem_get(store.value);
+        if to.kind != KField || from.kind != KField || to.binding != fields.data[lane] || from.binding != fields.data[lane] { return false; }
+        if lane == 0 { move.source = from.left; }
+        if !image_same_local(to.left, move.destination) || !image_same_local(from.left, move.source) { return false; }
+    }
+    return true;
+}
+
 // Keep the original load/store order, including for equal vector bases.
 // A retained address or scalar prevents the corresponding copy from packing.
 fn image_copy_run(protocol: ArrayTexelProtocol*, items: vector(void*)*, start: usize, uses: ByteBuffer*, move: ImageCopy*): bool {
     var first = sem_get(items.data[start]);
+    if first.kind == KAssign { return image_copy_fields(protocol, items, start, move); }
     var width = image_local_width(protocol, &first.type);
     if width == 0 || first.type.pointers != 1 || items.length - start < width * ImageCopyLaneStatements { return false; }
     var cursor: ImageCopyCursor = {items: items, uses: uses, index: start};

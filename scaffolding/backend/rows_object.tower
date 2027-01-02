@@ -47,7 +47,7 @@ export fn rows_object(r: RowsObject*, writer: RowsWriter*): bool {
     if error != WorkBudgetError.None { return rows_refused(r, null, 0, error); }
 
     if !writer.code(r, p) { return false; }
-    p.symbols = {budget: &p.budget, pointer_bytes: r.pointer_bytes, foreign: foreign_profile_for_target(r.target), library: r.library, ..default};
+    p.symbols = {budget: &p.budget, pointer_bytes: r.pointer_bytes, foreign: foreign_profile_for_target(r.target), library: r.library, runtime: r.runtime, ..default};
     if !object_symbols(&p.symbols, &p.rows, r.functions, r.count) {
         if p.symbols.problem != null { r.subject = p.symbols.texts.data + p.symbols.subject; }
         return rows_refused(r, p.symbols.problem, p.symbols.place, p.symbols.error);

@@ -19,11 +19,13 @@ import used_parts;
 // does not run in another where its command, its environment and the contents of everything
 // that it reads are the same.
 //
-//     ~/.cache/tower/check/common/results/KEY/READ       how it passed and what it read
-//                                            /READ.made  the same for a step that made files, and which
-//                                            /READ.made.d    its depfile
+//     ~/.cache/tower/check/common/passed/KE/Y.READ       how it passed and what it read
+//                                           /Y.READ.made   the same for a step that made files, and which
+//                                           /Y.READ.made.d     its depfile
 //                                /store/DIGEST           what steps made. See store.tower
 //                                /running/KEY            locked while the step runs somewhere
+//
+// KE is the beginning of the key. With a folder for each key, cleaning had to open 60,000 of them.
 //
 // Each clone checks in a folder of its own, .../check/NAME-ID. Keys and depfiles leave out that
 // last part. Whatever else a step makes is shared only if it does not hold it.
@@ -102,6 +104,15 @@ fn shared_path(shared: Shared*, kind: u8*, key: Digest*): u8* {
     return check_copy(line.span());
 }
 
+// What the paths of all results with this key begin with.
+fn passed_path(shared: Shared*, key: Digest*): u8* {
+    var name: u8[64];
+    var digits = digest_name(key, &name[0]);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(shared.folder).text("/passed/").text(span_slice(digits, 0, 2)).text("/").text(span_slice(digits, 2, 64)).text(".");
+    return check_copy(line.span());
+}
+
 // Whether a file, or one in a folder, holds the name of this clone, also in UTF-16.
 fn holds_clone(shared: Shared*, path: u8*): bool {
     var list: FileList = default; var full: ByteBuffer = default; var data: ByteBuffer = default;
@@ -162,11 +173,11 @@ fn share_result(shared: Shared*, files: Files*, results: Results*, makes: vector
     var made: vector(Digest) = {data: result.made.data, length: count, ..default};
     store_outputs(shared.folder, files, makes, &made);
 
-    var folder = shared_path(shared, "/results/", &result.key); defer free(folder);
-    if directory_create(folder) != 0 { return; }
+    var start = passed_path(shared, &result.key); defer free(start);
+    if make_parent(start) != 0 { return; }
     var name: u8[64];
     var path: TextBuilder = default; defer path.dispose();
-    path.text(folder).text("/").text(digest_name(&result.read, &name[0])).text(count == 0 ? "" : ".made");
+    path.text(start).text(digest_name(&result.read, &name[0])).text(count == 0 ? "" : ".made");
     var line: TextBuilder = default; defer line.dispose();
     line.text("t ").value(result.time).text(" ").value(result.processor).text(" ").value(result.memory).text("\n");
     foreach (var &digest in &made) { line.text("m "); write_digest(&line, digest); line.text("\n"); }

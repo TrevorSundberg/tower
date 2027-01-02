@@ -10,6 +10,7 @@ struct RowsObject {
     workers: usize;
     level: u32;                // --level. 0 leaves the rows as they are.
     library: bool;             // Nobody runs the program's own code.
+    runtime: bool;             // --runtime: a library that can define functions such as tower_allocate.
     checks_indices: bool;      // --array-bounds checked
     quiet: bool;               // --no-tower-imports
     clean: bool;               // --numeric-semantics deterministic

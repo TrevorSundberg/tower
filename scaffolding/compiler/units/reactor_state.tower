@@ -1,0 +1,8 @@
+import tower;
+// The state of host/legacy.tower for the compiler in a page. It counts its allocations, because tests look at them.
+import host.legacy_storage;
+import host.memory_types;
+
+// A variable of a library that has a pointer in it can only begin with zeros.
+var state: CompilerLegacyState = default;
+export fn compiler_legacy_state(): void* { state.diagnostics = 1; return &state; }

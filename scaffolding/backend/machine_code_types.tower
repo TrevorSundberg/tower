@@ -4,6 +4,7 @@ import machine_types;
 import .compiler.operation_body;
 import .compiler.operation_types;
 import .compiler.operation_uses;
+import .library.bit_set;
 import .library.ordered_copies;
 import .library.work_budget_types;
 import .library.work_vector_types;
@@ -22,9 +23,13 @@ struct MachineCalls {
     floats: u8[8]; float_count: u8;     // and those for floats.
     together: bool;      // Windows counts both kinds together: the third argument takes the third register.
     below: u32;          // So many bytes in front of the arguments on the stack belong to the called function.
+    packed: bool;        // Each of these has only its own bytes there, and begins at a multiple of them. Elsewhere each has 8.
     callee: u8;          // The register for the address of a function that is a value.
     spare: u8[2];        // A register of each kind that has no argument, to exchange two others.
-    values: u64;         // The registers that level 0 gives to values. A call may change all of them.
+    values: u64;         // The registers that values have for some rows. A call may change all of them.
+    homes: u64;          // The ones that a value can have for its whole life, at levels 1 and 2,
+    kept: u64;           // and those of them that a function has to give back as it found them.
+    more: u64;           // So can these if the value isn't there at a call. The walk loses them, and some functions are too hard then.
 }
 
 // A place in the code that jumps go to.
@@ -33,6 +38,8 @@ struct MachineGoal {
     jumps: u32;   // The last jump to it that waits for that, plus 1.
 }
 struct MachineJump { at: u32; before: u32; }
+// A number that lies behind the end of the function, because no instruction can hold it.
+struct MachineNumber { bits: u64; bytes: u32; goal: MachineGoal; }
 
 enum MachineKind: u8 {
     Value,       // It gets a register at its row.
@@ -50,6 +57,7 @@ struct MachineRow {
     kind: MachineKind;
     register: u8;    // Where the value is now, or a copy of the variable. MachineNowhere for none.
     wanted: u8;      // The register in which the only user expects it.
+    home: u8;        // The register that is its own for its whole life, or MachineNowhere. See machine_homes.tower.
     scale: u8;       // 0 without an index.
     bytes: u8;       // The size of a variable.
     own: bool;       // The index is this row's own value: it was widened or multiplied.
@@ -58,6 +66,7 @@ struct MachineRow {
     stored: bool;    // It is in `place`.
     checked: bool;   // For a `Same`: a number that does not fit is a trap.
     wide: bool;      // Somebody uses this number of 32 bits as one of 64.
+    known: bool;     // A constant whose type changes here, perhaps not for the first time.
     outer: bool;     // `place` belongs to the caller: an argument on the stack.
     computes: bool;  // It computes with floats, or compares them.
     value: u32; index: u32; offset: i64;
@@ -88,6 +97,30 @@ struct MachineLook {
     quiet: u32;         // and the next one that does more than compute and read.
 }
 
+// Who gets a register for its whole life. Each value has one of these.
+struct MachineStay {
+    saves: u32;     // What a register of its own saves: loads and stores, as often as they probably run.
+    stretch: u32;   // Where it was in a register last. Until the next call or the next place where ways meet, one load is enough.
+    beside: u32;    // What is handed over to it, or to which it is handed over. For a `loop`, the loop around it.
+    call: u32;      // For a `loop`, the last call in front of its next round, and for an `end` the one in front of it.
+    crosses: bool;  // Something is called while it is needed.
+    arrives: u8;    // The register in which the caller has put it, or MachineNowhere.
+}
+// A part of the function whose end is not reached yet. `out`: the outermost part that a row in here leaves or goes on with.
+struct MachineOpened { row: u32; weight: u32; stretch: u32; call: u32; round: u32; out: u32; }
+struct MachineWish { saves: u32; rows: u32; value: u32; }
+// The most valuable first, and of two that are worth the same the one that is over sooner.
+fn MachineWish_compare(a: MachineWish, b: MachineWish): i32 {
+    if a.saves != b.saves { return a.saves > b.saves ? -1 : 1; }
+    if a.rows != b.rows { return a.rows < b.rows ? -1 : 1; }
+    return a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
+}
+struct MachineHomes {
+    stays: work_vector(MachineStay); opened: work_vector(MachineOpened); wishes: work_vector(MachineWish);
+    taken: BitSet; stride: u32;    // For each register `stride` bits: the rows at which somebody needs it.
+    all: u64;       // The registers that it gives out.
+}
+
 // How a condition stands in the flags of the processor. A float can be a NaN, and then one look at
 // the flags isn't enough.
 struct MachineTest {
@@ -105,7 +138,9 @@ enum MachineNan: u8 {
 struct MachineProcessor {
     stack: u8;    // The register with the lowest end of the stack.
     none: u8;     // The number for "no register" in an address.
-    beside: u32;  // So many bytes lie on the stack above the frame when a function begins.
+    beside: u32;  // So many bytes lie on the stack when a function begins,
+    saves: u32;   // and so many more for each register for whole numbers that it has to give back. With 0 these lie in the frame, 8 bytes each,
+    saves_float: u32;   // in front of those for floats. Each of them takes so many bytes there.
     move: function(void, MachineCode*, u32, u32, OpClass);                // From the second register to the first one.
     load: function(void, MachineCode*, u32, IsaValue*, OpClass);
     store: function(void, MachineCode*, IsaValue*, u32, OpClass);
@@ -122,10 +157,9 @@ struct MachineProcessor {
     less: function(MachineTest, OpClass);                                 // Whether it was less, in that comparison.
     jump: function(void, MachineCode*, MachineGoal*);
     jump_if: function(void, MachineCode*, MachineTest, bool, MachineGoal*);
-    patch: function(void, MachineCode*, u32, u32);                        // The jump at the first place goes to the second one.
+    patch: function(void, MachineCode*, u32, u32);                        // The jump at the first place goes to the second one. If it can't, `far` is set.
     call: function(void, MachineCode*, MachineNote*);                     // Null for the address in `callee`.
     copy: function(void, MachineCode*, Op*);                              // A short copy or fill.
-    print_tag: function(u64, OpClass);                                    // What the runtime calls this class.
     stop: function(void, MachineCode*);                                   // A trap without a message.
     setting: function(void, MachineCode*, bool);                          // Changes how the processor rounds: as Tower's programs expect it, or as it was before. A condition stays.
     outer: function(void, MachineCode*, u32);                             // Adds the size of the frame to this distance.
@@ -153,6 +187,8 @@ struct MachineCode {
     table: IsaTable*; forms: void*;
     system: MachineSystem;
     quiet: bool;      // A trap has no message, because the program doesn't know its host.
+    level: u32;       // As --level. From 1 on, values that are needed for long get a register of their own.
+    begins: u32;      // Where the function begins in the source. Only rows that come from another one need it.
     clean: bool;      // Floats give the same bits everywhere: every NaN is the same, and the caller can't change how the processor rounds.
     // What comes out: the instructions of the last function, from `start` on.
     code: work_vector(u8); start: usize;
@@ -172,22 +208,33 @@ struct MachineCode {
     between: u32;              // So many jumps over the next instructions are open. No value may be stored there, because it wouldn't be on the other way.
     rounds: bool;              // The processor rounds as Tower's programs expect it. What the caller had is in the frame,
     setting: u32;              // at this place, plus 1. 0 if no row needed that.
+    keeper: MachineHomes;
+    short: bool; few: bool;    // A row has found no register for itself. So the function is written again, and values keep none of `more`.
+    far: bool;                 // A jump with a condition has not reached its goal. So it is written again, and each of them jumps over one that does.
+    values: u64;               // The registers that are left for the walk,
+    homes: u64;                // and the ones that values have for their whole life.
+    beside: u32;               // So many bytes lie between the frame and the caller's part of the stack,
+    saved: u32;                // and here in the frame lies what the caller had in the registers that aren't pushed.
     holds: u32[MachineRegisters];     // The value in each register,
     copies: u32[MachineRegisters];    // the variable that has the same content,
     touched: u32[MachineRegisters];   // and the row that used it last.
     frame: u32;                // So many bytes the frame has by now.
     variables: u32;            // Where the variables begin in it,
     places: u32;               // and where the values do. Each place has 8 bytes,
-    sizes: work_vector(u8);    // and its value fills so many of them.
+    sizes: work_vector(u8);    // and all its values fill the same 4 or 8 of them.
     source: u32;
     exit: MachineGoal;
-    empty: work_vector(u32);   // Places in the frame that are free again.
+    empty: work_vector(u32);   // Places in the frame that are free again: those for 8 bytes,
+    small: work_vector(u32);   // and those for 4.
     outer: work_vector(u32);   // Distances to what the caller has put on the stack.
     open: work_vector(MachineNote);   // Addresses outside that no instruction has written yet.
     held: work_vector(MachineHeld); ways: work_vector(MachineWay);
     stores: work_vector(MachineStore); stored: u32;
     jumps: work_vector(MachineJump);
+    landed: u32;               // The last place to which a jump goes,
+    last: u32; last_begins: u32; last_ends: u32;   // and the last jump without a condition, if it goes down: its number, and its instruction.
     traps: work_vector(MachineTrap);
+    numbers: work_vector(MachineNumber); numbers_at: u32;   // They begin here.
     choices: work_vector(MachineChoice);
     given: work_vector(MachineGiven); order: CopyOrder; copied: work_vector(PlaceCopy); ordered: work_vector(PlaceCopy);
 }

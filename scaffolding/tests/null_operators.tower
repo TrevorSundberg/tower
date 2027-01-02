@@ -116,3 +116,25 @@ fn get_receiver(): Record* {
 
 print(get_receiver() ?. nested.count ?? 100);
 print(effects);
+
+// What a function returns behind `??` can need a function that the checker has to make first.
+fn twice(T: type, value: T): T { return value * 2; }
+fn first(from: i32*, otherwise: i32): i32 {
+    var found = from ?? return twice(otherwise);
+    return found[0];
+}
+print(first(pointer, 3));
+print(first(null, 3));
+// What it changes there counts, too, for the module as well as for a deferred statement.
+var asked = 0;
+fn ask(from: i32*): i32 { var found = from ?? return ++asked; return found[0]; }
+print(ask(null));
+print(ask(null));
+print(asked);
+fn leave(from: i32*): i32 {
+    var count = 3;
+    defer print(count);
+    var found = from ?? return (count = 5);
+    return found[0];
+}
+print(leave(null));

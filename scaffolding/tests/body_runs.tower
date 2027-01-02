@@ -22,6 +22,21 @@ fn body_runs_trial_output(source: u8*, budget: usize, width: u32, bedrock: u8*, 
     body_runs_trial_as(units_counted(budget, width), source, budget, width, bedrock, foundation, root, canonical, wanted);
 }
 
+// The same program with a check clause that nobody uses. So a statement stands in it for every step, as Stronghold reads
+// them, see frontend_modules_every_step.
+fn body_runs_followed(source: u8*, width: u32, bedrock: u8*, foundation: u8*, root: u8*, wanted: u8*): void {
+    var text: vector(u8) = default; var canonical: vector(u8) = default;
+    defer { vector_dispose(&text); vector_dispose(&canonical); }
+    var parts: u8*[2] = {source, "\nparse Statement |= 'followed' $function:CoreFunction => replace { $function } check { };\n"};
+    foreach (var part in &parts) {
+        for (var i: usize = 0 .. strlen(part)) { units_check(vector_push(&text, part[i]), "Memory for a followed program"); }
+    }
+    units_check(vector_push(&text, 0), "Memory for a followed program");
+    for (var workers: usize = 1; workers <= 8; workers *= 8) {
+        body_runs_trial_output(text.data, workers, width, bedrock, foundation, root, &canonical, wanted);
+    }
+}
+
 // `counted` as in tests/units_open.tower.
 fn body_runs_trial_as(counted: bool, source: u8*, budget: usize, width: u32, bedrock: u8*, foundation: u8*, root: u8*, canonical: vector(u8)*, wanted: u8*): void {
     var batch = units_open(1, budget, width, counted, 81, 23, bedrock, foundation, root);

@@ -1,0 +1,26 @@
+# the size of pointers does not matter
+module 80d0924bf8fa35ec
+field of the module 80d0924bf8fa35ec
+element of the module 80d0924bf8fa35ec
+function 80d0924bf8fa35ec
+function, by its address 80d0924bf8fa35ec
+parameter 80d0924bf8fa35ec
+parameter, by its address 80d0924bf8fa35ec
+pointer 80d0924bf8fa35ec
+element 80d0924bf8fa35ec
+field 80d0924bf8fa35ec
+inner field 80d0924bf8fa35ec
+inner element 80d0924bf8fa35ec
+own field 80d0924bf8fa35ec
+own element 80d0924bf8fa35ec
+put off 87d3684804c2bd74
+narrow 816540aeb3e1d4f2
+returned af05af6c7b8651f6
+places 4546cd65747b7c3d
+pointers 4d731aac7094ac2e
+copies 80db722cd23b4f88
+overlapping 509f9cef2506ef19
+turning a56f6fd2e5207c7a
+chains e1463a0e470bbdef
+long chains 5f33e7003c8ffd09
+staged 3d901b4d68bf17f8

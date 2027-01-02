@@ -30,3 +30,6 @@ var three: i32 = convert(i32, hidden(3));
 var largest: u64 = 18446744073709551615; var smallest: i64 = -9223372036854775808;
 print(-7 / three); print(-7 % three); print(7 / -three); print(convert(u8, 250) + 10); print(three == 3);
 print(convert(i8, -128)); print(largest); print(smallest); print(convert(u16, 65535));
+// A number with ten digits that stands in the text of the program. In BrightScript its ordinary form would be a float,
+// and then the sum would not wrap around.
+print(three * 500000000 + 2000000000);

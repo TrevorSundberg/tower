@@ -1,0 +1,7 @@
+import tower;
+import library.link_name;
+
+// A part of Tower's runtime for a page that gives no functions of Tower's. The compiler adds a function that ends
+// the program for each of its two calls into the page, but not for the one that stands here.
+[link_name("tower_trap")] export fn own_trap(message: u8*, offset: usize): void { while true { } }
+[link_name("other_name")] export fn first(data: u32*): u32 { if data == null { trap("nothing", 0); } return data[0]; }

@@ -400,11 +400,9 @@ through Graph/Fast at the same target width; its fixture automatically reruns th
 matching import even when only that execution test is selected. Separate output
 directories permit parallel CTest scheduling. `tower-backend-constant-address-equal-{4,8}`
 requires both imports and compares worker1/4 Foundation bytes exactly.
-For runtime boundary checks, copy that unchanged output into a fresh directory
-as `backend_unsigned_overflow.tower` and copy `backend_unsigned_overflow_calls.tower`
-beside it. Interpret the caller at the output's target width: expected output is
-`0\n0\n`. This checks calls to the reconstructed exports after optimization;
-the original fixture's top-level constant calls may already be folded by LLVM.
+LLVM may fold the calls of these fixtures, because their values are constants.
+[idioms.tower](engines/idioms.tower) has the unsigned guard for every width with
+values that no compiler knows, and runs in every engine.
 
 The native-only `backend_execution_roots` case reads its Tower fixture from
 this directory and requires the independent output `45\n2\n` before comparing
@@ -469,9 +467,7 @@ Both modes select direct Windows execution when `cmd.exe` is found on POSIX PATH
 otherwise Wine when available; native Windows uses direct execution. Absence is
 reported explicitly after successful compilation/linking. A selected transport's
 failure, wrong output or child exit 77 fails the test. macOS outputs are linked
-only; execution still requires a Mac. `target_runner_exit.tower` is the negative
-Wine-transport fixture that returns the former shell skip code; it must fail when
-selected as the runner. The journal records real WSL/Windows and QEMU trials.
+only; execution still requires a Mac. The journal records real WSL/Windows and QEMU trials.
 
 Bootstrap component agreement uses the existing Tower tool instead of a shell
 test: `verify_bootstrap_symbols --compare BOOTSTRAP SUCCESSOR SCAFFOLDING NATIVE_BUILD LLVM_NM OUTPUT_DIRECTORY [--jobs N] [UNIT ...]`.
@@ -569,7 +565,7 @@ Both programs print `42`, `50`, `42`, also when their object was compiled with
 `--no-optimize`. Browser cross-compilation and download execution checks exercise the
 actual production service.
 
-`wasm_link_reader.tower` checks bounded LEB/object/archive decoding, independent
+`wasm_link_checks.tower` checks bounded LEB/object/archive decoding, independent
 worlds and pinned disposal, symbol selection, wrapping, direct-call signature
 variants versus address-only declarations, relocation bit patterns, import/weak
 policies, shared-memory legality and failure without partial output.
@@ -578,14 +574,10 @@ dependencies, cycles, weak references, exports, COMDAT alternatives, unused
 malformed members, byte-only plans and deterministic retry cleanup. Memory-profile
 cases cover defined/imported memory, default/custom/empty UTF-8 names, optional
 maximum limits, memory re-exports and invalid requests without partial output.
-`sh .githooks/check wasm/linker` builds and runs it with real worker threads.
-`wasm_link_reader_wasi.tower` adds the existing Tower allocator and a WASI `_start`; compile it for
-`wasm32-unknown-wasi`, link against the compiler project's support archive, and
-run with `node scaffolding/tests/host-wasi.mjs OUTPUT.wasm`.
+`sh .githooks/check "linkers/WebAssembly"` builds it and runs it on any computer. It also
+checks which members of the archives a page needs (`compiler_support_checks.tower`).
 
-`tools/wasm_link_static.tower` is the standalone experimental linker adapter;
-`tools/wasm_link_audit.tower` reads and optionally resolves real support archives.
-Both build as library objects with the same native runtime. The static tool
+`tools/wasm_link_static.tower` is the linker as a program of its own. It
 supports explicit `--whole-archive`, `--export=`, `--export-if-defined=`, `--wrap=`,
 allow-undefined lists, stack/memory limits, `--import-memory[=module,name]`,
 `--shared-memory`, `--threads=N` and `-o`. Its optional
@@ -598,53 +590,23 @@ dynamic/relocatable output and DWARF/custom-section preservation
 are not implemented. Requests for currently recognized unsupported profiles
 fail explicitly; this is not a complete drop-in `wasm-ld` CLI.
 
-Compile `wasm_link_program.tower` and `wasm_link_library.tower` separately with
-and without `--no-optimize`. Link both objects with `--export=_start`,
-`--stack-first`, and the real `support-tower-0.a` under `--whole-archive`.
-Both this linker and upstream LLD must execute through `host-wasi.mjs` and print
-`Tower Wasm linker execution passed`. Compiler-sized relink checks can use
-`TOWER_TEST_WASM` and `TOWER_TEST_LLVM_WASM` with the existing test fixture loaders
-without replacing the active build artifacts. The journal records exact local
-commands, the current gates and baseline test-expectation failures.
-
-To execute an imported-memory fixture, provide `TOWER_TEST_MEMORY_MODULE`,
-`TOWER_TEST_MEMORY_NAME`, `TOWER_TEST_MEMORY_INITIAL` and
-`TOWER_TEST_MEMORY_MAXIMUM` to the same host runner. Sizes are Wasm pages. This
-only supplies the host memory; assertions and linking remain Tower code.
+[area_linkers.tower](../check/area_linkers.tower) and
+[area_linking.tower](../check/area_linking.tower) link ordinary programs for WebAssembly
+with it and run them in Node.
 
 `wasm_link_shared.tower` adds shared-memory feature/limit/reserved-symbol
 rejections, start/data-count/flag layout, passive segments and collected-segment
-index checks. `wasm_link_shared_generate.tower` builds with the same native runtime
-and accepts `fixture.o image.wasm`. It writes a stack-free executable fixture with
-all assertions in Tower-authored Wasm byte fixtures. To exercise real instances,
-set `TOWER_TEST_MEMORY_INITIAL=32`, `TOWER_TEST_MEMORY_MAXIMUM=32768`, and
-`TOWER_TEST_INSTANCE_PHASES` to this JSON, then run the existing host runner:
+index checks. `wasm_link_checks.tower FOLDER` also writes two images that check
+themselves, and `host-wasi.mjs` runs each of them in eight workers over one memory.
+`TOWER_TEST_PHASES='cold:8 mutate:1 warm:8 finish:1'` names the exported functions and
+how many workers call each. `shared.wasm` checks that memory is filled once, that a
+second retained segment after a collected one is right, that new instances leave
+changed data alone, and the exact count of finished workers. `own.wasm` checks two
+aligned TLS segments, zero padding, repeated fresh initialization, isolation,
+mutable GOT addresses and TLS-to-TLS pointer fixups. Its bytes are the same with
+one, two and four linker jobs. This does not prove every wait/wakeup schedule.
 
-```json
-[{"entry":"cold","workers":8},{"entry":"mutate","workers":1},{"entry":"warm","workers":8},{"entry":"finish","workers":1}]
-```
-
-The host only supplies shared memory, worker lifetimes and exported calls, with
-a 30-second worker deadline. Tower checks cold data, a second retained segment
-after a collected segment, preservation of mutations across new instances, and
-the exact shared atomic completion count. Compare the same object with SDK 34
-`wasm-ld --no-entry --no-stack-first --shared-memory --import-memory
---initial-memory=2097152 --max-memory=2147483648 fixture.o -o reference.wasm`.
-The explicit stack policy matches this fixture's deliberate absolute addresses;
-newer LLD defaults to stack-first. These stack-free instances do not establish
-TLS or a full threaded compiler runtime, nor prove every wait/wakeup schedule.
-
-`wasm_link_tls_generate.tower` takes `fixture.o image.wasm [--common]`. It checks
-identical TLS images at one/two/four linker workers. Run its image through the
-same shared-instance transport with phases
-`[{"entry":"check","workers":8},{"entry":"finish","workers":1}]`.
-Tower assertions cover two aligned TLS segments, zero padding, repeated fresh
-initialization, isolation, mutable GOT addresses and TLS-to-TLS pointer fixups.
-`--common` omits pointer initializers for the LLD comparison: SDK 34's static
-shared profile writes those fixups to the static block, not the new TLS region.
-The full Tower case is additional coverage, not a claim of reference equivalence.
-
-`wasm_link_job_checks.tower` is part of the reader suite. Two native relocation
+`wasm_link_job_checks.tower` is part of the same program. Two native relocation
 kernels must both reach a semaphore barrier before either is released; their
 bytes then match serial output. It also checks ordered errors at one/two/four
 workers, cooperative cancellation, draining/unpinning, unchanged old artifacts,
@@ -652,30 +614,12 @@ TLS ABI globals, unshared segment modes and invalid TLS signatures/offsets.
 Portable hosts run the same functional suite at their advertised single-lane
 capacity; the native overlap probe does not claim overlap on those hosts.
 
-`wasm_link_reader_threads.tower` supplies the existing shared-Wasm work/memory
-transport. Compile with `--library --target wasm32-unknown-unknown`, then link
-using the same SDK 34 arguments/runtime objects as `tower-work-tests` in
-`cmake/TowerWorkTests.cmake`. Its Tower `main` is already exported; adding the
-linker `--export=main` also selects wasi-libc's wrapper and causes a duplicate.
-Set `TOWER_TEST_WORK_WASM` to this image and `TOWER_REQUIRE_THREADS=1`, then run
-`node --test --test-name-pattern='pool overlaps' playground/tests/compiler-threads.test.mjs`.
-This reuses the transport's 128 lifecycle calls; the reader's Tower assertions
-require two real relocation kernels at their barrier and test ordered failure,
-cancellation and TLS validation. It does not turn the isolated LLVM reactor into
-a shared-memory compiler or replace wasi-libc's thread startup.
-
-`wasm_link_exports.tower`, included in the reader suite, exercises real encoded
+`wasm_link_exports.tower`, also part of it, exercises real encoded
 export-name overrides, empty names, explicit/automatic export deduplication,
 collision diagnostics, invalid indexes and fixed/growable table limits.
-Thread-runtime integration links the shared reader and the real threaded
-portable compiler with Tower, including SDK 34's `crt1-reactor.o`, pthread/libc
-and compiler-builtins archives. Preserve the build's allocator wraps, allowed
-host imports, exported table, `--growable-table`, shared imported memory and
-stack/memory limits. Use `--no-entry --export=_initialize` for the reactor.
-Run the existing compiler-threads test transport with `TOWER_TEST_WORK_WASM`
-pointing to the Tower-linked reader, `TOWER_TEST_THREADS_WASM` to the Tower-linked
-compiler and `TOWER_REQUIRE_THREADS=1`. It covers actual overlap, worker failure,
-and compiler determinism at one/two/four/eight workers. These links still use
+The complete check links the portable compiler with threads with this linker, with SDK 34's
+`crt1-reactor.o`, pthread/libc and compiler-builtins archives. The tests of the Playground
+then compile with one, two, four and eight workers in it. These links still use
 the third-party wasi-libc thread ABI; Tower owns job scheduling and the linker.
 
 `backend/wasm_link_plan.tower` accepts length-delimited arguments and explicitly
@@ -686,10 +630,6 @@ Existing reactor transports use it by default, with `tower-wasm-ld` as argument 
 They must supply every input byte; no filesystem search or native fallback occurs.
 Historical `wasm-ld` recipe names also use Tower. There is no Wasm LLD fallback.
 
-`wasm_link_reactor.tower` is a separate WASI entry linked against the actual
-backend/compiler units and support archives. It checks explicit Tower dispatch,
-absence of a temporary output file, unsupported-option failure without fallback,
-and byte-identical retry output. Run it through the same `host-wasi.mjs` binding.
 In the browser, `compiler-first-edit.spec.mjs` links the whole compiler with this
 linker. The compiler that comes out of it compiles and links all of itself again. The
 result has to work and to write the same LLVM text for each of its units. TLS and actual linker-kernel overlap have separate
@@ -703,15 +643,9 @@ SDK34 first-page backport evidence. Tower handles that ABI directly.
 
 [zip_archive_test](../library/zip_archive_test.tower) and
 [roku_package_test](../tools/roku_package_test.tower) cover the Tower ZIP and Roku
-tools on every computer. `deflate_checks.tower` writes a 161-member ZIP corpus plus independent
-expected files; validate/extract it with a standard ZIP reader, then compare the
-directories byte for byte. It builds as a library object linked with the existing
-`guest-host-library.o`, with no zlib dependency. The journal's in-house archive
-entry records the Docker/WSL commands, codec scope and compression tradeoff.
-The DEFLATE suite also checks a specified lookahead token sequence against the
-greedy-match regression. `gzip_checks.tower DIRECTORY [PAYLOAD]` now uses the
-existing Linux process/capture boundary and `/usr/bin/gzip` for Tower-owned byte
-comparisons, seeded mixed inputs, truncation/corruption rejection and recovery.
+tools on every computer. [inflate_test](../library/inflate_test.tower) packs and unpacks with
+the same encoder, checks a specified lookahead token sequence against the greedy-match
+regression, and a stored block of more than 64 KiB.
 `deflate_profile.tower INPUT OUTPUT` measures the shared encoder on an immutable
 file (10,000 tiny, 100 small or one large compression), prints input/output bytes,
 retained output capacity and repetition count, then checks buffer disposal.
@@ -719,46 +653,28 @@ retained output capacity and repetition count, then checks buffer disposal.
 The gzip owner selects three imported byte-buffer tests, three CRC tests, the
 three Huffman tests that deflate brings in, and its local declarations. The first two gzip declarations check repeated encoding, rejection without changing the output, and input
 that aliases the output. They use the same six fixed inputs and 32 seeded
-inputs as the standalone fixture. The third checks the little-endian CRC-32
+inputs. The third checks the little-endian CRC-32
 trailer against the independent `123456789` vector. In the optional language
 suite, run `ctest -R '^tower-selected-gzip-jobs-' -V` from the installed
 `scc-suite` directory. To select the companion directly, use the arguments
 shown by CTest with `share/tower/library/gzip_test.tower` as the entry.
 
-The standalone `gzip_checks.tower` entry also runs the shared publication
-checks on an optional real support file. It retains the paired file writes,
-bounded GNU gzip capture, all prefix truncations, reserved-block and CRC
-corruptions, and recovery using the original member. Its process boundary
-checks both the decoder status and the caller's retained output after failure.
-
-`tool_process_checks.tower` validates the Linux tool runner with exact child
+`linux_tools_checks.tower` validates the Linux tool runner with exact child
 arguments, empty strings, ordinary exits, signals, exec/redirection failures,
 binary stdin, merged writes, large binary stdout capture and unchanged
 output on failure. `tool_process_stdio` borrows the caller's descriptors
 and redirects the child in stdin, stdout, stderr order. Pass a negative
 descriptor to inherit a stream. For ordered capture, pass the same open
-file descriptor above 2 for both outputs. Build the test as
-a library object, link `guest-host-library.o`, then run it by absolute path.
-The argument helper avoids the published bootstrap's duplicate-literal issue
-when string literals are passed directly to inferred generic calls.
+file descriptor above 2 for both outputs. It also checks bounded reads,
+resource traversal, file/directory symlink policy and atomic publication refusing
+file, directory and dangling-symlink collisions. On Linux the complete check runs it as
+`check/processes and files of the tools for Linux`.
 
 `build/native/tower --test scaffolding/library/sha256.tower --test-details`
 discovers the adjacent SHA-256 suite. To select it explicitly, pass
 `scaffolding/library/sha256_test.tower` to the same command. It checks four
 standard vectors at every split, a million streamed `a` bytes, rejected
 updates, and whole versus incremental digests at all 260 binary prefix lengths.
-
-The direct native fixture `sha256_checks.tower` also exercises file creation
-and replays every prefix from an empty stream. Pass a writable fixture
-directory to its executable, then independently verify the 260 files with
-`sha256sum --quiet -c <directory>/checksums.txt`.
-`tool_files_checks.tower` takes a new fixture directory and checks bounded reads,
-resource traversal, file/directory symlink policy and atomic publication refusing
-file, directory and dangling-symlink collisions. Both build as library
-objects linked with `guest-host-library.o`. The journal records the independent
-Python packager comparison and subsequent removal of the bootstrap archive/
-installer layer in favor of directly runnable checked-in files. Reader/installer
-experiments are preserved in Git history; they are not required build tooling.
 
 The same runtime/parser now also runs in the [static WASM playground](../../playground/README.md).
 [`target_pack_imports_test.tower`](../tools/target_pack_imports_test.tower) checks what a
@@ -768,28 +684,9 @@ imports and the known bytes of the archive for the check of the stack.
 
 `compiler_support_checks.tower` exercises deterministic indexed GNU ar output,
 archive symbol closure, duplicate member names, seed exclusion, chunk bounds and
-malformed inputs. Pass a new writable fixture directory and optionally a real
-Wasm archive; the optional differential checks every member with LLVM's reader.
-`compiler_support_program.tower` supplies executable Tower assertions for lazy
-and whole-archive links. `tool_words_checks.tower` checks distinct shell/Make
-argument decoding and captured Clang diagnostics; optional build-directory and
-binary arguments inspect a real final Ninja recipe. These checks link the same
-guest host object as the other tooling fixtures.
-`compiler_project_compare.tower OLD_DIRECTORY NEW_DIRECTORY` independently
-decompresses support packs with gzip and compares every object payload hash as
-a multiset. Full package validation also runs the two browser generations above.
-
-`compiler_project_paths.tower FIXTURE_ROOT` exercises the actual dependency
-collector with absolute/relative depfiles and direct/symlink build roots. Create
-`FIXTURE_ROOT/build` and `source`, `alias -> build`,
-`source/borrowed.tower -> leaf $.tower`, `source/escape.tower -> ../outside.tower`,
-`source/again -> .`, and `source/nested/again -> ..`
-through the OS test transport first. The Tower fixture writes its own source and
-depfile inputs, checks exact generated-runtime closure, lexical alias names,
-byte-equivalent unit output and conflicting-content rejection. Separate `missing`,
-`outside` and `escape` selections must exit 1 with the offending dependency path;
-they are negative controls, not successful packaging. Link the fixture with the
-same guest host object used by the tooling fixtures above.
+malformed inputs. It is part of `wasm_link_checks.tower`. [tool_words_test](../tools/tool_words_test.tower)
+checks distinct shell/Make argument decoding and captured Clang diagnostics, and
+[editable_compiler_checks](editable_compiler_checks.tower) the packed compiler project.
 
 Native and WASM parser builds use explicit error returns with C++ exceptions disabled.
 

@@ -1,4 +1,4 @@
-# Sourced by build and check_usage before changing into the output directory.
+# Sourced by build before changing into the output directory.
 src=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 if [[ -n ${KIT:-} ]]; then
     KIT=$(cd "$KIT" && pwd)

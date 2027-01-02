@@ -1,0 +1,541 @@
+import tower;
+import .backend.isa;
+import .backend.machine_code;
+import .backend.machine_look;
+import .backend.machine_code_types;
+import .backend.machine_types;
+import .compiler.foundation_arithmetic;
+import .compiler.foundation_meaning;
+import .compiler.foundation_memory;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_foundation_type;
+import .compiler.operation_meaning;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.float_bits;
+import .library.integer_bits;
+import .library.libc;
+import .library.random;
+import .library.vector;
+import .library.work_budget_types;
+import machine_homes_check;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Runs a program as the machine code that machine_code.tower makes of its rows, one instruction after the
+// other and as simple as possible. It has the memory of the model and plays the part of the linker and
+// of Tower's runtime. So a test can compare every byte, every message and every place with the model,
+// and it does that on every computer. What the instructions do stands in the file of each processor, such
+// as x64_run.tower.
+//
+// It looks closer than a processor does:
+// - What nobody promises is garbage here: registers at the start of a function and behind a call, the
+//   upper half of a number of 32 bits, and the stack behind a call.
+// - It stops where the code reads a register, a flag or a place on the stack that nobody has written.
+// - A function only reaches its variables, its own places, and the arguments that its caller has put
+//   on the stack. Its variables lie where the model has them.
+// - What reads and writes memory in one instruction has to keep other threads out.
+
+// What a processor adds to that. Nothing in here comes from the code that is looked at.
+struct MachineCpu {
+    isa: IsaProcessor;                      // How its instructions are read and written as text,
+    words: u8*; floats: u8*;                // and their names in the order of its own enums. Those in the second text compute with floats.
+    registers: u32; stack: u32;             // So many registers of each kind, and the one with the lowest end of the stack.
+    beside: u32;                            // So many bytes a call leaves on the stack,
+    link: u64;                              // or the register in which it leaves where the called function goes back to.
+    whole: bool;                            // A called function gives all 16 bytes of a register for floats back, if it gives back any. Otherwise only the lower half.
+    normal: u32; loose: u32;                // How Tower's programs want the processor to round, and what somebody else can have changed in that.
+    first: u8; waits: u8;                   // The instructions for a load that no later access overtakes, and for a store that no later load overtakes.
+    systems: MachineSystem[3];
+    prepare: function(bool, MachineRun*);   // Finds the instructions, and takes the rules of the system.
+    kept: function(u64, MachineSystem);     // The registers that a called function gives back as they were.
+    argument: function(u32, MachineSystem, RunNext*, OpClass, u32*);   // Where the next argument is, by the rules of the system: a register, or MachineNowhere and so many bytes behind the stack register.
+    frame: function(u32, MachineCode*);     // So many bytes lie between the stack register and the caller's part, without what the call leaves there.
+    note: function(bool, MachineNote*, RunStep*);                       // Whether the note says the right bytes of this instruction.
+    table: function(bool, MachineFrameStep*, MachineFrameStep*);        // Whether a table for Windows can have this step behind the other one.
+    step: function(u32, MachineRun*, RunCall*, u32);                    // Runs an instruction and returns the number of the next one.
+}
+struct MachineRun {
+    cpu: MachineCpu;                        // Set these two before, the model with its machine and its program.
+    model: OpModel*;
+    coder: MachineCode;                     // Set its budget, its system and its choices before.
+    homes: HomesCheck;                      // Looks at each function in which values have registers of their own.
+    one_nan: bool;                          // The processor itself gives every NaN the same bits. So also code that doesn't look at them can be compared.
+    random: Random;
+    table: IsaTable; forms: void*;
+    words: vector(RunWord);                 // What the name of each form in the table says.
+    processor: MachineProcessor; calls: MachineCalls;
+    functions: vector(RunFunction);         // One for each function of the program.
+
+    general: u64[32]; low: u64[32]; high: u64[32];
+    unknown: u64;                           // The registers that nobody may read, with the numbers of machine_types.
+    flags: u32; open: u32;                  // The flags, and those that nobody has set.
+    setting: u32; given: u32;               // How the processor rounds now, and how the program's caller had it.
+    touched: u64;                           // The lowest page of the stack that the program has reached is here.
+    watched: u64;                           // arm64: what was loaded here, minus 1, only changes if nobody else comes in between.
+    at: usize;                              // The place in the source,
+    function: u32; step: u32;               // and in the code.
+
+    rule: u8*; rule_function: u32; rule_step: u32;   // Why the code is wrong, if it is, and where.
+    instructions: u64; bytes: u64;          // How many have run, and how long the code of all functions is.
+}
+struct RunFunction {
+    code: vector(u8); steps: vector(RunStep); notes: vector(MachineNote); frames: vector(MachineFrameStep);
+    frame: u32;                             // See MachineCpu.
+    variables: u32;                         // Its variables begin here in them.
+    gives: OpClass;                         // Its result.
+    numbers: u32;                           // Its own numbers begin here in its code.
+}
+struct RunWord { verb: u8; float: u8; }     // Places in the two texts of names.
+struct RunStep {
+    code: IsaCode; word: RunWord;
+    count: u32;                             // The number of its operands.
+    at: u32; end: u32;                      // Its bytes.
+    target: u32;                            // The step that a jump goes to.
+    note: u32;                              // What belongs into it from outside, plus 1.
+    source: u32;
+    base: u8; above: u32;                   // What belongs to the caller begins so far above this register, as the unwind tables will say.
+    saved: bool;                            // From here on they say where another register of the caller is.
+}
+struct RunCall {
+    function: RunFunction*; body: Body*; caller: RunCall*;
+    number: u32; start: usize;
+    base: u64;                              // What the stack register is between the start of the function and its end.
+    stack: vector(u16);                     // The bytes of the frame. Each has 256 added as soon as somebody has written it.
+    general: u64[32]; low: u64[32]; high: u64[32];   // What the caller had in its registers.
+    near: u64; fixed: u64;                  // arm64: the registers that are the stack register plus a number that stands in the code, and those with such a number.
+}
+struct RunValue { low: u64; high: u64; }
+struct RunNext { numbers: u32; floats: u32; stack: u32; }
+
+var CpuPage: u64 = 4096;
+var CpuMessages: u64 = 4294901760;    // The addresses of the messages. No program can reach them.
+var CpuDone: u32 = maxof(u32);
+var CpuWritten: u16 = 256;
+
+fn machine_run_dispose(r: MachineRun*): void {
+    cpu_clear(r);
+    r.functions.dispose(); r.words.dispose(); isa_dispose(&r.table); machine_code_dispose(&r.coder); homes_check_dispose(&r.homes); free(r.forms);
+}
+fn cpu_clear(r: MachineRun*): void {
+    foreach (var &function in &r.functions) { function.code.dispose(); function.steps.dispose(); function.notes.dispose(); function.frames.dispose(); }
+    r.functions.length = 0;
+}
+// Once, when the system is known.
+fn machine_run_prepare(r: MachineRun*): bool {
+    if !r.cpu.prepare(r) { return false; }
+    if r.words.length == 0 { cpu_words(r); }
+    r.coder.look.calls = &r.calls; r.coder.processor = &r.processor; r.coder.table = &r.table; r.coder.forms = r.forms;
+    return true;
+}
+fn cpu_words(r: MachineRun*): void {
+    foreach (var &form in &r.table.forms) {
+        var name: ByteSpan = r.table.names.data + form.name;
+        var verb = isa_number(r.cpu.words, name); var float = isa_number(r.cpu.floats, name);
+        // The last word of the first text is for all that compute with floats, and behind it is none.
+        if verb < 0 { verb = isa_number(r.cpu.words, float >= 0 ? "float" : "none"); }
+        r.words.push({verb: convert(u8, verb), float: convert(u8, float >= 0 ? float : 0)});
+    }
+}
+fn cpu_broken(r: MachineRun*, text: u8*): void {
+    if r.rule == null { r.rule = text; r.rule_function = r.function; r.rule_step = r.step; }
+    meaning_fail(r.model.m, MeaningOutcome.Unsupported, text, r.at);
+}
+
+// Writes the code of every function. Then it runs the program from its root.
+fn machine_run(r: MachineRun*, fuel: usize): void {
+    var m = r.model.m;
+    if !machine_run_begin(r) { return; }
+    m.fuel = fuel;
+    cpu_scramble(r, maxof(u64));
+    // Mostly another way to round, and small numbers that become 0.
+    r.given = r.cpu.normal ^ (r.random.below(4) == 0 ? 0 : r.random.next() & r.cpu.loose); r.setting = r.given;
+    cpu_call(r, 0, null);
+    r.instructions = convert(u64, fuel - m.fuel);
+    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return; }
+    m.result = cpu_result(r, r.functions.data[0].gives);
+    m.outcome = m.undefined == null ? MeaningOutcome.Returned : MeaningOutcome.Undefined;
+}
+// Only writes the code.
+fn machine_run_begin(r: MachineRun*): bool {
+    var m = r.model.m;
+    m.width = 8; m.stack = MeaningBase;
+    r.rule = null; r.bytes = 0;
+    if m.memory.length == 0 && !meaning_extend(m, MeaningStack) { return false; }
+    cpu_clear(r);
+    for (var i: u32 = 0 .. convert(u32, r.model.program.functions.length)) { cpu_write(r, i); }
+    return m.outcome == MeaningOutcome.Running;
+}
+
+// The code of a function.
+
+// Null for a function from outside.
+fn cpu_body(r: MachineRun*, number: u32): Body* { return r.model.program.functions.data[number].body; }
+fn cpu_write(r: MachineRun*, number: u32): void {
+    var m = r.model.m; var w = &r.coder; var body = cpu_body(r, number);
+    if !r.functions.push(default) { meaning_resource(m); return; }
+    if body == null || m.outcome != MeaningOutcome.Running { return; }
+    r.function = number; r.step = 0;
+    r.at = sem_get(r.model.program.functions.data[number].entity).start; w.begins = convert(u32, r.at);
+    if !machine_code(w, body) { cpu_refused(r, &r.functions.data[number]); cpu_broken(r, w.look.error == WorkBudgetError.Invalid ? "The writer refuses this function" : "There is no memory for the code"); return; }
+    if w.homes != 0 {
+        var fault = homes_check(&r.homes, w);
+        if fault != null { r.step = r.homes.row; cpu_broken(r, fault); return; }
+    }
+    var out = &r.functions.data[number];
+    out.frame = r.cpu.frame(w); out.variables = w.variables; out.numbers = w.numbers_at;
+    for (var i: u32 = 1 .. body.op_count) {
+        if body.ops[i].code == OpCode.Return && body.ops[i].b == 1 { out.gives = machine_class(body, body.list[body.ops[i].a]); break; }
+    }
+    if !out.code.reserve(w.code.length) { meaning_resource(m); return; }
+    out.code.length = w.code.length;
+    copy(out.code.data, w.code.data, w.code.length);
+    foreach (var &note in &w.notes) { out.notes.push(*note); }
+    foreach (var &step in &w.steps) { out.frames.push(*step); }
+    r.bytes += w.code.length - w.start;
+    cpu_read(r, out);
+}
+fn cpu_refused(r: MachineRun*, function: RunFunction*): void {
+    var w = &r.coder;
+    function.code.reserve(w.code.length); function.code.length = w.code.length;
+    copy(function.code.data, w.code.data, w.code.length);
+    for (var at = w.start; at < w.code.length;) {
+        var step: RunStep = {at: convert(u32, at), ..default};
+        var length = r.cpu.isa.read(&r.table, function.code.data + at, w.code.length - at, &step.code);
+        if length == 0 { return; }
+        function.steps.push(step); at += length;
+    }
+}
+// Reads the instructions, and finds out what each one does and where its jump goes.
+fn cpu_read(r: MachineRun*, function: RunFunction*): void {
+    var w = &r.coder; var code = &function.code;
+    var places: vector(u32) = default; defer places.dispose();
+    for (var i: usize = 0; i <= code.length; i++) { places.push(0); }
+    var note: u32 = 0; var mark: usize = 0; var source: u32 = 0;
+    var frame: usize = 0; var now: MachineFrameStep = {register: convert(u8, r.cpu.stack), amount: r.cpu.beside, ..default}; var whole = now; var start = now;
+    for (var at = convert(u32, w.start); at < function.numbers;) {
+        var step: RunStep = default;
+        var length = r.cpu.isa.read(&r.table, code.data + at, code.length - at, &step.code);
+        r.step = convert(u32, function.steps.length);
+        if length == 0 { cpu_broken(r, "These bytes are no instruction"); return; }
+        step.at = at; step.end = at + convert(u32, length);
+        for (; mark < w.marks.length && w.marks.data[mark].at <= at; mark++) { source = w.marks.data[mark].source; }
+        step.source = source;
+        for (; frame < function.frames.length && function.frames.data[frame].at <= at; frame++) {
+            var next = function.frames.data[frame];
+            if next.at != at { cpu_broken(r, "A step of the frame is inside of an instruction"); }
+            if next.kind == MachineFrameKind.Base { now = next; } else if next.kind == MachineFrameKind.Gone { now = start; } else if next.kind == MachineFrameKind.Again { now = whole; } else { step.saved = true; }
+            // Behind the end of the function, everything is again as its start has left it.
+            if at <= MachineRoom { whole = now; }
+            if w.system == MachineSystem.Windows && !r.cpu.table(&now, &next) { cpu_broken(r, "A table for Windows can't say that"); }
+        }
+        step.base = now.register; step.above = now.amount;
+        step.word = r.words.data[(bits(usize, step.code.form) - bits(usize, r.table.forms.data)) / sizeof(IsaForm)];
+        while step.count != 4 && step.code.form.operands[step.count].kind != 0 { step.count++; }
+        if note < function.notes.length && function.notes.data[note].at < step.end {
+            var open = function.notes.data[note];
+            if !r.cpu.note(&open, &step) { cpu_broken(r, "The note is wrong about the bytes of this instruction"); }
+            step.note = ++note;
+        }
+        places.data[at] = convert(u32, function.steps.length) + 1;
+        if !function.steps.push(step) { meaning_resource(r.model.m); return; }
+        at = step.end;
+    }
+    if note != function.notes.length { cpu_broken(r, "A note belongs to no instruction"); }
+    if frame != function.frames.length { cpu_broken(r, "A step of the frame lies behind the function"); }
+    for (var i: u32 = 0 .. convert(u32, function.steps.length)) {
+        var step = &function.steps.data[i];
+        var k: u32 = 0; var to: u64 = 0;
+        while k != step.count && step.code.form.operands[k].kind != b'J' { k++; }
+        if k == step.count || step.note != 0 { continue; }
+        r.step = i;
+        r.cpu.isa.target(&step.code, k, step.end, &to);
+        if to < convert(u64, w.start) || to >= convert(u64, code.length) || places.data[convert(usize, to)] == 0 { cpu_broken(r, "The jump goes to no instruction"); return; }
+        step.target = places.data[convert(usize, to)] - 1;
+    }
+}
+// The code of a function in words. The step with a fault has a mark.
+fn machine_run_show(r: MachineRun*, number: u32, out: vector(u8)*): void {
+    var function = &r.functions.data[number];
+    for (var i: u32 = 0 .. convert(u32, function.steps.length)) {
+        var step = &function.steps.data[i];
+        out.push(r.rule != null && number == r.rule_function && i == r.rule_step ? b'>' : b' ');
+        cpu_digits(out, step.at); out.push(b' ');
+        r.cpu.isa.text(&r.table, &step.code, null, out);
+        if step.note != 0 { var note = &function.notes.data[step.note - 1]; out.push(b' '); out.push(b'#'); cpu_digits(out, convert(u32, note.what)); out.push(b' '); cpu_digits(out, note.number); }
+        out.push(b'\n');
+    }
+}
+fn cpu_digits(out: vector(u8)*, number: u32): void {
+    if number > 9 { cpu_digits(out, number / 10); }
+    out.push(convert(u8, b'0' + number % 10));
+}
+
+// Registers.
+
+fn cpu_mask(size: u32): u64 { return low_bits_mask(size * 8); }
+fn cpu_signed(value: u64, size: u32): u64 { var unused = 64 - size * 8; return bits(u64, bits(i64, value << unused) >> unused); }
+fn cpu_garbage(r: MachineRun*): u64 { return convert(u64, r.random.next()) << 32 | convert(u64, r.random.next()); }
+fn cpu_knows(r: MachineRun*, register: u32): bool {
+    if (r.unknown & machine_bit(register)) == 0 { return true; }
+    cpu_broken(r, "The code reads a register that nobody has written");
+    return false;
+}
+// The 32 bits of a small number, in which it has its sign.
+fn cpu_form(class: OpClass, value: u64): u64 {
+    var size = machine_bytes(class);
+    return size >= 4 || !operation_signed(class) ? value & cpu_mask(size) : cpu_signed(value, size) & cpu_mask(4);
+}
+// These registers can have anything now, and nobody may read them.
+fn cpu_scramble(r: MachineRun*, registers: u64): void {
+    for (var i: u32 = 0 .. r.cpu.registers) {
+        if (registers & machine_bit(i)) != 0 { r.general[i] = cpu_garbage(r); r.unknown |= machine_bit(i); }
+        if (registers & machine_bit(MachineFloats + i)) != 0 { r.low[i] = cpu_garbage(r); r.high[i] = cpu_garbage(r); r.unknown |= machine_bit(MachineFloats + i); }
+    }
+}
+// Puts a value into a register as somebody else does it: nobody promises what lies above its bits.
+fn cpu_give(r: MachineRun*, register: u32, class: OpClass, value: u64): void {
+    var mask = cpu_mask(machine_bytes(class));
+    var all = value & mask | cpu_garbage(r) & ~mask;
+    if register >= MachineFloats { r.low[register - MachineFloats] = all; r.high[register - MachineFloats] = cpu_garbage(r); } else { r.general[register] = all; }
+    r.unknown &= ~machine_bit(register);
+}
+
+// Memory.
+
+// What the linker puts there.
+fn cpu_outside(r: MachineRun*, c: RunCall*, step: RunStep*): u64 {
+    var note = &c.function.notes.data[step.note - 1]; var kind = note.what;
+    if kind == MachineOutside.Message { return CpuMessages + note.number; }
+    if kind == MachineOutside.Place { return (convert(u64, c.start) + bits(u64, note.offset)) & 4294967295; }
+    if kind == MachineOutside.Runtime { cpu_broken(r, "A function of the runtime is no value"); return 0; }
+    var value = model_value(r.model, c.body, null, note.number | OpConstantBit, r.at);
+    return kind == MachineOutside.Type ? value : value - c.body.constants[note.number].bits + bits(u64, note.offset);
+}
+// Whether what the note means is an address in the linker's table.
+fn cpu_in_table(r: MachineRun*, c: RunCall*, step: RunStep*): bool {
+    var note = &c.function.notes.data[step.note - 1];
+    return note.what == MachineOutside.Constant && machine_by_table(r.coder.system, c.body.constants[note.number].kind);
+}
+// The bytes of the frame, or those that the caller has for arguments. Null for the memory of the model. This is
+// only for an address that is so many bytes behind the stack register. Nobody reaches these with an index.
+fn cpu_cells(r: MachineRun*, c: RunCall*, at: u64, size: u32): u16* {
+    var place = at - c.base; var function = c.function; var call = c; var beside = r.cpu.beside;
+    if place >= function.variables && place + size <= function.variables + c.body.frame_bytes { return null; }
+    var limit = function.frame;
+    if place >= limit + beside && c.caller != null { place -= limit + beside; call = c.caller; limit = call.function.variables; }
+    if place > limit || place + size > limit { cpu_broken(r, "The code leaves its part of the stack"); return null; }
+    return call.stack.data + place;
+}
+// Reads from there, or from the memory of the model.
+fn cpu_fetch(r: MachineRun*, at: u64, cells: u16*, size: u32): u64 {
+    var m = r.model.m; var result: u64 = 0;
+    if cells != null {
+        for (var i = size; i != 0; i--) {
+            if (cells[i - 1] & CpuWritten) == 0 { cpu_broken(r, "The code reads a place on the stack that nobody has written"); }
+            result = result << 8 | convert(u64, cells[i - 1] & 255);
+        }
+        return result;
+    }
+    if !meaning_range(m, at, size, r.at) { return 0; }
+    for (var i = size; i != 0; i--) { result = result << 8 | convert(u64, m.memory.data[convert(usize, at) + i - 1]); }
+    return result;
+}
+fn cpu_keep(r: MachineRun*, at: u64, cells: u16*, size: u32, number: u64): void {
+    if cells == null { meaning_write(r.model.m, at, size, number, r.at); return; }
+    for (var i: u32 = 0 .. size) { cells[i] = convert(u16, number >> (i * 8) & 255) | CpuWritten; }
+}
+// A large frame touches its pages from the top to the bottom.
+fn cpu_touch(r: MachineRun*, at: u64): void {
+    if r.touched - at > CpuPage { cpu_broken(r, "The start of the function leaves out a page"); }
+    r.touched = at;
+}
+
+// Functions.
+
+fn cpu_number_argument(r: MachineRun*, k: u32): u64 {
+    var next: RunNext = {numbers: k, ..default}; var place: u32;
+    var register = r.cpu.argument(r.coder.system, &next, OpClass.U64, &place);
+    cpu_knows(r, register);
+    return r.general[register];
+}
+// The registers that a called function has to give back as they were.
+fn cpu_kept(r: MachineRun*): u64 { return r.cpu.kept(r.coder.system); }
+// Whether these have here what the caller had in them.
+fn cpu_same(r: MachineRun*, c: RunCall*, registers: u64): bool {
+    for (var i: u32 = 0 .. r.cpu.registers) {
+        if (registers & machine_bit(i)) != 0 && c.general[i] != r.general[i]
+            || (registers & machine_bit(MachineFloats + i)) != 0 && (c.low[i] != r.low[i] || r.cpu.whole && c.high[i] != r.high[i]) { return false; }
+    }
+    return true;
+}
+fn cpu_result(r: MachineRun*, class: OpClass): u64 {
+    if class == OpClass.None { return 0; }
+    var register: u32 = machine_is_float(class) ? MachineFloats : 0;
+    cpu_knows(r, register);
+    var all = register != 0 ? r.low[0] : r.general[0];
+    var value = all & cpu_mask(machine_bytes(class));
+    if register == 0 && (all & cpu_mask(machine_bytes(class) == 8 ? 8 : 4)) != cpu_form(class, value) { cpu_broken(r, "The small number in the result lacks its sign"); }
+    return value;
+}
+
+// The arguments are where the caller has put them, and so is the result then.
+fn cpu_call(r: MachineRun*, number: u32, caller: RunCall*): void {
+    var m = r.model.m; var own = r.cpu.stack; var function = &r.functions.data[number]; var body = cpu_body(r, number);
+    var c: RunCall = {function: function, body: body, caller: caller, number: number, start: sem_get(r.model.program.functions.data[number].entity).start, ..default};
+    var size: usize = 0;
+    if !meaning_frame_size(m.depth, m.stack, body.frame_bytes, &size) {
+        meaning_fail(m, MeaningOutcome.Trap, m.depth == 0 ? "Tower interpreter stack exhausted" : "Tower call stack limit exceeded", r.at);
+        return;
+    }
+    if function.steps.length == 0 { cpu_broken(r, "This function has no code"); return; }
+    for (var i: u32 = 0 .. function.frame) { c.stack.push(convert(u16, r.random.next() & 255)); }
+    var before = m.frame;
+    if m.depth == 2 { m.call_site = r.at; }
+    m.depth++;
+    m.frame = m.stack; m.stack += size;
+    fill(m.initialized.data + m.frame, 0, size);
+    var at = r.at; var step = r.step; var touched = r.touched; var in_function = r.function;
+    defer { m.stack = m.frame; m.frame = before; m.depth--; c.stack.dispose(); r.touched = touched; }
+    c.base = convert(u64, m.frame) - function.variables;
+
+    // Only the arguments are known, and of each one only its own bits.
+    var known: u64 = machine_bit(own); var next: RunNext = default;
+    for (var i: u32 = 1; i <= body.parameter_count; i++) {
+        var class = machine_class(body, i); var place: u32;
+        var register = r.cpu.argument(r.coder.system, &next, class, &place);
+        if register == MachineNowhere { continue; }
+        cpu_knows(r, register);
+        cpu_give(r, register, class, register >= MachineFloats ? r.low[register - MachineFloats] : r.general[register]);
+        known |= machine_bit(register);
+    }
+    var kept = cpu_kept(r); var unknown = r.unknown; var stack = r.general[own];
+    cpu_scramble(r, ~(known | kept));
+    r.unknown |= kept;
+    r.open = maxof(u32);
+    c.general = r.general; c.low = r.low; c.high = r.high;
+    r.general[own] = c.base + function.frame; r.unknown &= ~machine_bit(own);
+    c.near = machine_bit(own);
+    r.touched = r.general[own];
+
+    var here: u32 = 0;
+    while here != CpuDone && m.outcome == MeaningOutcome.Running && m.fuel != 0 {
+        m.fuel--;
+        r.function = number; r.step = here;
+        if here >= function.steps.length { cpu_broken(r, "The code goes on behind its end"); return; }
+        var source = &body.sources[function.steps.data[here].source];
+        r.at = convert(usize, convert(u64, (source.function == 0 ? c.start : sem_get(body.symbols[source.function]).start) + source.start) & 4294967295);
+        // Whoever looks at the stack here has to find the caller.
+        if r.general[function.steps.data[here].base] + function.steps.data[here].above != c.base + function.frame + r.cpu.beside { cpu_broken(r, "The steps of the frame don't lead to the caller"); }
+        if function.steps.data[here].saved { cpu_saved(r, &c, function.steps.data[here].at, 0); }
+        here = r.cpu.step(r, &c, here);
+    }
+    if here != CpuDone || m.outcome != MeaningOutcome.Running { return; }
+    if r.general[own] != c.base + function.frame { cpu_broken(r, "The function gives the stack back in another state"); }
+    if !cpu_same(r, &c, kept & ~machine_bit(own)) { cpu_broken(r, "The function has changed a register that belongs to its caller"); }
+    var gives = function.gives; var value = cpu_result(r, gives);
+    r.at = at; r.step = step; r.function = in_function; r.general[own] = stack;
+    r.unknown = r.unknown & ~kept | unknown & kept;
+    cpu_return(r, caller, gives, cpu_form(gives, value), gives != OpClass.None && !machine_is_float(gives));
+}
+// The registers of the caller have to be where the steps of the frame say. Those of which they say nothing still
+// have what the caller left there. Those in `lost` are gone in any case.
+fn cpu_saved(r: MachineRun*, c: RunCall*, at: u32, lost: u64): void {
+    var left = (cpu_kept(r) | lost) & ~machine_bit(r.cpu.stack);
+    foreach (var &step in &c.function.frames) {
+        if step.kind != MachineFrameKind.Saved || step.at > at { continue; }
+        left &= ~machine_bit(step.register);
+        var float = step.register >= MachineFloats; var size: u32 = float && r.cpu.whole ? 16 : 8;
+        var place = c.function.frame + r.cpu.beside - step.amount;
+        for (var k: u32 = 0 .. size) {
+            var wanted = (!float ? c.general[step.register] : k < 8 ? c.low[step.register - MachineFloats] : c.high[step.register - MachineFloats]) >> (k % 8 * 8) & 255;
+            if c.stack.data[place + k] != (convert(u16, wanted) | CpuWritten) { cpu_broken(r, "A register of the caller isn't where the steps of the frame say"); return; }
+        }
+    }
+    if (left & lost) != 0 || !cpu_same(r, c, left) { cpu_broken(r, "No step of the frame says where a register of the caller is"); }
+}
+// What a called function leaves behind. `ours` promises that a small number has its sign in 32 bits.
+fn cpu_return(r: MachineRun*, caller: RunCall*, class: OpClass, value: u64, ours: bool): void {
+    cpu_scramble(r, ~(cpu_kept(r) | machine_bit(r.cpu.stack)));
+    if !r.cpu.whole { for (var i: u32 = 0 .. r.cpu.registers) { r.high[i] = cpu_garbage(r); } }
+    r.open = maxof(u32);
+    if class != OpClass.None { cpu_give(r, machine_is_float(class) ? MachineFloats : 0, ours && machine_bytes(class) < 4 ? OpClass.U32 : class, value); }
+    if caller == null { return; }
+    caller.near &= cpu_kept(r) | machine_bit(r.cpu.stack); caller.fixed &= cpu_kept(r);
+    // The called function can write over its arguments.
+    for (var i: u32 = 0 .. caller.function.variables) { caller.stack.data[i] = convert(u16, r.random.next() & 255); }
+}
+
+// The call itself. `target` is for one without a note: the address that stands in a register or in memory.
+fn cpu_go(r: MachineRun*, c: RunCall*, step: RunStep*, target: u64): void {
+    var m = r.model.m; var beside = r.cpu.beside;
+    if r.setting != r.given { cpu_broken(r, "Whoever is called here finds another way to round"); return; }
+    if (c.function.frame + beside) % 16 != 0 || r.general[r.cpu.stack] != c.base { cpu_broken(r, "The stack register is wrong at a call"); return; }
+    cpu_saved(r, c, step.at, r.cpu.link);
+    if r.touched - (c.base - beside) > CpuPage { cpu_broken(r, "The call leaves out a page of the stack"); return; }
+    if step.note != 0 {
+        var note = &c.function.notes.data[step.note - 1];
+        if note.link != MachineLink.Call { cpu_broken(r, "The note doesn't belong to a call"); return; }
+        if note.what == MachineOutside.Runtime { cpu_runtime(r, c, convert(MachineRuntime, note.number)); return; }
+        target = model_value(r.model, c.body, null, note.number | OpConstantBit, r.at);
+    } else if target == 0 { cpu_broken(r, "The processor itself would stop at this call"); return; }
+    var places = &r.model.program.places;
+    if target > convert(u64, places.length) || places.data[convert(usize, target - 1)] == 0 { meaning_fail(m, MeaningOutcome.Trap, "Invalid function reference", r.at); return; }
+    var number = places.data[convert(usize, target - 1)];
+    var callee = sem_get(r.model.program.functions.data[number].entity);
+    if !callee.external { cpu_call(r, number, c); return; }
+
+    var values: vector(u64) = default; defer values.dispose();
+    var next: RunNext = default; var place: u32;
+    foreach (var parameter in &callee.parameters) {
+        var class = operation_type_class(&sem_get(parameter).type); var all: u64 = 0;
+        var register = r.cpu.argument(r.coder.system, &next, class, &place);
+        if register == MachineNowhere { for (var i = machine_bytes(class); i != 0; i--) { all = all << 8 | convert(u64, c.stack.data[place + i - 1] & 255); } }
+        else { cpu_knows(r, register); all = register >= MachineFloats ? r.low[register - MachineFloats] : r.general[register]; }
+        var value = all & cpu_mask(machine_bytes(class));
+        // C expects small numbers with their sign.
+        if register < MachineFloats && machine_bytes(class) < 8 && (all & cpu_mask(4)) != cpu_form(class, value) { cpu_broken(r, "The small number in an argument lacks its sign"); }
+        values.push(value);
+    }
+    if m.foreign == null { cpu_broken(r, "No foreign meaning"); return; }
+    var result = m.foreign(m, callee, values.data, values.length, r.at);
+    cpu_return(r, c, operation_type_class(&callee.type), result, false);
+}
+fn cpu_runtime(r: MachineRun*, c: RunCall*, function: MachineRuntime): void {
+    var m = r.model.m; var at = r.at;
+    var first = cpu_number_argument(r, 0); var second = function == MachineRuntime.Free ? 0 : cpu_number_argument(r, 1);
+    var third = function == MachineRuntime.Free || function == MachineRuntime.Trap || function == MachineRuntime.PrintFloat || function == MachineRuntime.Allocate ? 0 : cpu_number_argument(r, 2);
+    var gives = OpClass.None; var result: u64 = 0;
+    if function == MachineRuntime.Trap {
+        if first >= CpuMessages && first < CpuMessages + 16 { meaning_fail(m, MeaningOutcome.Trap, machine_message(convert(MachineMessage, convert(u32, first - CpuMessages))), convert(usize, second)); }
+        else { meaning_trap(m, first, convert(usize, second)); }
+        return;
+    }
+    if function == MachineRuntime.Print {
+        var tag = convert(u32, first & 4294967295);
+        if (third & 4294967295) != 8 { cpu_broken(r, "print gets another size of pointers"); }
+        var type = operation_class_type(OpClass.Pointer, 8);
+        if tag != SVoid { type = {scalar: tag, pointer_bytes: 8, ..default}; }
+        if second > meaning_mask(&type) { cpu_broken(r, "print gets a number that is wider than its type"); }
+        meaning_print(m, second, &type);
+    } else if function == MachineRuntime.PrintFloat {
+        var type = operation_class_type((second & 4294967295) == 64 ? OpClass.F64 : OpClass.F32, 8);
+        meaning_print(m, first & meaning_mask(&type), &type);
+    } else if function == MachineRuntime.Free { meaning_release(m, first, at); }
+    else if function == MachineRuntime.Move || function == MachineRuntime.Fill { meaning_copy(m, first, second, convert(usize, third), function == MachineRuntime.Move, at); }
+    else {
+        var count = function == MachineRuntime.Allocate ? first : second; var size = function == MachineRuntime.Allocate ? second : third;
+        gives = OpClass.Pointer;
+        if size != 0 && count <= maxof(u64) / size {
+            result = convert(u64, function == MachineRuntime.Allocate ? meaning_alloc(m, convert(usize, count * size)) : meaning_resize(m, first, convert(usize, count * size), at));
+        }
+    }
+    cpu_return(r, c, gives, result, false);
+}
+
+// Floats.
+
+fn cpu_is_nan(value: u64, width: u32): bool { var layout = float_layout(width); return (value & (layout.sign - 1)) > layout.infinity; }

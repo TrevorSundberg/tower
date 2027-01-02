@@ -1,0 +1,83 @@
+import tower;
+import library.number_instructions;
+
+// A function that gets too many conditions for BrightScript when the optimizer puts all that it calls into it. It has
+// 90 of its own, and each call brings nine. How long it may become follows from its own length, so there is room for all.
+fn chosen(x: u32): u32 {
+    match x {
+        0 => { return 11; } 1 => { return 48; } 2 => { return 85; } 3 => { return 21; } 4 => { return 58; }
+        5 => { return 95; } 6 => { return 31; } 7 => { return 68; } 8 => { return 4; }
+        _ => { return 1; }
+    }
+}
+fn all_chosen(x: u32): u32 {
+    var sum: u32 = 0;
+    match x % 90 {
+        0 => { sum = 5; } 1 => { sum = 58; } 2 => { sum = 22; } 3 => { sum = 75; } 4 => { sum = 39; }
+        5 => { sum = 3; } 6 => { sum = 56; } 7 => { sum = 20; } 8 => { sum = 73; } 9 => { sum = 37; }
+        10 => { sum = 1; } 11 => { sum = 54; } 12 => { sum = 18; } 13 => { sum = 71; } 14 => { sum = 35; }
+        15 => { sum = 88; } 16 => { sum = 52; } 17 => { sum = 16; } 18 => { sum = 69; } 19 => { sum = 33; }
+        20 => { sum = 86; } 21 => { sum = 50; } 22 => { sum = 14; } 23 => { sum = 67; } 24 => { sum = 31; }
+        25 => { sum = 84; } 26 => { sum = 48; } 27 => { sum = 12; } 28 => { sum = 65; } 29 => { sum = 29; }
+        30 => { sum = 82; } 31 => { sum = 46; } 32 => { sum = 10; } 33 => { sum = 63; } 34 => { sum = 27; }
+        35 => { sum = 80; } 36 => { sum = 44; } 37 => { sum = 8; } 38 => { sum = 61; } 39 => { sum = 25; }
+        40 => { sum = 78; } 41 => { sum = 42; } 42 => { sum = 6; } 43 => { sum = 59; } 44 => { sum = 23; }
+        45 => { sum = 76; } 46 => { sum = 40; } 47 => { sum = 4; } 48 => { sum = 57; } 49 => { sum = 21; }
+        50 => { sum = 74; } 51 => { sum = 38; } 52 => { sum = 2; } 53 => { sum = 55; } 54 => { sum = 19; }
+        55 => { sum = 72; } 56 => { sum = 36; } 57 => { sum = 0; } 58 => { sum = 53; } 59 => { sum = 17; }
+        60 => { sum = 70; } 61 => { sum = 34; } 62 => { sum = 87; } 63 => { sum = 51; } 64 => { sum = 15; }
+        65 => { sum = 68; } 66 => { sum = 32; } 67 => { sum = 85; } 68 => { sum = 49; } 69 => { sum = 13; }
+        70 => { sum = 66; } 71 => { sum = 30; } 72 => { sum = 83; } 73 => { sum = 47; } 74 => { sum = 11; }
+        75 => { sum = 64; } 76 => { sum = 28; } 77 => { sum = 81; } 78 => { sum = 45; } 79 => { sum = 9; }
+        80 => { sum = 62; } 81 => { sum = 26; } 82 => { sum = 79; } 83 => { sum = 43; } 84 => { sum = 7; }
+        85 => { sum = 60; } 86 => { sum = 24; } 87 => { sum = 77; } 88 => { sum = 41; } 89 => { sum = 5; }
+        _ => {}
+    }
+    sum += chosen(x) + chosen(x / 2) * 2 + chosen(x / 3) * 3 + chosen(x / 4) * 4 + chosen(x / 5) * 5 + chosen(x / 6) * 6 + chosen(x / 7) * 7;
+    sum += chosen(x / 8) * 8 + chosen(x / 9) * 9 + chosen(x / 10) * 10 + chosen(x / 11) * 11 + chosen(x / 12) * 12 + chosen(x / 13) * 13 + chosen(x / 14) * 14;
+    return sum;
+}
+for (var x: u32 = 0; x < 50; x += 11) { print(all_chosen(x)); }
+
+// The cases have numbers of 64 bits, so the value needs as many, although 1 and 0 are small.
+switch max(u64, 1, 0) { 1 => { print(9); } 6000000000 => { print(8); } _ => { print(7); } }
+
+// A round that ends early, in a part that can be an `else if`. In BrightScript that is a jump, and the simulator of a
+// Roku never looks for its label there. It does in an `if`, in an `else` and in a loop.
+fn rounds(kind: u32, most: u32): void {
+    var i: u32 = 0;
+    switch kind {
+        1 => { print(kind); }
+        2 => { while i < most { i++; if i != 2 { if i == 3 { continue; } print(i); } print(kind); } }
+        3 | 4 => {
+            if most == 1 { print(8); }
+            else if most == 2 { while i < 3 { i++; if i != 2 { if i == 3 { continue; } print(i); } print(kind); } }
+            else if most == 3 { print(9); }
+            else { print(0); }
+        }
+        _ => {}
+    }
+}
+for (var kind: u32 = 0; kind < 5; kind++) { rounds(kind, kind ^ 1); }
+
+// Numbers that GCC reads as `~x`. It warns when something compares them, unless they are in a variable.
+fn turned(x: u8, y: u16): u32 {
+    var found: u32 = 0;
+    if (x ^ 255) == 3 { found += 1; }
+    if 255 - x < 5 { found += 10; }
+    if 0 - (y + 1) != 1 { found += 100; }
+    if convert(u32, y ^ 65535) > 60000 { found += 1000; }
+    if bits(u16, bits(i16, y) ^ -1) >= y { found += 10000; }
+    if 0 - y - 1 == 2 { found += 100000; }
+    return found;
+}
+// The smallest and the largest number of a type, where the value beside it never matters or always does.
+fn at_ends(x: u8, y: i16, z: u64): i64 {
+    var sum = convert(i64, min(u8, x, 0)) + convert(i64, max(u8, x, 0)) * 3 + convert(i64, max(u8, x, 255)) * 5;
+    sum += convert(i64, max(i16, y, 32767)) * 7 + convert(i64, min(i16, y, -32768)) * 11 + convert(i64, max(i16, y, -32768)) * 13;
+    return sum + bits(i64, min(u64, z, 0) + max(u64, z, 0));
+}
+for (var i: u32 = 0; i < 3; i++) {
+    print(turned(convert(u8, 252 - i * 126), convert(u16, 65533 - i * 32764)));
+    print(at_ends(convert(u8, 200 - i * 100), convert(i16, i) - 5, convert(u64, i) * 7));
+}

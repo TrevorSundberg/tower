@@ -1,0 +1,18 @@
+import tower;
+
+// What the source calls a value is written with it by --emit instructions. That also holds behind an `if` that became a choice
+// between two values, although the rows of its parts stand elsewhere in the function then.
+export fn nearer(a: i32, b: i32, c: i32): i32 {
+    var best = a;
+    if b < c { let step = b * 3; best = step; } else { let other = c * 5; best = other; }
+    let last = best + 7;
+    return last;
+}
+export fn deeper(a: i32, b: i32, c: i32): i32 {
+    var best = a;
+    if b < c {
+        if a < c { if a < b { let one = b * 3; best = one; } else { let two = c * 5; best = two; } }
+        else { let three = c * 7; best = three; }
+    } else { let four = a * 11; best = four; }
+    return best;
+}

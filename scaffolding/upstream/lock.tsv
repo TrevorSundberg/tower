@@ -143,10 +143,19 @@ llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifyICmpWithConstant	23.1.8	0
 llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifyOrInst	23.1.8	d7c282e6d8d06d61
 llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifySubInst	23.1.8	ad3b3ed8fd8d7a2f
 llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifyXorInst	23.1.8	2e37ca00fab906a6
+llvm	llvm/lib/Analysis/LoopAccessAnalysis.cpp	MemoryDepChecker::isDependent	23.1.8	ad5243f8d52dfcbb
+llvm	llvm/lib/Analysis/LoopAccessAnalysis.cpp	RuntimePointerChecking::groupChecks	23.1.8	6e5d242a424e8f49
+llvm	llvm/lib/Analysis/LoopAccessAnalysis.cpp	RuntimePointerChecking::tryToCreateDiffCheck	23.1.8	fe332a4b45f6ea1a
+llvm	llvm/lib/Analysis/LoopAccessAnalysis.cpp	llvm::getPtrStride	23.1.8	946343b70980a6f7
 llvm	llvm/lib/Analysis/MemorySSA.cpp	ClobberWalker	23.1.8	8445701245135989
+llvm	llvm/lib/Analysis/ScalarEvolution.cpp	PredicatedScalarEvolution::getAsAddRec	23.1.8	4e71bfa4738931ef
 llvm	llvm/lib/Analysis/ScalarEvolution.cpp	ScalarEvolution::computeExitCountExhaustively	23.1.8	c01dcb27532ecfce
 llvm	llvm/lib/Analysis/ScalarEvolution.cpp	ScalarEvolution::createAddRecFromPHI	23.1.8	d65d32e2daee5c48
-llvm	llvm/lib/CodeGen/CalcSpillWeights.cpp	VirtRegAuxInfo::copyHint	23.1.8	759144115058f6e4
+llvm	llvm/lib/Analysis/ScalarEvolution.cpp	ScalarEvolution::howManyLessThans	23.1.8	5d6fd99638a505bb
+llvm	llvm/lib/CodeGen/BranchFolding.cpp	BranchFolder::OptimizeBlock	23.1.8	9849e89f3f5323f7
+llvm	llvm/lib/IR/ConstantRange.cpp	ConstantRange::exactUnionWith	23.1.8	65f655514f20157f
+llvm	llvm/lib/IR/ConstantRange.cpp	ConstantRange::getEquivalentICmp	23.1.8	0fef2b5d93f769ff
+llvm	llvm/lib/IR/ConstantRange.cpp	ConstantRange::makeExactICmpRegion	23.1.8	a8d406b14eb0a194
 llvm	llvm/lib/IR/Instructions.cpp	CastInst::isEliminableCastPair	23.1.8	f6c0edebe1c5dd94
 llvm	llvm/lib/MC/ELFObjectWriter.cpp	ELFWriter::computeSymbolTable	23.1.8	1d16cb6a2e6f9085
 llvm	llvm/lib/MC/ELFObjectWriter.cpp	ELFWriter::writeHeader	23.1.8	a2a5a9a387190a30
@@ -180,7 +189,11 @@ llvm	llvm/lib/Support/DivisionByConstantInfo.cpp	SignedDivisionByConstantInfo::g
 llvm	llvm/lib/Support/DivisionByConstantInfo.cpp	UnsignedDivisionByConstantInfo::get	23.1.8	a436c0faad598f3e
 llvm	llvm/lib/Support/Windows/Path.inc	rename	23.1.8	fed58b0ba995ba0e
 llvm	llvm/lib/Support/Windows/Path.inc	rename_handle	23.1.8	db20516fd6390570
+llvm	llvm/lib/Target/AArch64/AArch64ExpandImm.cpp	AArch64_IMM::expandMOVImm	23.1.8	dbece177c955b037
+llvm	llvm/lib/Target/AArch64/AArch64ISelLowering.cpp	performGlobalAddressCombine	23.1.8	a8256971278e2e8a
 llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	decodeLogicalImmediate	23.1.8	14efe877d55dade2
+llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	getFP32Imm	23.1.8	2e5815ad7b99a269
+llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	getFP64Imm	23.1.8	2da430cba293f8dd
 llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	isAnyMOVWMovAlias	23.1.8	90d91452fd55d2f4
 llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	processLogicalImmediate	23.1.8	638a7270471a3812
 llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AsmBackend.cpp	DarwinAArch64AsmBackend::generateCompactUnwindEncoding	23.1.8	1ef909671b6abb19
@@ -212,6 +225,9 @@ llvm	llvm/lib/Target/X86/MCTargetDesc/X86InstPrinterCommon.cpp	X86InstPrinterCom
 llvm	llvm/lib/Target/X86/MCTargetDesc/X86IntelInstPrinter.cpp	X86IntelInstPrinter::printMemReference	23.1.8	d49ffb04927ae0ab
 llvm	llvm/lib/Target/X86/MCTargetDesc/X86MachObjectWriter.cpp	X86MachObjectWriter::RecordX86_64Relocation	23.1.8	0b99466027420506
 llvm	llvm/lib/Target/X86/MCTargetDesc/X86WinCOFFObjectWriter.cpp	X86WinCOFFObjectWriter::getRelocType	23.1.8	af832d83227e93f5
+llvm	llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp	InstCombinerImpl::convertOrOfShiftsToFunnelShift	23.1.8	f6f1f27848f1779b
+llvm	llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp	InstCombinerImpl::foldAndOrOfICmpsUsingRanges	23.1.8	141ac943999ed51c
+llvm	llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp	InstCombinerImpl::simplifyRangeCheck	23.1.8	cfbe919f06de9361
 llvm	llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp	InstCombinerImpl::foldICmpBinOpEqualityWithConstant	23.1.8	5aa9f1fdb901dad8
 llvm	llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp	InstCombinerImpl::foldICmpEquality	23.1.8	4e227398f3d33f27
 llvm	llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp	InstCombinerImpl::foldICmpWithZextOrSext	23.1.8	750913abe70a9c0c
@@ -237,8 +253,14 @@ llvm	llvm/lib/Transforms/Utils/InlineFunction.cpp	llvm::InlineFunction	23.1.8	67
 llvm	llvm/lib/Transforms/Utils/LoopRotationUtils.cpp	LoopRotate::rotateLoop	23.1.8	a618be2316559804
 llvm	llvm/lib/Transforms/Utils/PromoteMemoryToRegister.cpp	PromoteMem2Reg::RenamePass	23.1.8	73d4190f6b02db04
 llvm	llvm/lib/Transforms/Utils/PromoteMemoryToRegister.cpp	PromoteMem2Reg::run	23.1.8	f655caaf5d45e114
+llvm	llvm/lib/Transforms/Utils/SimplifyCFG.cpp	ConstantComparesGatherer::matchInstruction	23.1.8	8f0b91705a7e267b
+llvm	llvm/lib/Transforms/Utils/SimplifyCFG.cpp	SimplifyCFGOpt::foldCondBranchOnValueKnownInPredecessor	23.1.8	d858e07323731a90
+llvm	llvm/lib/Transforms/Utils/SimplifyCFG.cpp	SimplifyCFGOpt::foldValueComparisonIntoPredecessors	23.1.8	652c7c4d1bd73872
+llvm	llvm/lib/Transforms/Utils/SimplifyCFG.cpp	SimplifyCFGOpt::simplifyBranchOnICmpChain	23.1.8	29f810a878005453
 llvm	llvm/lib/Transforms/Utils/SimplifyCFG.cpp	SimplifyCFGOpt::speculativelyExecuteBB	23.1.8	49ca8fcccf8b80ea
 llvm	llvm/lib/Transforms/Utils/SimplifyCFG.cpp	foldTwoEntryPHINode	23.1.8	1c57f1bce6b0f4a2
+llvm	llvm/lib/Transforms/Utils/SimplifyCFG.cpp	llvm::foldBranchToCommonDest	23.1.8	71d76fe8394b0eae
+llvm	llvm/lib/Transforms/Vectorize/LoopVectorizationLegality.cpp	LoopVectorizationLegality::canVectorizeInstrs	23.1.8	d4513ef5a0f0fb89
 llvm	mlir/lib/Interfaces/Utils/InferIntRangeCommon.cpp	mlir::intrange::inferRemS	23.1.8	19547dde8fb8628d
 llvm	mlir/lib/Interfaces/Utils/InferIntRangeCommon.cpp	mlir::intrange::inferRemU	23.1.8	36ccc21f9589e6aa
 pcg-c	include/pcg_variants.h	(c)	2019-07-18	2014-2019 Melissa O'Neill <oneill@pcg-random.org>, and the PCG Project contributors
@@ -249,6 +271,9 @@ pcg-c	include/pcg_variants.h	pcg_setseq_64_srandom_r	2019-07-18	46e98d2c5aac7475
 pcg-c	include/pcg_variants.h	pcg_setseq_64_step_r	2019-07-18	0e49c66bf3307f96
 pcg-c	include/pcg_variants.h	pcg_setseq_64_xsh_rr_32_boundedrand_r	2019-07-18	b9d5e97c76103eef
 pcg-c	include/pcg_variants.h	pcg_setseq_64_xsh_rr_32_random_r	2019-07-18	261c24fb9161d6d1
+regalloc2	src/checker.rs	Checker	0.15.3	a2a8ea2f3457352a
+regalloc2	src/checker.rs	CheckerState	0.15.3	7121905977bf890d
+regalloc2	src/ion/merge.rs	Env::merge_bundles	0.15.3	118152970b474a96
 roadrunner	src/tools/fasttrack/FastTrackTool.java	(c)	0.5	2016, Cormac Flanagan (University of California, Santa Cruz) and Stephen Freund (Williams College)
 roadrunner	src/tools/fasttrack/FastTrackTool.java	FastTrackTool.acquire	0.5	4a10d7ebaa5b855b
 roadrunner	src/tools/fasttrack/FastTrackTool.java	FastTrackTool.create	0.5	b427d0b4c07a2d0d
@@ -405,6 +430,7 @@ wasm-spec	document/core/appendix/index-instructions.py	*	wg-3.0	4e57c2f91d3c7b7a
 wasm-spec	document/core/binary/modules.rst	*	wg-3.0	0a1cbd061f73b556
 wasm-threads	document/core/appendix/index-instructions.py	*	2026-07-30	9c26b989e7cb6cff
 wasm-tool-conventions	Linking.md	*	2026-12-30	84253fa8fb720706
+wasm2brs	src/brs-writer.cc	CWriter	2023-02-13	c29e6b35cd1242a9
 wasmtime	cranelift/codegen/src/alias_analysis.rs	AliasAnalysis::process_inst	52.0.1	2a6139e8ecceb3c9
 wasmtime	cranelift/codegen/src/alias_analysis.rs	LastStores::update	52.0.1	1fdce20d32b05127
 wasmtime	cranelift/codegen/src/egraph/mod.rs	OptimizeCtx::insert_pure_enode	52.0.1	e3873b71ffce2c4f

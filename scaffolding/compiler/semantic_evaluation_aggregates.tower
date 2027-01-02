@@ -86,7 +86,7 @@ fn sem_evaluation_aggregate_prepare(c: SemanticContext*, result: SemanticEvaluat
     c.current = function;
     defer { c.current = previous; }
     var local = sem_aggregate_local(c, definition.body, &result.aggregate_type);
-    sem_lift_initialization(c, definition.body, local, result.expression);
+    sem_lift_initialization(c, definition.body, local, result.expression, true);
     if !sem_ok(c) { return; }
     var returned = sem_control_node(c, definition.body, KReturn);
     if returned == null { return; }

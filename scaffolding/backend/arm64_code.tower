@@ -1,0 +1,961 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
+import tower;
+import isa;
+import isa_arm64;
+import isa_find;
+import machine_code;
+import machine_look;
+import machine_code_types;
+import machine_types;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.float_bits;
+import .library.integer_bits;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// What arm64 adds to machine_code.tower: the instructions of each row.
+//
+// An instruction names up to three registers and has little room for numbers. What doesn't fit goes through
+// two registers that no value ever has: x16 for addresses, and x17 for numbers and for what goes to memory.
+// Nothing here changes the flags but what is there for that, so a condition stays while values are loaded.
+
+// The forms that are written, each with its text in arm64_forms. Three that belong together are a load or store:
+// with a distance in units of its size, with one in bytes, and with a second register.
+enum ArmForm: u8 {
+    Load, LoadNear, LoadBy, LoadSigned, LoadSignedNear, LoadSignedBy, LoadFloat, LoadFloatNear, LoadFloatBy, Store, StoreNear, StoreBy, StoreFloat, StoreFloatNear, StoreFloatBy,
+    LoadPair, StorePair, LoadPairAfter, StorePairBefore, LoadFloatPair, StoreFloatPair,
+    LoadFirst, StoreLast, LoadAlone, StoreAlone,
+    Move, MoveWord, MoveNot, MovePattern, MoveZero, MoveOnes, MoveHalf, Page,
+    Add, AddNumber, AddPart, Sub, SubNumber, SubPart, Compare, CompareNumber, ComparePart, CompareMinus,
+    And, AndNumber, Or, OrNumber, Xor, XorNumber, TestNumber,
+    Mul, MulAdd, MulSub, MulAddSigned, MulSubSigned, Div, DivSigned,
+    Left, LeftBy, Right, RightBy, RightSigned, RightSignedBy, Turn, TurnBy, Insert, LeftSigned,
+    CutByte, CutHalf, SignByte, SignHalf, SignWord,
+    TurnBits, TurnBytes, TurnBytesWide, TurnHalves, Zeros,
+    Choose, Truth, CompareIf, CompareIfSame, CompareMinusIf,
+    Jump, JumpIf, JumpZero, JumpNotZero, Call, CallValue, GiveBack, Stop, Wait, SettingOut, SettingIn,
+    FloatMove, FloatNumber, FloatOut, FloatOutWide, FloatIn, FloatInWide, FloatZero, FloatFill,
+    FloatAdd, FloatSub, FloatMul, FloatDiv, FloatRoot, FloatLeast, FloatMost, FloatAbs, FloatFloor, FloatCeil, FloatTrunc, FloatNearest,
+    FloatCompare, FloatCompareZero, FloatCompareIf, FloatChoose, FloatShorter, FloatLonger,
+    FromSigned, FromWhole, ToSigned, ToWhole, CountBytes, AddBytes
+}
+var ArmFormCount: u32 = convert(u32, ArmForm.AddBytes) + 1;
+struct Arm64Forms { forms: IsaForm*[ArmFormCount]; }
+
+// Finds all forms in the table. False if it hasn't got one of them, or if there is no memory.
+fn arm64_forms(f: Arm64Forms*, table: IsaTable*): bool {
+    var texts: u8*[ArmFormCount] = {
+        "ldr{bhw} Zd,@u", "ldur{bhw} Zd,@s", "ldr{bhw} Zd,@x", "ldrs{bh} Td,@u", "ldurs{bh} Td,@s", "ldrs{bh} Td,@x", "ldr Ed,@u", "ldur Ed,@s", "ldr Ed,@x",
+        "str{bhw} Zd,@u", "stur{bhw} Zd,@s", "str{bhw} Zd,@x", "str Ed,@u", "stur Ed,@s", "str Ed,@x",
+        "ldp Rd,Ra,@P", "stp Rd,Ra,@P", "ldp Rd,Ra,@A", "stp Rd,Ra,@B", "ldp Pd,Pa,@P", "stp Pd,Pa,@P",
+        "ldar{bhw} Zd,@0", "stlr{bhw} Zd,@0", "ldaxr{bhw} Zd,@0", "stlxr{bhw} Wm,Zd,@0",
+        "mov Rd,Rm", "mov Rd,#z", "mov Rd,#n", "mov RD,#o", "movz Rd,#m", "movn Rd,#m", "movk Rd,#m", "adrp Xd,Ap",
+        "add Rd,Rn,Ma", "add RD,RN,#i", "add RD,RN,Mx", "sub Rd,Rn,Ma", "sub RD,RN,#i", "sub RD,RN,Mx", "cmp Rn,Ma", "cmp RN,#i", "cmp RN,Mx", "cmn RN,#i",
+        "and Rd,Rn,Ml", "and RD,Rn,#l", "orr Rd,Rn,Ml", "orr RD,Rn,#l", "eor Rd,Rn,Ml", "eor RD,Rn,#l", "tst Rn,#l",
+        "mul Rd,Rn,Rm", "madd Rd,Rn,Rm,Ra", "msub Rd,Rn,Rm,Ra", "smaddl Xd,Wn,Wm,Xa", "smsubl Xd,Wn,Wm,Xa", "udiv Rd,Rn,Rm", "sdiv Rd,Rn,Rm",
+        "lsl Rd,Rn,#s", "lsl Rd,Rn,Rm", "ubfx Rd,Rn,#f", "lsr Rd,Rn,Rm", "sbfx Rd,Rn,#f", "asr Rd,Rn,Rm", "ror Rd,Rn,#x", "ror Rd,Rn,Rm", "bfi Rd,Rn,#t", "sbfiz Rd,Rn,#t",
+        "uxtb Wd,Wn", "uxth Wd,Wn", "sxtb Wd,Wn", "sxth Wd,Wn", "sxtw Xd,Wn",
+        "rbit Rd,Rn", "rev Wd,Wn", "rev Xd,Xn", "rev16 Rd,Rn", "clz Rd,Rn",
+        "csel Rd,Rn,Rm,Cc", "cset Rd,Ci", "ccmp Rn,#c,#q,Cc", "ccmp Rn,Rm,#q,Cc", "ccmn Rn,#c,#q,Cc",
+        "b Jb", "b.% Jc", "cbz Rd,Jc", "cbnz Rd,Jc", "bl Jb", "blr Xn", "ret ", "brk #e", "yield ", "mrs Xd,Ns", "msr Ns,Xd",
+        "fmov Fd,Fn", "fmov Fd,#v", "fmov Wd,Sn", "fmov Xd,Dn", "fmov Sd,Wn", "fmov Dd,Xn", "movi Dd,#d", "movi bd,#8",
+        "fadd Fd,Fn,Fm", "fsub Fd,Fn,Fm", "fmul Fd,Fn,Fm", "fdiv Fd,Fn,Fm", "fsqrt Fd,Fn", "fminnm Fd,Fn,Fm", "fmaxnm Fd,Fn,Fm", "fabs Fd,Fn",
+        "frintm Fd,Fn", "frintp Fd,Fn", "frintz Fd,Fn", "frintn Fd,Fn",
+        "fcmp Fn,Fm", "fcmp Fn,#0", "fccmp Fn,Fm,#q,Cc", "fcsel Fd,Fn,Fm,Cc", "fcvt Sd,Dn", "fcvt Dd,Sn",
+        "scvtf Fd,Rn", "ucvtf Fd,Rn", "fcvtzs Rd,Fn", "fcvtzu Rd,Fn", "cnt vd,vn", "addv Vd,vn"
+    };
+    var names: IsaNames = default; defer isa_names_dispose(&names);
+    if !isa_names(&names, table) { return false; }
+    for (var i: u32 = 0 .. ArmFormCount) {
+        f.forms[i] = isa_find(&names, texts[i]);
+        if f.forms[i] == null { return false; }
+    }
+    return true;
+}
+
+// Conditions of arm64. The opposite of each is the number beside it.
+enum ArmIf: u8 { Equal, NotEqual, AboveEqual, Below, Minus, Plus, Over, NoOver, Above, BelowEqual, GreaterEqual, Less, Greater, LessEqual }
+// The flags as a number, for an instruction that sets them without a comparison.
+var ArmFlagZero: i64 = 4; var ArmFlagOver: i64 = 1;
+// A condition from here on asks whether a register is not 0: behind this its number, whether all 64 bits count, and whether it is the opposite.
+var ArmAsks: u32 = 128;
+// Registers with a meaning of their own.
+var ArmAt: u32 = 16; var ArmThrough: u32 = 17; var ArmRecord: u32 = 29; var ArmReturn: u32 = 30; var ArmZero: u32 = 31;
+// The base of an address that only the linker knows. Its number is then a place in `open`.
+var ArmOutside: u8 = 34;
+var ArmPage: u32 = 4096;
+// The caller's part of the stack begins so far above x29.
+var ArmRecordBytes: i64 = 16;
+// A jump with a condition goes less than 1 MB forward, and as far back. Others go 128 times as far.
+var ArmNear: i64 = 1048576;
+// Every object file can name a place that is less than this in front of a variable.
+var ArmAhead: i64 = 1048576;
+
+// Writing one instruction.
+
+fn arm_r(register: u32): IsaValue { return isa_register(convert(u8, register & 31)); }
+// A register of which the instruction takes a part, as an extension and a shift to the left say. Or only shifted.
+fn arm_part(register: u32, change: u32, shift: u32): IsaValue { return {kind: IsaValueKind.Register, base: convert(u8, register), change: convert(u8, change), number: shift, ..default}; }
+// The extension that gives a small number of this class its form.
+fn arm_change(class: OpClass): u32 { return trailing_zeros(machine_bytes(class)) | (operation_signed(class) ? 4 : 0); }
+var ArmWhole: u32 = 3; var ArmSigned: u32 = 6;   // All 64 bits, and 32 with their sign.
+
+// False if an operand doesn't fit. Then nothing has happened.
+fn arm_write(m: MachineCode*, form: ArmForm, code: IsaCode*): bool {
+    var word: u32;
+    code.form = bits(Arm64Forms*, m.forms).forms[convert(u32, form)];
+    if !arm64_write(code, &word) { return false; }
+    if !machine_failed(m) { m.look.error = m.code.reserve_result(m.look.budget, m.code.length + Arm64WordBytes); }
+    if machine_failed(m) { return true; }
+    m.code.length += Arm64WordBytes;
+    arm_set(m, m.code.length - Arm64WordBytes, word);
+    return true;
+}
+fn arm_set(m: MachineCode*, at: usize, word: u32): void { for (var i: u32 = 0 .. 4) { m.code.data[at + i] = convert(u8, word >> (i * 8) & 255); } }
+fn arm_fits_in(m: MachineCode*, form: ArmForm, size: u32, a: IsaValue, b: IsaValue, c: IsaValue): bool {
+    var code: IsaCode = {size: convert(u8, size), element: convert(u8, size), ..default};
+    code.values[0] = a; code.values[1] = b; code.values[2] = c;
+    return arm_write(m, form, &code);
+}
+fn arm_put(m: MachineCode*, form: ArmForm, size: u32, a: IsaValue, b: IsaValue, c: IsaValue): void { if !arm_fits_in(m, form, size, a, b, c) { machine_refuse(m); } }
+fn arm_put_four(m: MachineCode*, form: ArmForm, size: u32, a: IsaValue, b: IsaValue, c: IsaValue, d: IsaValue): void {
+    var code: IsaCode = {size: convert(u8, size), element: convert(u8, size), ..default};
+    code.values[0] = a; code.values[1] = b; code.values[2] = c; code.values[3] = d;
+    if !arm_write(m, form, &code) { machine_refuse(m); }
+}
+// From floats to whole numbers or back. The two have sizes of their own.
+fn arm_put_between(m: MachineCode*, form: ArmForm, size: u32, float: u32, to: u32, from: u32): void {
+    var code: IsaCode = {size: convert(u8, size), element: convert(u8, float), ..default};
+    code.values[0] = arm_r(to); code.values[1] = arm_r(from);
+    if !arm_write(m, form, &code) { machine_refuse(m); }
+}
+fn arm_three(m: MachineCode*, form: ArmForm, size: u32, to: u32, first: u32, second: u32): void { arm_put(m, form, size, arm_r(to), arm_r(first), arm_r(second)); }
+fn arm_two(m: MachineCode*, form: ArmForm, size: u32, to: u32, from: u32): void { arm_put(m, form, size, arm_r(to), arm_r(from), default); }
+// Where a part of a number begins and how many bits it has.
+fn arm_bits_at(first: u32, count: u32): IsaValue { return {kind: IsaValueKind.Number, number: first, index: convert(u8, count), ..default}; }
+
+// Instructions compute with 4 or 8 bytes. Smaller numbers have their sign or zeros in front.
+fn arm_width(class: OpClass): u32 { return machine_bytes(class) == 8 ? 8 : 4; }
+// A number with the sign that it has in so many bytes.
+fn arm_signed(number: i64, bytes: u32): i64 { var unused = 64 - bytes * 8; return bits(i64, bits(u64, number) << unused) >> unused; }
+
+// Puts a number into a register for whole numbers, 16 bits at a time if it needs more than one instruction.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/AArch64ExpandImm.cpp AArch64_IMM::expandMOVImm idea
+fn arm_number(m: MachineCode*, register: u32, number: u64, size: u32): void {
+    if size == 4 { number &= 4294967295; }
+    // What is written as 32 bits clears the upper half.
+    if number <= 4294967295 { size = 4; }
+    var to = arm_r(register); var all = isa_constant(bits(i64, number));
+    if arm_fits_in(m, ArmForm.MoveWord, size, to, all, default) || arm_fits_in(m, ArmForm.MoveNot, size, to, all, default) || arm_fits_in(m, ArmForm.MovePattern, size, to, all, default) { return; }
+    var zeros: u32 = 0; var ones: u32 = 0; var halves = size / 2;
+    for (var k: u32 = 0 .. halves) { var half = number >> (k * 16) & 65535; zeros += half == 0 ? 1 : 0; ones += half == 65535 ? 1 : 0; }
+    // The first instruction sets all others to 0, or to 1.
+    var rest: u64 = ones > zeros ? 65535 : 0; var first = true;
+    for (var k: u32 = 0 .. halves) {
+        var half = number >> (k * 16) & 65535;
+        if half == rest { continue; }
+        var part: IsaValue = {kind: IsaValueKind.Number, number: convert(i64, first ? half ^ rest : half), scale: convert(u8, k * 16), ..default};
+        arm_put(m, !first ? ArmForm.MoveHalf : rest == 0 ? ArmForm.MoveZero : ArmForm.MoveOnes, size, to, part, default);
+        first = false;
+    }
+}
+// to = from + number. Up to 24 bits are in one or two instructions. Both can be the stack register.
+fn arm_add_number(m: MachineCode*, to: u8, from: u8, number: i64, size: u32): void {
+    var form = number < 0 ? ArmForm.SubNumber : ArmForm.AddNumber; var left = unsigned_magnitude_i64(number); var target = isa_register(to);
+    if left > 16777215 {
+        arm_number(m, ArmThrough, bits(u64, number), size);
+        arm_put(m, ArmForm.AddPart, size, target, isa_register(from), arm_part(ArmThrough, size == 8 ? ArmWhole : ArmWhole - 1, 0));
+        return;
+    }
+    var high = convert(i64, left & 16773120); var low = convert(i64, left & 4095);
+    if high != 0 { arm_put(m, form, size, target, isa_register(from), isa_constant(high)); from = to; }
+    if low != 0 { arm_put(m, form, size, target, isa_register(from), isa_constant(low)); }
+    else if high == 0 { if from == Arm64Stack || to == Arm64Stack { arm_put(m, form, size, target, isa_register(from), isa_constant(0)); } else { arm_two(m, ArmForm.Move, size, to, from); } }
+}
+// to = base + index << shift
+fn arm_add(m: MachineCode*, to: u32, base: u8, index: u32, shift: u32): void {
+    var stack = base == Arm64Stack;
+    arm_put(m, stack ? ArmForm.AddPart : ArmForm.Add, 8, arm_r(to), isa_register(base), arm_part(index, stack ? ArmWhole : 0, shift));
+}
+
+// Addresses. An instruction has a register and a distance, or two registers.
+
+// The instruction that comes now needs something from outside.
+fn arm_note(m: MachineCode*, at: IsaValue*, link: MachineLink, size: u32): void {
+    if machine_failed(m) { return; }
+    var note = m.open.data[convert(usize, at.number)];
+    note.at = machine_here(m); note.link = link; note.size = convert(u8, size);
+    machine_push(m, &m.notes, note);
+}
+fn arm_outside(m: MachineCode*, what: MachineOutside, number: u32, offset: i64, table: bool): IsaValue {
+    machine_push(m, &m.open, {what: what, link: table ? MachineLink.TablePage : MachineLink.Page, number: number, offset: offset, ..default});
+    return {kind: IsaValueKind.Address, base: ArmOutside, index: Arm64None, number: convert(i64, m.open.length) - 1, later: true, ..default};
+}
+fn arm_by_table(m: MachineCode*, at: IsaValue*): bool { return at.base == ArmOutside && !machine_failed(m) && m.open.data[convert(usize, at.number)].link == MachineLink.TablePage; }
+fn arm_page(m: MachineCode*, register: u32, at: IsaValue*, link: MachineLink): void {
+    arm_note(m, at, link, 0);
+    arm_put(m, ArmForm.Page, 8, arm_r(register), isa_constant(0), default);
+}
+// An address by a register that the function has. What the caller has put on the stack is found by x29.
+fn arm_known(m: MachineCode*, at: IsaValue*): IsaValue {
+    var known = *at;
+    if at.later { known.base = convert(u8, ArmRecord); known.number += ArmRecordBytes; known.later = false; m.called = true; }
+    return known;
+}
+// Puts an address into a register. What lies far in front of a variable is added here, because object files for Windows
+// and macOS have too few bits for it. What lies far behind one is near a landmark of the file, see machine_target.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/AArch64ISelLowering.cpp performGlobalAddressCombine idea
+fn arm_address(m: MachineCode*, register: u32, given: IsaValue*): void {
+    if given.base == ArmOutside {
+        if machine_failed(m) { return; }
+        var open = &m.open.data[convert(usize, given.number)]; var far = open.offset <= -ArmAhead ? open.offset : 0;
+        if far != 0 { open.offset = 0; }
+        arm_page(m, register, given, MachineLink.Page);
+        arm_note(m, given, MachineLink.Low, 0);
+        arm_put(m, ArmForm.AddNumber, 8, arm_r(register), arm_r(register), isa_constant(0));
+        if far != 0 { arm_add_number(m, convert(u8, register), convert(u8, register), far, 8); }
+        return;
+    }
+    var at = arm_known(m, given);
+    if at.index != Arm64None {
+        arm_add(m, register, at.base, at.index, trailing_zeros(convert(u32, at.scale)));
+        at.base = convert(u8, register);
+    }
+    if at.number != 0 || at.base != register { arm_add_number(m, convert(u8, register), at.base, at.number, 8); }
+}
+// An address as a load or store of so many bytes can have it, and which of its three forms takes that. What is too
+// much for one instruction goes into x16 first.
+struct ArmPlace { at: IsaValue; form: u32; }
+fn arm_place(m: MachineCode*, given: IsaValue*, bytes: u32): ArmPlace {
+    if given.base == ArmOutside { arm_address(m, ArmAt, given); return {at: arm64_at(convert(u8, ArmAt), 0), form: 0}; }
+    var at = arm_known(m, given);
+    if at.index != Arm64None {
+        if at.number == 0 && (at.scale == 1 || at.scale == bytes) {
+            at.change = convert(u8, ArmWhole);
+            if at.scale == 1 { at.scale = 0; }
+            return {at: at, form: 2};
+        }
+        arm_add(m, ArmAt, at.base, at.index, trailing_zeros(convert(u32, at.scale)));
+        at = arm64_at(convert(u8, ArmAt), at.number);
+    }
+    var number = at.number; var low = number & 4095;
+    if number >= 0 && number % bytes == 0 && number / bytes <= 4095 { return {at: arm64_at(at.base, number), form: 0}; }
+    if number >= -256 && number <= 255 { return {at: arm64_at(at.base, number), form: 1}; }
+    if number < 0 || number > 16777215 || low % bytes != 0 { low = 0; }
+    arm_add_number(m, convert(u8, ArmAt), at.base, number - low, 8);
+    return {at: arm64_at(convert(u8, ArmAt), low), form: 0};
+}
+// Loads or stores. `first` is the first of three forms. Only a load with a sign says in `part` how many bytes it takes.
+fn arm_access(m: MachineCode*, first: ArmForm, register: u32, place: ArmPlace*, size: u32, part: u32): void {
+    var code: IsaCode = {size: convert(u8, size), element: convert(u8, part), ..default};
+    code.values[0] = arm_r(register); code.values[1] = place.at;
+    if !arm_write(m, convert(ArmForm, convert(u32, first) + place.form), &code) { machine_refuse(m); }
+}
+
+// What the walk asks for.
+
+fn arm_move(m: MachineCode*, to: u32, from: u32, class: OpClass): void {
+    var size: u32 = machine_bytes(class) == 8 ? 8 : 4; var wide = size == 8; var float = to >= MachineFloats;
+    arm_two(m, float == (from >= MachineFloats) ? (float ? ArmForm.FloatMove : ArmForm.Move) : float ? (wide ? ArmForm.FloatInWide : ArmForm.FloatIn) : wide ? ArmForm.FloatOutWide : ArmForm.FloatOut, size, to, from);
+}
+fn arm_load(m: MachineCode*, register: u32, at: IsaValue*, class: OpClass): void {
+    var bytes = machine_bytes(class);
+    if arm_by_table(m, at) {
+        arm_page(m, ArmAt, at, MachineLink.TablePage);
+        arm_note(m, at, MachineLink.TableLow, 8);
+        arm_put(m, ArmForm.Load, 8, arm_r(register), arm64_at(convert(u8, ArmAt), 0), default);
+        return;
+    }
+    var place = arm_place(m, at, bytes); var signed = bytes < 4 && operation_signed(class);
+    arm_access(m, register >= MachineFloats ? ArmForm.LoadFloat : signed ? ArmForm.LoadSigned : ArmForm.Load, register, &place, signed ? 4 : bytes, bytes);
+}
+fn arm_store(m: MachineCode*, at: IsaValue*, register: u32, class: OpClass): void {
+    var place = arm_place(m, at, machine_bytes(class));
+    arm_access(m, register >= MachineFloats ? ArmForm.StoreFloat : ArmForm.Store, register, &place, machine_bytes(class), 0);
+}
+fn arm_store_number(m: MachineCode*, at: IsaValue*, number: i64, class: OpClass): bool {
+    var bytes = machine_bytes(class); var place = arm_place(m, at, bytes); var value = bits(u64, number) & low_bits_mask(bytes * 8);
+    if value != 0 { arm_number(m, ArmThrough, value, arm_width(class)); }
+    arm_access(m, ArmForm.Store, value != 0 ? ArmThrough : ArmZero, &place, bytes, 0);
+    return true;
+}
+// Some floats are short enough for an instruction: a sign, 3 bits of the power and 4 of the digits. -1 for all others.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h getFP32Imm, getFP64Imm adapted
+fn arm_short_float(number: u64, bytes: u32): i64 {
+    var layout = float_layout(bytes * 8); var rest = layout.fraction - 4;
+    var power = convert(i32, number >> layout.fraction & low_bits_mask(bytes * 8 - 1 - layout.fraction)) - layout.bias;
+    if (number & low_bits_mask(rest)) != 0 || power < -3 || power > 4 { return -1; }
+    return ((number & layout.sign) != 0 ? 128 : 0) | (power + 3 ^ 4) << 4 | convert(i64, number >> rest & 15);
+}
+// `number` has the bits of a float, too.
+fn arm_number_of(m: MachineCode*, register: u32, number: u64, class: OpClass): void {
+    var bytes = machine_bytes(class);
+    if register < MachineFloats { arm_number(m, register, number, arm_width(class)); return; }
+    if number == 0 { arm_put(m, ArmForm.FloatZero, 8, arm_r(register), isa_constant(0), default); return; }
+    var short = arm_short_float(number, bytes);
+    if short >= 0 { arm_put(m, ArmForm.FloatNumber, bytes, arm_r(register), isa_constant(short), default); return; }
+    arm_number(m, ArmThrough, number, bytes);
+    arm_move(m, register, ArmThrough, class);
+}
+fn arm_number_outside(m: MachineCode*, register: u32, at: IsaValue*): void {
+    var half: IsaValue = {kind: IsaValueKind.Number, ..default};
+    arm_note(m, at, MachineLink.NumberLow, 0); arm_put(m, ArmForm.MoveZero, 4, arm_r(register), half, default);
+    half.scale = 16;
+    arm_note(m, at, MachineLink.NumberHigh, 0); arm_put(m, ArmForm.MoveHalf, 4, arm_r(register), half, default);
+}
+// Gives a number of this class its form, in the same register or in another one.
+fn arm_form(m: MachineCode*, to: u32, from: u32, class: OpClass): void {
+    var bytes = machine_bytes(class); var signed = operation_signed(class);
+    arm_two(m, bytes == 1 ? (signed ? ArmForm.SignByte : ArmForm.CutByte) : bytes == 2 ? (signed ? ArmForm.SignHalf : ArmForm.CutHalf) : ArmForm.Move, 4, to, from);
+}
+fn arm_tidy(m: MachineCode*, register: u32, class: OpClass): void { arm_form(m, register, register, class); }
+// Something else stands above this number of 32 bits. A register that a value keeps has zeros there.
+fn arm_dirty(m: MachineCode*, register: u32): void { if machine_is_home(m, register) { arm_tidy(m, register, OpClass.U32); } else { m.dirty |= machine_bit(register); } }
+
+// Jumps.
+
+// Whether a register is not 0.
+fn arm_asks(register: u32, size: u32): MachineTest { return {condition: convert(u8, ArmAsks | register << 2 | (size == 8 ? 2 : 0)), ..default}; }
+fn arm_when(condition: ArmIf): MachineTest { return {condition: condition, ..default}; }
+fn arm_opposite(test: MachineTest): MachineTest { return {condition: convert(u8, test.condition ^ 1), known: test.known, holds: !test.holds, ..default}; }
+fn arm_jump_by(m: MachineCode*, condition: u32, distance: i64): void {
+    if condition >= ArmAsks { arm_put(m, (condition & 1) != 0 ? ArmForm.JumpZero : ArmForm.JumpNotZero, (condition & 2) != 0 ? 8 : 4, arm_r(condition >> 2), isa_constant(distance), default); return; }
+    var code: IsaCode = {condition: convert(u8, condition), ..default};
+    code.values[0] = isa_constant(distance);
+    if !arm_write(m, ArmForm.JumpIf, &code) { machine_refuse(m); }
+}
+fn arm_jump(m: MachineCode*, goal: MachineGoal*): void {
+    var at = machine_here(m);
+    arm_put(m, ArmForm.Jump, 4, isa_constant(goal.at == 0 ? 0 : convert(i64, goal.at) - 1 - at), default, default);
+    if goal.at == 0 { machine_wait(m, goal, at); }
+}
+fn arm_jump_when(m: MachineCode*, condition: u32, goal: MachineGoal*): void {
+    var at = machine_here(m); var distance = goal.at == 0 ? 0 : convert(i64, goal.at) - 1 - at;
+    if m.far && goal.at == 0 || distance < -ArmNear { arm_jump_by(m, condition ^ 1, 8); arm_jump(m, goal); return; }
+    arm_jump_by(m, condition, distance);
+    if goal.at == 0 { machine_wait(m, goal, at); }
+}
+// Jumps if the test comes out like `holds`.
+fn arm_jump_if(m: MachineCode*, test: MachineTest, holds: bool, goal: MachineGoal*): void {
+    if test.known { if test.holds == holds { arm_jump(m, goal); } return; }
+    arm_jump_when(m, test.condition ^ (holds ? 0 : 1), goal);
+}
+fn arm_patch(m: MachineCode*, at: u32, to: u32): void {
+    if machine_failed(m) { return; }
+    var word = arm64_word(m.code.data + at); var always = word >> 26 == 5; var near = always ? ArmNear * 128 : ArmNear;
+    var distance = convert(i64, to) - at;
+    if distance < -near || distance >= near { m.far = true; machine_refuse(m); return; }
+    var steps = convert(u32, distance / 4 & 4294967295);
+    arm_set(m, at, always ? word & 4227858432 | steps & 67108863 : word & 4278190111 | (steps & 524287) << 5);
+}
+// A jump over the next few instructions, if this condition holds. It waits for arm_land. Every register that
+// these need is taken before it.
+fn arm_skip(m: MachineCode*, condition: ArmIf): u32 {
+    m.between++;
+    arm_jump_by(m, condition, 0);
+    return machine_here(m) - 4;
+}
+fn arm_land(m: MachineCode*, at: u32): void { m.between--; arm_patch(m, at, machine_here(m)); }
+
+fn arm_call(m: MachineCode*, note: MachineNote*): void {
+    if note == null {
+        var callee: u32 = m.look.calls.callee;
+        arm_jump_if(m, arm_asks(callee, 8), false, machine_trap(m, MachineMessage.Null));
+        arm_put(m, ArmForm.CallValue, 8, arm_r(callee), default, default);
+        return;
+    }
+    var call = *note;
+    call.at = machine_here(m);
+    machine_push(m, &m.notes, call);
+    arm_put(m, ArmForm.Call, 4, isa_constant(0), default, default);
+}
+fn arm_stop(m: MachineCode*): void { arm_put(m, ArmForm.Stop, 4, isa_constant(1), default, default); }
+// How the processor rounds: nearest even, small numbers keep their bits, and every NaN is the same.
+//
+// The register, its number and its bits are those of the Arm Architecture Reference Manual.
+var ArmSetting: i64 = 23072; var ArmOneNan: u64 = 33554432;
+fn arm_setting(m: MachineCode*, ours: bool): void {
+    var at = machine_frame_at(m, m.setting - 1); var place = arm_place(m, &at, 8); var through = arm_r(ArmThrough);
+    if ours {
+        arm_put(m, ArmForm.SettingOut, 8, through, isa_constant(ArmSetting), default);
+        arm_access(m, ArmForm.Store, ArmThrough, &place, 8, 0);
+        arm_number(m, ArmThrough, ArmOneNan, 8);
+    } else { arm_access(m, ArmForm.Load, ArmThrough, &place, 8, 0); }
+    arm_put(m, ArmForm.SettingIn, 8, isa_constant(ArmSetting), through, default);
+}
+
+// The frame. Whoever calls somebody keeps x29 and x30 above it, and x29 leads there. The call of a trap needs that
+// too, or nobody finds the caller. So do large frames, because the stack register moves there step by step.
+fn arm_keeps(m: MachineCode*): u64 { return m.homes & m.look.calls.kept; }
+fn arm_has_record(m: MachineCode*): bool { return m.called || m.frame >= ArmPage || arm_keeps(m) != 0; }
+// The registers of the caller that this function uses lie below x29, one after the other, or come back from there.
+fn arm_kept(m: MachineCode*, back: bool): void {
+    var at: i64 = 0;
+    for (var left = arm_keeps(m); left != 0;) {
+        var first = trailing_zeros(left); left &= left - 1;
+        var float = first >= MachineFloats; var second = left != 0 && (trailing_zeros(left) >= MachineFloats) == float ? trailing_zeros(left) : ArmZero;
+        if second == ArmZero {
+            at += 8;
+            var place: ArmPlace = {at: arm64_at(convert(u8, ArmRecord), -at), form: 1};
+            arm_access(m, back ? (float ? ArmForm.LoadFloat : ArmForm.Load) : float ? ArmForm.StoreFloat : ArmForm.Store, first, &place, 8, 0);
+        } else {
+            left &= left - 1; at += 16;
+            arm_put(m, back ? (float ? ArmForm.LoadFloatPair : ArmForm.LoadPair) : float ? ArmForm.StoreFloatPair : ArmForm.StorePair, 8, arm_r(second), arm_r(first), arm64_at(convert(u8, ArmRecord), -at));
+        }
+        if back { continue; }
+        var bytes = convert(u32, at + ArmRecordBytes);
+        if second != ArmZero { machine_frame_step(m, m.code.length, MachineFrameKind.Saved, second, bytes); bytes -= 8; }
+        machine_frame_step(m, m.code.length, MachineFrameKind.Saved, first, bytes);
+    }
+}
+fn arm_leave(m: MachineCode*): void {
+    var record = arm_has_record(m); var stack = isa_register(Arm64Stack);
+    arm_kept(m, true);
+    if record {
+        if m.frame != 0 { arm_add_number(m, Arm64Stack, convert(u8, ArmRecord), 0, 8); }
+        arm_put(m, ArmForm.LoadPairAfter, 8, arm_r(ArmRecord), arm_r(ArmReturn), arm64_at(Arm64Stack, ArmRecordBytes));
+    } else if m.frame != 0 { arm_put(m, ArmForm.AddNumber, 8, stack, stack, isa_constant(convert(i64, m.frame))); }
+    var gone = record || m.frame != 0;
+    if gone { machine_frame_step(m, m.code.length, MachineFrameKind.Gone, 0, 0); }
+    arm_put(m, ArmForm.GiveBack, 8, default, default, default);
+    if gone && m.traps.length != 0 { machine_frame_step(m, m.code.length, MachineFrameKind.Again, 0, 0); }
+}
+fn arm_enter(m: MachineCode*, room: usize): usize {
+    var record = arm_has_record(m); var before = m.code.length; var first = m.steps.length;
+    if !record && m.frame == 0 || machine_failed(m) { return room; }
+    var stack = isa_register(Arm64Stack); var pages = m.frame & ~(ArmPage - 1); var rest = m.frame - pages;
+    if record {
+        arm_put(m, ArmForm.StorePairBefore, 8, arm_r(ArmRecord), arm_r(ArmReturn), arm64_at(Arm64Stack, -ArmRecordBytes));
+        machine_frame_step(m, m.code.length, MachineFrameKind.Base, ArmZero, 16);
+        machine_frame_step(m, m.code.length, MachineFrameKind.Saved, ArmRecord, 16); machine_frame_step(m, m.code.length, MachineFrameKind.Saved, ArmReturn, 8);
+        arm_add_number(m, convert(u8, ArmRecord), Arm64Stack, 0, 8);
+        machine_frame_step(m, m.code.length, MachineFrameKind.Base, ArmRecord, 16);
+    }
+    if pages != 0 {
+        // Each page is touched on the way down, so that the system makes room, or stops the program if there is none.
+        arm_add_number(m, convert(u8, ArmAt), Arm64Stack, -convert(i64, pages), 8);
+        var again: MachineGoal = {at: machine_here(m) + 1, ..default}; var lowest = arm64_at(Arm64Stack, 0);
+        arm_put(m, ArmForm.SubNumber, 8, stack, stack, isa_constant(convert(i64, ArmPage)));
+        arm_put(m, ArmForm.Store, 8, arm_r(ArmZero), lowest, default);
+        arm_put(m, ArmForm.ComparePart, 8, stack, arm_part(ArmAt, ArmWhole, 0), default);
+        arm_jump_when(m, ArmIf.NotEqual, &again);
+    }
+    if rest != 0 { arm_put(m, ArmForm.SubNumber, 8, stack, stack, isa_constant(convert(i64, rest))); }
+    if !record { machine_frame_step(m, m.code.length, MachineFrameKind.Base, ArmZero, rest); }
+    arm_kept(m, false);
+    var length = m.code.length - before;
+    if length > room { machine_refuse(m); }
+    if machine_failed(m) { return room; }
+    // It was written behind everything else, and belongs in front of it.
+    copy(m.code.data + room - length, m.code.data + before, length);
+    for (var i = first .. m.steps.length) { m.steps.data[i].at -= convert(u32, before + length - room); }
+    m.code.length = before;
+    return room - length;
+}
+// How far the caller's arguments are away is known from the start.
+fn arm_outer(m: MachineCode*, at: u32): void { machine_refuse(m); }
+
+// Conditions.
+
+fn arm_compare_number(m: MachineCode*, register: u32, given: i64, size: u32): void {
+    var number = arm_signed(given, size); var first = arm_r(register);
+    if arm_fits_in(m, number < 0 ? ArmForm.CompareMinus : ArmForm.CompareNumber, size, first, isa_constant(number < 0 ? -number : number), default) { return; }
+    arm_number(m, ArmThrough, bits(u64, number), size);
+    arm_put(m, ArmForm.Compare, size, first, arm_r(ArmThrough), default);
+}
+fn arm_equal(m: MachineCode*, register: u32, number: i64, class: OpClass, spare: u32): MachineTest {
+    arm_compare_number(m, register, number, arm_width(class));
+    return arm_when(ArmIf.Equal);
+}
+fn arm_less(class: OpClass): MachineTest { return arm_when(operation_signed(class) ? ArmIf.Less : ArmIf.Below); }
+fn arm_test(m: MachineCode*, value: u32): MachineTest {
+    value = machine_resolve(&m.look, value);
+    var number: i64;
+    if machine_number(&m.look, value, &number) { return {known: true, holds: number != 0, ..default}; }
+    if (value & OpConstantBit) == 0 && m.look.rows.data[value].kind == MachineKind.Condition { return arm_decide(m, &m.body.ops[value]); }
+    return arm_asks(machine_register(m, value), 4);
+}
+fn arm_decide(m: MachineCode*, op: Op*): MachineTest {
+    var number: i64;
+    if machine_class(m.body, op.a) != OpClass.Bool || !machine_number(&m.look, op.b, &number) { return arm_compare(m, op); }
+    // Whether something is true, or is false.
+    var test = arm_test(m, op.a);
+    return (number != 0) == (op.code == OpCode.Eq) ? test : arm_opposite(test);
+}
+fn arm_compare(m: MachineCode*, op: Op*): MachineTest {
+    var class = machine_class(m.body, op.a); var code = op.code; var number: i64;
+    var a = machine_resolve(&m.look, op.a); var b = machine_resolve(&m.look, op.b);
+    if machine_is_float(class) {
+        // With a NaN, all of these conditions but the one for "not equal" are false, and their opposites are true.
+        var bytes = machine_bytes(class);
+        if machine_number(&m.look, b, &number) && number == 0 { arm_two(m, ArmForm.FloatCompareZero, bytes, machine_register(m, a), 0); }
+        else { var first = machine_register(m, a); arm_two(m, ArmForm.FloatCompare, bytes, first, machine_register(m, b)); }
+        return arm_when(code == OpCode.Eq ? ArmIf.Equal : code == OpCode.Ne ? ArmIf.NotEqual : code == OpCode.Lt ? ArmIf.Minus : code == OpCode.Le ? ArmIf.BelowEqual
+            : code == OpCode.Gt ? ArmIf.Greater : ArmIf.GreaterEqual);
+    }
+    var size = arm_width(class); var turned = (a & OpConstantBit) != 0; var same = code == OpCode.Eq || code == OpCode.Ne;
+    if turned { var other = a; a = b; b = other; }
+    var second = machine_operand(m, b, 0); var first = machine_register(m, a);
+    if second.kind == IsaValueKind.Number {
+        if same && arm_signed(second.number, size) == 0 { var test = arm_asks(first, size); return code == OpCode.Ne ? test : arm_opposite(test); }
+        arm_compare_number(m, first, second.number, size);
+    } else { arm_two(m, ArmForm.Compare, size, first, second.base); }
+    if same { return arm_when(code == OpCode.Eq ? ArmIf.Equal : ArmIf.NotEqual); }
+    var less = (code == OpCode.Lt || code == OpCode.Le) != turned; var equal = code == OpCode.Le || code == OpCode.Ge;
+    if operation_signed(class) { return arm_when(less ? (equal ? ArmIf.LessEqual : ArmIf.Less) : equal ? ArmIf.GreaterEqual : ArmIf.Greater); }
+    return arm_when(less ? (equal ? ArmIf.BelowEqual : ArmIf.Below) : equal ? ArmIf.AboveEqual : ArmIf.Above);
+}
+// The condition in the flags.
+fn arm_flagged(m: MachineCode*, test: MachineTest): i64 {
+    if test.condition < ArmAsks { return test.condition; }
+    arm_compare_number(m, convert(u32, test.condition) >> 2 & 31, 0, (test.condition & 2) != 0 ? 8 : 4);
+    return convert(i64, (test.condition & 1) != 0 ? ArmIf.Equal : ArmIf.NotEqual);
+}
+// The condition as a bool in a register.
+fn arm_truth(m: MachineCode*, test: MachineTest, register: u32): void {
+    if test.known { arm_number(m, register, test.holds ? 1 : 0, 4); return; }
+    arm_put(m, ArmForm.Truth, 4, arm_r(register), isa_constant(arm_flagged(m, test)), default);
+}
+
+// Rows that only compute.
+fn arm_row(m: MachineCode*, i: u32): void {
+    var body = m.body; var op = &body.ops[i]; var code = op.code; var class = machine_class(body, i);
+    if code == OpCode.Convert { if m.look.rows.data[i].kind == MachineKind.Same { arm_fits(m, op, class); } else { arm_convert(m, i, op); } }
+    else if code == OpCode.Bits { arm_bits(m, i, op); }
+    else if code == OpCode.TruncSat { arm_saturate(m, i, op, class); }
+    else if code == OpCode.Field || code == OpCode.Index || code == OpCode.Back { arm_point(m, i, op); }
+    else if machine_compares(code) {
+        var test = arm_decide(m, op);
+        var register = machine_result(m, i);
+        arm_truth(m, test, register);
+        machine_gives(m, i, register);
+    } else if code == OpCode.Select { arm_select(m, i, op); }
+    else if code == OpCode.ShiftLeft || code == OpCode.ShiftRight || code == OpCode.RotateLeft { arm_shift(m, i, op); }
+    else if (code == OpCode.Div || code == OpCode.Rem) && !machine_is_float(class) { arm_divide(m, i, op); }
+    else if machine_between(code, OpCode.Add, OpCode.Xor) { if machine_is_float(class) { arm_compute(m, i, op, class); } else { arm_whole(m, i, op, class); } }
+    else if machine_between(code, OpCode.Abs, OpCode.Nearest) { arm_round(m, i, op, class); }
+    else if code == OpCode.Min || code == OpCode.Max { arm_choose(m, i, op, class); }
+    else if machine_between(code, OpCode.CountOnes, OpCode.ReverseBits) { arm_look_at_bits(m, i, op, class); }
+    else if machine_between(code, OpCode.AtomicLoad, OpCode.AtomicCompareExchange) { arm_atomic(m, i, op); }
+    else if code == OpCode.Relax { arm_put(m, ArmForm.Wait, 4, default, default, default); }
+    else { machine_refuse(m); }
+}
+// A register with this value. One that is always 0 is there for that.
+fn arm_or_zero(m: MachineCode*, value: u32): u32 {
+    var number: i64;
+    return machine_number(&m.look, value, &number) && number == 0 && !machine_is_float(machine_class(m.body, value)) ? ArmZero : machine_register(m, value);
+}
+fn arm_whole(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var code = op.code; var size = arm_width(class);
+    var a = machine_resolve(&m.look, op.a); var b = machine_resolve(&m.look, op.b);
+    // Only the second one can be a number.
+    if code != OpCode.Sub && (a & OpConstantBit) != 0 { var other = a; a = b; b = other; }
+    var second = machine_operand(m, b, 0); var first = second.kind == IsaValueKind.Number ? machine_register(m, a) : arm_or_zero(m, a);
+    var register = machine_result(m, i);
+    arm_arithmetic(m, code, size, register, first, second);
+    if machine_bytes(class) < 4 && machine_between(code, OpCode.Add, OpCode.Mul) { arm_tidy(m, register, class); }
+    machine_gives(m, i, register);
+}
+fn arm_arithmetic(m: MachineCode*, code: OpCode, size: u32, register: u32, first: u32, second: IsaValue): void {
+    if second.kind == IsaValueKind.Number {
+        var number = arm_signed(second.number, size); var ones = bits(u64, number) & low_bits_mask(size * 8);
+        if code == OpCode.Add || code == OpCode.Sub { arm_add_number(m, convert(u8, register), convert(u8, first), code == OpCode.Sub ? -number : number, size); return; }
+        if code == OpCode.Mul && ones != 0 && (ones & (ones - 1)) == 0 { arm_left(m, register, first, trailing_zeros(ones), size); return; }
+        if code != OpCode.Mul && arm_fits_in(m, code == OpCode.And ? ArmForm.AndNumber : code == OpCode.Or ? ArmForm.OrNumber : ArmForm.XorNumber, size, arm_r(register), arm_r(first), isa_constant(number)) { return; }
+        arm_number(m, ArmThrough, ones, size);
+        second = arm_r(ArmThrough);
+    }
+    arm_put(m, code == OpCode.Add ? ArmForm.Add : code == OpCode.Sub ? ArmForm.Sub : code == OpCode.Mul ? ArmForm.Mul : code == OpCode.And ? ArmForm.And : code == OpCode.Or ? ArmForm.Or : ArmForm.Xor,
+        size, arm_r(register), arm_r(first), second);
+}
+fn arm_left(m: MachineCode*, register: u32, from: u32, count: u32, size: u32): void {
+    if count == 0 { arm_two(m, ArmForm.Move, size, register, from); } else { arm_put(m, ArmForm.Left, size, arm_r(register), arm_r(from), isa_constant(convert(i64, count))); }
+}
+// Shifts to the right, by less than all bits. What comes in is the sign, or 0.
+fn arm_right(m: MachineCode*, register: u32, from: u32, count: u32, size: u32, signed: bool): void {
+    arm_put(m, signed ? ArmForm.RightSigned : ArmForm.Right, size, arm_r(register), arm_r(from), arm_bits_at(count, size * 8 - count));
+}
+fn arm_compute(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var code = op.code; var first = machine_register(m, op.a); var second = machine_register(m, op.b);
+    var register = machine_result(m, i);
+    arm_three(m, code == OpCode.Add ? ArmForm.FloatAdd : code == OpCode.Sub ? ArmForm.FloatSub : code == OpCode.Mul ? ArmForm.FloatMul : ArmForm.FloatDiv, machine_bytes(class), register, first, second);
+    machine_gives(m, i, register);
+}
+// Gives every NaN the same bits.
+fn arm_one_nan(m: MachineCode*, register: u32, class: OpClass): void {
+    var bytes = machine_bytes(class);
+    arm_two(m, ArmForm.FloatCompare, bytes, register, register);
+    var over = arm_skip(m, ArmIf.NoOver);
+    arm_number_of(m, register, float_nan(float_layout(bytes * 8)), class);
+    arm_land(m, over);
+}
+fn arm_round(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var code = op.code; var source = machine_register(m, op.a); var register = machine_result(m, i);
+    arm_two(m, code == OpCode.Abs ? ArmForm.FloatAbs : code == OpCode.Sqrt ? ArmForm.FloatRoot : code == OpCode.Floor ? ArmForm.FloatFloor : code == OpCode.Ceil ? ArmForm.FloatCeil
+        : code == OpCode.Trunc ? ArmForm.FloatTrunc : ArmForm.FloatNearest, machine_bytes(class), register, source);
+    // Each NaN of these is Tower's own, in both modes. With our own setting the processor sees to that.
+    if code != OpCode.Abs && !m.clean { arm_one_nan(m, register, class); }
+    machine_gives(m, i, register);
+}
+fn arm_choose(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var least = op.code == OpCode.Min; var signed = operation_signed(class); var bytes = machine_bytes(class);
+    var a = machine_register(m, op.a); var b = machine_register(m, op.b);
+    if !machine_is_float(class) {
+        arm_two(m, ArmForm.Compare, arm_width(class), a, b);
+        var register = machine_result(m, i);
+        arm_put_four(m, ArmForm.Choose, arm_width(class), arm_r(register), arm_r(a), arm_r(b), isa_constant(convert(i64, signed ? (least ? ArmIf.Less : ArmIf.Greater) : least ? ArmIf.Below : ArmIf.Above)));
+        machine_gives(m, i, register);
+        return;
+    }
+    // If one of them is a quiet NaN, this gives the other one. A signaling one gives a NaN, and so do two.
+    var register = machine_take_for(m, i);
+    arm_three(m, least ? ArmForm.FloatLeast : ArmForm.FloatMost, bytes, register, a, b);
+    arm_two(m, ArmForm.FloatCompare, bytes, register, register);
+    var fine = arm_skip(m, ArmIf.NoOver);
+    arm_two(m, ArmForm.FloatCompare, bytes, a, a);
+    arm_put_four(m, ArmForm.FloatChoose, bytes, arm_r(register), arm_r(b), arm_r(a), isa_constant(convert(i64, ArmIf.Over)));
+    arm_one_nan(m, register, class);
+    arm_land(m, fine);
+    machine_gives(m, i, register);
+}
+
+// The processor itself only looks at the lowest 5 or 6 bits of a count.
+fn arm_shift(m: MachineCode*, i: u32, op: Op*): void {
+    var class = machine_class(m.body, i); var size = arm_width(class); var width = machine_bytes(class) * 8; var small = width < 32;
+    var turns = op.code == OpCode.RotateLeft; var left = op.code == OpCode.ShiftLeft; var signed = operation_signed(class);
+    var number: i64; var known = machine_number(&m.look, op.b, &number);
+    var count = known ? convert(u32, number & convert(i64, width - 1)) : 0;
+    if known && count == 0 { machine_gives_same(m, i, op.a); return; }
+    var from = machine_register(m, op.a); var by = known ? 0 : machine_register(m, op.b);
+    var register = machine_result(m, i);
+    if turns {
+        // To the left is the same as to the right by what is missing.
+        if !known { arm_three(m, ArmForm.Sub, 4, ArmThrough, ArmZero, by); }
+        if small {
+            // The number stands twice in a row here, and the result somewhere in the middle.
+            arm_form(m, ArmAt, from, arm_unsigned(class));
+            arm_put(m, ArmForm.Insert, 4, arm_r(ArmAt), arm_r(ArmAt), arm_bits_at(width, width));
+            if !known { arm_put(m, ArmForm.AndNumber, 4, arm_r(ArmThrough), arm_r(ArmThrough), isa_constant(convert(i64, width - 1))); }
+            from = ArmAt;
+        }
+        if known && small { arm_right(m, register, from, width - count, 4, false); }
+        else if known { arm_put(m, ArmForm.Turn, size, arm_r(register), arm_r(from), isa_constant(convert(i64, width - count))); }
+        else { arm_three(m, small ? ArmForm.RightBy : ArmForm.TurnBy, size, register, from, ArmThrough); }
+    } else if known { if left { arm_left(m, register, from, count, size); } else { arm_right(m, register, from, count, size, signed); } }
+    else {
+        if small { arm_put(m, ArmForm.AndNumber, 4, arm_r(ArmThrough), arm_r(by), isa_constant(convert(i64, width - 1))); by = ArmThrough; }
+        arm_three(m, left ? ArmForm.LeftBy : signed ? ArmForm.RightSignedBy : ArmForm.RightBy, size, register, from, by);
+    }
+    if (left || turns) && small { arm_tidy(m, register, class); }
+    machine_gives(m, i, register);
+}
+
+// The processor gives 0 for a division by 0, and the smallest number for the one that has no result.
+fn arm_divide(m: MachineCode*, i: u32, op: Op*): void {
+    var class = machine_class(m.body, i); var size = arm_width(class); var signed = operation_signed(class); var bytes = machine_bytes(class);
+    var number: i64; var known = machine_number(&m.look, op.b, &number); var rest = op.code == OpCode.Rem;
+    if known && !signed && number != 0 && (number & (number - 1)) == 0 {
+        // A power of two.
+        if number == 1 && !rest { machine_gives_same(m, i, op.a); return; }
+        var from = machine_register(m, op.a); var register = machine_result(m, i);
+        if rest { arm_arithmetic(m, OpCode.And, size, register, from, isa_constant(number - 1)); } else { arm_right(m, register, from, trailing_zeros(bits(u64, number)), size, false); }
+        machine_gives(m, i, register);
+        return;
+    }
+    var a = machine_register(m, op.a); var b = machine_register(m, op.b);
+    if op.c == 0 && (!known || number == 0) { arm_jump_if(m, arm_asks(b, size), false, machine_trap(m, MachineMessage.Zero)); }
+    if op.c == 0 && signed && (!known || number == -1) {
+        // The smallest number has no opposite. If the other one is -1, the second comparison decides.
+        var equal = isa_constant(convert(i64, ArmIf.Equal)); var least = -(convert(i64, 1) << (bytes * 8 - 1));
+        if bytes < 4 { arm_number(m, ArmThrough, bits(u64, least), 4); }
+        arm_put(m, ArmForm.CompareMinus, size, arm_r(b), isa_constant(1), default);
+        arm_put_four(m, bytes < 4 ? ArmForm.CompareIfSame : ArmForm.CompareIf, size, arm_r(a), bytes < 4 ? arm_r(ArmThrough) : isa_constant(1), isa_constant(0), equal);
+        arm_jump_if(m, arm_when(bytes < 4 ? ArmIf.Equal : ArmIf.Over), true, machine_trap(m, MachineMessage.Overflow));
+    }
+    var register = machine_result(m, i);
+    arm_three(m, signed ? ArmForm.DivSigned : ArmForm.Div, size, rest ? ArmThrough : register, a, b);
+    if rest { arm_put_four(m, ArmForm.MulSub, size, arm_r(register), arm_r(ArmThrough), arm_r(b), arm_r(a)); }
+    machine_gives(m, i, register);
+}
+
+// The same without a sign. A small number with one has it in front, and that isn't part of it.
+fn arm_unsigned(class: OpClass): OpClass { return class == OpClass.I8 ? OpClass.U8 : class == OpClass.I16 ? OpClass.U16 : class; }
+fn arm_look_at_bits(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var code = op.code; var given = machine_class(m.body, op.a); var size = arm_width(given); var bytes = machine_bytes(given); var width = bytes * 8; var small = bytes < 4;
+    var from = machine_register(m, op.a);
+    if code == OpCode.CountOnes {
+        // Only registers for floats can count: in each byte, and then those of all bytes.
+        var count = machine_take(m, true, MachineNowhere); var register = machine_result(m, i);
+        if small { arm_form(m, ArmThrough, from, arm_unsigned(given)); from = ArmThrough; }
+        arm_move(m, count, from, size == 8 ? OpClass.U64 : OpClass.U32);
+        var eight: IsaCode = {element: 1, whole: 8, ..default};
+        eight.values[0] = arm_r(count); eight.values[1] = arm_r(count);
+        if !arm_write(m, ArmForm.CountBytes, &eight) || !arm_write(m, ArmForm.AddBytes, &eight) { machine_refuse(m); }
+        arm_move(m, register, count, OpClass.U32);
+        machine_gives(m, i, register);
+        return;
+    }
+    var register = machine_result(m, i);
+    if code == OpCode.LeadingZeros {
+        // A 1 behind a small number ends the search.
+        if small {
+            arm_left(m, ArmThrough, from, 32 - width, 4);
+            arm_put(m, ArmForm.OrNumber, 4, arm_r(ArmThrough), arm_r(ArmThrough), isa_constant(convert(i64, 1) << (31 - width)));
+            from = ArmThrough;
+        }
+        arm_two(m, ArmForm.Zeros, size, register, from);
+    } else if code == OpCode.TrailingZeros {
+        if small { arm_put(m, ArmForm.OrNumber, 4, arm_r(ArmThrough), arm_r(from), isa_constant(convert(i64, 1) << width)); from = ArmThrough; }
+        arm_two(m, ArmForm.TurnBits, size, register, from);
+        arm_two(m, ArmForm.Zeros, size, register, register);
+    } else if code == OpCode.ReverseBits {
+        arm_two(m, ArmForm.TurnBits, size, register, from);
+        if small { arm_right(m, register, register, 32 - width, 4, operation_signed(class)); }
+    } else if bytes == 1 { arm_two(m, ArmForm.Move, 4, register, from); }
+    else {
+        arm_two(m, bytes == 2 ? ArmForm.TurnHalves : size == 8 ? ArmForm.TurnBytesWide : ArmForm.TurnBytes, size, register, from);
+        if small { arm_tidy(m, register, class); }
+    }
+    machine_gives(m, i, register);
+}
+
+// Numbers of 4 or 8 bytes that several threads use. A load of these comes before everything behind it, and a store after everything
+// in front of it. A change is tried again until no other thread has come in between.
+fn arm_atomic(m: MachineCode*, i: u32, op: Op*): void {
+    var code = op.code; var value = code == OpCode.AtomicLoad ? i : op.b; var class = machine_class(m.body, value); var bytes = machine_bytes(class); var size = arm_width(class);
+    var address = machine_register(m, op.a); var at = arm64_at(convert(u8, address), 0);
+    arm_jump_if(m, arm_asks(address, 8), false, machine_trap(m, MachineMessage.Atomic));
+    arm_put(m, ArmForm.TestNumber, 8, arm_r(address), isa_constant(bytes - 1), default);
+    arm_jump_if(m, arm_when(ArmIf.NotEqual), true, machine_trap(m, MachineMessage.Atomic));
+    if code == OpCode.AtomicStore { arm_put(m, ArmForm.StoreLast, bytes, arm_r(arm_or_zero(m, op.b)), at, default); return; }
+    var register: u32;
+    if code == OpCode.AtomicLoad {
+        register = machine_result(m, i);
+        arm_put(m, ArmForm.LoadFirst, bytes, arm_r(register), at, default);
+    } else {
+        var given = machine_register(m, op.b); var next = code == OpCode.AtomicCompareExchange ? machine_register(m, op.c) : code == OpCode.AtomicExchange ? given : ArmThrough;
+        // The numbers are needed in each round, so the old one goes to another register.
+        register = machine_take_for(m, i);
+        var again: MachineGoal = {at: machine_here(m) + 1, ..default}; var over: u32 = 0;
+        arm_put(m, ArmForm.LoadAlone, bytes, arm_r(register), at, default);
+        if code == OpCode.AtomicCompareExchange {
+            arm_two(m, ArmForm.Compare, size, register, given);
+            over = arm_skip(m, ArmIf.NotEqual);
+        } else if next == ArmThrough { arm_three(m, code == OpCode.AtomicAdd ? ArmForm.Add : ArmForm.Or, size, ArmThrough, register, given); }
+        arm_put(m, ArmForm.StoreAlone, bytes, arm_r(ArmAt), arm_r(next), at);
+        arm_jump_if(m, arm_asks(ArmAt, 4), true, &again);
+        if code == OpCode.AtomicCompareExchange { arm_land(m, over); }
+    }
+    if op.type != 0 { machine_gives(m, i, register); }
+}
+
+fn arm_select(m: MachineCode*, i: u32, op: Op*): void {
+    var class = machine_class(m.body, i); var float = machine_is_float(class); var size = float ? machine_bytes(class) : arm_width(class);
+    var test = arm_test(m, op.a);
+    if test.known { machine_gives_same(m, i, test.holds ? op.b : op.c); return; }
+    var condition = isa_constant(arm_flagged(m, test));
+    var yes = arm_or_zero(m, op.b); var no = arm_or_zero(m, op.c); var register = machine_result(m, i);
+    arm_put_four(m, float ? ArmForm.FloatChoose : ArmForm.Choose, size, arm_r(register), arm_r(yes), arm_r(no), condition);
+    machine_gives(m, i, register);
+}
+
+// Numbers and their types.
+
+fn arm_lost(m: MachineCode*, condition: ArmIf): void { arm_jump_if(m, arm_when(condition), true, machine_trap(m, MachineMessage.Conversion)); }
+// The value stays as it is, but it's a trap if the other type hasn't got it.
+fn arm_fits(m: MachineCode*, op: Op*, to: OpClass): void {
+    var from = machine_class(m.body, op.a); var size = arm_width(from); var signed = operation_signed(to); var source = machine_register(m, op.a);
+    if operation_signed(from) && signed { arm_put(m, ArmForm.ComparePart, size, arm_r(source), arm_part(source, arm_change(to), 0), default); }
+    else {
+        // Above its bits there has to be nothing, and where both have the same number of bits no sign.
+        var width = size * 8; var count = machine_bytes(to) * 8 - (signed ? 1 : 0);
+        var above = count < width ? low_bits_mask(width) & ~low_bits_mask(count) : convert(u64, 1) << (width - 1);
+        arm_put(m, ArmForm.TestNumber, size, arm_r(source), isa_constant(bits(i64, above)), default);
+    }
+    arm_lost(m, ArmIf.NotEqual);
+}
+fn arm_convert(m: MachineCode*, i: u32, op: Op*): void {
+    var from = machine_class(m.body, op.a); var to = machine_class(m.body, i); var size = arm_width(from); var bytes = machine_bytes(from);
+    if to == OpClass.Bool {
+        var source = machine_register(m, op.a); var test = arm_asks(source, size);
+        if machine_is_float(from) { arm_two(m, ArmForm.FloatCompareZero, bytes, source, 0); test = arm_when(ArmIf.NotEqual); }
+        var register = machine_result(m, i);
+        arm_truth(m, test, register);
+        machine_gives(m, i, register);
+        return;
+    }
+    if from == to && !m.clean { machine_gives_same(m, i, op.a); return; }
+    if machine_is_float(from) && !machine_is_float(to) { arm_to_whole(m, i, op, from, to); return; }
+    var source = machine_register(m, op.a); var narrow = !machine_is_float(to) && bytes == 8;
+    if narrow && op.c == 0 {
+        // A number of 8 bytes as one of 1, 2 or 4, all with a sign.
+        arm_put(m, ArmForm.ComparePart, 8, arm_r(source), arm_part(source, arm_change(to), 0), default);
+        arm_lost(m, ArmIf.NotEqual);
+    }
+    var register = machine_result(m, i);
+    if narrow { arm_two(m, ArmForm.Move, 4, register, source); }
+    else if !machine_is_float(to) { arm_two(m, ArmForm.SignWord, 8, register, source); }
+    else if !machine_is_float(from) { arm_put_between(m, operation_signed(from) ? ArmForm.FromSigned : ArmForm.FromWhole, size, machine_bytes(to), register, source); }
+    // The smaller one of a number and itself is the same, and of a NaN Tower's own.
+    else if from == to { arm_three(m, ArmForm.FloatLeast, bytes, register, source, source); }
+    else { arm_two(m, to == OpClass.F32 ? ArmForm.FloatShorter : ArmForm.FloatLonger, bytes, register, source); }
+    machine_gives(m, i, register);
+}
+// Rounds toward 0. For what is too large or too small, the processor gives the nearest number, and 0 for a NaN.
+fn arm_to_whole(m: MachineCode*, i: u32, op: Op*, from: OpClass, to: OpClass): void {
+    var float = machine_bytes(from); var bytes = machine_bytes(to); var signed = operation_signed(to); var form = signed ? ArmForm.ToSigned : ArmForm.ToWhole;
+    var source = machine_register(m, op.a); var equal = isa_constant(convert(i64, ArmIf.Equal));
+    if op.c != 0 {
+        var register = machine_result(m, i);
+        arm_put_between(m, form, arm_width(to), float, register, source);
+        machine_gives(m, i, register);
+        return;
+    }
+    if bytes < 8 {
+        // All of these have a place in 64 bits with a sign. What stands above the number has to be the same as before, and a NaN isn't equal to itself.
+        var register = machine_result(m, i);
+        arm_put_between(m, ArmForm.ToSigned, 8, float, register, source);
+        arm_put(m, ArmForm.ComparePart, 8, arm_r(register), arm_part(register, arm_change(to), 0), default);
+        arm_put_four(m, ArmForm.FloatCompareIf, float, arm_r(source), arm_r(source), isa_constant(0), equal);
+        arm_lost(m, ArmIf.NotEqual);
+        if signed { arm_dirty(m, register); }
+        machine_gives(m, i, register);
+        return;
+    }
+    // The way back has to lead to the same number. Only the largest one can come from a larger float that is rounded to the same.
+    var back = machine_take(m, true, MachineNowhere); var whole = machine_take(m, true, MachineNowhere); var register = machine_result(m, i);
+    arm_put_between(m, form, 8, float, register, source);
+    arm_put_between(m, signed ? ArmForm.FromSigned : ArmForm.FromWhole, 8, float, back, register);
+    arm_two(m, ArmForm.FloatTrunc, float, whole, source);
+    arm_two(m, ArmForm.FloatCompare, float, back, whole);
+    arm_put_four(m, ArmForm.CompareMinusIf, 8, arm_r(register), isa_constant(1), isa_constant(signed ? ArmFlagOver : ArmFlagZero), equal);
+    arm_lost(m, signed ? ArmIf.Over : ArmIf.Equal);
+    machine_gives(m, i, register);
+}
+// The nearest number that the type has, and 0 for a NaN. The processor does that for 32 and 64 bits.
+fn arm_saturate(m: MachineCode*, i: u32, op: Op*, to: OpClass): void {
+    var from = machine_class(m.body, op.a); var bytes = machine_bytes(to); var signed = operation_signed(to);
+    var source = machine_register(m, op.a); var register = machine_result(m, i);
+    arm_put_between(m, signed ? ArmForm.ToSigned : ArmForm.ToWhole, arm_width(to), machine_bytes(from), register, source);
+    if bytes < 4 {
+        var most = (convert(i64, 1) << (bytes * 8 - (signed ? 1 : 0))) - 1;
+        arm_limit(m, register, most, signed ? ArmIf.Less : ArmIf.Below);
+        if signed { arm_limit(m, register, -most - 1, ArmIf.Greater); }
+    }
+    machine_gives(m, i, register);
+}
+// The register gets this number, unless the condition holds between the two.
+fn arm_limit(m: MachineCode*, register: u32, number: i64, condition: ArmIf): void {
+    arm_number(m, ArmThrough, bits(u64, number), 4);
+    arm_two(m, ArmForm.Compare, 4, register, ArmThrough);
+    arm_put_four(m, ArmForm.Choose, 4, arm_r(register), arm_r(register), arm_r(ArmThrough), isa_constant(convert(i64, condition)));
+}
+fn arm_bits(m: MachineCode*, i: u32, op: Op*): void {
+    var to = machine_class(m.body, i); var bytes = machine_bytes(to);
+    var at = machine_operand(m, op.a, bytes); var source: u32 = at.kind == IsaValueKind.Number ? machine_register(m, op.a) : at.base;
+    var register = machine_result(m, i);
+    if at.kind == IsaValueKind.Address { arm_load(m, register, &at, to); }
+    else if bytes < 4 { arm_form(m, register, source, to); }
+    else { arm_move(m, register, source, to); }
+    machine_gives(m, i, register);
+}
+
+// Addresses.
+
+// register = base + index * size, or less that. An index of 32 bits has a sign. Without a base it is 31.
+fn arm_scaled(m: MachineCode*, register: u32, base: u32, index: u32, size: u64, signed: bool, back: bool): void {
+    var shift = trailing_zeros(size); var power = size != 0 && (size & (size - 1)) == 0;
+    if power && !signed { arm_put(m, back ? ArmForm.Sub : ArmForm.Add, 8, arm_r(register), arm_r(base), arm_part(index, 0, shift)); return; }
+    if size == 1 && base == ArmZero { arm_two(m, ArmForm.SignWord, 8, register, index); return; }
+    if power && base == ArmZero && shift < 32 { arm_put(m, ArmForm.LeftSigned, 8, arm_r(register), arm_r(index), arm_bits_at(shift, 32)); return; }
+    if power && shift < 5 { arm_put(m, back ? ArmForm.SubPart : ArmForm.AddPart, 8, arm_r(register), arm_r(base), arm_part(index, ArmSigned, shift)); return; }
+    arm_number(m, ArmThrough, size, 8);
+    arm_put_four(m, signed ? (back ? ArmForm.MulSubSigned : ArmForm.MulAddSigned) : back ? ArmForm.MulSub : ArmForm.MulAdd, 8, arm_r(register), arm_r(index), arm_r(ArmThrough), arm_r(base));
+}
+fn arm_point(m: MachineCode*, i: u32, op: Op*): void {
+    var row = &m.look.rows.data[i]; var size = machine_element(m.body, op.type); var offset: i64;
+    if machine_fixed(&m.look, op, &offset) {
+        // The linker can't add more than this.
+        var far = offset > MachineReach || offset < -MachineReach;
+        var at = far ? arm64_at(convert(u8, machine_register(m, op.a)), offset) : machine_address(m, op.a, offset);
+        var register = machine_result(m, i);
+        arm_address(m, register, &at);
+        machine_gives(m, i, register);
+        return;
+    }
+    var class = machine_class(m.body, op.b); var width = arm_width(class); var signed = operation_signed(class) && width == 4;
+    var index = machine_register(m, op.b);
+    if op.code == OpCode.Index && op.c != 0 {
+        // A negative index is a very large one, too.
+        arm_compare_number(m, index, convert(i64, op.c), width);
+        arm_jump_if(m, arm_when(ArmIf.AboveEqual), true, machine_trap(m, MachineMessage.Index));
+    }
+    if row.kind == MachineKind.Address && !row.own { return; }
+    // An element of 2 GB or more needs the whole index.
+    if signed && size > 2147483647 { var wide = machine_take(m, false, MachineNowhere); arm_two(m, ArmForm.SignWord, 8, wide, index); index = wide; signed = false; }
+    if row.own {
+        // Each load and store adds the base, and multiplies by what of the size it can.
+        var register = machine_result(m, i);
+        arm_scaled(m, register, ArmZero, index, size / convert(u64, row.scale), signed, false);
+        machine_gives(m, i, register);
+        return;
+    }
+    var at = machine_address(m, op.a, 0); var base: u32 = at.base;
+    if at.later || at.index != Arm64None || at.number != 0 || base >= ArmZero { arm_address(m, ArmAt, &at); base = ArmAt; }
+    var register = machine_result(m, i);
+    arm_scaled(m, register, base, index, size, signed, op.code == OpCode.Back);
+    machine_gives(m, i, register);
+}
+
+// Short copies and fills. First everything is read, because the two places may overlap.
+fn arm_copy(m: MachineCode*, op: Op*): void {
+    var length: i64; var byte: i64;
+    machine_number(&m.look, op.c, &length);
+    if length == 0 { return; }
+    var chunks = machine_chunks(convert(u32, length)); var held: u32[4] = default; var copies = op.code == OpCode.Copy;
+    var to = arm_near(m, op.a, length); var from = copies ? arm_near(m, op.b, length) : to;
+    for (var k: u32 = 0 .. copies ? chunks.count : 1) { held[k] = machine_take(m, true, MachineNowhere); }
+    if copies { for (var k: u32 = 0 .. chunks.count) { arm_piece(m, ArmForm.LoadFloat, held[k], &from, chunks.at[k], chunks.size); } }
+    else {
+        machine_number(&m.look, op.b, &byte);
+        var all: IsaCode = {whole: 16, ..default};
+        all.values[0] = arm_r(held[0]); all.values[1] = isa_constant(byte & 255);
+        if !arm_write(m, ArmForm.FloatFill, &all) { machine_refuse(m); }
+    }
+    for (var k: u32 = 0 .. chunks.count) { arm_piece(m, ArmForm.StoreFloat, held[copies ? k : 0], &to, chunks.at[k], chunks.size); }
+}
+fn arm_piece(m: MachineCode*, form: ArmForm, register: u32, at: IsaValue*, behind: u32, size: u32): void {
+    var there = *at; there.number += behind;
+    var place = arm_place(m, &there, size);
+    arm_access(m, form, register, &place, size, 0);
+}
+// The address of something short. All its bytes can be reached from there without another register.
+fn arm_near(m: MachineCode*, value: u32, length: i64): IsaValue {
+    var at = machine_address(m, value, 0);
+    if !at.later && at.index == Arm64None && at.number >= -256 && at.number + length <= 256 { return at; }
+    var base = machine_take(m, false, MachineNowhere);
+    arm_address(m, base, &at);
+    return arm64_at(convert(u8, base), 0);
+}
+
+// What docs/machine-code-rows.md says about calls.
+fn arm64_calls(system: MachineSystem): MachineCalls {
+    var calls: MachineCalls = {number_count: 8, float_count: 8, callee: 15, packed: system == MachineSystem.MacOS, ..default}; var floats: u64 = 4294902015;
+    for (var i: u32 = 0 .. 8) { calls.numbers[i] = convert(u8, i); calls.floats[i] = convert(u8, MachineFloats + i); }
+    // x0 to x15, v0 to v7 and v16 to v31. A called function may change them. x18 belongs to the system.
+    calls.values = 65535 | floats << MachineFloats;
+    calls.spare[0] = 14; calls.spare[1] = convert(u8, MachineFloats + 31);
+    return calls;
+}
+fn arm64_processor(): MachineProcessor {
+    return {stack: Arm64Stack, none: Arm64None, beside: 0, saves: 0, saves_float: 8, move: arm_move, load: arm_load, store: arm_store, store_number: arm_store_number, number: arm_number_of,
+        number_outside: arm_number_outside, address: arm_address, outside: arm_outside, tidy: arm_tidy, row: arm_row, test: arm_test, equal: arm_equal, less: arm_less,
+        jump: arm_jump, jump_if: arm_jump_if, patch: arm_patch, call: arm_call, copy: arm_copy, stop: arm_stop, setting: arm_setting, outer: arm_outer,
+        leave: arm_leave, enter: arm_enter};
+}

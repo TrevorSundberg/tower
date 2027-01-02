@@ -1,14 +1,14 @@
 # Machine code from rows
 
-Tower's own writer for processors goes over the [rows](tower-instructions.md) of a function and writes its instructions. This page describes x64 at level 0: how instructions are chosen, where values are kept and how functions are called. At the end it says what arm64 shares, and what changes at levels 1 and 2.
+Tower's own writer for processors goes over the [rows](tower-instructions.md) of a function and writes its instructions. This page describes x64: how instructions are chosen, where values are kept and how functions are called. At the end it says [what is different on arm64](#arm64), and what levels 1 and 2 add.
 
-**State on 1 January 2027:** level 0 for x64 works, for Windows and for Linux:
+**State on 2 January 2027:** levels 0, 1 and 2 for x64 work, for Windows, Linux and macOS. For arm64 level 0 works, for Linux and macOS. Levels 1 and 2 optimize there, too, but no value has a register for the whole function yet.
 
 ```
-tower program.tower --backend tower --no-optimize -o program
+tower program.tower --backend tower -o program
 ```
 
-Nothing of LLVM is in such a program. 347 programs of the tests do the same as in the interpreter. All other machine code still comes from LLVM, also in everything that we ship. `--backend` chooses between the two until Tower's writer is as good, and never by itself. What only LLVM can do yet, such as levels 1 and 2, arm64, tests, Stronghold, recording, shaders and `--cpu`, is refused with a message that says so.
+Nothing of LLVM is in such a program. 346 programs of the tests do the same as in the interpreter. All other machine code still comes from LLVM, also in everything that we ship. `--backend` chooses between the two until Tower's writer is as good, and never by itself. What only LLVM can do yet, such as Windows on arm64, tests, Stronghold, recording, shaders and `--cpu`, is refused with a message that says so.
 
 ## The order
 
@@ -52,6 +52,7 @@ One walk from the last row to the first finds them:
 - constants that fit into an instruction, and the addresses of variables, functions and texts
 - an address that every load and store of it can add up itself: a register, a second one times 1, 2, 4 or 8, and a number
 - a comparison that only one `if` or `select` uses. It is done there
+- an `and` or `or` of conditions that only an `if` uses. The `if` asks each part with a jump of its own, so the second part only runs if the first one leaves it open. All parts together read at most six values, because nothing can be loaded between the jumps
 - a load right in front of the only row that uses it
 - a load of a variable that nobody writes while the value is needed, if its address goes nowhere else (`b` of `local` is 0). The variable is the place of the value
 - a new name for the same bits, such as `convert` where nothing changes
@@ -82,8 +83,9 @@ Rows that need more have a function of their own:
 | Shifts by a value | The count goes into `cl`. 8 and 16 bits need their own modulo first |
 | `eq`, `ne` of floats | Two conditions, because a NaN sets the same flag as "equal" |
 | `select` | `cmov`, and a jump for floats |
-| `index` | An `i32` gets its sign in 64 bits first. Sizes other than 1, 2, 4 and 8 need `imul` |
-| `copy`, `fill` | Up to 64 bytes of known length through `xmm` registers, all loads before all stores. Else a call of the runtime |
+| `mul` and shifts to the left by a number | `lea` for 2, 3, 5 and 9 times, a shift for the other powers of two, else `imul` |
+| `index` | An `i32` gets its sign in 64 bits first. The address multiplies by the largest of 1, 2, 4 and 8 that is in the size. What is left of it is a multiple as above |
+| `copy`, `fill` | Through `xmm` registers if the length is known: a copy of up to 64 bytes, all loads before all stores, and a fill of up to 256. Else a call of the runtime |
 | `switch` | Comparisons that leave half of the cases each time. A table of distances for cases that lie close together comes later |
 | `print`, `alloc`, `realloc`, `free`, `trap` | Calls of the runtime, as today |
 
@@ -131,7 +133,8 @@ Every call follows the rules of the platform, also inside of a program. They are
 - Whole numbers up to 32 bits are held as in [WebAssembly](webassembly-rows.md#numbers-and-addresses), and the upper half of the register is 0. Floats, NaN and conversions follow the same rules as there.
 - In the deterministic mode, every NaN that is computed gets the same bits. `min`, `max`, `sqrt` and rounding give Tower's own NaN in both modes, like [their functions in the library](../scaffolding/library/number_instructions.tower). Rows that compute with floats set how the processor rounds in front of them, and behind them it rounds as before. So whoever is called from there, and the caller after a trap, finds its own setting.
 - **Wherever a row can trap, the test stands in front of it.** The call of the trap, with its text and place, stands behind the function, so the usual way goes straight on. No test is written where a constant or the row itself (`c`) says that it can't fail.
-- Jumps down have 4 bytes for their distance. At level 2 a last step shortens them. Jumps up are as short as possible from the start.
+- An `if` with a part that is nothing but a jump goes to that place itself. So does one in front of a jump, such as at the end of a loop: the jump with the condition begins the next round. Nobody jumps to the next instruction.
+- Jumps down have 4 bytes for their distance. Shortening them needs a last step, which comes later. Jumps up are as short as possible from the start.
 - Places in the source are a list for each function, as in WebAssembly.
 
 Only SSE2 is taken for granted. SSE4.1, BMI2, AVX2 and others come with `--cpu` and `--target-features`, as today.
@@ -199,67 +202,86 @@ The last line is for numbers that only the object file knows: that of a type, an
 
 **What lies in the same file needs no linker.** A call of another function there gets its distance at once. On x64 so does the address of a function. The linker therefore has to keep the code of a file together, and for macOS the file says so.
 
-**On arm64** an instruction has little room for what is added to a symbol, except on Linux. So each part has a symbol of its own every 1 MB, and functions are named by their own symbols.
+**On arm64** an instruction has little room for what is added to a symbol, except on Linux. So each part has a symbol of its own every 1 MB, and functions are named by their own symbols. An address that lies 1 MB or more in front of its variable is added up by the code.
 
 **The tables** all come from `steps`. Only the one for Windows on arm64 also reads the instructions, because it wants a code for each one from where the function begins to take back its frame up to the `ret`. macOS has a short form. It is used for functions that save nothing, and on arm64 for those that save only the record of the old frame. All others have an entry as on Linux, too. `check compare/machine` asks Clang for the tables of 500 random functions and compares them with ours.
 
 What it refuses, with a text and the symbol: more than 2 GB in one part, a symbol that another file may replace, a frame that the table of Windows can't describe, and a function of 1 MB or more for Windows on arm64. LLVM splits the entry of such a function.
 
-## What arm64 shares
+## arm64
 
-Everything but the instructions: the look back, registers and places, copies, control flow, traps, the frame, notes for the linker, places in the source and all tests. Each processor adds its lines and its functions for rows:
+Everything but the instructions is the same: the look back, registers and places, copies, control flow, traps, the frame, notes for the linker, places in the source and all tests. Each processor adds its lines and its functions for rows, as a `MachineProcessor` of [machine_code_types.tower](../scaffolding/backend/machine_code_types.tower). That of arm64 is [arm64_code.tower](../scaffolding/backend/arm64_code.tower):
 
 | | x64 | arm64 |
 |---|---|---|
 | Operands | Two, the first is also the result | Three |
 | Operands from memory | Many | Only loads and stores |
 | Numbers that don't fit | `mov` with 4 or 8 bytes | Up to four instructions, or a pattern of bits |
-| Registers for values | 9, on Windows 7 | 16, `x0` to `x15` |
+| Registers for values | 9, on Windows 7 | 16, `x0` to `x15`, and 24 for floats, `v0` to `v7` and `v16` to `v31` |
+| Arguments | See [Calls](#calls) | `x0` to `x7` and `v0` to `v7`, counted on their own. The result is in `x0` or `v0` |
 | Jumps with a condition | Any distance | 1 MB, farther ones go around a plain jump |
-| Calls on macOS | | A record of the old frame at the start, and small arguments packed on the stack |
+| Calls on macOS | | Arguments on the stack are packed: each has only its own bytes. Elsewhere each has 8 |
 
 To compare: TPDE, a C++ program of this kind, has 4,505 shared lines and about 2,100 for each processor.
 
+**Two registers never hold a value.** `x16` is for an address that no instruction can reach, and `x17` for a number that none can hold. So a row can need one of the two at any time without asking who has it. `x18` belongs to the system and stays as it is.
+
+**The frame.** A function that calls nobody and can't trap has a `sub sp` like that on x64, or nothing at all. All others begin with `stp x29, x30, [sp, #-16]!` and `mov x29, sp`, because a call puts the address to return to into `x30` and not on the stack. The arguments of the caller are found from `x29`, and the way back is `mov sp, x29`. From 4,096 bytes on, `sp` goes down page by page and touches each.
+
+**A jump with a condition reaches 1 MB.** If one in a function doesn't, the whole function is written again, and each of them becomes the opposite condition around a plain jump, which reaches 128 MB.
+
+Rows that need more than one line:
+
+| Rows | arm64 |
+|---|---|
+| `div`, `rem` | The processor gives 0 for a division by 0 and doesn't stop, so both tests stand in front as on x64. The rest is `msub` |
+| Shifts by a value | Any register can hold the count, and its lowest 5 or 6 bits count. 8 and 16 bits need their own modulo first |
+| `convert` of a float to a whole number | The processor gives the nearest number, and 0 for a NaN. That is `trunc_sat`. A `convert` that can fail compares afterwards |
+| `min`, `max` of floats | `fminnm`, `fmaxnm`, and a few more instructions if the result is a NaN |
+| `select` | `csel` and `fcsel`, without a jump |
+| `index` | The instruction takes an `i32` with its sign, for elements of 1 to 16 bytes if the size is a power of two. Else `smaddl` |
+| `count_ones` | Only registers for floats can count |
+| Numbers that several threads use | `ldar` and `stlr`, and `ldaxr` with `stlxr` in a loop that begins again if somebody comes in between. Newer processors have one instruction for that. It comes with `--cpu` |
+| Floats in the deterministic mode | A bit of the processor's setting gives every NaN the same bits. It is set in front of these rows and set back behind them |
+
 ## Levels 1 and 2
 
-The same walk writes the code at every level. At level 0 it decides itself where a value goes, one stretch after the other. Later levels decide earlier, and the walk only asks.
+The same walk writes the code at every level. At levels 1 and 2 the [optimizer](optimizer.md) has worked on the rows before, so most variables are values, and a loop hands its values to the next round. Then `backend/machine_homes.tower` gives registers to values before the walk begins. Such a value keeps its register from its row to the last one that needs it. That is its **home**. Everything else goes as at level 0.
 
-- **Level 1:** values of an innermost loop keep a register through all rounds. They get those that a function has to preserve, so calls don't disturb them.
-- **Level 2:** `backend/machine_registers.tower` gives out the registers for the whole function before the walk begins.
+Both levels get their registers in the same way. Level 2 has more to do for them, because the optimizer puts more calls in place.
 
 ### Registers for a whole function
 
-The values are taken in the order of what they would cost in memory: how many rows read and write them, and how often those rows run. Each gets a register that is free for its whole life, or takes it from cheaper ones. If there is none, its life is split and the pieces try again. What is left lives in the frame. LLVM's "greedy" allocator works like this.
+**What a home is worth.** All loads and stores that nobody has to write then, each as often as its row probably runs: a loop runs 8 times, each part of an `if` every second time, and a way to a trap never. Between two calls one load is enough. So ten readers in a row count as one.
 
-| It has to know | From where |
-|---|---|
-| Which rows a loop has, and which loop lies in which | The rows. A `loop` knows its `end`, and the optimizer leaves no labels |
-| How often a row runs | A guess from the form, one number for each `{ }`: a loop runs 8 times, each part of an `if` every second time, a way to a trap never |
-| When a value is needed | The look back. At level 2 it keeps every row that reads a value, and not only the last one |
-| Which values can share a register | Those that are never needed at the same time. The rows stand in the order of the code, so a life is a few ranges of row numbers, with gaps for the parts of an `if` that don't need the value |
-| Which ones should share one | What `next` and `leave` hand over, with the parameter or result that gets it. An argument with its register. The first operand with the result, where an instruction writes over it |
-| What a row takes and changes | The table of instructions, and a line for each row that has a function of its own |
-| What a value costs in the frame | The same table: some operands can stay in memory, others need a load |
-| Where a life can be split | In front of a loop and behind it, around calls, and at the borders of a part that nearly never runs |
+**Who chooses first.** The value with the most valuable home. If two are worth the same, the one that is over sooner.
 
-### What level 0 does for that
+**Which registers it may have.** If something is called while it is needed, only those that a function has to give back as it found them. Storing and loading those costs something once, so a value that saves no more than that doesn't take a new one. All others can also have `r10`, and the registers for arguments that no row in between needs.
 
-These rules cost level 0 nothing, and without them level 2 would need a walk of its own:
+**Which of them it takes.** The register of a value that comes before it or after it, because then nobody has to move anything:
 
-1. **Where a value is, is a question with a row in it.** One function answers it. Nothing else in the walk remembers a register from one row to the next, or takes for granted that a value was stored.
-2. **What a row needs is known before it is written**, also for `div`, `switch`, `copy` and calls: fixed registers, changed ones, how many in between. Level 0 frees its registers by the same lines.
-3. **There is a place for moves on every way**: in front of each row, and on each way out of a `{ }`, also if that is a jump with a condition. Level 0 uses it for results and parameters.
-4. **A part can stand elsewhere.** The walk gets a list of ranges of rows. At level 0 that is the whole function in its order, at level 2 the parts that nearly never run come last.
-5. **Rows keep their numbers** from the look back to the last byte. Moves are a list beside them.
-6. **The registers to preserve are a set**, which is empty at level 0. The start and the end of the function and its unwind table are written from it.
+- what `loop` and `next` hand over, and the parameter of the loop that gets it. The same for `leave` and its result.
+- the first operand of an instruction that writes over it, and the result.
+- an argument and the register in which the function expects it.
 
-The rest of the way to fast code: the optimizer turns variables into values and puts the tests at the end of loops. The walk then takes more forms, such as `lea` for a sum of three parts, and loads that move down to their only use if nothing writes in between. A last step shortens jumps.
+After that one that calls change, then one that the function saves already. In the end, from the last row to the first, a value without a home gets that of the value it is made for, if it is free. So `i + 1` is computed in the register of `i`.
+
+**Who gets none** lies in the frame, is stored once where it is made, and the walk loads it where somebody needs it. Constants and addresses of variables never lie in the frame. They are made again. The life of a value isn't split yet.
+
+**What is left for the walk.** It has at least four registers of its own for what one row needs. If a row needs more, the function is written once more, and then the registers for arguments are no homes.
+
+The values with homes are a table with a bit for each row and register, so looking whether one is free is one step for 64 rows. Chow and Hennessy have described giving out registers by worth in 1984 and 1990. LLVM's "greedy" allocator also takes registers away from cheaper values, and splits lives.
+
+### What tests it
+
+`tests/machine_homes_check.tower` goes over all ways through a function, knows which value is in which register, and stops where somebody needs one that isn't there any more. It asks nowhere how long a value is needed, because that is what can be wrong. regalloc2 has such a checker, too. It runs for each function of the tests, before the processor in Tower runs the code.
 
 ## Tests
 
 - **Functions of rows**, with every operation, every type and the numbers at the ends of each type, and random ones that can run, from `tests/operation_random.tower`. What they do has to be the same as in `operation_meaning.tower`: what is printed, the message and its place, the result and every byte of memory.
-- **A processor in Tower runs them**, [x64_run.tower](../scaffolding/tests/x64_run.tower), one instruction after the other. It is as simple as possible and looks closer than a real one. What nobody promises is garbage there: registers at the start of a function and behind a call, the upper half of a number of 32 bits, and the stack behind a call. It stops where the code reads something that nobody has written, leaves its part of the stack, or can't find its caller by the steps of the frame. So a wrong register is found where it is read, and that on every computer.
-- **347 programs of the tests** are compiled, linked and run, for Windows and for Linux. Each has to print the same as in the interpreter, and to end in the same way. [The list](../scaffolding/tests/native_programs.txt) says which ones are missing and why.
+- **A processor in Tower runs them**, one instruction after the other: [x64_run.tower](../scaffolding/tests/x64_run.tower) or [arm64_run.tower](../scaffolding/tests/arm64_run.tower), with what both share in [machine_run.tower](../scaffolding/tests/machine_run.tower). The programs are the same for both and stand in [machine_trials.tower](../scaffolding/tests/machine_trials.tower). It is as simple as possible and looks closer than a real one. What nobody promises is garbage there: registers at the start of a function and behind a call, the upper half of a number of 32 bits, and the stack behind a call. It stops where the code reads something that nobody has written, leaves its part of the stack, or can't find its caller by the steps of the frame. So a wrong register is found where it is read, and that on every computer.
+- **346 programs of the tests** are compiled, linked and run, for Windows on x64, and for Linux and macOS on both processors. Each computer runs all of them: those of another system or processor in a small machine with Linux, where a [loader](../scaffolding/check/macos_loader.tower) has what a program takes from macOS or Windows. Each has to print the same as in the interpreter, and to end in the same way. [The list](../scaffolding/tests/native_programs.txt) says which ones are missing and why. [The programs of every engine](benchmarks.md) run as well, and two that call the C library.
+- **Clang** says where 1,000 random functions find their arguments, on all six systems. `check compare/machine` compares that with the rules here.
 - The same bytes with 1, 2, 4 and 8 threads, and on every computer.
 
 ## What counts as done
@@ -272,7 +294,7 @@ The rest of the way to fast code: the optimizer turns variables into values and 
 
 **Not part of this:** vectors, until there are rows for them. 32-bit x86, ARMv7 and `--sanitize` stay with LLVM.
 
-The order from here: registers for a whole function; the rows of the optimizer; macOS; arm64.
+The order from here: registers for values on arm64; Windows on arm64; several results; a table for `switch`.
 
 ## Open
 

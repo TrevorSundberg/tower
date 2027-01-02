@@ -3466,7 +3466,7 @@ operations. The final executable and stdout matched a clean build.
 
 | Test | Fixture | Graph | Fast | LLVM x64 | LLVM Wasm | Open |
 | --- | --- | --- | --- | --- | --- | --- |
-| Parser with one bulk read, edit left then right | `whole_program_bulk_expression_fixture.tower` through `temporal_opcode_graph_test.tower` (Graph, Fast) and `native_opcodes/check.tower parser 41 83 1` (compiled) | pass | pass | pass | pass | |
+| Parser with one bulk read, edit left then right | `whole_program_bulk_expression_fixture.tower` through `temporal_opcode_graph_test.tower` (Graph, Fast) and `native_opcodes/check.tower parser 39 79 1` (compiled) | pass | pass | pass | pass | |
 | Convergence (parity 3 to 5) | `whole_program_parity_fixture.tower`, same drivers | pass | pass | pass | pass | |
 | Blank-project Base64 and ROT13 | Browser: `whole-program-temporal.spec.mjs`, `checked_graph_editor.spec.mjs`, `stdout-edits.spec.mjs`, `repair-source-trace.spec.mjs`; compiled: `whole_program_rot13_fixture.tower` (`extension`, `restore-write`), `whole_program_digest_fixture.tower` | pass (browser) | pass (browser) | pass | pass | browser cases cover identical input, insertion, deletion, EOF and undo on the shipped site; helper rename and inlining are exercised by the editor cases, not by a dedicated fixture |
 | Heap, control flow and effects | `whole_program_heap_move_fixture.tower` (overlapping copies both directions), `heap_regions`, `heap_entry` (address reuse), `retained_resize`, `local_resize`, `branch_arms` (branch flip removing a write), `repair_regions` | pass (heap oracle) | pass (heap oracle) | pass | pass | |

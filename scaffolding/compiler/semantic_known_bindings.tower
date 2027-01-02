@@ -32,6 +32,7 @@ fn sem_known_edges(c: SemanticContext*, pending: vector(void*)*, node: Foundatio
     if node.kind == KFunction || node.kind == KType || node.kind == KLabel { return; }
     if !sem_push_checked(c, pending, node.left) { return; }
     if !sem_push_checked(c, pending, node.right) { return; }
+    if !sem_push_checked(c, pending, node.third) { return; } // Also the exit of `left ?? return result`.
     if !sem_push_checked(c, pending, node.value) { return; }
     if !sem_push_checked(c, pending, node.target) { return; }
     if !sem_push_checked(c, pending, node.body) { return; }

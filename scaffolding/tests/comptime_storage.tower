@@ -48,6 +48,28 @@ fn unpack(): Result {
     return result;
 }
 
+// The bytes of an address can wait in the field of a number. They stay an address through each copy of
+// the struct, also through one that an exit makes.
+struct Word { data: usize; count: u32; }
+fn hold(item: i32*): Word {
+    var word: Word = default;
+    copy(bits(u8*, &word.data), bits(u8*, &item), sizeof(item));
+    return word;
+}
+fn held(): i32* {
+    var place = alloc(i32, 1);
+    *place = 42;
+    var first = hold(place);
+    var second = first;
+    {
+        defer second = first;
+        second = default;
+    }
+    var item: i32*;
+    copy(bits(u8*, &item), bits(u8*, &second.data), sizeof(item));
+    return item;
+}
+
 fn empty_packet(): Packet* {
     var packet = alloc(Packet, 1);
     var item: i32* = null;
@@ -109,6 +131,7 @@ if saved.first != saved.joined || *saved.joined != 42 { failures++; }
 for (var i: usize = 0 .. sizeof(i32*)) {
     if saved.cleared.bytes[i] != 7 || saved.empty.bytes[i] != 0 || empty.bytes[i] != 0 { failures++; }
 }
+if *comptime(held()) != 42 { failures++; }
 var root = comptime(graph());
 if root.left != root.right || root.left.left != root || root.left.right + 1 != root { failures++; }
 if root.value + root.left.value + root.left.right.value != 42 || root.left.right.left != null { failures++; }

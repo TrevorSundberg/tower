@@ -1,0 +1,30 @@
+    struct Player { health: u32; doubled: u32; }
+    export fn double_it(player: Player*): void {
+        player.doubled = player.health * 2;
+    }
+
+The compiler makes these instructions of it:
+
+       2  let v2: u32* = &player.doubled;
+       3  let v3: u32* = &player.health;
+       4  let v4: u32 = *v3;
+       5  let v5: u32 = v4 << 1;
+       6  *v2 = v5;
+
+double_it is called once, with player.health = 21 and everything else 0. The history has 20 bytes. In front stands how the run went:
+
+    at 0      01 00 00 00 00 00 00 00         1   so many records are whole
+    at 8      00 00 00 00                     0   no other one was left in the middle
+    at 12     01 00 00 00                     1   how it ended: the program has returned
+
+Record 1, 4 bytes: double_it, from its start to its end.
+
+    at 16     15 00 00 00                    21   v4
+
+       1  player      &player.health   what the run begins with
+       2  v2         &player.doubled   computed again
+       3  v3          &player.health   computed again
+       4  v4                      21   SAVED, and read from player.health, where it stood before the run
+       5  v5                      42   computed again
+       6                          42   written to player.doubled
+

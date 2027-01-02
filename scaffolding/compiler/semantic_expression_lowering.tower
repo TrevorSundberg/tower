@@ -52,11 +52,11 @@ fn sem_lift_result(c: SemanticContext*, source: void*, result: void*): void* {
     return result;
 }
 
-fn sem_lift_snapshot(c: SemanticContext*, block: void*, n: void*): void* {
-    if !sem_ok(c) { return default; }
+// What stays the same for every later statement needs no variable.
+fn sem_lift_stays(n: void*): bool {
     var value = sem_get(n);
-    if value.constant {
-        return n;
+    if value.constant || value.kind == KOperand && value.binding != null && sem_get(value.binding).settled {
+        return true;
     }
     // Preserve a conversion or bit reinterpretation around a literal. Its
     // source has no runtime dependency, and keeping the wrapper lets a
@@ -64,15 +64,79 @@ fn sem_lift_snapshot(c: SemanticContext*, block: void*, n: void*): void* {
     if (value.kind == KConvert || value.kind == KBits) && value.value != null {
         var source = sem_get(value.value);
         if source != null && source.constant && semantic_integer(&value.type) && semantic_integer(&source.type) {
-            return n;
+            return true;
         }
     }
-    if value.kind == KString {
-        return n;
-    }
+    return value.kind == KString;
+}
+fn sem_lift_snapshot(c: SemanticContext*, block: void*, n: void*): void* {
+    if !sem_ok(c) { return default; }
+    if sem_lift_stays(n) { return n; }
     var local = sem_control_local(c, block, n);
     if !sem_ok(c) { return default; }
+    sem_get(local).settled = !c.program.every_step;
     return sem_control_read(c, block, local);
+}
+
+// Nobody changes a variable before the statement that is appended next. So that one can read it itself.
+fn sem_lift_variable(n: void*): bool {
+    var value = sem_get(n);
+    if value == null || value.kind != KOperand || value.constant || value.binding == null { return false; }
+    var kind = sem_get(value.binding).kind;
+    return kind == KDeclare || kind == KParameter;
+}
+// A value for the next statement (`now`), or for a later one.
+fn sem_lift_part(c: SemanticContext*, block: void*, n: void*, now: bool): void* {
+    return now && !c.program.every_step && sem_lift_variable(n) && !semantic_aggregate(&sem_get(n).type) ? n : sem_lift_value(c, block, n);
+}
+// Who reads what an expression gives: a statement further down, the next one, which then does the last operation
+// itself as a declaration does, or nobody.
+enum LiftReader: u8 { Later, Next, Nobody }
+fn sem_lift_saved(c: SemanticContext*, block: void*, n: void*, reader: LiftReader): void* {
+    if reader == LiftReader.Later || sem_lift_stays(n) { return sem_lift_snapshot(c, block, n); }
+    sem_control_source(c, block, n, block);
+    return sem_ok(c) ? n : null;
+}
+// The value of a declaration that is appended next: the last operation itself. In Foundation's text the name of a
+// variable already means the new one in its own value. So an older variable with the same name needs a copy.
+fn sem_lift_last(c: SemanticContext*, block: void*, n: void*, declaration: void*): void* {
+    if c.program.every_step { return sem_lift_value(c, block, n); }
+    var result = sem_lift_variable(n) ? n : sem_lift_value_at(c, block, n, LiftReader.Next);
+    if !sem_ok(c) || result == null { return result; }
+    var value = sem_get(result); var name = sem_name(sem_get(declaration));
+    if sem_lift_named(result, name) || sem_lift_named(value.left, name) || sem_lift_named(value.right, name) || sem_lift_named(value.value, name) {
+        return sem_lift_snapshot(c, block, result);
+    }
+    return result;
+}
+fn sem_lift_named(n: void*, name: u8*): bool {
+    return sem_lift_variable(n) && !sem_get(sem_get(n).binding).settled && sem_equal(sem_name(sem_get(sem_get(n).binding)), name);
+}
+// Whether nothing is written while this is computed. A long expression counts as if something were: each operation
+// around it asks again.
+fn sem_lift_quiet(n: void*, depth: u32): bool {
+    var value = sem_get(n);
+    if value == null || value.constant || value.kind == KOperand || value.kind == KString || value.kind == KFunctionReference { return true; }
+    if depth == 0 { return false; }
+    var kind = value.kind;
+    if kind != KBinary && kind != KLoad && kind != KField && kind != KIndex && kind != KAddress && kind != KConvert && kind != KBits
+        && kind != SurfaceShift && kind != SurfaceCompare { return false; }
+    return sem_lift_quiet(value.left, depth - 1) && sem_lift_quiet(value.right, depth - 1) && sem_lift_quiet(value.value, depth - 1);
+}
+var LiftQuietDepth: u32 = 4;
+// An index can be outside of its array. That has to be found before the value is computed, which can end the program too.
+fn sem_lift_indexed(n: void*): bool {
+    var value = sem_get(n);
+    return value != null && (value.kind == KIndex || value.kind == KField && !value.indirect && sem_lift_indexed(value.left));
+}
+// Where the next statement writes this value, and the value for it. The address comes first, as it stands in the source.
+fn sem_lift_assignment(c: SemanticContext*, block: void*, target: void**, value: void**): void {
+    var place = sem_get(*target).kind;
+    var direct = sem_lift_hands(*target) || !c.program.every_step && (sem_lift_variable(*target)
+        || (place == KLoad || place == KField || place == KIndex) && sem_lift_quiet(*value, sem_lift_indexed(*target) ? 0 : LiftQuietDepth));
+    if !direct { *target = sem_lift_target(c, block, *target); }
+    else if !sem_lift_variable(*target) { *target = sem_lift_place(c, block, *target, true); }
+    if sem_ok(c) { *value = sem_lift_part(c, block, *value, true); }
 }
 
 fn sem_lift_binary(c: SemanticContext*, block: void*, op: u32, left: void*, right: void*, type: FoundationType*): void* {
@@ -92,7 +156,8 @@ fn sem_lift_store(c: SemanticContext*, block: void*, target: void*, value: void*
     if !sem_ok(c) { return; }
 }
 
-fn sem_lift_place(c: SemanticContext*, block: void*, n: void*): void* {
+// A place whose parts are variables or constants. `now`: the next statement uses it, so nobody changes them before.
+fn sem_lift_place(c: SemanticContext*, block: void*, n: void*, now: bool): void* {
     if !sem_ok(c) { return default; }
     var value = sem_get(n);
     if semantic_aggregate(&value.type) && value.kind != KOperand && value.kind != KLoad
@@ -100,7 +165,7 @@ fn sem_lift_place(c: SemanticContext*, block: void*, n: void*): void* {
         return sem_lift_value(c, block, n);
     }
     if value.kind == KLoad {
-        value.value = sem_lift_value(c, block, value.value);
+        value.value = sem_lift_part(c, block, value.value, now);
         if !sem_ok(c) { return default; }
         return n;
     }
@@ -111,12 +176,13 @@ fn sem_lift_place(c: SemanticContext*, block: void*, n: void*): void* {
         projection = true;
     }
     if projection {
+        var first = now && (!index || sem_lift_quiet(value.right, LiftQuietDepth));
         if value.indirect {
-            value.left = sem_lift_value(c, block, value.left);
+            value.left = sem_lift_part(c, block, value.left, first);
             if !sem_ok(c) { return default; }
         }
         else {
-            value.left = sem_lift_place(c, block, value.left);
+            value.left = sem_lift_place(c, block, value.left, first);
             if !sem_ok(c) { return default; }
             var base = sem_get(value.left);
             if base.kind == KLoad {
@@ -139,7 +205,7 @@ fn sem_lift_place(c: SemanticContext*, block: void*, n: void*): void* {
             }
         }
         if index {
-            value.right = sem_lift_value(c, block, value.right);
+            value.right = sem_lift_part(c, block, value.right, now);
             if !sem_ok(c) { return default; }
         }
     }
@@ -148,7 +214,7 @@ fn sem_lift_place(c: SemanticContext*, block: void*, n: void*): void* {
 
 fn sem_lift_target(c: SemanticContext*, block: void*, n: void*): void* {
     if !sem_ok(c) { return default; }
-    n = sem_lift_place(c, block, n);
+    n = sem_lift_place(c, block, n, sem_get(n).kind != KLoad);
     if !sem_ok(c) { return default; }
     var source = sem_get(n);
     if source.kind == KLoad {
@@ -207,7 +273,7 @@ fn sem_lift_shift(c: SemanticContext*, block: void*, left: void*, right: void*, 
     }
     var count = sem_shift_count(c, block, right, type);
     if !sem_ok(c) { return default; }
-    if sem_get(count).constant && sem_get(count).bits == 0 { return left; }
+    if sem_number_known(c, count) && sem_get(count).bits == 0 { return left; }
     return sem_lift_binary(c, block, operation == SurfaceShiftLeft ? OShiftLeft : OShiftRight, left, count, type);
 }
 
@@ -216,9 +282,14 @@ fn sem_lift_shift(c: SemanticContext*, block: void*, left: void*, right: void*, 
 fn sem_shift_count(c: SemanticContext*, block: void*, count: void*, type: FoundationType*): void* {
     var value = sem_get(count);
     var last = convert(u64, semantic_size(type)) * 8 - 1;
-    // A conversion can stand around a literal, see sem_lift_snapshot.
-    var literal = (value.kind == KConvert || value.kind == KBits) && value.value != null ? sem_get(value.value) : value;
-    if literal.kind == KOperand && literal.constant { return sem_surface_constant(c, block, type, literal.bits & last); }
+    // A conversion can stand around a literal, see sem_lift_snapshot. Every type has the numbers up to `last`,
+    // and with a larger one the conversion can trap.
+    var inside = (value.kind == KConvert || value.kind == KBits) && value.value != null;
+    var source = inside ? value.value : count;
+    var literal = sem_get(source);
+    if literal.kind == KOperand && sem_number_known(c, source) && (!inside || literal.bits <= last) {
+        return sem_surface_constant(c, block, type, literal.bits & last);
+    }
     if semantic_type_equal(&value.type, type) { return count; }
     var mask = sem_surface_constant(c, block, &value.type, last);
     if !sem_ok(c) { return default; }
@@ -334,7 +405,8 @@ fn sem_lift_coalesce_exit(c: SemanticContext*, block: void*, left: void*, right:
         if !sem_ok(c) { return default; }
         return sem_control_read(c, block, result);
     }
-    var second = sem_lift_value(c, fallback, right);
+    // Two statements write it for `x ??= y`, and `y` is read once for both.
+    var second = sem_lift_part(c, fallback, right, target == null);
     if !sem_ok(c) { return default; }
     sem_lift_store(c, fallback, sem_control_read(c, fallback, result), second);
     if !sem_ok(c) { return default; }
@@ -357,7 +429,7 @@ fn sem_lift_span(result: void*, source: void*): void {
 }
 
 fn sem_lift_condition(c: SemanticContext*, block: void*, source: void*): void* {
-    var result = sem_lift_value(c, block, source);
+    var result = sem_lift_part(c, block, source, true);
     if sem_ok(c) && result != source { sem_lift_span(result, source); }
     return result;
 }
@@ -389,10 +461,12 @@ fn sem_lift_branch(c: SemanticContext*, block: void*, n: void*, condition: void*
     sem_lift_branch(c, rest, last, value.right, yes, no, open);
     sem_lift_append(c, rest, last);
 }
-// So many blocks deeper can the ways of an `if` get.
-fn sem_lift_levels(condition: void*): u32 {
+// So many blocks deeper can the ways of an `if` get, up to `most`.
+fn sem_lift_levels(condition: void*, most: u32): u32 {
     var value = sem_get(condition);
-    return sem_compound_condition(value) ? 1 + sem_lift_levels(value.left) + sem_lift_levels(value.right) : 0;
+    if most == 0 || !sem_compound_condition(value) { return 0; }
+    var levels = 1 + sem_lift_levels(value.left, most - 1);
+    return levels + sem_lift_levels(value.right, most - levels);
 }
 // How many blocks stand in each other here, this one included.
 fn sem_lift_height(n: void*): u32 {
@@ -420,9 +494,16 @@ fn sem_lift_short(way: void*): bool {
     return n.kind == KReturn || n.kind == KBreak || n.kind == KContinue;
 }
 
+// The value of `a || b || c` is one flag. It begins with what the first parts give if they decide, and only the last
+// part writes it. So no part is asked twice, and none of them needs a flag of its own.
 fn sem_lift_logical(c: SemanticContext*, block: void*, left: void*, right: void*, operation: u32, target: void*): void* {
     if !sem_ok(c) { return default; }
-    var first = sem_lift_value(c, block, left);
+    if target == null {
+        var flag = sem_control_local(c, block, sem_lift_decided(c, block, operation));
+        sem_lift_decide(c, block, flag, left, right, operation);
+        return sem_control_read(c, block, flag);
+    }
+    var first = sem_lift_part(c, block, left, true);
     if !sem_ok(c) { return default; }
     var result = sem_control_local(c, block, first);
     if !sem_ok(c) { return default; }
@@ -434,15 +515,53 @@ fn sem_lift_logical(c: SemanticContext*, block: void*, left: void*, right: void*
     if operation == SurfaceOr {
         chosen = no;
     }
-    var second = sem_lift_value(c, chosen, right);
+    // Two statements write it for `x ||= y`, and `y` is read once for both.
+    var second = sem_lift_part(c, chosen, right, false);
     if !sem_ok(c) { return default; }
     sem_lift_store(c, chosen, sem_control_read(c, chosen, result), second);
     if !sem_ok(c) { return default; }
-    if target != null {
-        sem_lift_store(c, chosen, target, second);
-        if !sem_ok(c) { return default; }
-    }
+    sem_lift_store(c, chosen, target, second);
+    if !sem_ok(c) { return default; }
     return sem_control_read(c, block, result);
+}
+// What an operation gives when its first part decides.
+fn sem_lift_decided(c: SemanticContext*, block: void*, operation: u32): void* {
+    return sem_surface_constant(c, block, sem_type_new(c, SBool, 0, null), operation == SurfaceOr ? 1 : 0);
+}
+// The flag holds that already. `right` writes it if `left` doesn't decide.
+fn sem_lift_decide(c: SemanticContext*, block: void*, flag: void*, left: void*, right: void*, operation: u32): void {
+    if !sem_ok(c) { return; }
+    var levels = sem_lift_levels(left, ControlBlockNestingLimit);
+    if c.lift_depth + levels + 8 > ControlBlockNestingLimit { left = sem_lift_condition(c, block, left); levels = 0; }
+    var n = sem_control_node(c, block, KIf);
+    var none = sem_control_node(c, n, KBlock);
+    var rest = sem_control_node(c, n, KBlock);
+    if !sem_ok(c) { return; }
+    var or = operation == SurfaceOr;
+    sem_lift_branch(c, block, n, left, or ? none : rest, or ? rest : none, rest);
+    sem_lift_append(c, block, n);
+    if !sem_ok(c) { return; }
+    c.lift_depth += levels + 1;
+    defer c.lift_depth -= levels + 1;
+    var value = sem_get(right);
+    if sem_compound_condition(value) {
+        // Nobody has read the flag yet, so it also serves the other operation.
+        if value.kind != operation { sem_lift_store(c, rest, sem_control_read(c, rest, flag), sem_lift_decided(c, rest, value.kind)); }
+        sem_lift_decide(c, rest, flag, value.left, value.right, value.kind);
+        return;
+    }
+    sem_lift_store(c, rest, sem_control_read(c, rest, flag), sem_lift_part(c, rest, right, true));
+}
+
+// A place that several statements use one after the other: a variable, or what a saved address leads to.
+fn sem_lift_storage(c: SemanticContext*, block: void*, n: void*): void* {
+    return !c.program.every_step && sem_lift_variable(n) ? n : sem_lift_target(c, block, n);
+}
+// Two variables never share their storage, unless both have a place in the frame.
+fn sem_lift_other(target: void*, source: void*): bool {
+    if !sem_lift_variable(target) || !sem_lift_variable(source) { return false; }
+    var to = sem_get(target).binding; var from = sem_get(source).binding;
+    return to != from && (sem_get(to).op != DeclarePlaced || sem_get(from).op != DeclarePlaced);
 }
 
 // The ordinary fill operation defines byte initialization, including padding.
@@ -476,26 +595,25 @@ fn sem_lift_fill_bytes(c: SemanticContext*, block: void*, target: void*, byte: u
 // Lower construction into the existing destination. Field stores stay ordered;
 // an explicit base establishes the initial contents before those writes. A field's
 // source node becomes its ordinary bound assignment, retaining provenance.
-fn sem_lift_initialization(c: SemanticContext*, block: void*, target: void*, n: void*): void {
+// `fresh`: nobody else knows the target's storage yet, so no source can be a part of it.
+fn sem_lift_initialization(c: SemanticContext*, block: void*, target: void*, n: void*, fresh: bool): void {
     if !sem_ok(c) { return; }
     var initial = sem_get(n);
     if !sem_storage_allowed(c, n, &initial.type) { return; }
     if initial.kind != SurfaceStorageFill && initial.kind != SurfaceInitializer {
-        target = sem_lift_target(c, block, target);
+        target = sem_lift_storage(c, block, target);
         if !sem_ok(c) { return; }
-        var source = sem_lift_value(c, block, n);
-        if !sem_ok(c) { return; }
-        sem_aggregate_copy(c, block, target, source);
+        sem_aggregate_copy(c, block, target, sem_aggregate_source(c, block, n, fresh || sem_lift_other(target, n)));
         return;
     }
     if initial.kind == SurfaceStorageFill {
         sem_lift_fill_bytes(c, block, target, initial.bits);
         if !sem_ok(c) { return; }
     } else {
-        target = sem_lift_target(c, block, target);
+        target = sem_lift_storage(c, block, target);
         if !sem_ok(c) { return; }
         if initial.op != 0 {
-            sem_lift_initialization(c, block, target, initial.value);
+            sem_lift_initialization(c, block, target, initial.value, fresh);
             if !sem_ok(c) { return; }
             initial.value = null;
         }
@@ -506,14 +624,14 @@ fn sem_lift_initialization(c: SemanticContext*, block: void*, target: void*, n: 
             var place = sem_control_node(c, entry, array ? KIndex : KField);
             if place == null { return; }
             var location = sem_get(place);
-            location.left = sem_get(target).value;
-            location.indirect = true;
+            location.left = sem_aggregate_base(target);
+            location.indirect = array || sem_get(location.left).type.pointers != 0;
             location.binding = field.binding;
             if array {
                 if !sem_ok(c) { return; }
                 var cast = sem_control_node(c, entry, KBits);
                 if cast == null { return; }
-                sem_get(cast).value = location.left;
+                sem_get(cast).value = sem_aggregate_pointer(c, block, location.left);
                 sem_get(cast).type = field.type;
                 sem_get(cast).type.pointers++;
                 location.left = sem_lift_snapshot(c, block, cast);
@@ -525,15 +643,15 @@ fn sem_lift_initialization(c: SemanticContext*, block: void*, target: void*, n: 
             if !sem_set_name(c, location, sem_name(field)) { return; }
             sem_set_type(&location.type, &field.type);
             if semantic_aggregate(&field.type) {
-                sem_lift_initialization(c, block, place, field.value);
+                sem_lift_initialization(c, block, place, field.value, fresh);
                 if !sem_ok(c) { return; }
                 field.kind = KBlock;
                 field.value = null;
                 sem_set_type(&field.type, sem_type_new(c, SVoid, 0, null));
             } else {
-                field.target = sem_lift_target(c, block, place);
-                if !sem_ok(c) { return; }
-                field.value = sem_lift_value(c, block, field.value);
+                // The place has only settled parts, so it can wait for any value.
+                field.target = c.program.every_step ? sem_lift_target(c, block, place) : place;
+                field.value = sem_lift_part(c, block, field.value, true);
                 if !sem_ok(c) { return; }
                 field.binding = null;
                 if !sem_set_name(c, field, "") { return; }
@@ -549,8 +667,11 @@ fn sem_lift_initialization(c: SemanticContext*, block: void*, target: void*, n: 
     sem_set_type(&initial.type, sem_type_new(c, SVoid, 0, null));
 }
 
-export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
+export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* { return sem_lift_value_at(c, block, n, LiftReader.Later); }
+fn sem_lift_value_at(c: SemanticContext*, block: void*, n: void*, reader: LiftReader): void* {
     if !sem_ok(c) { return default; }
+    var steps = c.program.every_step;
+    if steps { reader = LiftReader.Later; }
     var absent = n == null;
     if absent {
         return null;
@@ -577,7 +698,7 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         return sem_aggregate_value(c, block, n);
     }
     if value.kind == SurfaceInitializerStore {
-        sem_lift_initialization(c, block, value.target, value.value);
+        sem_lift_initialization(c, block, value.target, value.value, false);
         if !sem_ok(c) { return default; }
         value.kind = KBlock;
         value.target = null;
@@ -603,7 +724,7 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
     if value.kind == SurfaceScoped {
         c.lifted_match = true;
         var local = sem_get(value.left);
-        local.value = sem_lift_value(c, block, local.value);
+        local.value = sem_lift_last(c, block, local.value, value.left);
         if !sem_ok(c) { return default; }
         sem_control_define(c, block, value.left);
         if !sem_ok(c) { return default; }
@@ -657,11 +778,11 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         if yes == null { return default; }
         var no = sem_control_branch(c, block, condition, yes);
         if !sem_ok(c) { return default; }
-        var left = sem_lift_value(c, yes, value.left);
+        var left = sem_lift_part(c, yes, value.left, true);
         if !sem_ok(c) { return default; }
         sem_lift_store(c, yes, sem_control_read(c, yes, result), left);
         if !sem_ok(c) { return default; }
-        var right = sem_lift_value(c, no, value.right);
+        var right = sem_lift_part(c, no, value.right, true);
         if !sem_ok(c) { return default; }
         sem_lift_store(c, no, sem_control_read(c, no, result), right);
         if !sem_ok(c) { return default; }
@@ -676,11 +797,32 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         writes = true;
     }
     if writes {
-        var target = sem_lift_target(c, block, value.target);
+        // Even the next statement comes behind the write, which can change what the value is read from: `var old = x++;`
+        // has to give the number from before. So the value is saved first, unless nobody reads it.
+        var read_later = reader != LiftReader.Nobody;
+        var compound = value.op != SurfaceSet;
+        var variable = !steps && sem_lift_variable(value.target);
+        if !compound && !modify && !steps {
+            sem_lift_assignment(c, block, &value.target, &value.value);
+            if !sem_ok(c) { return default; }
+            var written = read_later ? sem_lift_snapshot(c, block, value.value) : value.value;
+            if !sem_ok(c) { return default; }
+            sem_lift_store(c, block, value.target, written);
+            return sem_lift_result(c, n, written);
+        }
+        var target = variable ? value.target : sem_lift_target(c, block, value.target);
         if !sem_ok(c) { return default; }
         var previous: void* = null;
-        var compound = value.op != SurfaceSet;
-        if compound {
+        if compound && variable {
+            var read = sem_control_read(c, block, sem_get(target).binding);
+            if read == null { return default; }
+            sem_lift_span(read, value.target);
+            // What `i++` gives is the number from before. Elsewhere only the new one is needed afterwards.
+            var later = value.op == SurfaceCoalesce || value.op == SurfaceAnd || value.op == SurfaceOr
+                || modify && value.indirect && read_later || !sem_lift_quiet(value.value, LiftQuietDepth);
+            previous = later ? sem_lift_snapshot(c, block, read) : read;
+            if !sem_ok(c) { return default; }
+        } else if compound {
             // The old-value read and the eventual store are separate Foundation
             // occurrences of the same captured address.
             var place = sem_get(target);
@@ -737,6 +879,7 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
                 if !sem_ok(c) { return default; }
             }
         }
+        if read_later && !steps { next = sem_lift_snapshot(c, block, next); }
         sem_lift_store(c, block, target, next);
         if !sem_ok(c) { return default; }
         if modify {
@@ -757,12 +900,15 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         pair = true;
     }
     if pair {
-        value.left = sem_lift_value(c, block, value.left);
+        value.left = sem_lift_part(c, block, value.left, sem_lift_quiet(value.right, LiftQuietDepth));
         if !sem_ok(c) { return default; }
-        value.right = sem_lift_value(c, block, value.right);
+        value.right = sem_lift_part(c, block, value.right, true);
         if !sem_ok(c) { return default; }
         if shift {
-            return sem_lift_result(c, n, sem_lift_shift(c, block, value.left, value.right, value.op));
+            // `x << 0` is x itself.
+            var shifted = sem_lift_shift(c, block, value.left, value.right, value.op);
+            if !sem_ok(c) { return default; }
+            return sem_lift_result(c, n, steps ? shifted : sem_lift_saved(c, block, shifted, reader));
         }
         if threeway {
             var boolean = sem_type_new(c, SBool, 0, null);
@@ -787,10 +933,11 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
             if !sem_ok(c) { return default; }
             return sem_lift_result(c, n, sem_lift_binary(c, block, OSub, high, low, &value.type));
         }
-        return sem_lift_snapshot(c, block, n);
+        return sem_lift_saved(c, block, n, reader);
     }
     if value.kind == KAddress {
-        value.value = sem_lift_place(c, block, value.value);
+        // What is loaded from an address has that address. It is the result here.
+        value.value = sem_lift_place(c, block, value.value, sem_get(value.value).kind != KLoad);
         if !sem_ok(c) { return default; }
         var location = sem_get(value.value);
         if location.kind == KLoad {
@@ -801,19 +948,22 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         var location = value.kind == KField;
         location ||= value.kind == KIndex;
         if location {
-            sem_lift_place(c, block, n);
+            sem_lift_place(c, block, n, true);
             if !sem_ok(c) { return default; }
         }
         else {
-            value.left = sem_lift_value(c, block, value.left);
+            // The arguments of a call come after these, and so do the parts of a syntax value.
+            var all = value.kind != KCall && value.kind != KSyntaxProperty;
+            var quiet = all && value.third == null && sem_lift_quiet(value.value, LiftQuietDepth);
+            value.left = sem_lift_part(c, block, value.left, quiet && sem_lift_quiet(value.right, LiftQuietDepth));
             if !sem_ok(c) { return default; }
-            value.right = sem_lift_value(c, block, value.right);
+            value.right = sem_lift_part(c, block, value.right, quiet);
             if !sem_ok(c) { return default; }
             if value.kind == KTypeConstruct && value.third != null {
                 value.third = sem_lift_value(c, block, value.third);
                 if !sem_ok(c) { return default; }
             }
-            value.value = sem_lift_value(c, block, value.value);
+            value.value = sem_lift_part(c, block, value.value, all);
             if !sem_ok(c) { return default; }
         }
     }
@@ -832,7 +982,7 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         if !sem_ok(c) { return default; }
         return n;
     }
-    return sem_lift_snapshot(c, block, n);
+    return sem_lift_saved(c, block, n, reader);
 }
 
 // Lifting an initializer can insert temporaries before its declaration. Keep
@@ -884,7 +1034,12 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
         c.lifted_at = statement.start;
         var begin = value.items.length;
         if statement.kind == SurfaceDiscard {
-            sem_lift_value(c, block, statement.value);
+            // Nobody reads what an assignment gives.
+            var effect = sem_get(statement.value);
+            if effect.kind == SurfaceAssign && semantic_aggregate(&effect.type) && sem_aggregate_stands(c, effect.value) {
+                if !sem_storage_allowed(c, statement.value, &effect.type) { return; }
+                sem_lift_initialization(c, block, effect.target, effect.value, false);
+            } else { sem_lift_value_at(c, block, statement.value, effect.kind == SurfaceAssign || effect.kind == SurfaceModify ? LiftReader.Nobody : LiftReader.Later); }
             if !sem_ok(c) { return; }
             statement.kind = KBlock;
             statement.value = null;
@@ -903,7 +1058,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             var no = statement.otherwise;
             // Near the limit for blocks in blocks, a condition with several parts becomes a flag.
             // That needs no more blocks around the ways than the program has itself.
-            var levels = sem_lift_levels(statement.value);
+            var levels = sem_lift_levels(statement.value, ControlBlockNestingLimit);
             if levels != 0 {
                 var height = sem_lift_height(yes);
                 var other = sem_lift_height(no);
@@ -932,7 +1087,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             statement.value = null;
             sem_lift_append(c, block, n);
             if !sem_ok(c) { return; }
-            sem_lift_initialization(c, block, sem_control_read(c, n, n), initial);
+            sem_lift_initialization(c, block, sem_control_read(c, n, n), initial, true);
             if !sem_ok(c) { return; }
             if known != null && known.storage_evaluation != null { known.end = value.items.length; }
             sem_capture_range(c, n, block, begin);
@@ -954,7 +1109,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
         var assignment = statement.kind == KAssign;
         var returned = statement.kind == KReturn;
         if assignment && semantic_aggregate(&sem_get(statement.target).type) {
-            sem_lift_initialization(c, block, statement.target, statement.value);
+            sem_lift_initialization(c, block, statement.target, statement.value, false);
             if !sem_ok(c) { return; }
             statement.kind = KBlock;
             statement.target = null;
@@ -965,30 +1120,25 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             var signature = sem_aggregate_signature(c, c.current);
             if !sem_ok(c) { return; }
             sem_require(signature != null && signature.result_parameter != null);
-            var source = sem_lift_value(c, block, statement.value);
+            if c.program.every_step {
+                var copied = sem_lift_value(c, block, statement.value);
+                var pointer = sem_control_read(c, block, signature.result_parameter);
+                sem_aggregate_transfer(c, block, pointer, sem_lift_address(c, block, copied), &signature.result_type, null);
+            } else {
+                // The caller has new storage for the result.
+                var destination = sem_control_node(c, block, KLoad);
+                if destination == null { return; }
+                sem_get(destination).value = sem_control_read(c, block, signature.result_parameter);
+                sem_set_type(&sem_get(destination).type, &signature.result_type);
+                sem_lift_initialization(c, block, destination, statement.value, true);
+            }
             if !sem_ok(c) { return; }
-            var destination = sem_control_read(c, block, signature.result_parameter);
-            if !sem_ok(c) { return; }
-            var from = sem_lift_address(c, block, source);
-            if !sem_ok(c) { return; }
-            sem_aggregate_transfer(c, block, destination, from, &signature.result_type, null);
             statement.value = null;
         }
-        if assignment && !sem_lift_hands(statement.target) {
-            statement.target = sem_lift_target(c, block, statement.target);
-            if !sem_ok(c) { return; }
-        }
-        var initializer = declaration;
-        if assignment {
-            initializer = true;
-        }
-        if returned {
-            initializer = true;
-        }
-        if initializer {
-            statement.value = sem_lift_value(c, block, statement.value);
-            if !sem_ok(c) { return; }
-        }
+        if assignment { sem_lift_assignment(c, block, &statement.target, &statement.value); }
+        else if returned { statement.value = sem_lift_part(c, block, statement.value, true); }
+        else if declaration { statement.value = sem_lift_last(c, block, statement.value, n); }
+        if !sem_ok(c) { return; }
         var call = statement.kind == KCall;
         call ||= statement.kind == KPrint;
         call ||= statement.kind == KFree;

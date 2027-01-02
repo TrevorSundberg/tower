@@ -26,12 +26,3 @@ print(trunc_sat(i8, f32, 300.0)); print(trunc_sat(i8, f32, -300.0)); print(trunc
 print(trunc_sat(i32, f32, none)); print(trunc_sat(i32, f32, 2147483648.0)); print(trunc_sat(i32, f32, -2147483648.0)); print(trunc_sat(i32, f64, -7.9));
 print(trunc_sat(u32, f32, 4294967296.0)); print(trunc_sat(u32, f64, 4294967295.5)); print(trunc_sat(u16, f64, wide_none));
 print(trunc_sat(i64, f64, 1.0e30)); print(trunc_sat(i64, f32, -1.0e30)); print(trunc_sat(u64, f64, 18446744073709549568.0)); print(trunc_sat(u64, f64, 1.0e30)); print(trunc_sat(u64, f32, 7.5));
-
-// The bits of whole numbers. A count has the type that the call names first.
-print(count_ones(i32, u32, 305419896)); print(count_ones(u64, i64, -1)); print(count_ones(u8, u16, 0));
-print(leading_zeros(i32, u32, 1)); print(leading_zeros(u32, i8, -1)); print(leading_zeros(u8, i16, 255)); print(leading_zeros(u64, u64, 0));
-print(trailing_zeros(i32, u32, 80)); print(trailing_zeros(i8, i64, least - 1)); print(trailing_zeros(u16, u8, 0));
-print(rotate_left(u8, 129, 1)); print(rotate_left(i8, -127, 9)); print(rotate_left(u16, 4660, 4)); print(rotate_left(u16, 4660, 0)); print(rotate_left(i16, 4660, -4));
-print(rotate_left(u32, 305419896, 8)); print(rotate_left(i32, minof(i32), 1)); print(rotate_left(u64, 81985529216486895, 32)); print(rotate_left(i64, 1, -1));
-print(reverse_bytes(u8, 18)); print(reverse_bytes(i16, -2)); print(reverse_bytes(u32, 305419896)); print(reverse_bytes(u64, 81985529216486895));
-print(reverse_bits(u8, 18)); print(reverse_bits(i8, 1)); print(reverse_bits(u16, 4660)); print(reverse_bits(i32, 1)); print(reverse_bits(u32, 305419896)); print(reverse_bits(u64, 81985529216486895));

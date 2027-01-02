@@ -30,7 +30,9 @@ legal. Stronghold can validate initialization and ownership before lowering.
 
 The compiler retains source signature metadata on the same function entities and
 lowers values to ordinary Foundation locals, field loads/stores, pointer arguments
-and a result pointer. Layout dependencies precede body workers and signature
+and a result pointer. A copy is one statement for each field, `target.x = source.x;`,
+where the compiler knows that the two places are different. Elsewhere, as in
+`*p = q;`, it goes over a third place. Layout dependencies precede body workers and signature
 publication precedes lowering workers. Canonical Foundation remains compilable.
 External/exported functions currently require explicit pointer ABIs for structs;
 this does not implement platform-specific aggregate calling conventions. A struct

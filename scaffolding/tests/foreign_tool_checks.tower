@@ -13,8 +13,6 @@ extern fn tower_test_buffer_allocations(): usize;
 extern fn strlen(text: u8*): usize;
 extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
 extern fn puts(text: u8*): i32;
-extern fn printf(format: u8*, source: u8*, allowed: usize): i32;
-extern fn fflush(stream: void*): i32;
 
 fn foreign_symbol_allocation_case(profile: u32, source: u8*, wanted: u8*): bool {
     var baseline = tower_test_buffer_count();
@@ -28,15 +26,13 @@ fn foreign_symbol_allocation_case(profile: u32, source: u8*, wanted: u8*): bool 
     // Every fault position is derived from this exact successful input, including
     // descriptor ownership, substitution keys and the final wrapped symbol.
     for(var allowed: usize = 0; allowed < count; allowed++) {
-        printf("Foreign allocation trial: %s / %zu\n", source, allowed);
-        fflush(null);
         tower_test_buffer_fail_after(allowed);
         var result = foreign_symbol(profile, source);
         tower_test_buffer_fail_after(~convert(usize, 0));
         ok = foreign_name_error(result)[0] != 0 && foreign_name_text(result)[0] == 0;
         foreign_name_close(result);
         if !ok || tower_test_buffer_count() != baseline {
-            puts("Foreign allocation denial must reject partial symbols and release every owner");
+            puts("Foreign allocation denial must reject partial symbols and release every owner"); puts(source);
             return false;
         }
     }
@@ -93,8 +89,7 @@ fn foreign_diagnostic_allocation_case(profile: u32, source: u8*, wanted: u8*, fa
             || backend_prefix(diagnostic, "Unable to allocate"))
             && foreign_name_text(result)[0] == 0;
         if !ok {
-            printf("Foreign diagnostic lost first cause: %s / %zu\n", source, allowed);
-            puts(diagnostic);
+            puts("Foreign diagnostic lost first cause"); puts(source); puts(diagnostic);
         }
         foreign_name_close(result);
         if !ok || tower_test_buffer_count() != baseline { return false; }

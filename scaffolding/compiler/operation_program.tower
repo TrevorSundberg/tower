@@ -29,9 +29,9 @@ struct OpProgram {
     // their first values without it, and the functions in them get rows.
     library: bool;
     functions_per_lane: usize;   // 0 for OpFunctionsPerLane.
-    // For a shader: more calls become operations, see operation_names.tower. `intrinsics` says by which
-    // attribute the library marks these functions. Whoever gives a whole program doesn't have to set it.
-    cards: bool; intrinsics: void*;
+    // For a shader: more calls become operations, see operation_names.tower. `intrinsics` and `counts` say by
+    // which attributes the library marks these functions. Whoever gives a whole program doesn't have to set them.
+    cards: bool; intrinsics: void*; counts: void*;
     // The first one is the root with the program's own code. The others stand in the order in which
     // the rows before them name them.
     functions: work_vector(OpFunction);
@@ -83,6 +83,7 @@ fn program_root(p: OpProgram*, root: void*): void {
 }
 fn program_marks(p: OpProgram*, root: void*): void {
     if p.intrinsics == null && root != null { p.intrinsics = attribute_intrinsics(&sem_get(root).items); }
+    if p.counts == null && root != null { p.counts = attribute_counts(&sem_get(root).items); }
 }
 // The same for functions of this program that somebody outside calls. There is no code of the program
 // itself then, and the first one of `functions` stands for nothing. `root` may be null.
@@ -138,7 +139,7 @@ fn program_wave(p: OpProgram*, pool: WorkPool*, first: usize, count: usize): voi
         lane.builder.pointer_bytes = p.pointer_bytes;
         lane.builder.checks_indices = p.checks_indices;
         lane.builder.cards = p.cards;
-        lane.builder.intrinsics = p.intrinsics;
+        lane.builder.intrinsics = p.intrinsics; lane.builder.counts = p.counts;
         lane.kernel = {kind: p.kind, payload: bits(void*, lane)};
         lane.functions = p.functions.data + first; lane.bodies = bodies.data; lane.count = count;
         lane.ticket = &ticket; lane.turn = i; lane.lanes = wanted; lane.failed = 0;
@@ -197,6 +198,35 @@ fn program_add(p: OpProgram*, entity: void*): void {
     if program_failed(p) || p.places.data[number] != 0 { return; }
     p.places.data[number] = convert(u32, p.functions.length);
     program_push(p, &p.functions, init(OpFunction) {entity: entity, ..default});
+}
+
+// Which functions the program still needs, by their place in `functions`: its own code, what it exports, and what the
+// rows of these name. The optimizer writes short functions in the place of their calls, and then nobody needs them.
+fn operation_program_needed(p: OpProgram*, needed: work_vector(bool)*): bool {
+    var shapes: OpShape[OpCodeCount]; operation_shapes(&shapes[0]);
+    var waiting: work_vector(u32) = default; defer waiting.dispose();
+    needed.length = 0;
+    for (var i: usize = 0 .. p.functions.length) {
+        var function = &p.functions.data[i];
+        var begins = i == 0 || function.body != null && sem_get(function.entity).exported;
+        program_push(p, needed, begins);
+        if begins { program_push(p, &waiting, convert(u32, i)); }
+    }
+    while waiting.length != 0 && !program_failed(p) {
+        var body = p.functions.data[waiting.data[--waiting.length]].body;
+        for (var row: u32 = 1; body != null && row < body.op_count; row++) {
+            var op = &body.ops[row]; var shape = &shapes[convert(u32, op.code)];
+            for (var i: u32 = 0 .. operation_operands(shape, op)) {
+                var value = *operation_operand(shape, op, body.list, i);
+                if (value & OpConstantBit) == 0 { continue; }
+                var constant = &body.constants[value & ~OpConstantBit];
+                if constant.kind != OpConstantKind.Function && constant.kind != OpConstantKind.Host && constant.kind != OpConstantKind.Slot { continue; }
+                var place = p.places.data[sem_get(body.symbols[constant.symbol]).index];
+                if !needed.data[place] { needed.data[place] = true; program_push(p, &waiting, place); }
+            }
+        }
+    }
+    return !program_failed(p);
 }
 
 // Nobody runs the program's own code. So each of its variables has to begin with a value that is known.

@@ -82,16 +82,15 @@ from the copied `tower.wasm`. Each edit reaches the recording as a byte splice.
 A stale base falls back to the complete input image. The playground document
 lives at `/playground/` and keeps root asset paths through `<base href="../">`.
 
-The optional **C source** target emits downloadable, syntax-highlighted C after
-LLVM optimized, followed by Bytecode disassembly. Targets also contains shared
+The optional **C source** target emits downloadable, syntax-highlighted C from
+Tower's own instructions, without LLVM. Targets also contains shared
 O0/O2 optimization and comment-preservation controls. See
 [C output and portability](../docs/c-backend.md) for CLI commands, semantics,
 compiler coverage and the explicit target profile.
 
 The optional **Roku BrightScript** target downloads a self-contained `.brs` file
-after the same LLVM-to-foundation optimization bridge used by the fast
-interpreter. See [Roku output and testing](../docs/roku-backend.md) for the 32-bit
-profile, exact integer tests, CLI commands and later physical-device validation.
+that is made in the same way. See [BrightScript for Roku](../docs/roku-backend.md) for the 32-bit
+profile, its tests, CLI commands and later physical-device validation.
 
 The target picker enables **Graph interpreter**, **Fast interpreter** and
 **WebAssembly** by default, plus the detected supported native profile. Both

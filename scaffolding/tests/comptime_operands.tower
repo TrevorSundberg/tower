@@ -1,0 +1,53 @@
+import tower;
+import .library.match_value;
+
+// A `comptime` is computed by a job of its own, later than the checker looks at the expression around it. Until
+// then its node holds 0, and whoever takes that for its number makes another program. Each line would come out
+// differently with the 0. Prints how many are wrong.
+var wrong: u32 = 0;
+fn same(equal: bool): void { if !equal { wrong++; } }
+enum Level: u8 { Low = 1, High = 2 }
+fn squared(n: u32): u32 { return n * n; }
+
+// A shift by 0 is left out.
+var byte: u8 = 5;
+var word: i32 = -80;
+same(byte << comptime(1) == 10);
+same(word >> comptime(convert(u8, 3)) == -10);
+same(word >>> comptime(convert(i64, 28)) == 15);
+same(byte << convert(i16, comptime(9)) == 10);
+same(byte << comptime(squared(3)) == 10);
+var changed: u64 = 3;
+changed <<= comptime(squared(2)); same(changed == 48);
+changed >>= comptime(2); same(changed == 12);
+changed >>>= comptime(1); same(changed == 6);
+fn twice(T: type, value: T): T { return value << comptime(convert(T, 1)); }
+same(twice(u8, 3) == 6 && twice(i64, -3) == -6);
+fn at_the_end(): u32 {
+    var number: u32 = 1;
+    { defer { number <<= comptime(3); } number = 2; }
+    return number;
+}
+same(at_the_end() == 16);
+
+// The bits of a float.
+same(bits(f32, comptime(0x3f800000)) == 1.0);
+same(bits(f64, comptime(convert(u64, 0x3ff8) << 48)) == 1.5);
+
+// Which arm is taken.
+same((match comptime(2) => { 0 => 5, 1 => 10, 2 => 20, _ => 30 }) == 20);
+same((match comptime(Level.High) => { Level.Low => 10, Level.High => 20, _ => 30 }) == 20);
+same((match word => { _ if comptime(true) => 10, _ => 20 }) == 10);
+same((match 1 => { 1 if comptime(true) => 10, _ => 20 }) == 10);
+same((match 1 => { 1 if comptime(false) => 10, _ => 20 }) == 20);
+var taken: u32 = 0;
+switch comptime(2) { 0 => { taken = 5; } 1 => { taken = 10; } 2 => { taken = 20; } _ => { taken = 30; } }
+same(taken == 20);
+switch comptime(Level.High) { Level.Low => { taken = 1; } Level.High => { taken = 2; } _ => { taken = 3; } }
+same(taken == 2);
+fn handed_on(number: u32): u32 {
+    let result: u32 = switch number { 1 => { yield(comptime(squared(5))); } _ => { yield(comptime(7)); } }
+    return result;
+}
+same(handed_on(1) == 25 && handed_on(2) == 7);
+print(wrong);

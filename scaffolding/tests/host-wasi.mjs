@@ -2,32 +2,27 @@
 // suite needs the source fixtures as well as its grammar modules. Its CMake
 // target maps __FILE__ to this mounted tree, independent of the build host.
 // Usage: node scaffolding/tests/host-wasi.mjs program.wasm [arguments...]
+// With TOWER_TEST_PHASES="first:8 then:1" it starts that many workers for each exported function,
+// one function after the other, all with the same memory of 2 MiB. The image checks itself.
 import {readFile, readdir} from 'node:fs/promises';
-import {Worker, workerData, parentPort} from 'node:worker_threads';
+import {Worker, workerData} from 'node:worker_threads';
 import {TowerWASI, WASIExit} from '../../playground/src/wasi-host.mjs';
-// Shared-instance transport only. Tower fixtures own exported operations and
-// assertions; each worker instantiates the supplied module against the same memory.
 if (workerData?.towerInstance) {
-  const {module, memory, moduleName, memoryName, entry, ordinal} = workerData;
-  const instance = await WebAssembly.instantiate(module, {[moduleName]: {[memoryName]:memory}});
-  instance.exports[entry](ordinal);
-  parentPort.postMessage('complete');
-  parentPort.close();
-} else if (process.env.TOWER_TEST_INSTANCE_PHASES) {
+  const {module, memory, entry, ordinal} = workerData;
+  (await WebAssembly.instantiate(module, {env: {memory}})).exports[entry](ordinal);
+} else if (process.env.TOWER_TEST_PHASES) {
   const module = await WebAssembly.compile(await readFile(process.argv[2]));
-  const memory = new WebAssembly.Memory({initial:Number(process.env.TOWER_TEST_MEMORY_INITIAL),
-    maximum:Number(process.env.TOWER_TEST_MEMORY_MAXIMUM), shared:true});
-  for (const phase of JSON.parse(process.env.TOWER_TEST_INSTANCE_PHASES)) {
-    await Promise.all(Array.from({length:phase.workers}, (_, ordinal) => new Promise((resolve, reject) => {
-      const worker = new Worker(new URL(import.meta.url), {workerData:{towerInstance:true, module, memory,
-        moduleName:process.env.TOWER_TEST_MEMORY_MODULE ?? 'env',
-        memoryName:process.env.TOWER_TEST_MEMORY_NAME ?? 'memory', entry:phase.entry, ordinal}});
-      const timer = setTimeout(() => { worker.terminate(); reject(new Error('Instance worker timed out')); }, 30000);
+  const memory = new WebAssembly.Memory({initial:32, maximum:32768, shared:true});
+  let finished = 0;
+  for (const phase of process.env.TOWER_TEST_PHASES.split(' ')) {
+    const [entry, workers] = phase.split(':');
+    await Promise.all(Array.from({length:Number(workers)}, (_, ordinal) => new Promise((resolve, reject) => {
+      const worker = new Worker(new URL(import.meta.url), {workerData:{towerInstance:true, module, memory, entry, ordinal}});
       worker.once('error', reject);
-      worker.once('exit', code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`Instance worker exited ${code}`)); });
+      worker.once('exit', code => { code === 0 ? resolve(finished++) : reject(new Error(`Worker for ${entry} ended with ${code}`)); });
     })));
   }
-  console.log('Shared instance operations completed');
+  console.log(`Workers finished: ${finished}`);
 } else {
 const root = new URL('../', import.meta.url);
 // A module, or every module in a folder: "tests/format_inputs/". The empty name is the whole tree.
@@ -52,14 +47,7 @@ host.wasiImport.args_get = (pointers, buffer) => {
   }
   return 0;
 };
-const imports = {wasi_snapshot_preview1: host.wasiImport};
-// Explicit host-memory transport for linker fixtures; assertions stay in Tower.
-if (process.env.TOWER_TEST_MEMORY_MODULE !== undefined) {
-  const memory = new WebAssembly.Memory({initial:Number(process.env.TOWER_TEST_MEMORY_INITIAL),
-    maximum:Number(process.env.TOWER_TEST_MEMORY_MAXIMUM)});
-  imports[process.env.TOWER_TEST_MEMORY_MODULE] = {[process.env.TOWER_TEST_MEMORY_NAME ?? 'memory']:memory};
-}
-const {instance} = await WebAssembly.instantiate(await readFile(process.argv[2]), imports);
+const {instance} = await WebAssembly.instantiate(await readFile(process.argv[2]), {wasi_snapshot_preview1: host.wasiImport});
 host.initialize(instance);
 try { instance.exports._start(); }
 catch (error) { if (error instanceof WASIExit) process.exitCode = error.code; else throw error; }

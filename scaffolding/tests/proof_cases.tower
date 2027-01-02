@@ -12,14 +12,16 @@ extern fn close(file: i32): i32;
 extern fn dup(file: i32): i32;
 extern fn dup2(from: i32, to: i32): i32;
 extern fn fileno(file: void*): i32;
+extern fn fwrite(data: void*, size: usize, count: usize, file: void*): usize;
 
 // Runs many cases in one process, because they can share the worlds of proof_program.tower.
 //
-//     tower-proof-check --cases ROOT DEPFILE 'NAME ARGUMENTS...' 'NAME ARGUMENTS...'
+//     tower-proof-check --cases ROOT DEPFILE [--keep] 'NAME ARGUMENTS...' 'NAME ARGUMENTS...'
 //
 // ARGUMENTS are those of a single run without RESOURCE_ROOT, and a word that ends in .tower
 // is a path below ROOT. The text of a case goes to the file proof.lean in the current
-// folder. Its size and CRC-32 are shown, and its end if the case fails.
+// folder. Its size and CRC-32 are shown, and its end if the case fails. With --keep the text
+// of the case "price-changes" becomes price_changes.lean beside DEPFILE, so that others can import it.
 // proof_runs.tower reads its programs in the same way.
 
 var CaseTailBytes: usize = 2000;
@@ -27,6 +29,7 @@ var CaseTailBytes: usize = 2000;
 struct ProofCases {
     root: ProofRoot;
     screen: i32;                // the standard output, while cases write to the file
+    keep: u8*;                  // the texts stay beside this file. null if nobody needs them
     failed: usize;
 }
 
@@ -57,6 +60,7 @@ fn case_word(words: vector(u8*)*, folder: u8*, text: ByteSpan): u8* {
 
 fn proof_cases(root: u8*, depfile: u8*, cases: u8**, count: i32, run: function(i32, ProofRoot*, i32, u8**)): i32 {
     var all: ProofCases = {root: {path: root, ..default}, screen: dup(1), ..default};
+    if count > 1 && cases[0] == "--keep" { all.keep = depfile; cases += 1; count--; }
     units_check(all.screen >= 0, "standard output");
     for (var i: i32 = 0; i < count; i++) { case_run(&all, cases[i], run); }
     var resources: u8*[2] = {"/bedrock.tower", "/foundation.tower"};
@@ -72,6 +76,16 @@ fn proof_cases(root: u8*, depfile: u8*, cases: u8**, count: i32, run: function(i
     lean_index(convert(usize, count));
     puts(all.failed == 0 ? " cases passed" : " cases failed");
     return all.failed == 0 ? 0 : 1;
+}
+
+fn case_keep(beside: u8*, name: u8*, text: u8*, size: usize): void {
+    var path: TextBuilder = default; defer path.dispose();
+    var folder: ByteSpan = beside;
+    while folder.length != 0 && beside[folder.length - 1] != b'/' { folder.length--; }
+    path.text(folder);
+    for (var i: usize = 0; name[i] != 0; i++) { path.byte(name[i] == b'-' ? b'_' : name[i]); }
+    var file = fopen(path.text(".lean").c_text(), "wb");
+    units_check(file != null && fwrite(text, 1, size, file) == size && fclose(file) == 0, "cannot write the text of a case");
 }
 
 fn case_run(all: ProofCases*, text: u8*, run: function(i32, ProofRoot*, i32, u8**)): void {
@@ -98,6 +112,7 @@ fn case_run(all: ProofCases*, text: u8*, run: function(i32, ProofRoot*, i32, u8*
     }
     lean_index(size); lean_text(" bytes, CRC-32 "); lean_index(crc32_update(0, written, size));
     puts(passed ? ", ok" : ", FAILED");
+    if passed && all.keep != null { case_keep(all.keep, words.data[0], written, size); }
     if !passed {
         all.failed++;
         puts(size < CaseTailBytes ? written : written + size - CaseTailBytes);

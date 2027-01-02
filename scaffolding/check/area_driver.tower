@@ -26,6 +26,7 @@ fn area_driver(check: Check*): void {
     driver_program(check);
     driver_requests(check);
     formatter(check);
+    comments_behind_llvm(check);
     code_shapes(check);
     code_of_floats(check);
 }
@@ -249,6 +250,18 @@ fn formatter(check: Check*): void {
     // The files of the list have to stay as they are. Those with a mistake have to be refused.
     native_test_rows(check, {name: "driver/format_repository_test.tower", folder: "{build}/driver/inputs", with: "TOWER_FORMAT_FILE_LIST={inputs}/formatted_files.txt",
         reads: "{build}/driver/inputs {inputs}/formatted_files.txt", ..default}, "tests/format_repository_test.tower", "", 1, "{parser}");
+}
+
+// LLVM doesn't keep comments. The compiler puts each one back where its statement is when the program returns
+// as Foundation, and that is the text in a package.
+fn comments_behind_llvm(check: Check*): void {
+    for (var i = 0; i < 2; i++) {
+        set(check, "how", i == 0 ? "plain" : "optimized"); set(check, "level", i == 0 ? "0" : "2");
+        step(check, {name: "driver/increment-{how}.towerbc", makes: "driver/increment-{how}.towerbc", depfile: "{build}/driver/increment-{how}.d",
+            run: "{tower} {scaffolding}/examples/increment.tower --emit bytecode --level {level} -o {build}/driver/increment-{how}.towerbc --depfile {build}/driver/increment-{how}.d", ..default});
+        step(check, {name: "driver/comments behind LLVM, {how}", silent: true,
+            run: "{check} do lines {build}/driver/increment-{how}.towerbc '1Foundation supplies basic' '1These helpers increment' '1Extending CoreCall covers' '1Neither spelling exists' '15: the old value' '17: the new value' '1Discarding the result' '1Calls accept increment results'", ..default});
+    }
 }
 
 // What LLVM makes of small modules: single instructions, and no calls or branches where the

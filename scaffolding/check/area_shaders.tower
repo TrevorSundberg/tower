@@ -8,6 +8,7 @@ import steps;
 
 fn area_shaders(check: Check*): void {
     shader_entries(check);
+    table_shader(check);
     module_shaders(check);
     shader_packages(check);
 }
@@ -108,6 +109,25 @@ fn refused_shader(check: Check*, entry: u8*, message: u8*): void {
         "{tower} {cases}/refusals.tower --target vulkan1.1 --entry {entry} -o refused.spv", "");
 }
 
+// An entry without an attribute, with a table of numbers, a uniform record and two textures. Its four files lie in two
+// folders. In the browser, compiler-first-edit.spec.mjs gives the same ones to the page's compiler.
+fn table_shader(check: Check*): void {
+    step(check, {name: "shaders/table source", run: "{check} do copy-files {repo}/playground/tests/fixtures/shader_emitter shaders/table branch.tower",
+        folder: "{build}", reads: "{repo}/playground/tests/fixtures/shader_emitter/branch.tower", makes: "shaders/table/branch.tower", ..default});
+    set(check, "parts", "{scaffolding}/examples/shader_package/history_lut");
+    step(check, {name: "shaders/table parts", run: "{check} do copy-files {parts} shaders/table logc.tower camera_frame.tower output_channels.tower",
+        folder: "{build}", reads: "{parts}/logc.tower {parts}/camera_frame.tower {parts}/output_channels.tower",
+        makes: "shaders/table/logc.tower shaders/table/camera_frame.tower shaders/table/output_channels.tower", ..default});
+    var parts = "{build}/shaders/table/logc.tower {build}/shaders/table/camera_frame.tower {build}/shaders/table/output_channels.tower";
+    shader_step(check, {name: "shaders/table as SPIR-V", makes: "shaders/table.spv", depfile: "{build}/shaders/table.spv.d", reads: parts, ..default},
+        "{tower} {build}/shaders/table/branch.tower --target vulkan1.1 --shader-stage fragment --entry present",
+        "-o {build}/shaders/table.spv --depfile {build}/shaders/table.spv.d");
+    khronos_accepts(check, "shaders/table.spv");
+    shader_step(check, {name: "shaders/table as WGSL", makes: "shaders/table.wgsl shaders/table.wgsl.manifest", depfile: "{build}/shaders/table.wgsl.d",
+        reads: parts, ..default}, "{tower} {build}/shaders/table/branch.tower --providers {scaffolding}/library/graphics/providers/catalog.tower --emit shader --webidl",
+        "--target wasm32-unknown-unknown --shader-stage fragment --shader-asset table --entry present -o {build}/shaders/table.wgsl --depfile {build}/shaders/table.wgsl.d");
+}
+
 // Every form in which the compiler writes module shaders.
 fn module_shader(check: Check*, name: u8*, source: u8*, output: u8*, options: u8*): void {
     set(check, "shader", name); set(check, "source", source); set(check, "output", output);
@@ -177,7 +197,7 @@ fn module_shaders(check: Check*): void {
     lone_wait(check, "other_address", "give workgroup_uniform_load() the same address, but that", "ComputeInvocation.local_index");
     lone_wait(check, "raised", "reach workgroup_barrier() together, but the condition at ", "an atomic operation");
     lone_wait(check, "lone_call", "reach workgroup_barrier() together, but the condition at ", "ComputeInvocation.local_index");
-    lone_wait(check, "lone_value", "reach workgroup_barrier() together, but that", "ComputeInvocation.local_index");
+    lone_wait(check, "lone_value", "reach workgroup_barrier() together, but the condition at ", "ComputeInvocation.local_index");
     refused_options(check, "handwritten", "out.tower", "Refusing to replace a Tower source file", "--emit wgsl-module");
     // Wrong options. What an earlier run has written stays as it is.
     var count = "Use --entries-per-module once";

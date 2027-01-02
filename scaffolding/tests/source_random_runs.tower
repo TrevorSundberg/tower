@@ -1,0 +1,330 @@
+import tower;
+import native_maker;
+import .backend.rows_object_types;
+import proof_program;
+import source_random;
+import source_random_smaller;
+import source_random_types;
+import .compiler.compiler_kernel;
+import .compiler.execution_session;
+import .compiler.foundation_memory;
+import .compiler.interpreter_types;
+import .compiler.operation_meaning;
+import .compiler.operation_program;
+import .compiler.operation_rows;
+import .compiler.optimizer_api;
+import .compiler.operation_target;
+import .library.byte_span;
+import .library.libc;
+import .library.text_builder;
+import .library.work_budget_types;
+import .library.work_pool;
+import .library.work_vector;
+
+// Runs programs of source_random.tower, which know what they have to do, on every engine that needs nothing of LLVM.
+//
+//     source_random_runs ROOT DEPFILE TARGETS SEED FIRST COUNT
+//
+// ROOT has bedrock.tower. The programs FIRST to FIRST + COUNT - 1 of this seed are checked for pointers of 8
+// and of 4 bytes. The graph interpreter runs them, and they have to find nothing wrong. Then the bytecode and
+// the WebAssembly of levels 0, 1 and 2 have to do the same. With pointers of 8 bytes, eight workers check them
+// once more and have to make the same rows as one. The folder where this runs gets the programs for each of our systems with Tower's
+// own machine code. For the rest see native_programs.tower. first.tower has the programs for the compiler of
+// bootstrap/first.txt, without what that one doesn't know.
+//
+// A program that fails becomes as small as it can while it still fails, and is printed.
+struct Runner {
+    maker: Maker;                   // Its root has the worlds with one worker,
+    wide: ProofRoot;                // and this one those with eight.
+    source: SrcMaker; seed: u64;
+    text: TextBuilder;              // The programs that run now,
+    wanted: TextBuilder;            // and what they print: first what they should, then what the graph interpreter has done.
+    said: TextBuilder;              // What an engine said that failed,
+    refused: TextBuilder;           // and the kind of that message, without names and places.
+    first: TextBuilder;             // What a refusal has to say while a program gets smaller.
+    alone: TextBuilder;             // What all programs of a file said together.
+    engine: RunEngine; width: u32;
+    bad: u32; shown: u32;
+}
+enum RunKind: u8 { Checker, Graph, Bytecode, Web, Workers, Native }
+struct RunEngine { kind: RunKind; level: u32; }
+// Machine code is only written here. The last three look for a program that the writer refuses.
+var RunEngines: u32 = 9; var RunNative: u32 = 9; var RunAll: u32 = 12;
+// The name of a text in messages. There is no such file.
+var RunPath: u8* = "random.tower";
+// So many programs of a mistake get smaller. The others only have their number here.
+var RunShown: u32 = 3;
+// In one file. Fifty of them can have more generic code than the compiler allows.
+var RunTogether: u32 = 25;
+// The first compiler gets that many at most.
+var RunFirst: u32 = 150;
+
+extern fn wasm_run_rows(model: OpModel*, width: usize, fuel: usize, movable: bool, bytes: u64*, instructions: u64*): void;
+extern fn bytecode_engine_create(m: IMState*, workers: usize): void*;
+extern fn bytecode_engine_step(m: IMState*, run: void*, budget: usize): void;
+extern fn bytecode_engine_dispose(run: void*): void;
+extern fn interpreter_init(machine: IMState*): void;
+extern fn interpreter_storage_dispose(machine: IMState*): void;
+extern fn fflush(file: void*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 7 { puts("usage: source_random_runs ROOT DEPFILE TARGETS SEED FIRST COUNT"); return 2; }
+    var r = alloc(Runner, 1);
+    *r = {maker: {root: {path: argv[1], ordinary: true, ..default}, targets: argv[3], levels: "012", ..default}, wide: {path: argv[1], ordinary: true, workers: 8, ..default},
+        seed: convert(u64, atoi(argv[4])), ..default};
+    maker_open(&r.maker);
+    var first = convert(u32, atoi(argv[5])); var count = convert(u32, atoi(argv[6]));
+    var widths: u32[2] = {8, 4};
+    foreach (var width in &widths) { for (var at: u32 = 0; at < count; at += RunTogether) { run_some(r, width, first + at, count - at < RunTogether ? count - at : RunTogether); } }
+    var m = &r.maker;
+    r.source.old = true; r.width = 8; run_texts(r, first, count < RunFirst ? count : RunFirst);
+    for (var i = m.root.files.length; i != 0; i--) { if strcmp(m.root.files.data[i - 1], RunPath) == 0 { free(m.root.files.data[i - 1]); m.root.files.data[i - 1] = m.root.files.data[--m.root.files.length]; } }
+    var ok = maker_write(m, "first", ".tower", r.text.span()) && maker_close(m) && proof_depfile(&m.root, "programs", argv[2]);
+    var line: TextBuilder = default; defer line.dispose();
+    run_prints(line.value(count).text(" random programs at 2 widths, ").value(r.bad).text(" wrong, ").value(m.bytes / 1024).text(" KB for five systems"));
+    proof_root_close(&m.root); proof_root_close(&r.wide);
+    source_random_dispose(&r.source); r.text.dispose(); r.wanted.dispose(); r.said.dispose(); r.refused.dispose(); r.first.dispose(); r.alone.dispose();
+    return ok && r.bad == 0 && m.failed == 0 && count != 0 ? 0 : 1;
+}
+fn run_engine(number: u32): RunEngine {
+    if number < 2 { return {kind: convert(RunKind, number), level: 0}; }
+    if number == RunEngines - 1 { return {kind: RunKind.Workers, level: 0}; }
+    if number >= RunNative { return {kind: RunKind.Native, level: number - RunNative}; }
+    return {kind: number < 5 ? RunKind.Bytecode : RunKind.Web, level: (number - 2) % 3};
+}
+fn run_name(e: RunEngine): u8* {
+    var names: u8*[12] = {"the checker", "the graph interpreter", "bytecode at level 0", "bytecode at level 1", "bytecode at level 2",
+        "WebAssembly at level 0", "WebAssembly at level 1", "WebAssembly at level 2", "eight workers",
+        "machine code of level 0", "machine code of level 1", "machine code of level 2"};
+    for (var i: u32 = 0; i < RunAll; i++) { var other = run_engine(i); if other.kind == e.kind && other.level == e.level { return names[i]; } }
+    return "";
+}
+
+// ---- texts ----
+
+fn run_texts(r: Runner*, first: u32, count: u32): void {
+    r.text.clear(); r.source.pointer_bytes = r.width;
+    source_random(&r.source, r.seed, first); source_file_begin(&r.source, &r.text);
+    for (var i = first; i < first + count; i++) { source_random(&r.source, r.seed, i); source_program_text(&r.source, &r.text); }
+    for (var i = first; i < first + count; i++) { source_file_call(&r.text, i); }
+    source_file_end(&r.text);
+}
+// The program that the maker has now, which doesn't come from its number alone any more. False if it means nothing.
+fn run_text(r: Runner*): bool {
+    r.text.clear(); source_file_begin(&r.source, &r.text); source_program_text(&r.source, &r.text);
+    source_file_call(&r.text, r.source.p.number); source_file_end(&r.text);
+    return r.source.m.fault == null;
+}
+
+// ---- which one is wrong ----
+
+fn run_some(r: Runner*, width: u32, first: u32, count: u32): void {
+    r.width = width; run_texts(r, first, count);
+    var p = run_checked(r, &r.maker.root);
+    for (var i: u32 = 0; i < RunEngines; i++) {
+        var e = run_engine(i);
+        if p != null && p.error != null && i != 0 { break; }
+        if e.kind == RunKind.Workers && width != 8 { continue; }
+        if !run_engine_right(r, p, e, count) { p = run_found(r, p, e, first, count); }
+    }
+    if p != null && p.error == null && width == 8 && !run_native(r, p, first, count) {
+        for (var i = RunNative; i < RunAll; i++) { if !run_engine_right(r, p, run_engine(i), count) { p = run_found(r, p, run_engine(i), first, count); } }
+    }
+    if p != null { proof_release(p); }
+}
+// Looks for those among them that are wrong there, and then goes on with all.
+fn run_found(r: Runner*, p: ProofProgram*, e: RunEngine, first: u32, count: u32): ProofProgram* {
+    // The world has to be free for the single programs.
+    if p != null { proof_release(p); }
+    r.engine = e; r.alone.clear(); r.alone.text(r.said.span());
+    if !run_search(r, first, count) { r.bad++; run_together(r, first, count); }
+    run_texts(r, first, count);
+    return run_checked(r, &r.maker.root);
+}
+// None of them is wrong alone. Leaves those away that it doesn't need.
+fn run_together(r: Runner*, first: u32, count: u32): void {
+    var left = alloc(bool, count); defer free(left);
+    fill(left, 1, count * sizeof(bool));
+    if run_listed(r, left, first, count) { run_says(r, first, "only the first time: ", r.alone.c_text()); return; }
+    for (var i: u32 = 0; i < count; i++) { left[i] = false; if run_listed(r, left, first, count) { left[i] = true; } }
+    run_listed(r, left, first, count);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("together with ");
+    for (var i: u32 = 1; i < count; i++) { if left[i] { line.value(first + i).text(", "); } }
+    line.text(left[0] ? "and itself: " : "without itself: ").text(r.said.span());
+    run_says(r, first, "", line.c_text());
+    if r.shown != RunShown { r.shown++; run_prints(&r.text); }
+}
+// Whether those programs are right that are left.
+fn run_listed(r: Runner*, left: bool*, first: u32, count: u32): bool {
+    r.text.clear(); source_random(&r.source, r.seed, first); source_file_begin(&r.source, &r.text);
+    var many: u32 = 0;
+    for (var i: u32 = 0; i < count; i++) { if left[i] { source_random(&r.source, r.seed, first + i); source_program_text(&r.source, &r.text); many++; } }
+    for (var i: u32 = 0; i < count; i++) { if left[i] { source_file_call(&r.text, first + i); } }
+    source_file_end(&r.text);
+    return run_again(r, many);
+}
+// Looks for the programs that fail on this engine alone. False if none does.
+fn run_search(r: Runner*, first: u32, count: u32): bool {
+    run_texts(r, first, count);
+    if run_again(r, count) { return false; }
+    if count == 1 { run_wrong(r, first); return true; }
+    var half = count / 2; var one = run_search(r, first, half); var other = run_search(r, first + half, count - half);
+    return one || other;
+}
+// Compiles the text once more and runs it where it has failed.
+fn run_again(r: Runner*, count: u32): bool {
+    var p = run_checked(r, &r.maker.root);
+    var right = run_right(r, p, count);
+    if p != null { proof_release(p); }
+    return right;
+}
+fn run_wrong(r: Runner*, number: u32): void {
+    r.bad++;
+    run_says(r, number, "", r.said.c_text());
+    if r.shown == RunShown { return; }
+    r.shown++;
+    source_random(&r.source, r.seed, number);
+    r.first.clear(); r.first.text(r.refused.span());
+    var x: SrcSmaller = {maker: &r.source, fails: run_fails, with: bits(void*, r), limit: 3000, ..default};
+    source_smaller(&x);
+    run_text(r); run_again(r, 1);
+    var line: TextBuilder = default; defer line.dispose();
+    run_prints(line.text("What is left of it after ").value(x.tries).text(" attempts says ").text(r.said.span()).text("\n").text(r.text.span()));
+}
+fn run_says(r: Runner*, number: u32, before: u8*, what: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    run_prints(line.text("Program ").value(number).text(" of seed ").value(r.seed).text(", pointers of ").value(r.width).text(" bytes, is wrong on ").text(run_name(r.engine)).text(": ").text(before).text(what));
+}
+// At once, because finding the next one can take a while.
+fn run_prints(line: TextBuilder*): void { puts(line.c_text()); fflush(null); }
+// Whether the program that the maker has still fails in the same way.
+fn run_fails(with: void*): bool {
+    var r = bits(Runner*, with);
+    if !run_text(r) { return false; }
+    var p = run_checked(r, &r.maker.root);
+    var wrong = p != null && (r.engine.kind == RunKind.Checker) == (p.error != null) && !run_right(r, p, 1);
+    if p != null { proof_release(p); }
+    return wrong && (r.engine.kind != RunKind.Checker || span_equal(r.refused.span(), r.first.span()));
+}
+
+// ---- engines ----
+
+fn run_checked(r: Runner*, root: ProofRoot*): ProofProgram* { var text = r.text.span(); return proof_compile(root, RunPath, text.data, text.length, r.width); }
+// Whether all programs of the text do what they should on the engine of the runner.
+fn run_right(r: Runner*, p: ProofProgram*, count: u32): bool {
+    // The others do the same as the graph interpreter, whatever that is.
+    if p != null && p.error == null && r.engine.kind != RunKind.Graph { run_engine_right(r, p, {kind: RunKind.Graph, level: 0}, count); }
+    return run_engine_right(r, p, r.engine, count);
+}
+fn run_engine_right(r: Runner*, p: ProofProgram*, e: RunEngine, count: u32): bool {
+    r.said.clear();
+    if p == null { r.said.text("no memory for a compiler world"); return false; }
+    if p.error != null {
+        r.said.text(p.error); r.refused.clear(); run_place(r, p.program.error_offset);
+        // The first line, without numbers and what stands between quotes.
+        var quoted = false;
+        for (var at: usize = 0; p.error[at] != 0 && p.error[at] != b'\n'; at++) {
+            var c = p.error[at];
+            if c == b'\'' { quoted = !quoted; } else if !quoted && (c < b'0' || c > b'9') { r.refused.byte(c); }
+        }
+        return false;
+    }
+    match e.kind {
+        RunKind.Checker => { return true; }
+        RunKind.Graph => { r.wanted.clear(); r.wanted.value(count).text("\n"); return run_graph(r, p); }
+        RunKind.Bytecode => { return run_bytecode(r, p, e.level); }
+        RunKind.Web => { return run_web(r, p, e.level, count % 2 == 1); }
+        RunKind.Native => { return run_code(r, p, e.level); }
+        _ => { return run_workers(r, p); }
+    }
+}
+// The line of the text where the checker has found it.
+fn run_place(r: Runner*, offset: usize): void {
+    var text = r.text.span();
+    if offset >= text.length { return; }
+    var from = offset; var to = offset;
+    while from != 0 && text.data[from - 1] != b'\n' { from--; }
+    while to < text.length && text.data[to] != b'\n' { to++; }
+    r.said.text("\n    ").text({data: text.data + from, length: to - from});
+}
+// They print how many they were, and in front of that each one that is wrong.
+fn run_printed(r: Runner*, output: ByteSpan, error: u8*): bool {
+    r.said.text(output).text(error ?? "");
+    return span_equal(r.said.span(), r.wanted.span());
+}
+fn run_graph(r: Runner*, p: ProofProgram*): bool {
+    var session: ExecutionSession = {program: p.program, ..default};
+    defer { session.program = default; execution_session_close(&session); }
+    session.machine.budget = &p.budget; session.machine.stack = InterpreterRootBase; session.machine.heap = InterpreterStackBytes;
+    execution_session_step(&session, RunSteps);
+    var right = run_session(r, &session);
+    r.wanted.clear(); r.wanted.text(r.said.span());
+    return right;
+}
+fn run_session(r: Runner*, session: ExecutionSession*): bool {
+    if !session.machine.done { r.said.text("no end"); return false; }
+    return run_printed(r, {data: session.output.data, length: session.output.length}, session.machine.failed ? session.error.data ?? "a failure without a message" : null);
+}
+fn run_bytecode(r: Runner*, p: ProofProgram*, level: u32): bool {
+    var session: ExecutionSession = default; var m = &session.machine;
+    session.program.root = p.program.root; session.program.pointer_bytes = p.program.pointer_bytes;
+    m.stack = InterpreterRootBase; m.heap = InterpreterStackBytes; m.budget = &p.budget; m.level = level;
+    interpreter_init(m);
+    defer { session.output.dispose(); session.error.dispose(); interpreter_storage_dispose(m); }
+    var run = bytecode_engine_create(m, 1);
+    if run == null { r.said.text("no bytecode: ").text(session.error.data ?? "no message"); return false; }
+    defer bytecode_engine_dispose(run);
+    bytecode_engine_step(m, run, RunSteps);
+    return run_session(r, &session);
+}
+fn rows_lane(payload: void*): void { operation_rows_kernel(bits(OpLane*, bits(CompilerKernel*, payload).payload)); }
+fn run_rows(r: Runner*, p: ProofProgram*, rows: OpProgram*): bool {
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, 1, rows_lane) { r.said.text("no thread for the rows"); return false; }
+    defer work_pool_close(&pool);
+    *rows = {budget: &p.budget, kind: CompilerKernelKind.Lower, pointer_bytes: r.width, ..default};
+    if operation_program(rows, &pool, p.program.root) { return true; }
+    r.said.text("no rows: ").text(rows.problem ?? "no memory");
+    return false;
+}
+fn run_web(r: Runner*, p: ProofProgram*, level: u32, movable: bool): bool {
+    var rows: OpProgram = default; var optimizer: void* = null; defer { optimizer_dispose(optimizer); operation_program_dispose(&rows); }
+    if !run_rows(r, p, &rows) { return false; }
+    var target: OpTarget = {pointer_bytes: r.width, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default};
+    if optimizer_open(&rows, &p.budget, &target, level, &optimizer) != WorkBudgetError.None { r.said.text("the optimizer has failed"); return false; }
+    var m: Meaning = default; var model: OpModel = {m: &m, program: &rows, ..default}; defer { model.results.dispose(); meaning_close(&m); }
+    var size: u64; var ran: u64;
+    wasm_run_rows(&model, convert(usize, r.width), RunSteps, movable, &size, &ran);   // One that can lie anywhere has another code for addresses.
+    return run_printed(r, {data: m.output.data, length: m.output.length}, m.outcome == MeaningOutcome.Returned || m.outcome == MeaningOutcome.Undefined && level != 0 ? null : m.error ?? m.undefined ?? "no end");
+}
+// Eight workers that check the program together make the same rows as one.
+fn run_workers(r: Runner*, p: ProofProgram*): bool {
+    var one: OpProgram = default; var eight: OpProgram = default; defer operation_program_dispose(&one);
+    if !run_rows(r, p, &one) { return false; }
+    var other = run_checked(r, &r.wide);
+    if other == null { r.said.text("no memory for another world"); return false; }
+    defer { operation_program_dispose(&eight); proof_release(other); }
+    if other.error != null { r.said.text(other.error); return false; }
+    if !run_rows(r, other, &eight) { return false; }
+    if one.functions.length != eight.functions.length { r.said.text("other functions"); return false; }
+    for (var i: usize = 0 .. one.functions.length) {
+        var a = one.functions.data[i].body; var b = eight.functions.data[i].body;
+        if (a == null) != (b == null) || a != null && (a.digest[0] != b.digest[0] || a.digest[1] != b.digest[1]) { r.said.text("other rows of function ").value(i); return false; }
+    }
+    return true;
+}
+fn run_code(r: Runner*, p: ProofProgram*, level: u32): bool {
+    foreach (var &system in &r.maker.systems) {
+        var o: RowsObject = {root: p.program.root, functions: p.program.functions.data, count: p.program.functions.length, pointer_bytes: 8, target: system.triple, workers: 1, level: level, ..default};
+        defer rows_object_dispose(&o);
+        if !machine_rows_object(&o) { r.said.text(o.problem ?? "no memory for the code"); return false; }
+    }
+    return true;
+}
+fn run_native(r: Runner*, p: ProofProgram*, first: u32, count: u32): bool {
+    var m = &r.maker; var name: TextBuilder = default; var wanted: TextBuilder = default; defer { name.dispose(); wanted.dispose(); }
+    name.text("random_").value(first); wanted.value(count).text("\n"); m.programs++;
+    maker_lines(m, false, name.c_text());
+    return maker_write(m, name.c_text(), ".txt", wanted.span()) && maker_systems(m, p, name.span(), name.c_text());
+}

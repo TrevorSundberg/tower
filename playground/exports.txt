@@ -14,7 +14,6 @@ bytes_assign_text
 bytes_dispose
 bytes_init
 bytes_reserve
-c_emit
 compiler_work_accept
 compiler_work_cancel
 compiler_work_close
@@ -77,7 +76,6 @@ lr_bounded_propagation_tests
 lr_competing_frontend_tests
 lr_work_tests
 platform_write
-roku_emit
 semantic_stage_tests
 semantic_world_tests
 tower_component_get_allocated_count

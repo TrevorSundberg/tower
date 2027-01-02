@@ -1,4 +1,5 @@
 import tower;
+import area_linkers;
 import build;
 import downloads;
 import library.byte_span;
@@ -9,12 +10,14 @@ import steps;
 // and the rest of the program comes from the compiler. Our linker for each system joins both. Then the system
 // itself looks from inside these functions for all that have called, and at last a trap ends the program.
 // The first tests also make the file for Windows on arm64. None of our linkers makes programs for that yet.
-// `check compare/machine` asks Clang for the tables of 500 random functions, for all six.
+// `check compare/machine` asks Clang for the tables of 500 random functions, and where 1,000 others find their
+// arguments, for all six.
 fn area_machine(check: Check*): void {
-    native_test_rows(check, {name: "machine/object files", ..default}, "backend/machine_object_test.tower", "--no-optimize", 2, "core/bytes core/threads");
+    native_test_rows(check, {name: "machine/object files", ..default}, "backend/machine_object_test.tower", "--no-optimize", 3, "core/bytes core/threads");
     native_test_rows(check, {name: "machine/callers of a function", ..default}, "backend/machine_unwind_test.tower", "--no-optimize", 3, "core/bytes");
     tool(check, "machine/calls", "tests/machine_calls_writer.tower");
     tool(check, "compare/machine/tables", "tests/machine_tables.tower");
+    tool(check, "compare/machine/arguments", "tests/machine_arguments.tower");
     machine_program(check, "linux", "x64", "x86_64-unknown-linux-gnu");
     machine_program(check, "linux", "arm64", "aarch64-unknown-linux-gnu");
     machine_program(check, "windows", "x64", "x86_64-pc-windows-msvc");
@@ -23,40 +26,78 @@ fn area_machine(check: Check*): void {
     machine_program(check, "macos", "arm64", "arm64-apple-macos11");
     set(check, "triple", "{own-triple}");
 
-    native_test_rows(check, {name: "machine/code for x64", ..default}, "backend/x64_code_test.tower", "", 12, "core/bytes core/threads");
+    native_test_rows(check, {name: "machine/code for x64", ..default}, "backend/x64_code_test.tower", "", 17, "core/bytes core/threads");
+    native_test_rows(check, {name: "machine/code for arm64", ..default}, "backend/arm64_code_test.tower", "", 17, "core/bytes core/threads");
     native_programs(check);
     driver_programs(check);
 }
 
-// Programs with Tower's own machine code, for both systems on every computer. Nothing of LLVM is in them. What each of
-// them has to do comes from the interpreter. tests/native_programs.tower makes them.
+// Programs with Tower's own machine code, for all systems on every computer. Nothing of LLVM is in them. What each
+// of them has to do comes from the interpreter. tests/native_programs.tower makes them, at level 0 and at level 2. Level 1
+// does nothing that level 2 leaves out, and area_engines.tower has programs at all three.
 fn native_programs(check: Check*): void {
     test_unit(check, "machine/programs", "tests/native_programs.tower");
     test_unit(check, "machine/runnable", "tests/runnable_{os-family}.tower");
     program(check, "machine/programs", "machine/programs machine/runnable core/files-read core/compiler core/interpreter core/memory core/threads");
     tool(check, "machine/each-here", "check/each_here.tower");
-    // On Linux for arm64, {build}/c/each is a program for arm64, too, and starts each of these in QEMU.
-    var arm = check.system == CheckSystem.Linux && check.arm64;
+    if check.system != CheckSystem.Linux {
+        set(check, "processor", "arm64"); set(check, "cpu", "aarch64");
+        linux_program(check, "machine/each-arm64", "check/each.tower");
+    }
+    linux_program(check, "machine/macos-loader-arm64", "check/macos_loader.tower");
+    set(check, "processor", "x64"); set(check, "cpu", "x86_64");
+    linux_program(check, "machine/macos-loader-x64", "check/macos_loader.tower");
+    set(check, "triple", "{own-triple}");
     var groups: u8*[4] = {"tests", "cases", "examples", "proofs"};
     foreach (var group in &groups) {
         set(check, "programs", group); set(check, "made", "machine/programs-{programs}");
         step(check, {name: "machine/{programs} become programs", folder: "{build}/{made}", makes: "{made}", depfile: "{build}/{made}.d", shows: " KB, 0 failed",
-            run: "{build}/machine/programs{exe} {scaffolding} {build}/{made}.d {build}/compiler/share/tower/targets {scaffolding}/tests/native_programs.txt {programs}", ..default});
-        var linux: Step = {name: "machine/{programs} on Linux", run: arm ? "{build}/c/each linux.list {qemu}/qemu-x86_64" : "{build}/c/each linux.list", shows: " did what they should", folder: "{build}/{made}", reads: "{build}/{made}", machine: arm ? "linux-arm64" : "linux-x64", ..default};
-        var windows = linux; windows.name = "machine/{programs} on Windows";
-        // Where there is no Windows, a loader of ours has what these programs take from it.
-        if check.system == CheckSystem.Windows { windows.run = "{build}/machine/each-here{exe} {build}/{made}/windows.list"; windows.folder = null; windows.machine = null; }
-        else { windows.run = arm ? "{build}/c/each windows.list {qemu}/qemu-x86_64 {build}/check/windows-loader" : "{build}/c/each windows.list {build}/check/windows-loader"; }
-        step(check, linux); step(check, windows);
+            run: "{build}/machine/programs{exe} {scaffolding} {build}/{made}.d {build}/compiler/share/tower/targets {scaffolding}/tests/native_programs.txt {programs} 02", ..default});
+        native_runs(check, "machine/{programs}");
     }
 }
+// Runs the programs in the folder {made}, which has a list for each system.
+fn native_runs(check: Check*, name: u8*): void {
+    set(check, "native", name);
+    native_list(check, "{native} on Linux", "linux.list", false);
+    native_list(check, "{native} on Linux for arm64", "linux-arm64.list", true);
+    native_list(check, "{native} on Windows", "windows.list", false);
+    native_list(check, "{native} on macOS", "macos.list", false);
+    native_list(check, "{native} on macOS for arm64", "macos-arm64.list", true);
+}
+// This computer runs each program of a list if that is for its system. All others run on Linux, and elsewhere in a small
+// machine for their processor. On Linux, {build}/c/each is a program for this computer, and starts those for the other
+// processor in QEMU.
+fn native_list(check: Check*, name: u8*, list: u8*, arm: bool): void {
+    var line: TextBuilder = default; defer line.dispose();
+    if list[0] == b'w' && check.system == CheckSystem.Windows || list[0] == b'm' && check.system == CheckSystem.MacOS && arm == check.arm64 {
+        line.text("{build}/machine/each-here{exe} {build}/{made}/").text(list);
+        step(check, {name: name, run: line_text(&line), reads: "{build}/{made}", shows: " did what they should", ..default});
+        return;
+    }
+    var here = check.system == CheckSystem.Linux;
+    line.text(arm && !here ? "{build}/machine/each-arm64 " : "{build}/c/each ").text(list);
+    if here && arm != check.arm64 { line.text(arm ? " {qemu}/qemu-aarch64" : " {qemu}/qemu-x86_64"); }
+    // Where there is no Windows or macOS, a loader of ours has what these programs take from it.
+    if list[0] == b'w' { line.text(" {build}/check/windows-loader"); }
+    if list[0] == b'm' { line.text(arm ? " {build}/machine/macos-loader-arm64" : " {build}/machine/macos-loader-x64"); }
+    step(check, {name: name, run: line_text(&line), shows: " did what they should", folder: "{build}/{made}", reads: "{build}/{made}", machine: (here ? check.arm64 : arm) ? "linux-arm64" : "linux-x64", ..default});
+}
 
-// The same by the driver, and what it says of programs that change while they run.
+// The same by the driver, each at another level, and what it says of programs that change while they run.
 fn driver_programs(check: Check*): void {
-    driver_program(check, "linux", "x86_64-unknown-linux-gnu", "bit_operations", "", null);
+    driver_program(check, "linux", "x86_64-unknown-linux-gnu", "bit_operations", "--no-optimize ", null);
+    driver_program(check, "linux-arm64", "aarch64-linux-gnu", "bit_operations", "--no-optimize ", null);
+    driver_program(check, "linux-arm64", "aarch64-linux-gnu", "far_variables", "", null);
     driver_program(check, "windows", "x86_64-pc-windows-msvc", "bit_operations", "", null);
+    driver_program(check, "macos", "x86_64-apple-macos11", "bit_operations", "", null);
+    driver_program(check, "macos-arm64", "arm64-apple-macos11", "far_variables", "--no-optimize ", null);
+    // These call functions of the C library, which starts a thread and calls one of theirs.
+    var posix_prints = "true\n5.0\n0\n42\n-1";
+    driver_program(check, "linux", "x86_64-unknown-linux-gnu", "posix_functions", "--level 1 ", posix_prints);
+    driver_program(check, "linux-arm64", "aarch64-unknown-linux-gnu", "posix_functions", "--level 1 ", posix_prints);
     // A NaN keeps its bits, except in this mode. This program looks at them as the interpreter makes them.
-    driver_program(check, "linux", "x86_64-unknown-linux-gnu", "floating_point", "--numeric-semantics deterministic ", "0");
+    driver_program(check, "linux", "x86_64-unknown-linux-gnu", "floating_point", "--level 1 --numeric-semantics deterministic ", "0");
     var changing: u8*[2] = {"editable_program", "script_meter"};
     foreach (var name in &changing) {
         set(check, "example", name);
@@ -66,15 +107,20 @@ fn driver_programs(check: Check*): void {
 }
 fn driver_program(check: Check*, system: u8*, triple: u8*, source: u8*, options: u8*, prints: u8*): void {
     set(check, "driver-source", source); set(check, "driver-triple", triple);
-    var windows = span_equal(system, "windows");
-    set(check, "driver-file", windows ? "machine/{driver-source}.exe" : "machine/{driver-source}");
+    var windows = span_equal(system, "windows"); var macos = span_starts_with(system, "macos"); var arm = span_ends_with(system, "arm64");
+    set(check, "processor", arm ? "arm64" : "x64");
+    set(check, "driver-file", windows ? "machine/{driver-source}.exe" : macos ? "machine/{driver-source}-macos-{processor}" : arm ? "machine/{driver-source}-arm64" : "machine/{driver-source}");
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {scaffolding}/tests/{driver-source}.tower --backend tower --no-optimize --jobs 1 --target {driver-triple} ").text(options);
+    line.text("{tower} {scaffolding}/tests/{driver-source}.tower --backend tower --jobs 1 --target {driver-triple} ").text(options);
     line.text("--foundation {scaffolding}/foundation.tower -o {build}/{driver-file} --depfile {build}/{driver-file}.d");
     step(check, {name: "{driver-file} (program)", makes: "{driver-file}", depfile: "{build}/{driver-file}.d", run: line_text(&line), ..default});
     var runs: Step = {name: "{driver-file}", run: "{build}/{driver-file}", prints: prints, prints_file: prints == null ? "{scaffolding}/tests/{driver-source}.expected" : null, ..default};
-    if !windows { runs.machine = "linux-x64"; }
-    else if check.system != CheckSystem.Windows { runs.machine = "linux-x64"; runs.run = "{build}/check/windows-loader {build}/{driver-file}"; }
+    if windows ? check.system != CheckSystem.Windows : !macos || check.system != CheckSystem.MacOS || arm != check.arm64 {
+        runs.machine = "linux-{processor}";
+        if windows { runs.run = "{build}/check/windows-loader {build}/{driver-file}"; }
+        else if macos { runs.run = "{build}/machine/macos-loader-{processor} {build}/{driver-file}"; }
+        else { runs.with = "QEMU_LD_PREFIX={linux-libc}/{processor}"; runs.reads = "{linux-libc}/{processor}"; }
+    }
     step(check, runs);
 }
 fn machine_calls_object(check: Check*, system: u8*, processor: u8*): void {
@@ -90,6 +136,11 @@ fn machine_tables(check: Check*, system: u8*, processor: u8*, triple: u8*): void
     step(check, {name: "{tables}.o", run: joined("{clang} -c -target {triple} {build}/{tables}.s -o {build}/{tables}.o", both), makes: "{tables}.o", ..default});
     step(check, {name: "{tables}: Clang makes the same tables", run: "{build}/compare/machine/tables{exe} same {calls-system} {processor} {build}/{tables}.o",
         prints: "500 functions have the same tables", ..default});
+    set(check, "arguments", "compare/machine/arguments-{calls-system}-{processor}");
+    step(check, {name: "{arguments}.c", run: "{build}/compare/machine/arguments{exe} text {calls-system} {processor} {build}/{arguments}.c", makes: "{arguments}.c", ..default});
+    step(check, {name: "{arguments}.o", run: "{clang} -c -O1 -fomit-frame-pointer -target {triple} {build}/{arguments}.c -o {build}/{arguments}.o", makes: "{arguments}.o", ..default});
+    step(check, {name: "{arguments}: Clang finds them in the same places", run: "{build}/compare/machine/arguments{exe} same {calls-system} {processor} {build}/{arguments}.o",
+        prints: "1000 functions find their arguments in the same places", ..default});
 }
 fn machine_program(check: Check*, system: u8*, processor: u8*, triple: u8*): void {
     machine_tables(check, system, processor, triple);

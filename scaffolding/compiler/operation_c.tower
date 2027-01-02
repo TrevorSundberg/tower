@@ -1,0 +1,813 @@
+import tower;
+import format_storage;
+import format_types;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_c_helpers;
+import operation_foundation_type;
+import operation_program;
+import operation_source;
+import operation_types;
+import .library.byte_span;
+import .library.decimal_text;
+import .library.hash_index;
+import .library.integer_bits;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn format_text(f: FormatEngine*, text: u8*): void;
+extern fn format_write(f: FormatEngine*, bytes: u8*, count: usize): void;
+extern fn format_char(f: FormatEngine*, byte: u8): void;
+extern fn format_unsigned(f: FormatEngine*, value: u64): void;
+extern fn format_dispose(result: FormatResult*): void;
+extern fn semantic_aggregate(type: FoundationType*): bool;
+extern fn semantic_alignment(type: FoundationType*): usize;
+extern fn semantic_size(type: FoundationType*): usize;
+
+// Writes the rows of a program as one file that every C compiler from C89 on and every C++ compiler
+// from C++98 on accepts without a warning:
+//
+//     var c: CWriter = {source: {program: &rows, comments: true, ..default}, ..default};
+//     if c_program(&c) { ... c.text.text ... }
+//     c_dispose(&c);
+//
+// Each value has the C type of its class, so an i32 is an int32_t. Signed numbers are added as unsigned
+// ones, because C doesn't say what happens when they overflow. What C leaves to the compiler, such as the
+// sign that a shift to the right brings in, the text demands from it with an array that else has the size -1.
+// Only what the program uses is in the text.
+struct CWriter {
+    source: SourceWriter;          // Set program and comments before.
+    text: FormatResult;
+    functions: FormatResult;       // Their text, because what stands in front depends on it.
+    helpers: u64;                  // See c_helper_bit.
+    texts: u32;
+    main: bool;                    // The function that is being written is the program's own code.
+}
+
+fn c_dispose(w: CWriter*): void { source_dispose(&w.source); format_dispose(&w.text); format_dispose(&w.functions); }
+
+// Returns false if there is no text. Then w.source says why.
+fn c_program(w: CWriter*): bool {
+    var s = &w.source; var f = &s.format;
+    format_storage_begin(&w.functions, s.program.budget);
+    format_storage_begin(&w.text, s.program.budget);
+    *f = {result: &w.functions, ..default};
+    s.language = {round: "for (;;) {\n", round_end: "}\n", while_true: "while (", while_then: ") {\n",
+        choice: "if (", choice_then: ") {\n", other_choice: "} else if (", otherwise: "} else {\n", choice_end: "}\n",
+        leave: "break;\n", again: "continue;\n", go: "goto ", place: ":;\n", line_end: ";\n", group: "{\n", group_end: "}\n", switches: true, hides: false, manner: c_manner};
+    source_begin(s);
+    c_take_names(w);
+    var root = s.program.functions.data[0].entity; var items = &sem_get(root).items;
+    c_thing(w, root);
+    // Somebody outside can call these.
+    foreach (var item in items) { var n = sem_get(item); if n.kind == KFunction && n.exported && n.body != null { c_thing(w, item); } }
+    // Each one names others.
+    for (var i: usize = 0; i < s.things.length && !source_failed(s); i++) { c_function(w, i); }
+    if source_failed(s) { return false; }
+
+    f.result = &w.text;
+    format_text(f, "/* Tower generated C. Compile: cc -std=c89 -pedantic -Wall -Wextra -O2 program.c */\n#define TC_POINTER_BYTES ");
+    format_unsigned(f, convert(u64, s.program.pointer_bytes)); format_text(f, "\n");
+    format_text(f, c_beginning());
+    for (var i: u32 = CHelperCount; i != 0; i--) { if (w.helpers & c_helper_bit(convert(CHelper, i - 1))) != 0 { w.helpers |= c_helper(convert(CHelper, i - 1)).needs; } }
+    for (var i: u32 = 0 .. CHelperCount) { if (w.helpers & c_helper_bit(convert(CHelper, i))) != 0 { format_text(f, c_helper(convert(CHelper, i)).text); } }
+    format_text(f, "\n");
+    c_module(w);
+    source_functions(w);
+    format_text(f, "#ifdef __cplusplus\n}\n#endif\n");
+    return !source_failed(s);
+}
+fn c_copy(w: CWriter*, from: usize, to: usize): void { format_write(&w.source.format, w.functions.text.data + from, to - from); }
+
+// What the functions use: texts, variables of modules, and each other.
+fn c_module(w: CWriter*): void {
+    var s = &w.source; var f = &s.format;
+    var aligned = false;
+    foreach (var &thing in &s.things) {
+        var n = sem_get(thing.entity);
+        if n.kind == KDeclare && !aligned && n.type.pointers == 0 && semantic_aggregate(&n.type) && semantic_alignment(&n.type) > 8 { aligned = true; }
+    }
+    if aligned || (w.helpers & CAligned) != 0 {
+        format_text(f, "#if defined(_MSC_VER)\n#define TC_ALIGN16 __declspec(align(16))\n#elif defined(__GNUC__) || defined(__clang__)\n#define TC_ALIGN16 __attribute__((aligned(16)))\n#else\n#define TC_ALIGN16 _Alignas(16)\n#endif\n");
+    }
+    foreach (var &thing in &s.things) {
+        var n = sem_get(thing.entity);
+        if n.kind == KString {
+            format_text(f, "static unsigned char "); source_name(s, thing.name); format_text(f, "[] = "); c_quote(w, {data: n.name.data, length: n.name.length}); format_text(f, ";\n");
+        } else if n.kind == KDeclare {
+            s.node = n; s.body = null;
+            format_text(f, "static ");
+            var class = operation_type_class(&n.type);
+            if class == OpClass.Struct || class == OpClass.Array { c_storage(w, convert(u64, semantic_size(&n.type)), convert(u32, semantic_alignment(&n.type))); }
+            else { c_type(w, class, true); c_space(w, class); }
+            source_name(s, thing.name); format_text(f, ";\n");
+        }
+    }
+    foreach (var &thing in &s.things) {
+        var n = sem_get(thing.entity);
+        if n.kind != KFunction { continue; }
+        s.node = n; s.body = null;
+        if n.body != null { c_copy(w, thing.head, thing.body); format_text(f, ";\n"); }
+        else if source_stream(n) == SourceStream.None { c_comments(w, n); c_signature(w, thing.entity); format_text(f, ";\n"); }
+    }
+    format_text(f, "\n");
+}
+// A bit behind those of the helpers: a variable has an address that is a multiple of 16.
+var CAligned: u64 = 9223372036854775808;
+
+// Names that C or its libraries use already.
+fn c_take_names(w: CWriter*): void {
+    var words = "auto break case char const continue default do double else enum extern float for goto if int long register return short signed sizeof static struct switch typedef union unsigned void volatile while asm bool catch class delete explicit export false friend inline mutable namespace new operator private protected public reinterpret_cast static_cast dynamic_cast const_cast template this throw true try typeid typename using virtual wchar_t and and_eq bitand bitor compl not not_eq or or_eq xor xor_eq alignas alignof char16_t char32_t constexpr decltype noexcept nullptr static_assert thread_local main uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t uintptr_t size_t NULL UINT64_C UINT64_MAX INT64_MAX INT64_MIN UINT32_MAX INT32_MAX INT32_MIN SIZE_MAX CHAR_BIT stdout stderr fputs fputc putchar puts printf exit memcpy memmove memset malloc realloc free fwrite _setmode _fileno";
+    var s = &w.source;
+    var list = span_split(words, " ");
+    foreach (var &word in &list) { source_take_name(s, *word); }
+    var used = s.names.text.length;
+    // Names that somebody outside knows can't change. So they come before all others.
+    foreach (var &function in &s.program.functions) {
+        var n = function.entity == null ? null : sem_get(function.entity);
+        if n == null || n.kind != KFunction || !n.exported && !n.external || source_stream(n) != SourceStream.None { continue; }
+        s.node = n;
+        var name: ByteSpan = {data: n.name.data, length: n.name.length};
+        for (var i: usize = 0 .. name.length) {
+            var byte = name.data[i];
+            if source_plain(byte) != byte || i == 0 && byte >= b'0' && byte <= b'9' { source_problem(s, "C target needs a plain C identifier for extern/export; namespace or member declarations require a C ABI wrapper"); }
+        }
+        if name.length == 0 { source_problem(s, "C target requires a nonempty foreign symbol"); }
+        if span_equal(name, "main") { source_problem(s, "C target reserves main for the program entry point"); }
+        source_take_name(s, name);
+        var search: HashSearch;
+        if convert(usize, source_find_name(s, name, &search)) < used || span_starts_with(name, "tc_") || span_starts_with(name, "TC_") {
+            source_problem(s, "C target external name conflicts with a reserved word or generated support symbol; use a C ABI wrapper");
+        }
+    }
+}
+
+// From now on the text names it. Returns the place of its name.
+fn c_thing(w: CWriter*, entity: void*): u32 {
+    var s = &w.source;
+    var number = source_find_thing(s, entity);
+    if number != 0 { return s.things.data[number - 1].name; }
+    var n = sem_get(entity);
+    var name: ByteSpan = {data: n.name.data, length: n.name.length}; var place: u32 = 0;
+    if n.kind == KString {
+        var digits: DecimalDigits;
+        w.texts++;
+        place = source_new_name(s, "tc_text_", {data: &digits[0], length: decimal_unsigned(&digits[0], convert(u64, w.texts))});
+    } else if n.kind == KFunction && (n.external || n.exported) { var search: HashSearch; place = source_find_name(s, name, &search); }
+    else if n.kind != KProgram { place = source_new_name(s, "t_", name); }
+    number = source_thing(s, entity);
+    if number != 0 { s.things.data[number - 1].name = place; }
+    return place;
+}
+fn c_helps(w: CWriter*, helper: CHelper): u8* { w.helpers |= c_helper_bit(helper); return c_helper(helper).name; }
+
+fn c_function(w: CWriter*, number: usize): void {
+    var s = &w.source; var f = &s.format;
+    var entity = s.things.data[number].entity; var n = sem_get(entity);
+    w.main = n.kind == KProgram;
+    if !w.main && (n.kind != KFunction || n.body == null) { return; }
+    s.node = n;
+    var body = w.main ? s.program.functions.data[0].body : operation_program_body(s.program, entity);
+    if body == null { source_problem(s, "This function has no instructions"); return; }
+    source_reach(s, body);
+    // All results of a call need a place.
+    for (var row: u32 = 1; row < body.op_count && !source_failed(s); row++) {
+        for (var i: u32 = 0; body.ops[row].code == OpCode.Call && source_result(s, row, i); i++) { s.rows.data[row + 1 + i].wanted = true; }
+    }
+    source_plan(s);
+    s.notes.length = 0; s.noted = 0;
+    source_find_notes(s, w.main ? entity : n.body);
+    if source_failed(s) { return; }
+    s.things.data[number].begin = f.result.text.length;
+    f.result.depth = 0;
+    if !w.main { c_comments(w, n); }
+    s.things.data[number].head = f.result.text.length;
+    if w.main { format_text(f, "int main(void)"); } else { c_signature(w, entity); }
+    s.things.data[number].body = f.result.text.length;
+    format_text(f, "\n{\n");
+    f.result.depth = 1;
+    c_variables(w);
+    if w.main { source_line(s, "tc_environment();\n"); }
+    source_rows(w);
+    format_text(f, "}\n\n");
+    s.things.data[number].end = f.result.text.length;
+}
+
+// Comments have nothing in them that a compiler for C warns about.
+fn c_comments(w: CWriter*, n: FoundationNode*): void {
+    var s = &w.source; var f = &s.format; var text = &n.comments;
+    if !s.comments || text.length == 0 { return; }
+    source_indent(s);
+    var inside = false;
+    for (var i: usize = 0; i < text.length; i++) {
+        var byte = text.data[i]; var next: u8 = i + 1 < text.length ? text.data[i + 1] : 0;
+        if !inside && byte == b'/' && next == b'*' || inside && byte == b'*' && next == b'/' {
+            if inside && text.data[i - 1] != b' ' && text.data[i - 1] != b'\n' { format_char(f, b' '); }
+            format_text(f, inside ? "*/" : "/*"); inside = !inside; i++; continue;
+        }
+        if byte == b'\\' { format_text(f, "\\x5c"); } else { format_char(f, byte); }
+        if !inside && byte == b'\n' && next == b'/' { source_indent(s); }
+        // C reads ??/ and a backslash before a line end in comments, too, and its compilers warn about /* in one.
+        if byte == b'?' || inside && byte == b'/' && next == b'*' { format_char(f, b' '); }
+    }
+}
+
+// The first line of a function. One from outside has what its declaration says. Else the rows say it, so that an
+// optimizer can change what functions of the program hand to each other. Several results go to addresses that the
+// caller names.
+fn c_signature(w: CWriter*, entity: void*): void {
+    var s = &w.source; var f = &s.format; var n = sem_get(entity); var body = s.body;
+    if !n.external && !n.exported { format_text(f, "static "); }
+    var place = n.index < s.program.places.length ? s.program.places.data[n.index] : 0;
+    if place != 0 && s.never.data[place] { format_text(f, "TC_NORETURN "); }
+    if n.body == null {
+        c_result(w, operation_type_class(&n.type)); source_name(s, c_thing(w, entity)); format_text(f, "(");
+        for (var i: usize = 0 .. n.parameters.length) {
+            if i != 0 { format_text(f, ", "); }
+            c_result(w, operation_type_class(&sem_get(n.parameters.data[i]).type)); format_text(f, "v"); format_unsigned(f, convert(u64, i) + 1);
+        }
+        format_text(f, n.parameters.length == 0 ? "void)" : ")");
+        return;
+    }
+    var back = s.returned == 0 ? null : &body.ops[s.returned];
+    c_result(w, back != null && back.b == 1 ? source_class(s, body.list[back.a]) : OpClass.None); source_name(s, c_thing(w, entity)); format_text(f, "(");
+    for (var row: u32 = 1; row <= body.parameter_count; row++) {
+        if row != 1 { format_text(f, ", "); }
+        s.row = row;
+        c_result(w, operation_class(body.types, convert(u32, body.ops[row].type))); source_row_name(s, row);
+    }
+    var several = back != null && back.b > 1 ? back.b : 0;
+    for (var i: u32 = 0 .. several) {
+        if i != 0 || body.parameter_count != 0 { format_text(f, ", "); }
+        c_type(w, source_class(s, body.list[back.a + i]), false); format_text(f, " *result_"); format_unsigned(f, convert(u64, i));
+    }
+    format_text(f, body.parameter_count == 0 && several == 0 ? "void)" : ")");
+}
+fn c_result(w: CWriter*, class: OpClass): void { c_abi(w, class); c_space(w, class); }
+fn c_abi(w: CWriter*, class: OpClass): void {
+    if class == OpClass.Struct || class == OpClass.Array { source_problem(&w.source, "C target does not pass aggregate values by value"); return; }
+    c_type(w, class, true);
+}
+// A bool has one byte in memory and for other functions, and is an int while the program computes with it.
+fn c_type(w: CWriter*, class: OpClass, stored: bool): void { format_text(&w.source.format, c_type_name(w, class, stored)); }
+fn c_type_name(w: CWriter*, class: OpClass, stored: bool): u8* {
+    if class == OpClass.F32 || class == OpClass.F64 { source_problem(&w.source, "This source backend does not yet implement strict floating-point values; use LLVM native/Wasm output"); }
+    if class == OpClass.Type || class == OpClass.Syntax || class == OpClass.Checked { source_problem(&w.source, "This source backend does not yet implement type values; use LLVM native/Wasm output"); }
+    var names: u8*[OpClassCount] = {"void", stored ? "uint8_t" : "int", "int8_t", "uint8_t", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t", "uintptr_t", "float", "double",
+        "unsigned char *", "tc_function", "uint32_t", "uint64_t", "uint64_t", "void", "void"};
+    return names[convert(u32, class)];
+}
+fn c_space(w: CWriter*, class: OpClass): void { if class != OpClass.Pointer { format_text(&w.source.format, " "); } }
+fn c_storage(w: CWriter*, bytes: u64, alignment: u32): void {
+    var f = &w.source.format;
+    if alignment > 8 { w.helpers |= CAligned; format_text(f, "TC_ALIGN16 "); }
+    format_text(f, "union { uint64_t alignment; unsigned char bytes["); format_unsigned(f, bytes == 0 ? 1 : bytes); format_text(f, "]; } ");
+}
+
+// Declares all variables of a function, those with the same type together. C89 wants them in front.
+fn c_variables(w: CWriter*): void {
+    var s = &w.source; var f = &s.format; var body = s.body; var rows = s.rows.data;
+    for (var i: u32 = 1 .. OpClassCount) {
+        var class = convert(OpClass, i);
+        for (var stored = 0; stored < (class == OpClass.Bool ? 2 : 1); stored++) {
+            var first = true; var line: usize = 0;
+            for (var row = body.parameter_count + 1; row < body.op_count; row++) {
+                var op = &body.ops[row]; var at = &rows[row];
+                s.row = row;
+                if !at.reached || at.fate != SourceFate.Alone || !at.wanted { continue; }
+                var local = op.code == OpCode.Local;
+                if (local ? source_local_class(s, row) : operation_class(body.types, convert(u32, op.type))) != class || class == OpClass.Bool && local != (stored != 0) { continue; }
+                if class == OpClass.Struct || class == OpClass.Array {
+                    source_indent(s); c_storage(w, body.types[convert(u32, op.type) - OpTypeFirst].bytes, body.types[convert(u32, op.type) - OpTypeFirst].alignment);
+                } else if first || f.result.text.length - line > 90 {
+                    if !first { format_text(f, ";\n"); }
+                    line = f.result.text.length;
+                    source_indent(s); c_type(w, class, local); c_space(w, class);
+                } else { format_text(f, class == OpClass.Pointer ? ", *" : ", "); }
+                first = false;
+                source_row_name(s, row);
+                if class == OpClass.Struct || class == OpClass.Array { format_text(f, ";\n"); }
+            }
+            if !first && class != OpClass.Struct && class != OpClass.Array { format_text(f, ";\n"); }
+        }
+    }
+    // A name that nothing reads needs this, or compilers warn about it.
+    for (var row: u32 = 1; row < body.op_count; row++) {
+        var at = &rows[row];
+        if row <= body.parameter_count ? at.readers != 0 : !at.reached || !at.wanted || at.read || body.ops[row].code != OpCode.Local { continue; }
+        source_line(s, "(void)"); if row > body.parameter_count { format_text(f, "&"); } source_row_name(s, row); format_text(f, ";\n");
+    }
+}
+
+fn c_quote(w: CWriter*, text: ByteSpan): void {
+    var f = &w.source.format;
+    // C89 only promises 509 characters. A longer text is a list of numbers.
+    if text.length > 400 {
+        format_text(f, "{");
+        for (var i: usize = 0 .. text.length) { format_text(f, i % 24 == 0 ? "\n    " : " "); format_unsigned(f, convert(u64, text.data[i])); format_text(f, ","); }
+        format_text(f, " 0\n}");
+        return;
+    }
+    format_text(f, "\"");
+    for (var i: usize = 0 .. text.length) {
+        var byte = text.data[i];
+        if byte == b'\n' { format_text(f, "\\n"); }
+        // `??/` and its like mean other characters in old C.
+        else if byte == b'"' || byte == b'\\' || byte == b'?' { format_char(f, b'\\'); format_char(f, byte); }
+        else if byte >= 32 && byte < 127 { format_char(f, byte); }
+        else { format_char(f, b'\\'); format_char(f, b'0' + byte / 64); format_char(f, b'0' + byte / 8 % 8); format_char(f, b'0' + byte % 8); }
+        if i % 80 == 79 && i + 1 != text.length { format_text(f, "\"\n    \""); }
+    }
+    format_text(f, "\"");
+}
+
+// `a < b ? a : b` has each value twice.
+fn c_manner(s: SourceWriter*, op: Op*): u8 { return op.code == OpCode.Min || op.code == OpCode.Max || op.code == OpCode.Abs ? SourceTwice : c_turns_bits(s, op) ? SourceLine : 0; }
+// GCC reads `x ^ 65535`, `65535 - x`, `0 - (x + 1)` and `0 - x - 1` as `~x`. If the number is short and something compares it,
+// GCC warns that a longer one could never be 0. It says nothing about a variable.
+fn c_turns_bits(s: SourceWriter*, op: Op*): bool {
+    if op.code != OpCode.Xor && (op.code != OpCode.Sub || (op.a & OpConstantBit) == 0 && s.body.ops[op.a].code != OpCode.Sub) { return false; }
+    var class = operation_class(s.body.types, convert(u32, op.type));
+    var reader = s.body.ops[s.rows.data[(bits(usize, op) - bits(usize, s.body.ops)) / sizeof(Op)].reader].code;
+    return class != OpClass.Bool && operation_bytes(class, s.program.pointer_bytes) < 4 && (c_compares(reader) || reader == OpCode.Convert || reader == OpCode.Bits);
+}
+// What an `if` or a `while` asks.
+fn CWriter_condition(w: CWriter*, value: u32, negated: bool): void {
+    var s = &w.source;
+    if !negated { c_value(w, value, true); return; }
+    // For floats the opposite of `<` is also true if one of them is no number.
+    if source_inside(s, value) && c_compares(s.body.ops[value].code) && (operation_takes(source_class(s, s.body.ops[value].a)) & OpTakesFloat) == 0 { c_compare(w, &s.body.ops[value], true); return; }
+    format_text(&s.format, "!"); c_part(w, value, true);
+}
+
+// Values. Each function returns whether its text needs ( ) as a part of a larger one. `typed` says that
+// something around it has the type of the value, so a number can be written without one.
+fn c_value(w: CWriter*, value: u32, typed: bool): bool {
+    var s = &w.source; var f = &s.format;
+    if (value & OpConstantBit) != 0 { return c_constant(w, source_constant(s, value), typed); }
+    var truth = s.rows.data[value].truth;
+    if truth != SourceTruth.Open { format_text(f, truth == SourceTruth.Yes ? "1" : "0"); return false; }
+    if source_inside(s, value) { return c_row(w, value); }
+    if s.body.ops[value].code != OpCode.Local { source_row_name(s, value); return false; }
+    var storage = source_local_class(s, value);
+    if storage != OpClass.Struct && storage != OpClass.Array { format_text(f, "(unsigned char *)&"); source_row_name(s, value); return false; }
+    source_row_name(s, value); format_text(f, ".bytes");
+    return false;
+}
+fn c_part(w: CWriter*, value: u32, typed: bool): void {
+    var f = &w.source.format; var start = f.result.text.length;
+    if c_value(w, value, typed) { c_group(w, start); }
+}
+// Puts ( ) around what has been written since then.
+fn c_group(w: CWriter*, start: usize): void {
+    var f = &w.source.format;
+    format_text(f, ")");
+    if source_failed(&w.source) { return; }
+    var text = &f.result.text;
+    copy(text.data + start + 1, text.data + start, text.length - 1 - start);
+    text.data[start] = b'(';
+    format_text(f, ")");
+}
+fn c_cast(w: CWriter*, class: OpClass): void { var f = &w.source.format; format_text(f, "("); c_type(w, class, true); format_text(f, ")"); }
+
+fn c_constant(w: CWriter*, constant: OpConstant*, typed: bool): bool {
+    var s = &w.source; var f = &s.format;
+    var class = operation_class(s.body.types, convert(u32, constant.type));
+    var kind = constant.kind;
+    if kind == OpConstantKind.Number || kind == OpConstantKind.Size || kind == OpConstantKind.Alignment { c_number(w, constant.bits, class, typed); return false; }
+    if kind == OpConstantKind.Slot { source_problem(s, "C target has no functions that can be exchanged while the program runs"); return false; }
+    if kind == OpConstantKind.Type { c_type_name(w, OpClass.Type, false); return false; }
+    var entity = bits(void*, s.body.symbols[constant.symbol]);
+    if kind == OpConstantKind.Function || kind == OpConstantKind.Host {
+        format_text(f, "(tc_function)"); c_function_name(w, entity);
+        return false;
+    }
+    var n = sem_get(entity);
+    var plain = n.kind == KDeclare && (n.type.pointers != 0 || !semantic_aggregate(&n.type));
+    if plain { format_text(f, constant.bits == 0 ? "(unsigned char *)&" : "tc_offset((unsigned char *)&"); }
+    source_name(s, c_thing(w, entity));
+    if n.kind == KDeclare && !plain { format_text(f, ".bytes"); }
+    if constant.bits == 0 { return false; }
+    if plain { c_helps(w, CHelper.Offset); }
+    format_text(f, plain ? ", " : " + "); format_unsigned(f, constant.bits); if plain { format_text(f, ")"); }
+    return !plain;
+}
+fn c_function_name(w: CWriter*, entity: void*): void {
+    var stream = source_stream(sem_get(entity));
+    if stream == SourceStream.None { source_name(&w.source, c_thing(w, entity)); return; }
+    format_text(&w.source.format, c_helps(w, stream == SourceStream.Write ? CHelper.Write : CHelper.Read));
+}
+fn c_number(w: CWriter*, number: u64, class: OpClass, typed: bool): void {
+    var f = &w.source.format;
+    if class == OpClass.Pointer || class == OpClass.Function {
+        if number == 0 { format_text(f, "NULL"); return; }
+        c_cast(w, class); format_text(f, "(uintptr_t)"); c_unsigned(w, number, true);
+        return;
+    }
+    var width = 8 * operation_bytes(class, w.source.program.pointer_bytes);
+    if !operation_signed(class) {
+        if class == OpClass.Bool || width < 32 { format_unsigned(f, number); return; }
+        if class == OpClass.USize && !typed { format_text(f, "(uintptr_t)"); }
+        c_unsigned(w, number, typed || class != OpClass.U64);
+        return;
+    }
+    var negative = (number >> convert(u64, width - 1) & 1) != 0;
+    var size = negative ? low_bits_mask(width) - number + 1 : number;
+    if width == 64 && (!typed || size > 2147483647) { format_text(f, "(int64_t)"); }
+    if size > 2147483648 { c_unsigned(w, number, true); return; }
+    if size == 2147483648 { if width == 32 { format_text(f, "INT32_MIN"); } else { c_unsigned(w, number, true); } return; }
+    if negative { format_text(f, "-"); }
+    format_unsigned(f, size);
+}
+fn c_unsigned(w: CWriter*, number: u64, typed: bool): void {
+    var f = &w.source.format;
+    if typed && number <= 4294967295 { format_unsigned(f, number); format_text(f, "U"); return; }
+    format_text(f, "UINT64_C("); format_unsigned(f, number); format_text(f, ")");
+}
+
+// The text of a row with a value.
+fn c_row(w: CWriter*, row: u32): bool {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row]; var code = op.code;
+    var class = operation_class(s.body.types, convert(u32, op.type));
+    s.row = row;
+    if code == OpCode.Load { return c_load(w, op, class); }
+    if code == OpCode.Call { c_call(w, row); return false; }
+    if code == OpCode.Field { return c_place(w, op.a, convert(u64, op.c)); }
+    if code == OpCode.Index || code == OpCode.Back { return c_element(w, op); }
+    if code == OpCode.Convert { return c_convert(w, op, class); }
+    if code == OpCode.Bits { return c_bits(w, op, class); }
+    if code == OpCode.Select {
+        var known = (op.b & op.c & OpConstantBit) != 0;
+        var start = c_narrow_begin(w, class);
+        c_part(w, op.a, true); format_text(f, " ? "); c_part(w, op.b, !known); format_text(f, " : "); c_part(w, op.c, !known);
+        return c_narrow_end(w, class, start);
+    }
+    if code == OpCode.Min || code == OpCode.Max {
+        var chosen = source_chosen(s, op);
+        if chosen != 0 { return c_value(w, chosen, false); }
+        var typed = (op.a & op.b & OpConstantBit) == 0;
+        var start = c_narrow_begin(w, class);
+        c_part(w, op.a, typed); format_text(f, code == OpCode.Min ? " < " : " > "); c_part(w, op.b, typed);
+        format_text(f, " ? "); c_part(w, op.a, typed); format_text(f, " : "); c_part(w, op.b, typed);
+        return c_narrow_end(w, class, start);
+    }
+    if code == OpCode.Allocate || code == OpCode.Reallocate {
+        format_text(f, c_helps(w, code == OpCode.Allocate ? CHelper.Alloc : CHelper.Realloc)); format_text(f, "("); c_value(w, op.a, true);
+        if code == OpCode.Reallocate { format_text(f, ", "); c_value(w, op.b, true); }
+        format_text(f, ", "); format_unsigned(f, s.body.types[convert(u32, op.type) - OpTypeFirst].bytes); format_text(f, ")");
+        return false;
+    }
+    if code == OpCode.Div || code == OpCode.Rem { return c_divide(w, op, class); }
+    if code == OpCode.ShiftLeft || code == OpCode.ShiftRight { return c_shift(w, op, class); }
+    if c_compares(code) { return c_compare(w, op, false); }
+    if convert(u32, code) >= convert(u32, OpCode.RotateLeft) && convert(u32, code) <= convert(u32, OpCode.ReverseBits) { c_count(w, op, class); return false; }
+    if convert(u32, code) >= convert(u32, OpCode.AtomicLoad) && convert(u32, code) <= convert(u32, OpCode.AtomicCompareExchange) { c_atomic(w, op); return false; }
+    if convert(u32, code) >= convert(u32, OpCode.Add) && convert(u32, code) <= convert(u32, OpCode.Xor) { return c_arithmetic(w, op, class); }
+    source_problem(s, "C target does not yet implement this instruction");
+    return false;
+}
+// Numbers with fewer than 32 bits become an int in every operation, so they have to be made short again.
+fn c_narrow(w: CWriter*, class: OpClass): bool { return class != OpClass.Bool && operation_bytes(class, w.source.program.pointer_bytes) < 4; }
+fn c_narrow_begin(w: CWriter*, class: OpClass): usize { if c_narrow(w, class) { c_cast(w, class); } return w.source.format.result.text.length; }
+fn c_narrow_end(w: CWriter*, class: OpClass, start: usize): bool {
+    if !c_narrow(w, class) { return true; }
+    c_group(w, start);
+    return false;
+}
+fn c_wide(class: OpClass): bool { return class == OpClass.I64 || class == OpClass.U64 || class == OpClass.USize; }
+
+fn c_arithmetic(w: CWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var code = op.code;
+    if (operation_takes(class) & OpTakesFloat) != 0 { c_type_name(w, class, false); return false; }
+    var signs: u8*[8] = {" + ", " - ", " * ", "", "", " & ", " | ", " ^ "};
+    var sign = signs[convert(u32, code) - convert(u32, OpCode.Add)];
+    var typed = (op.a & op.b & OpConstantBit) == 0;
+    var signed = operation_signed(class); var narrow = c_narrow(w, class);
+    var plain = class == OpClass.Bool || code == OpCode.And || code == OpCode.Or || code == OpCode.Xor;
+    // `a + -5` is `a - 5`.
+    var number: u64; var width = 8 * operation_bytes(class, s.program.pointer_bytes);
+    var turned = !plain && code != OpCode.Mul && source_number(s, op.b, &number) && (number >> convert(u64, width - 1) & 1) != 0 && number != low_bits_mask(width) - (low_bits_mask(width) >> 1);
+    if turned { number = low_bits_mask(width) - number + 1; sign = code == OpCode.Add ? " - " : " + "; }
+    // Two u16 can be so large that C's int has no room for their product.
+    var unsigned = !plain && (signed && !narrow || class == OpClass.U16 && code == OpCode.Mul);
+    if unsigned && signed { c_cast(w, class); }
+    var start = unsigned && signed ? f.result.text.length : c_narrow_begin(w, class);
+    if unsigned { c_cast(w, c_wide(class) ? OpClass.U64 : OpClass.U32); }
+    // Clang takes 2 ^ 8 and 10 ^ 3 for powers.
+    if code == OpCode.Xor && !typed && width <= 32 && source_number(s, op.a, &number) && (number == 2 || number == 10) {
+        format_text(f, number == 2 ? "0x2" : "0xA"); if class == OpClass.U32 { format_text(f, "U"); }
+    } else { c_part(w, op.a, typed || unsigned); }
+    format_text(f, sign);
+    if turned { if narrow { format_unsigned(f, number); } else { c_unsigned(w, number, typed || unsigned); } } else { c_part(w, op.b, typed || unsigned); }
+    if unsigned && signed { c_group(w, start); return false; }
+    return c_narrow_end(w, class, start);
+}
+// C has no result for a shift by the width or more, nor for a negative number to the left.
+fn c_shift(w: CWriter*, op: Op*, class: OpClass): bool {
+    var f = &w.source.format; var signed = operation_signed(class); var left = op.code == OpCode.ShiftLeft;
+    var last = convert(u64, 8 * operation_bytes(class, w.source.program.pointer_bytes) - 1);
+    var turned = signed && left;
+    if turned { c_cast(w, class); }
+    var start = turned ? f.result.text.length : c_narrow_begin(w, class);
+    if turned { c_cast(w, c_wide(class) ? OpClass.U64 : OpClass.U32); }
+    c_part(w, op.a, turned); format_text(f, left ? " << " : " >> ");
+    var number: u64;
+    if source_number(&w.source, op.b, &number) { format_unsigned(f, number & last); }
+    else { format_text(f, "("); c_part(w, op.b, true); format_text(f, " & "); format_unsigned(f, last); format_text(f, ")"); }
+    if turned { c_group(w, start); return false; }
+    return c_narrow_end(w, class, start);
+}
+// Rotated, counted or reversed bits. The functions take the bits of a number without a sign.
+fn c_count(w: CWriter*, op: Op*, class: OpClass): void {
+    var f = &w.source.format; var code = op.code; var from = source_class(&w.source, op.a);
+    var width = 8 * operation_bytes(from, w.source.program.pointer_bytes);
+    var helper = code == OpCode.RotateLeft ? (width == 64 ? CHelper.Rotate64 : width == 32 ? CHelper.Rotate32 : CHelper.RotateNarrow) : code == OpCode.CountOnes ? CHelper.Ones
+        : code == OpCode.LeadingZeros ? CHelper.LeadingZeros : code == OpCode.TrailingZeros ? CHelper.TrailingZeros : CHelper.Reverse;
+    // An int would be the wrong type for what other rows do with the result.
+    if class != OpClass.I32 || code == OpCode.RotateLeft || helper == CHelper.Reverse { c_cast(w, class); }
+    format_text(f, c_helps(w, helper)); format_text(f, "(");
+    if operation_signed(from) { c_cast(w, convert(OpClass, convert(u32, from) + 1)); c_part(w, op.a, true); } else { c_value(w, op.a, true); }
+    if code == OpCode.RotateLeft { format_text(f, ", "); c_value(w, op.b, true); }
+    if helper != CHelper.Ones && (code != OpCode.RotateLeft || width < 32) { format_text(f, ", "); format_unsigned(f, width); }
+    if helper == CHelper.Reverse { format_text(f, code == OpCode.ReverseBytes ? ", 8" : ", 1"); }
+    format_text(f, ")");
+}
+// No program has numbers of 8 bytes there.
+fn c_atomic(w: CWriter*, op: Op*): void {
+    var s = &w.source; var f = &s.format; var code = op.code; var load = code == OpCode.AtomicLoad; var compares = code == OpCode.AtomicCompareExchange;
+    var class = load ? operation_class(s.body.types, convert(u32, op.type)) : source_class(s, op.b);
+    if operation_bytes(class, s.program.pointer_bytes) != 4 { source_problem(s, "C target does not yet implement this instruction"); return; }
+    if class != OpClass.U32 && code != OpCode.AtomicStore { c_cast(w, class); }
+    format_text(f, c_helps(w, CHelper.Atomic)); format_text(f, "("); c_value(w, op.a, true);
+    format_text(f, load ? ", 0, " : compares ? ", 4, " : code == OpCode.AtomicAdd ? ", 2, " : code == OpCode.AtomicOr ? ", 3, " : ", 1, ");
+    if compares { c_value(w, op.b, true); } else { format_text(f, "0"); }
+    format_text(f, ", "); if load { format_text(f, "0"); } else { c_value(w, compares ? op.c : op.b, true); } format_text(f, ")");
+}
+fn c_divide(w: CWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var rest = op.code == OpCode.Rem;
+    if (operation_takes(class) & OpTakesFloat) != 0 { c_type_name(w, class, false); return false; }
+    var width = 8 * operation_bytes(class, s.program.pointer_bytes); var signed = operation_signed(class); var divisor: u64;
+    if op.c != 0 || source_number(s, op.b, &divisor) && divisor != 0 && (!signed || divisor != low_bits_mask(width)) {
+        var typed = (op.a & op.b & OpConstantBit) == 0;
+        var start = c_narrow_begin(w, class);
+        c_part(w, op.a, typed); format_text(f, rest ? " % " : " / "); c_part(w, op.b, typed);
+        return c_narrow_end(w, class, start);
+    }
+    if width < 32 { c_cast(w, class); }
+    var helper = signed ? (rest ? (width == 64 ? CHelper.Rest64 : CHelper.Rest32) : width == 64 ? CHelper.Divide64 : CHelper.Divide32)
+        : rest ? (width == 64 ? CHelper.RestUnsigned64 : CHelper.RestUnsigned32) : width == 64 ? CHelper.DivideUnsigned64 : CHelper.DivideUnsigned32;
+    format_text(f, c_helps(w, helper)); format_text(f, "("); c_value(w, op.a, true); format_text(f, ", "); c_value(w, op.b, true);
+    if signed && width != 64 { format_text(f, ", "); c_number(w, low_bits_mask(width) - (low_bits_mask(width) >> 1), class, true); }
+    format_text(f, ")");
+    return false;
+}
+fn c_compares(code: OpCode): bool { return convert(u32, code) >= convert(u32, OpCode.Eq) && convert(u32, code) <= convert(u32, OpCode.Ge); }
+// `negated` asks for the opposite.
+fn c_compare(w: CWriter*, op: Op*, negated: bool): bool {
+    var s = &w.source; var f = &s.format; var class = source_class(s, op.a);
+    var signs: u8*[12] = {" == ", " != ", " < ", " <= ", " > ", " >= ", " != ", " == ", " >= ", " > ", " <= ", " < "};
+    var sign = signs[convert(u32, op.code) - convert(u32, OpCode.Eq) + (negated ? 6 : 0)];
+    if (operation_takes(class) & (OpTakesFloat | OpTakesType)) != 0 { c_type_name(w, class, false); return false; }
+    var number: u64; var known = source_number(s, op.b, &number);
+    if class == OpClass.Bool && known {
+        if (number != 0) == (op.code == OpCode.Eq) != negated { return c_value(w, op.a, true); }
+        format_text(f, "!"); c_part(w, op.a, true);
+        return false;
+    }
+    if class == OpClass.Pointer || class == OpClass.Function {
+        // The address of something that the program has is never null, and compilers say so.
+        if known && number == 0 && !c_known_address(w, op.a) { c_part(w, op.a, true); format_text(f, sign); format_text(f, "NULL"); return true; }
+        format_text(f, "(uintptr_t)"); c_part(w, op.a, true); format_text(f, sign);
+        if known && number == 0 { format_text(f, "0"); } else { format_text(f, "(uintptr_t)"); c_part(w, op.b, true); }
+        return true;
+    }
+    c_part(w, op.a, (op.b & OpConstantBit) == 0); format_text(f, sign); c_part(w, op.b, (op.a & OpConstantBit) == 0);
+    return true;
+}
+// Whether the text of this address begins with that of a variable, a text or a function.
+fn c_known_address(w: CWriter*, value: u32): bool {
+    var s = &w.source; var number: u64;
+    while source_inside(s, value) && (s.body.ops[value].code == OpCode.Field || s.body.ops[value].code == OpCode.Index || s.body.ops[value].code == OpCode.Back) { value = s.body.ops[value].a; }
+    return (value & OpConstantBit) != 0 ? !source_number(s, value, &number) : s.body.ops[value].code == OpCode.Local;
+}
+
+fn c_convert(w: CWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var from = source_class(s, op.a); var pointer_bytes = s.program.pointer_bytes;
+    if (operation_takes(class) & OpTakesFloat) != 0 { c_type_name(w, class, false); return false; }
+    if (operation_takes(from) & OpTakesFloat) != 0 { c_type_name(w, from, false); return false; }
+    if class == OpClass.Bool { c_part(w, op.a, true); format_text(f, " != 0"); return true; }
+    c_cast(w, class);
+    if op.c != 0 || operation_fits(from, class, pointer_bytes) { c_part(w, op.a, true); return false; }
+    var most = low_bits_mask(8 * operation_bytes(class, pointer_bytes)); if operation_signed(class) { most >>= 1; }
+    var signed = operation_signed(from);
+    format_text(f, c_helps(w, signed ? CHelper.Within : CHelper.AtMost)); format_text(f, "("); c_value(w, op.a, true);
+    if signed {
+        // No number of the other type is larger than its own limit.
+        var limit = low_bits_mask(8 * operation_bytes(from, pointer_bytes) - 1);
+        format_text(f, ", ");
+        if operation_signed(class) { c_number(w, low_bits_mask(64) - most, OpClass.I64, true); } else { format_text(f, "0"); }
+        format_text(f, ", "); c_number(w, most < limit ? most : limit, OpClass.I64, true);
+    } else { format_text(f, ", "); c_unsigned(w, most, true); }
+    format_text(f, ")");
+    return false;
+}
+fn c_bits(w: CWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var from = source_class(s, op.a);
+    if (operation_takes(class) & (OpTakesFloat | OpTakesType)) != 0 { c_type_name(w, class, false); return false; }
+    if (operation_takes(from) & (OpTakesFloat | OpTakesType)) != 0 { c_type_name(w, from, false); return false; }
+    if class == OpClass.Bool { c_part(w, op.a, true); format_text(f, " != 0"); return true; }
+    var address = class == OpClass.Pointer || class == OpClass.Function; var was = from == OpClass.Pointer || from == OpClass.Function;
+    c_cast(w, class);
+    // Between an address and a number, and between the two kinds of addresses.
+    if address != was && (address ? from : class) != OpClass.USize || address && was && class != from { format_text(f, "(uintptr_t)"); }
+    c_part(w, op.a, !address);
+    return false;
+}
+
+// The address some bytes behind another one.
+fn c_place(w: CWriter*, base: u32, bytes: u64): bool {
+    var s = &w.source; var f = &s.format;
+    var mask = low_bits_mask(8 * s.program.pointer_bytes);
+    source_base(s, &base, &bytes);
+    bytes &= mask;
+    if bytes == 0 { return c_value(w, base, true); }
+    if c_inside_storage(w, base, bytes) { c_value(w, base, true); format_text(f, " + "); format_unsigned(f, bytes); return true; }
+    format_text(f, c_helps(w, CHelper.Offset)); format_text(f, "("); c_value(w, base, true); format_text(f, ", ");
+    if bytes > mask >> 1 { format_text(f, "0 - (uintptr_t)"); bytes = (mask - bytes + 1) & mask; }
+    c_unsigned(w, bytes, true); format_text(f, ")");
+    return false;
+}
+// Whether the address is that of a struct or an array of the program, and the place lies in it or at its end.
+fn c_inside_storage(w: CWriter*, base: u32, bytes: u64): bool {
+    var s = &w.source;
+    var constant = source_constant(s, base);
+    if constant != null {
+        if constant.kind != OpConstantKind.Variable { return false; }
+        var n = sem_get(bits(void*, s.body.symbols[constant.symbol]));
+        return n.type.pointers == 0 && semantic_aggregate(&n.type) && constant.bits <= 2147483647 && bytes <= 2147483647 && constant.bits + bytes <= convert(u64, semantic_size(&n.type));
+    }
+    if s.body.ops[base].code != OpCode.Local { return false; }
+    var storage = source_local_class(s, base);
+    return (storage == OpClass.Struct || storage == OpClass.Array) && bytes <= s.body.types[convert(u32, s.body.ops[base].type) - OpTypeFirst].bytes;
+}
+// The address of element b, or that of b elements before.
+fn c_element(w: CWriter*, op: Op*): bool {
+    var s = &w.source; var f = &s.format; var back = op.code == OpCode.Back;
+    var size = s.body.types[convert(u32, op.type) - OpTypeFirst].bytes; var number: u64;
+    var limit = back ? 0 : op.c;
+    if source_number(s, op.b, &number) && (limit == 0 || number < convert(u64, limit)) {
+        number = source_extended(s, op.b, number) * size;
+        return c_place(w, op.a, back ? 0 - number : number);
+    }
+    if limit != 0 {
+        format_text(f, c_helps(w, CHelper.Element)); format_text(f, "("); c_value(w, op.a, true); format_text(f, ", "); c_value(w, op.b, true);
+        format_text(f, ", "); c_unsigned(w, convert(u64, limit), true); format_text(f, ", "); format_unsigned(f, size); format_text(f, ")");
+        return false;
+    }
+    format_text(f, c_helps(w, CHelper.Offset)); format_text(f, "("); c_value(w, op.a, true); format_text(f, back ? ", 0 - " : ", ");
+    var plain = source_class(s, op.b) == OpClass.USize;
+    if !plain { format_text(f, "(uintptr_t)"); }
+    if plain && size == 1 && !back { c_value(w, op.b, true); } else { c_part(w, op.b, true); }
+    if size != 1 { format_text(f, " * "); format_unsigned(f, size); }
+    format_text(f, ")");
+    return false;
+}
+
+// Whether the address is that of a variable with exactly this class, so that its name stands for it.
+fn c_variable(w: CWriter*, address: u32, class: OpClass): bool {
+    var s = &w.source;
+    var constant = source_constant(s, address);
+    if constant == null { return s.body.ops[address].code == OpCode.Local && source_local_class(s, address) == class; }
+    if constant.kind != OpConstantKind.Variable || constant.bits != 0 { return false; }
+    return operation_type_class(&sem_get(bits(void*, s.body.symbols[constant.symbol])).type) == class;
+}
+fn c_variable_name(w: CWriter*, address: u32): void {
+    var s = &w.source; var constant = source_constant(s, address);
+    if constant == null { source_row_name(s, address); } else { source_name(s, c_thing(w, bits(void*, s.body.symbols[constant.symbol]))); }
+}
+fn c_memory_helper(w: CWriter*, class: OpClass, stores: bool): CHelper {
+    var bytes = operation_bytes(class, w.source.program.pointer_bytes);
+    if class == OpClass.Pointer { return stores ? CHelper.StorePointer : CHelper.LoadPointer; }
+    if class == OpClass.Function { return stores ? CHelper.StoreFunction : CHelper.LoadFunction; }
+    if bytes == 1 { return stores ? CHelper.Store8 : CHelper.Load8; }
+    if bytes == 2 { return stores ? CHelper.Store16 : CHelper.Load16; }
+    if bytes == 4 { return stores ? CHelper.Store32 : CHelper.Load32; }
+    return stores ? CHelper.Store64 : CHelper.Load64;
+}
+fn c_access(w: CWriter*, op: Op*): void {
+    if op.c != 0 && w.source.body.accesses[op.c].order != OpOrder.None { source_problem(&w.source, "C target has no memory that several threads use together"); }
+}
+fn c_load(w: CWriter*, op: Op*, class: OpClass): bool {
+    var f = &w.source.format;
+    c_access(w, op);
+    c_type_name(w, class, false);
+    if c_variable(w, op.a, class) { c_variable_name(w, op.a); return false; }
+    if operation_signed(class) { c_cast(w, class); }
+    format_text(f, c_helps(w, c_memory_helper(w, class, false))); format_text(f, "("); c_value(w, op.a, true); format_text(f, ")");
+    return false;
+}
+// What a variable or a parameter of this class takes: a bool has to become one byte.
+fn c_given(w: CWriter*, value: u32): void {
+    if source_class(&w.source, value) == OpClass.Bool && !source_fixed(&w.source, value) { format_text(&w.source.format, "(uint8_t)"); c_part(w, value, true); return; }
+    c_value(w, value, true);
+}
+fn c_store(w: CWriter*, op: Op*): void {
+    var s = &w.source; var f = &s.format; var class = source_class(s, op.b); var number: u64;
+    c_access(w, op);
+    c_type_name(w, class, false);
+    if c_variable(w, op.a, class) { c_variable_name(w, op.a); format_text(f, " = "); c_given(w, op.b); return; }
+    format_text(f, c_helps(w, c_memory_helper(w, class, true))); format_text(f, "("); c_value(w, op.a, true); format_text(f, ", ");
+    if operation_signed(class) && source_number(s, op.b, &number) { c_unsigned(w, number, true); } else { c_given(w, op.b); }
+    format_text(f, ")");
+}
+
+fn c_call(w: CWriter*, row: u32): void {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row]; var values = s.body.list + op.b;
+    var results: u32 = 0; while source_result(s, row, results) { results++; }
+    var constant = source_constant(s, op.a);
+    if constant != null && constant.kind == OpConstantKind.Slot { c_constant(w, constant, true); return; }
+    if !source_computes(s, op.a) { c_function_name(w, bits(void*, s.body.symbols[constant.symbol])); }
+    else {
+        // The value says nothing about the parameters, but the call has one of each class.
+        format_text(f, "(("); c_abi(w, operation_class(s.body.types, convert(u32, op.type))); format_text(f, " (*)(");
+        for (var i: u32 = 0 .. op.c) { if i != 0 { format_text(f, ", "); } c_abi(w, source_class(s, values[i])); }
+        for (var i: u32 = 0 .. results) { if i + op.c != 0 { format_text(f, ", "); } c_type(w, source_class(s, row + 1 + i), false); format_text(f, " *"); }
+        format_text(f, op.c + results == 0 ? "void))" : "))"); format_text(f, c_helps(w, CHelper.Callable)); format_text(f, "("); c_value(w, op.a, true); format_text(f, "))");
+    }
+    format_text(f, "(");
+    for (var i: u32 = 0 .. op.c) { if i != 0 { format_text(f, ", "); } c_given(w, values[i]); }
+    for (var i: u32 = 0 .. results) { if i + op.c != 0 { format_text(f, ", "); } format_text(f, "&"); source_row_name(s, row + 1 + i); }
+    format_text(f, ")");
+}
+
+// A row with a line of its own.
+fn CWriter_line(w: CWriter*, row: u32): void {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row]; var code = op.code; var number: u64;
+    s.row = row;
+    if code == OpCode.Store { c_store(w, op); }
+    else if code == OpCode.Copy || code == OpCode.Fill {
+        // C lets nobody hand over a null pointer, not even for 0 bytes.
+        var known = source_number(s, op.c, &number) && number != 0;
+        format_text(f, code == OpCode.Copy ? (known ? "memmove" : c_helps(w, CHelper.Copy)) : known ? "memset" : c_helps(w, CHelper.Fill));
+        format_text(f, "("); c_value(w, op.a, true); format_text(f, ", "); c_value(w, op.b, true); format_text(f, ", "); c_value(w, op.c, true); format_text(f, ")");
+    } else if code == OpCode.Free { format_text(f, "free("); c_value(w, op.a, true); format_text(f, ")"); }
+    else if code == OpCode.Print { c_print(w, op.a); }
+    else if code == OpCode.Trap { format_text(f, "tc_trap("); c_message(w, op.a); format_text(f, ")"); }
+    else if code == OpCode.Return {
+        for (var i: u32 = 0; op.b > 1 && i < op.b; i++) {
+            format_text(f, "*result_"); format_unsigned(f, convert(u64, i)); format_text(f, " = "); c_value(w, s.body.list[op.a + i], true); format_text(f, ";\n"); source_indent(s);
+        }
+        format_text(f, "return");
+        if w.main { format_text(f, " 0"); } else if op.b == 1 { format_text(f, " "); c_given(w, s.body.list[op.a]); }
+    } else if s.rows.data[row].wanted { source_row_name(s, row); format_text(f, " = "); c_row(w, row); }
+    else {
+        // Only what it does besides counts.
+        if code != OpCode.Call || op.type != 0 { format_text(f, "(void)"); }
+        var start = f.result.text.length;
+        if c_row(w, row) { c_group(w, start); }
+    }
+    format_text(f, ";\n");
+}
+fn c_print(w: CWriter*, value: u32): void {
+    var f = &w.source.format; var class = source_class(&w.source, value);
+    c_type_name(w, class, false);
+    if class == OpClass.Bool { format_text(f, "puts("); c_part(w, value, true); format_text(f, " ? \"true\" : \"false\")"); return; }
+    format_text(f, c_helps(w, class == OpClass.Pointer ? CHelper.PrintPointer : operation_signed(class) ? CHelper.PrintSigned : CHelper.PrintUnsigned));
+    format_text(f, "("); c_value(w, value, true); format_text(f, ")");
+}
+// What a trap says. A text that the program has anyway stands there itself.
+fn c_message(w: CWriter*, value: u32): void {
+    var s = &w.source; var constant = source_constant(s, value);
+    if constant != null && constant.kind == OpConstantKind.Text && constant.bits == 0 {
+        var text = &sem_get(bits(void*, s.body.symbols[constant.symbol])).name;
+        if text.length <= 200 { c_quote(w, {data: text.data, length: text.length}); return; }
+    }
+    format_text(&s.format, "(const char *)"); c_part(w, value, true);
+}
+
+fn CWriter_note(w: CWriter*, n: FoundationNode*): void { c_comments(w, n); }
+fn CWriter_switch_line(w: CWriter*, value: u32): void {
+    var f = &w.source.format;
+    // The value gives the cases their type.
+    format_text(f, "switch ("); if source_class(&w.source, value) == OpClass.Bool { format_text(f, "(int)"); c_part(w, value, true); } else { c_value(w, value, false); }
+    format_text(f, ") {\n");
+}
+fn CWriter_case_line(w: CWriter*, row: u32, first: bool): void {
+    var s = &w.source; var op = &s.body.ops[row];
+    if op.b == 0 { source_line(s, "default:\n"); }
+    for (var i: u32 = 0 .. op.b) { source_line(s, "case "); c_value(w, s.body.list[op.a + i], true); format_text(&s.format, ":\n"); }
+}
+fn CWriter_switch_end(w: CWriter*): void { source_line(&w.source, "}\n"); }
+// Turn 1 is the usual one. In turn 0 the value goes into a variable for a while, and in turn 2 it comes from there.
+fn CWriter_give(w: CWriter*, row: u32, value: u32, turn: u32): void {
+    var s = &w.source; var f = &s.format;
+    if turn == 0 { var class = operation_class(s.body.types, convert(u32, s.body.ops[row].type)); c_type(w, class, false); c_space(w, class); source_new_value_name(s, row); }
+    else { source_row_name(s, row); }
+    format_text(f, " = ");
+    if turn == 2 { source_new_value_name(s, row); } else { c_value(w, value, true); }
+    format_text(f, ";\n");
+}

@@ -1,0 +1,135 @@
+import tower;
+import linux_calls;
+
+// What windows_loader.tower and macos_loader.tower share. Each of them runs a program for another system
+// on Linux, without a C library.
+
+// Numbers of calls.
+var SysSeek: i64 = Arm64 ? 62 : 8;
+var SysMap: i64 = Arm64 ? 222 : 9;
+var SysProtect: i64 = Arm64 ? 226 : 10;
+var SysUnmap: i64 = Arm64 ? 215 : 11;
+var Page: usize = 4096;      // in a file
+
+var loader_name: u8* = "loader";
+fn quit(status: i64): void { call(SysExit, status, 0, 0); }
+fn say(text: u8*): void { call(SysWrite, 2, address(text), bits(i64, length_of(text))); }
+fn refuse(what: u8*, detail: u8*): void { say(loader_name); say(": "); say(what); say(detail); say("\n"); quit(126); }
+// Empty memory for reading and writing, or null.
+fn memory(bytes: usize): u8* {
+    var start = system_call(SysMap, 0, bits(i64, bytes), 3, 34, -1, 0);
+    return start < 0 && start > -4096 ? null : bits(u8*, start);
+}
+fn whole_pages(bytes: usize): usize { return (bytes + Page - 1) / Page * Page; }
+// The pages of this computer. An arm64 can have larger ones, and only takes whole ones here.
+fn own_page(): usize {
+    var start = memory(131072); var bytes = Page;
+    while bytes < 65536 && call(SysProtect, address(start + bytes), bits(i64, bytes), 3) != 0 { bytes *= 2; }
+    return bytes;
+}
+var OwnPage: usize = own_page();
+fn same(left: u8*, right: u8*): bool {
+    var i: usize = 0;
+    while left[i] != 0 && left[i] == right[i] { i++; }
+    return left[i] == right[i];
+}
+
+// The path of the program, which is the first argument of the loader. The start code for programs without a C
+// library does not hand over the arguments.
+var words: u8[8192];
+fn program_path(): u8* {
+    var opened = system_call(SysOpenAt, Here, address("/proc/self/cmdline"), ReadOnly, 0, 0, 0);
+    var length = call(SysRead, opened, address(&words[0]), 8191);
+    call(SysClose, opened, 0, 0);
+    var first: usize = 0;
+    if length > 0 { words[length] = 0; first = length_of(&words[0]) + 1; }
+    if length <= 0 || first >= convert(usize, length) { refuse("which program?", ""); }
+    return &words[first];
+}
+
+// ---- The file, and the image in memory ----
+
+var file: u8*; var file_size: usize;
+fn read_file(path: u8*): void {
+    var opened = system_call(SysOpenAt, Here, address(path), ReadOnly, 0, 0, 0);
+    if opened < 0 { refuse("cannot open ", path); }
+    file_size = convert(usize, call(SysSeek, opened, 0, 2));
+    call(SysSeek, opened, 0, 0);
+    file = memory(file_size + 1);
+    if file == null { refuse("no memory for ", path); }
+    for (var at: usize = 0; at < file_size;) {
+        var count = call(SysRead, opened, address(file + at), bits(i64, file_size - at));
+        if count <= 0 { refuse("cannot read ", path); }
+        at += convert(usize, count);
+    }
+    call(SysClose, opened, 0, 0);
+}
+fn number(data: u8*, bytes: usize): usize {
+    var value: usize = 0;
+    for (var i = bytes; i != 0; i--) { value = value << 8 | convert(usize, data[i - 1]); }
+    return value;
+}
+fn in_file(at: usize, bytes: usize): u8* {
+    if at > file_size || bytes > file_size - at { refuse("the file is cut off", ""); }
+    return file + at;
+}
+fn field(at: usize, bytes: usize): usize { return number(in_file(at, bytes), bytes); }
+
+var image: u8*; var image_size: usize;
+fn open_image(bytes: usize): void {
+    image_size = bytes; image = memory(bytes);
+    if image == null { refuse("no memory for the image", ""); }
+}
+fn in_image(at: usize, bytes: usize): u8* {
+    if at > image_size || bytes > image_size - at { refuse("an address lies outside of the image", ""); }
+    return image + at;
+}
+// What the program may do with each page of this computer: 1 reads, 2 writes, 4 executes. If parts of the image share
+// a page, it has the rights of all.
+var image_rights: u8*;
+fn allow(at: usize, bytes: usize, rights: usize): void {
+    in_image(at, bytes);
+    if image_rights == null { image_rights = memory(image_size / OwnPage + 1); }
+    for (var page = at / OwnPage; page * OwnPage < at + bytes; page++) { image_rights[page] |= convert(u8, rights); }
+}
+fn protect_image(): void {
+    var end: usize = 0;
+    for (var at: usize = 0; at < image_size; at = end) {
+        var rights = image_rights[at / OwnPage];
+        for (end = at; end < image_size && image_rights[end / OwnPage] == rights;) { end += OwnPage; }
+        if call(SysProtect, address(image + at), bits(i64, end - at), convert(i64, rights)) != 0 { refuse("cannot protect a part of it", ""); }
+    }
+}
+
+// ---- The heap ----
+
+// The memory of a block ends at a page that nobody may touch, and starts out as nonsense. So a
+// program stops here if it uses what is not its own, or what it never wrote.
+struct Block { bytes: usize; room: usize; }
+fn block_open(bytes: usize, zeros: bool): u8* {
+    if bytes > maxof(usize) / 2 { return null; }
+    var room = (bytes + 15 + sizeof(Block) + OwnPage - 1) / OwnPage * OwnPage;
+    var start = memory(room + OwnPage);
+    if start == null { return null; }
+    var end = start + room;
+    call(SysProtect, address(end), bits(i64, OwnPage), 0);
+    var data = end - (bytes + 15) / 16 * 16; // both systems promise multiples of 16
+    *bits(Block*, data - sizeof(Block)) = {bytes: bytes, room: room};
+    if !zeros { fill(data, 205, bytes); }
+    return data;
+}
+fn block_close(data: u8*): void {
+    if data == null { return; }
+    var block = *bits(Block*, data - sizeof(Block));
+    var end = data + (block.bytes + 15) / 16 * 16;
+    call(SysUnmap, address(end - block.room), bits(i64, block.room + OwnPage), 0);
+}
+fn block_move(data: u8*, bytes: usize): u8* {
+    var moved = block_open(bytes, false);
+    if moved == null || data == null { return moved; }
+    // Both systems give out multiples of 16 bytes. So what fits in there stays when a block gets smaller.
+    var before = bits(Block*, data - sizeof(Block)).bytes; var room = (bytes + 15) / 16 * 16;
+    copy(moved, data, before < room ? before : room);
+    block_close(data);
+    return moved;
+}

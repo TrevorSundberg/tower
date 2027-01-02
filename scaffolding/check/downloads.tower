@@ -45,14 +45,16 @@ import steps;
 //                         linux-arm64 and the like
 //     {gcc}               GCC's two compilers for Linux x64, cc1 and cc1plus. They need lib and
 //                         {linux-libc}. include, headers and lib32 are for what they compile
+//     {lean}              Lean 4.37.0 for `check compare/lean`: bin/lean{exe}, leanexport and leanchecker,
+//                         and the module Init
 //     {published-compiler}    the website's compiler for other systems of 22 November, with its
 //                         language and targets. For the tests in area_node.tower
 //
 // fetch.tower does the work, once for all clones on a computer. Nothing has to be installed.
 // Where a program is there already, TOWER_FIRST_ROOT, TOWER_LLVM_ROOT, TOWER_NODE_ROOT,
 // TOWER_CHROMIUM_ROOT, TOWER_SPIRV_ROOT, TOWER_VULKAN_LAYERS_ROOT, TOWER_WASI_SYSROOT,
-// TOWER_WASI_BUILTINS, TOWER_LLVM_WASM, TOWER_QEMU_ROOT, TOWER_LINUX_KERNELS_ROOT and
-// TOWER_LINUX_LIBC_ROOT can name its folder instead. values.tower reads them. A step that uses
+// TOWER_WASI_BUILTINS, TOWER_LLVM_WASM, TOWER_QEMU_ROOT, TOWER_LINUX_KERNELS_ROOT,
+// TOWER_LINUX_LIBC_ROOT and TOWER_LEAN_ROOT can name its folder instead. values.tower reads them. A step that uses
 // something there runs again when it changes, and the steps "tools/... version" look at the
 // version. .githooks/check takes away those that have no such step before it checks what gets
 // into main.
@@ -132,6 +134,7 @@ fn tools(check: Check*): void {
     busybox(check);
     linux_libc(check);
     gcc(check);
+    lean(check);
     var published: Archive = {"https://github.com/TrevorSundberg/tower/releases/download/linker_tower_production_8c51600f/f7545d65b019fdbb1e42d28da5b013f1abaceae8-prelude.tar",
         "1416240cb26d81ec55f284d8db6bc21ddcef52987dc31501c4bbc0faf1977e43", ""};
     download(check, "published-compiler", &published, 1);
@@ -706,10 +709,13 @@ fn llvm_wasm(check: Check*): void {
 // Later ones look for a zlib that they don't bring along.
 fn qemu(check: Check*): void {
     if check.system == CheckSystem.Windows {
-        var windows: Archive = {"https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20261218.exe",
-            "43314f79211c787b33cbee2647fd7dadeb95d805643c34613279663177a1e64a",
-            "qemu-system-x86_64.exe qemu-system-aarch64.exe *.dll share/bios-256k.bin share/kvmvapic.bin share/linuxboot_dma.bin"};
-        download(check, "qemu", &windows, 1);
+        var files = "qemu-system-x86_64.exe qemu-system-aarch64.exe *.dll share/bios-256k.bin share/kvmvapic.bin share/linuxboot_dma.bin";
+        var x64: Archive = {"https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20261218.exe",
+            "43314f79211c787b33cbee2647fd7dadeb95d805643c34613279663177a1e64a", files};
+        // QEMU writes machine code while it runs, and the one for x64 ends at once where Windows translates it.
+        var arm64: Archive = {"https://qemu.weilnetz.de/aarch64/2026/qemu-arm-setup-20261218.exe",
+            "03ffb6c27d723ff1b59e21a71237e7e851ab094a09dfde9c172acceb96c5a0fe", files};
+        download(check, "qemu", check.translated ? &arm64 : &x64, 1);
     } else {
         // The last part of an address is the SHA-256 again, in Base64.
         set(check, "qemu-package", "https://chrome-infra-packages.appspot.com/dl/fuchsia/third_party/qemu");
@@ -747,6 +753,28 @@ fn qemu(check: Check*): void {
 }
 
 // For arm64 only where a Linux on arm64 runs it by itself.
+// The checker of proofs, as its project publishes it: 1 GB with its own C compiler and libraries, which nobody needs here.
+fn lean(check: Check*): void {
+    var archives: u8*[10] = {
+        "windows", "549861eabe3115f8af3dcfffb72a0c92e768ae17a9df1900c0c719d5d49d2b73",
+        "linux", "aba0baaef9b6d0bbf98a512ffc3c00eb0902a1c2ed51abf150a684b6d057f06f",
+        "linux_aarch64", "5c81efcac349b67655a1d377f0031e860373e5cd242150b713cff2643603303c",
+        "darwin", "98f08a2bbaee6cdc6c35e2987cf3f4621e5aeea1bff0c59b9e73ad5f304c235b",
+        "darwin_aarch64", "22a9cc9e9455c02ffa94cbdc6ba4159a8e947785cb95772b536f84efd7337c1d"};
+    var libraries: u8*[3] = {
+        renamed("libInit_shared libleanshared libleanshared_1 libleanshared_2 libleanshared_3 libLake_shared libLLVM-23 libc++ zlib1", "{lean-top}/bin/", ".dll", "bin/", ".dll"),
+        "{lean-top}/lib/lean/*.so=lib/lean/ {lean-top}/lib/*.so.1=lib/ {lean-top}/lib/libLLVM.so.23.1=lib/libLLVM.so.23.1",
+        "{lean-top}/lib/lean/*.dylib=lib/lean/ {lean-top}/lib/libLLVM.dylib=lib/libLLVM.dylib"};
+    var system: usize = check.system == CheckSystem.Windows ? 0 : check.system == CheckSystem.Linux ? 1 : 2;
+    var number = system == 0 ? 0 : 2 * system - 1 + (check.arm64 ? 1 : 0);
+    set(check, "lean-top", joined("lean-4.37.0-", archives[2 * number]));
+    var keep: TextBuilder = default; defer keep.dispose();
+    keep.text(renamed("lean leanexport leanchecker", "{lean-top}/bin/", "{exe}", "bin/", "{exe}")).text(" ").text(libraries[system]);
+    keep.text(" {lean-top}/lib/lean/Init/=lib/lean/Init/ ").text(renamed("ilean ir ir.sig olean olean.private olean.server", "{lean-top}/lib/lean/Init.", "", "lib/lean/Init.", ""));
+    keep.text(" {lean-top}/LICENSE=LICENSE {lean-top}/LICENSES=LICENSES");
+    var file: Archive = {"https://github.com/leanprover/lean4/releases/download/v4.37.0/{lean-top}.zip", archives[2 * number + 1], keep.c_text()};
+    download(check, "release/lean", &file, 1);
+}
 fn busybox(check: Check*): void {
     var x64: Archive = {"{debian}/b/busybox/busybox-static_1.35.0-4+b3_amd64.deb", "acc44c207295b86114da4895ef53aebf186bf3cdfdc269a5a1a09eafac6a60db", "bin/busybox=busybox"};
     var arm64: Archive = {"{debian}/b/busybox/busybox-static_1.35.0-4+b3_arm64.deb", "0b4fb4ce2d3fd16a1cd750535f9775ba0c42d8639e13d6635246ba83a0d4bdcf", "bin/busybox=busybox"};

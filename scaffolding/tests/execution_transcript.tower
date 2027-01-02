@@ -21,6 +21,9 @@ struct FixtureReplay {
     next: usize;
 }
 
+// A program of random instructions, an OpProgram. The model of the instructions says what it does.
+struct RandomAnswer { rows: void*; width: usize; number: u32; output: u8*; length: usize; message: u8*; }
+
 // Borrowed view valid only until the execution session is resumed or closed.
 // The evaluator borrows only initial input bytes and file capabilities.
 struct ExecutionTranscript {

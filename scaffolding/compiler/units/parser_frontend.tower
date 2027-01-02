@@ -10,5 +10,3 @@ import compiler.frontend_modules;
 import compiler.syntax_session_diagnostic;
 import compiler.syntax_session_next;
 import compiler.syntax_session_ahead;
-import compiler.c_emitter;
-import compiler.roku_emitter;

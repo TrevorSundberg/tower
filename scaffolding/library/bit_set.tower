@@ -36,6 +36,16 @@ fn BitSet_add(set: BitSet*, at: u32): bool {
     *word = before | bit_in_word(at);
     return *word != before;
 }
+// All numbers from the first one to the one before `end`.
+fn BitSet_add_range(set: BitSet*, first: u32, end: u32): void {
+    while first < end {
+        var next = (first | 63) + 1;
+        if next > end || next == 0 { next = end; }
+        var count = next - first;
+        set.words.data[first >> 6] |= (count == 64 ? maxof(u64) : bit_in_word(count) - 1) << convert(u64, first & 63);
+        first = next;
+    }
+}
 fn BitSet_remove(set: BitSet*, at: u32): void { set.words.data[at >> 6] &= ~bit_in_word(at); }
 
 // The first number of the set from this one on, or the limit if there is none.

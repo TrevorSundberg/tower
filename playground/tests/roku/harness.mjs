@@ -4,7 +4,7 @@ import bsc from 'brighterscript';
 
 // Node 22+ simulator only. No discovery, network, sideload, or device credentials.
 export async function runBrightScript(source, main='sub Main()\nTowerRun()\nend sub\n') {
-  const program=new bsc.Program({rootDir:process.cwd(),createPackage:false,copyToStaging:false});
+  const program=new bsc.Program({rootDir:process.cwd(),createPackage:false,copyToStaging:false,logLevel:'error'});
   program.setFile('source/program.brs',source);
   program.setFile('source/main.brs',main);
   program.validate();

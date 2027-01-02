@@ -104,8 +104,6 @@ fn language_tests(tests: NodeTests*): void {
 // The same source in the interpreter and in the compiler with LLVM, whose result Node runs.
 fn compiler_tests(tests: NodeTests*): void {
     node_test(tests, {name: "backend-worlds", count: 1, images: "llvm-checks", with: "TOWER_REQUIRE_BACKEND_TESTS=1", ..default});
-    node_test(tests, {name: "c-source", row: "whole-programs", count: 6, images: "tower llvm",
-        sources: "playground/tests/fixtures/c_source/ examples/increment", ..default});
     node_test(tests, {name: "compiler-bytes", row: "whole-programs", count: 3, images: "tower llvm", threads: 2,
         sources: "library/bytes_cases/ library/bytes", ..default});
     node_test(tests, {name: "compiler-utf8", row: "whole-programs", count: 3, images: "tower llvm", threads: 2,
@@ -198,7 +196,7 @@ fn page_tests(tests: NodeTests*): void {
     node_test(tests, {name: "webgpu-resident-handles", count: 8, ..default});
 }
 
-// The compiler that builds itself and programs for other systems in a page, and the Roku player.
+// The compiler that builds itself and programs for other systems in a page.
 fn product_tests(tests: NodeTests*): void {
     sources(tests, "playground/tests/fixtures/compiler_workers/ tests: inferred_parallel_unit iteration_parallel_unit many_instances");
     sources(tests, "known_parallel_unit parallel_unit tests/semantic_invalid: enum_mix enum_number");
@@ -210,12 +208,6 @@ fn product_tests(tests: NodeTests*): void {
         with: "TOWER_CROSS_BUILD={build}/cross/..", reads: "{build}/targets", ..default});
     published_compiler(tests);
     node_test(tests, {name: "dynamic-program", count: 4, images: "llvm dynamic", sources: "examples/dynamic_reload/", ..default});
-    sources(tests, "playground/tests/roku/fixtures/ examples: collections functions match memory structs");
-    sources(tests, "tests: backend_popcount backend_semantics narrow_output narrow_scalar tests/c_output/shifts llvm-scalar-idioms.json");
-    node_test(tests, {name: "roku/emitter", count: 9, images: "tower llvm packages", makes: "node/roku-emitter",
-        with: "TOWER_TEST_ROKU_DEVICE={build}/node/roku-emitter", memory: 900, ..default});
-    node_test(tests, {name: "roku/integers", count: 4, images: "tower packages", makes: "node/roku-integers",
-        sources: "playground/tests/roku/fixtures/", with: "TOWER_TEST_ROKU_DEVICE={build}/node/roku-integers", ..default});
 }
 
 // The same with the compiler that the website had on 22 November, which brings its own language
@@ -247,9 +239,9 @@ fn other_tests(check: Check*): void {
     module_tests(check, "node/ZIP files", "library/zip_archive_test.tower", "5 tests passed");
     module_tests(check, "node/Roku package", "tools/roku_package_test.tower", "2 tests passed");
     tool(check, "node/roku-packager", "tools/package_roku.tower");
-    step(check, {name: "node/roku archive", run: "{build}/node/roku-packager{exe} {build}/node/roku-emitter/source/program.brs {build}/node/roku-archive.zip",
+    step(check, {name: "node/roku archive", run: "{build}/node/roku-packager{exe} {build}/c/text/all-2.brs {build}/node/roku-archive.zip",
         makes: "node/roku-archive.zip", shows: "Wrote Roku archive", ..default});
-    step(check, {name: "node/roku archive over its source", run: "{build}/node/roku-packager{exe} {build}/node/roku-emitter/source/program.brs {build}/node/roku-emitter/source/program.brs",
+    step(check, {name: "node/roku archive over its source", run: "{build}/node/roku-packager{exe} {build}/c/text/all-2.brs {build}/c/text/all-2.brs",
         shows: "Output must differ from source", fails: true, ..default});
     module_tests(check, "node/seed propagation", "examples/shader_compute/seed_propagation/propagate_test.tower", "3 tests passed");
 }

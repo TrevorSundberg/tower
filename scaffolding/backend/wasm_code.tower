@@ -36,15 +36,20 @@ struct WasmCoder {
     depth: u32;                   // How many labels a jump can name here.
     flow: WasmFlow;
     calls: bool;                  // Other functions run in between. They need to know where the free part of the stack begins.
+    exit: bool;                   // Every return jumps to the end of the function, which gives the frame back.
     cleans: u32;                  // Whether an f32 (1) or an f64 (2) of this function can be a NaN that has to get these bits,
     spare: u32[2];                // and the local for each of them.
     stored: usize; stored_end: usize;   // The last local.set.
-    compared: usize;              // Behind the last comparison of whole numbers.
+    compared: usize;              // Behind the last comparison of whole numbers,
+    truth: usize;                 // behind the last `x != 0` of 32 bits, whose last two instructions a condition doesn't need,
+    loaded: usize; loaded_end: usize; loaded_class: OpClass;   // the last load of 32 bits or less,
+    wrapped: usize;               // and the last instruction that took the lower half of 64 bits.
     origin: u32;
     // The instructions, by operation or class and by what kind of number they work on.
     ready_for: u32;               // The size of a pointer for which they have been looked up.
     numbers: u8[OpCodeCount * 6];
     loads: u8[OpClassCount]; stores: u8[OpClassCount];
+    wide_loads: u8[OpClassCount]; wide_stores: u8[OpClassCount];   // The same from and to 64 bits.
     changes: u8[32]; same: u8[4];
     saturates: u8[32];            // Like `changes`. These have another byte in front of them.
     opposite: u8[256];
@@ -87,9 +92,11 @@ struct WasmPart {
     leave: u32;      // The label that leads behind its end, counted from the outside.
     again: u32;      // The one of a loop that begins the next round.
     reached: bool;   // Some way leads to its end.
+    next: u32;       // For one with WasmTurned, the jump to the next round behind it.
 }
 var WasmNeedsLabel: u32 = 1;    // Something inside of this part jumps behind its end.
 var WasmFalls: u32 = 2;         // The next instruction is where this jump goes.
+var WasmTurned: u32 = 4;        // An `if` at the end of a round whose end nobody comes to. So the jump to the next round stands in front of what is in it.
 var WasmNoLabel: u32 = 4294967295;   // A jump there ends the function.
 
 fn wasm_coder_dispose(w: WasmCoder*): void {
@@ -110,12 +117,14 @@ fn wasm_code(w: WasmCoder*, body: Body*): bool {
     var p = &w.places;
     if w.ready_for != p.pointer_bytes { code_prepare(w); }
     w.code.length = 0; w.gaps.length = 0; w.marks.length = 0; w.open.length = 0;
-    w.depth = 0; w.flow = WasmFlow.Runs; w.stored_end = 0; w.compared = 0; w.origin = 0;
+    w.depth = 0; w.flow = WasmFlow.Runs; w.origin = 0;
+    w.stored_end = 0; w.compared = 0; w.truth = 0; w.loaded_end = 0; w.wrapped = 0;
     if !wasm_places(p, body) { return false; }
     code_look_ahead(w);
     if p.error == WorkBudgetError.None { code_begin(w); }
     for (var row: u32 = 1; row < body.op_count && p.error == WorkBudgetError.None;) { row = code_row(w, row); }
     if w.flow == WasmFlow.Lost { code_byte(w, WasmOpcode.Unreachable); }
+    if w.exit { code_byte(w, WasmOpcode.End); code_give_back(w); }
     code_byte(w, WasmOpcode.End);
     return p.error == WorkBudgetError.None;
 }
@@ -159,6 +168,9 @@ fn code_prepare(w: WasmCoder*): void {
         var width = bytes == 1 ? "8" : bytes == 2 ? "16" : "";
         w.loads[i] = code_named(table, types[type], ".load", width, "", operation_signed(class) ? "_s" : "_u");
         w.stores[i] = code_named(table, types[type], ".store", width, "", "");
+        if bytes > 4 || type > 1 { continue; }
+        w.wide_loads[i] = code_named(table, "i64", ".load", bytes == 4 ? "32" : width, "", operation_signed(class) ? "_s" : "_u");
+        w.wide_stores[i] = code_named(table, "i64", ".store", bytes == 4 ? "32" : width, "", "");
     }
     // `a < b` is false where `a >= b` is true, but not for a NaN.
     var pairs: OpCode[6] = {OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Ge, OpCode.Gt, OpCode.Le};
@@ -189,6 +201,12 @@ fn code_put(w: WasmCoder*, byte: u8): void {
     w.code.data[w.code.length++] = byte;
 }
 fn code_byte(w: WasmCoder*, instruction: WasmOpcode): void { code_put(w, convert(u8, instruction)); }
+// Removes the last instruction, which has one byte.
+fn code_take_back(w: WasmCoder*): void {
+    w.code.length--;
+    for (var i = w.marks.length; i != 0 && w.marks.data[i - 1].at > w.code.length; i--) { w.marks.data[i - 1].at--; }
+    w.compared = 0; w.truth = 0; w.wrapped = 0;
+}
 fn code_number(w: WasmCoder*, value: u64): void {
     while value >= 128 { code_put(w, convert(u8, value & 127) | 128); value >>= 7; }
     code_put(w, convert(u8, value));
@@ -256,6 +274,7 @@ fn code_set(w: WasmCoder*, local: u32): void {
     w.stored_end = w.code.length;
 }
 fn code_value(w: WasmCoder*, value: u32): void {
+    value = wasm_meant(&w.places, value);
     if value >= OpConstantBit { code_constant(w, value & ~OpConstantBit); return; }
     var place = w.places.places.data[value];
     if place.where == WasmInFrame { code_get(w, w.places.frame); code_add_word(w, place.ready); return; }
@@ -269,6 +288,7 @@ fn code_value(w: WasmCoder*, value: u32): void {
 }
 // The start of an address, and how many bytes the access has to add.
 fn code_start(w: WasmCoder*, value: u32): u64 {
+    value = wasm_meant(&w.places, value);
     var in_frame = value < OpConstantBit && w.places.places.data[value].where == WasmInFrame;
     if !in_frame { code_value(w, value); return 0; }
     code_get(w, w.places.frame);
@@ -276,6 +296,7 @@ fn code_start(w: WasmCoder*, value: u32): u64 {
 }
 // The same for an address that the row has found on the stack or pushed.
 fn code_distance(w: WasmCoder*, value: u32): u64 {
+    value = wasm_meant(&w.places, value);
     return value < OpConstantBit && w.places.places.data[value].where == WasmInFrame ? w.places.places.data[value].ready : 0;
 }
 // Value number `operand` of those that the row `user` takes.
@@ -283,8 +304,8 @@ fn code_operand(w: WasmCoder*, user: u32, operand: u32): void {
     var op = &w.places.body.ops[user];
     var value = w.places.taken[operand];
     if operand == 0 && (op.code == OpCode.Load || op.code == OpCode.Store) { code_start(w, value); return; }
-    // In the next round this value is the same.
-    if op.code == OpCode.Next && value == op.c + 1 + operand { return; }
+    // It is where it has to go.
+    if wasm_in_place(&w.places, value, wasm_getter(&w.places, user, op, operand)) { return; }
     code_value(w, value);
 }
 fn code_constant(w: WasmCoder*, number: u32): void {
@@ -310,14 +331,20 @@ fn code_hand_over(w: WasmCoder*, user: u32, first: u32, count: u32): void {
     var op = &w.places.body.ops[user];
     for (var i = count; i > 0;) {
         i--;
-        if op.code == OpCode.Next && w.places.taken[i] == first + i { continue; }
+        if op.code != OpCode.Call && wasm_in_place(&w.places, w.places.taken[i], first + i) { continue; }
         code_result(w, first + i);
     }
 }
 
+// Whether the row has no code.
+fn code_nothing(w: WasmCoder*, row: u32): bool {
+    var op = &w.places.body.ops[row]; var where = w.places.places.data[row].where;
+    if op.code == OpCode.None || op.code == OpCode.Param || op.code == OpCode.Result || where == WasmInFrame || where == WasmInModule { return true; }
+    return where == WasmSame && wasm_again(&w.places, op) == 0;
+}
 // What is known before the first instruction: which parts need a label, and which jumps go where the
 // program arrives anyway. `lands` has for each row the first one behind it that does something, when
-// the code just runs on from there. A jump without values counts as the place where it goes.
+// the code just runs on from there. A jump that has nothing to store counts as the place where it goes.
 fn code_look_ahead(w: WasmCoder*): void {
     var p = &w.places; var body = p.body; var ops = body.ops;
     wasm_empty(p, &w.notes); wasm_empty(p, &w.lands);
@@ -325,7 +352,7 @@ fn code_look_ahead(w: WasmCoder*): void {
     w.calls = false; w.cleans = 0;
     if p.error != WorkBudgetError.None { return; }
     var notes = w.notes.data; var lands = w.lands.data;
-    var inner: u32 = 0;
+    var inner: u32 = 0; var returns: u32 = 0; var results: u32 = 0;
     for (var row = body.op_count; row > 1;) {
         row--;
         var op = &ops[row];
@@ -333,22 +360,39 @@ fn code_look_ahead(w: WasmCoder*): void {
         var outer = lands[row];
         lands[row] = row;
         w.cleans |= code_cleans(w, op);
-        if code == OpCode.None || code == OpCode.End && op.b == 0 { lands[row] = lands[row + 1]; }
+        if code_nothing(w, row) || code == OpCode.End && code_type(w, row) == WasmEmptyBlock { lands[row] = lands[row + 1]; }
         if code == OpCode.End {
             lands[op.a] = inner;   // Until the walk comes to this row.
-            inner = op.a;
+            var next = code_turns(w, row, op);
+            if next != 0 { notes[op.a] |= WasmTurned; lands[row] = lands[next + 1]; } else { inner = op.a; }
         } else if code == OpCode.Block || code == OpCode.Loop || code == OpCode.If || code == OpCode.Switch { inner = outer; }
         else if code == OpCode.Else || code == OpCode.Case { lands[row] = lands[op.c]; }
         else if code == OpCode.Leave || code == OpCode.Next || code == OpCode.Return {
-            var falls = false;
-            if op.b == 0 {
-                lands[row] = code == OpCode.Leave ? lands[ops[op.c].c] : code == OpCode.Next ? op.c : 0;
-                falls = lands[row] == lands[row + 1];
-            } else { falls = code == OpCode.Leave && op.c == inner; }
+            var again = code == OpCode.Leave && (notes[op.c] & WasmTurned) != 0;
+            var target = again ? ops[code_next(w, ops[op.c].c)].c : code == OpCode.Leave ? lands[ops[op.c].c] : code == OpCode.Next ? op.c : 0;
+            // A value on the stack can lie there only up to the end of the part that it belongs to.
+            var waits = code == OpCode.Return && op.b != 0 || code == OpCode.Leave && code_type(w, ops[op.c].c) != WasmEmptyBlock;
+            var falls = code == OpCode.Leave && op.c == inner || !waits && target == lands[row + 1];
+            if !wasm_moves(p, row, op) { lands[row] = target; }
             if falls { notes[row] |= WasmFalls; }
+            else if code == OpCode.Return { returns++; results = op.b; }
             else if code == OpCode.Leave { notes[op.c] |= WasmNeedsLabel; }
         } else if code == OpCode.Call || code == OpCode.Print || code == OpCode.Allocate || code == OpCode.Reallocate || code == OpCode.Free { w.calls = true; }
     }
+    // A block with several results would need a type in the module.
+    w.exit = returns > 1 && results < 2 && w.calls && p.frame != WasmNoLocal;
+}
+// For the end of an `if` whose inside always jumps away, the jump to the next round that follows. Otherwise 0.
+fn code_turns(w: WasmCoder*, row: u32, op: Op*): u32 {
+    var ops = w.places.body.ops; var last = ops[row - 1].code;
+    if ops[op.a].code != OpCode.If || ops[op.a].b != 0 { return 0; }
+    return last == OpCode.Leave || last == OpCode.Next || last == OpCode.Return || last == OpCode.Trap ? code_next(w, row) : 0;
+}
+// The jump to the next round that is all that follows this row, if it has nothing to store. Otherwise 0.
+fn code_next(w: WasmCoder*, row: u32): u32 {
+    var body = w.places.body;
+    for (row++; row < body.op_count && code_nothing(w, row); row++) { }
+    return row < body.op_count && body.ops[row].code == OpCode.Next && !wasm_moves(&w.places, row, &body.ops[row]) ? row : 0;
 }
 
 // The locals behind the parameters, in runs of one type, and the memory of the variables.
@@ -379,6 +423,21 @@ fn code_begin(w: WasmCoder*): void {
     if !w.calls { return; }
     code_get(w, p.frame);
     code_byte(w, WasmOpcode.GlobalSet); code_gap(w, WasmGapKind.Stack, 0, 0);
+    if w.exit { code_open(w, WasmOpcode.Block, code_given(w)); }
+}
+// What the function gives back.
+fn code_given(w: WasmCoder*): u8 {
+    var p = &w.places; var body = p.body;
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &body.ops[row];
+        if op.code == OpCode.Return { return op.b == 0 ? WasmEmptyBlock : convert(u8, wasm_type(wasm_class(p, body.list[op.a]), p.pointer_bytes)); }
+    }
+    return WasmEmptyBlock;
+}
+fn code_give_back(w: WasmCoder*): void {
+    code_get(w, w.places.frame);
+    code_add_word(w, code_frame(w.places.body));
+    code_byte(w, WasmOpcode.GlobalSet); code_gap(w, WasmGapKind.Stack, 0, 0);
 }
 // C wants the end of the stack at a multiple of 16.
 fn code_frame(body: Body*): u64 { return (body.frame_bytes + 15) & ~convert(u64, 15); }
@@ -395,8 +454,10 @@ fn code_row(w: WasmCoder*, row: u32): u32 {
         wasm_taken(p, early.row);
         code_operand(w, early.row, early.operand);
     }
-    if code == OpCode.None || code == OpCode.Param || code == OpCode.Result || place.where == WasmInFrame || place.where == WasmInModule { return row + 1; }
+    if code_nothing(w, row) { return row + 1; }
     code_mark(w, row);
+    // All that is left of this row is its test. Whoever needs the number reads the old one.
+    if place.where == WasmSame { code_fits(w, op); return row + 1; }
     var count = wasm_taken(p, row);
     for (var i = place.ready & ~WasmSwapped .. count) { code_operand(w, row, i); }
 
@@ -410,8 +471,15 @@ fn code_row(w: WasmCoder*, row: u32): u32 {
     else if code == OpCode.RotateLeft { code_rotate(w, op); }
     else if code == OpCode.CountOnes || code == OpCode.LeadingZeros || code == OpCode.TrailingZeros { code_count(w, op); }
     else if code == OpCode.ReverseBytes || code == OpCode.ReverseBits { code_reverse(w, op, place.where); }
-    else if code == OpCode.Select { code_byte(w, WasmOpcode.Select); }
-    else if code == OpCode.Convert { code_convert(w, op); }
+    else if code == OpCode.Select { code_condition(w); code_byte(w, WasmOpcode.Select); }
+    else if code == OpCode.Convert {
+        if wasm_again(p, op) != 0 {
+            code_fits(w, op);
+            if place.where == WasmNowhere { return row + 1; }
+            code_value(w, op.a);
+        }
+        code_convert(w, op);
+    }
     else if code == OpCode.TruncSat { code_saturate(w, op); }
     else if code == OpCode.Bits { code_bits(w, op); }
     else if code == OpCode.Field { code_add_word(w, op.c); }
@@ -460,7 +528,7 @@ fn code_binary(w: WasmCoder*, op: Op*, swapped: bool): void {
     var code = op.code;
     var kind = code_kind(w, class);
     var float = kind == 2 || kind == 3;
-    if wasm_is_zero(p, op) { code_byte(w, kind == 1 || kind == 5 ? WasmOpcode.I64Eqz : WasmOpcode.I32Eqz); w.compared = w.code.length; return; }
+    if wasm_is_zero(p, op) { code_zero(w, kind & 3, code == OpCode.Ne); return; }
     if swapped {
         if code == OpCode.Lt { code = OpCode.Gt; } else if code == OpCode.Gt { code = OpCode.Lt; }
         else if code == OpCode.Le { code = OpCode.Ge; } else if code == OpCode.Ge { code = OpCode.Le; }
@@ -476,6 +544,14 @@ fn code_binary(w: WasmCoder*, op: Op*, swapped: bool): void {
     else if float { code_clean(w, op); }
     else if code == OpCode.Add || code == OpCode.Sub || code == OpCode.Mul || code == OpCode.ShiftLeft { code_narrow(w, class); }
 }
+// Whether the whole number on the stack is 0, or whether it isn't.
+fn code_zero(w: WasmCoder*, type: u32, opposite: bool): void {
+    code_byte(w, type == 1 ? WasmOpcode.I64Eqz : WasmOpcode.I32Eqz);
+    if opposite { code_byte(w, WasmOpcode.I32Eqz); if type == 0 { w.truth = w.code.length; } }
+    w.compared = w.code.length;
+}
+// A condition asks nothing but that itself.
+fn code_condition(w: WasmCoder*): void { if w.truth == w.code.length && w.truth != 0 { code_take_back(w); code_take_back(w); } }
 // Brings a number of 8 or 16 bits back into its range.
 fn code_narrow(w: WasmCoder*, class: OpClass): void {
     if class == OpClass.I8 { code_byte(w, WasmOpcode.I32Extend8); }
@@ -619,15 +695,33 @@ fn code_reverse(w: WasmCoder*, op: Op*, where: u32): void {
 
 // From one of the four types of WebAssembly to another one.
 fn code_change(w: WasmCoder*, from: u32, to: u32, signed: bool): void {
+    if from == 0 && to == 1 && code_load_wide(w, signed) { return; }
     var number = from * 8 + to * 2;
     code_put(w, w.changes[signed ? number : number + 1]);
+    if from == 1 && to == 0 { w.wrapped = w.code.length; }
+}
+// Lets a load that has just been written fill 64 bits itself.
+fn code_load_wide(w: WasmCoder*, signed: bool): bool {
+    if w.loaded_end != w.code.length || w.loaded_end == 0 { return false; }
+    var class = w.loaded_class;
+    if operation_bytes(class, w.places.pointer_bytes) == 4 { class = signed ? OpClass.I32 : OpClass.U32; }
+    else if operation_signed(class) && !signed { return false; }
+    w.code.data[w.loaded] = w.wide_loads[convert(u32, class)];
+    w.loaded_end = 0;
+    return true;
 }
 // Gives a whole number the size of a pointer.
 fn code_as_word(w: WasmCoder*, class: OpClass): void {
     var wide = operation_bytes(class, w.places.pointer_bytes) == 8;
     if wide != (w.places.pointer_bytes == 8) { code_change(w, wide ? 1 : 0, wide ? 0 : 1, operation_signed(class)); }
 }
-// The same number in another type. If it can be out of range, it is in a local and is looked at first.
+// Stops the program if the number is not one of the new type. It is in a local.
+fn code_fits(w: WasmCoder*, op: Op*): void {
+    var from = wasm_class(&w.places, op.a); var to = operation_class(w.places.body.types, op.type);
+    var type = code_kind(w, from) & 3;
+    if type > 1 { code_float_range(w, op.a, type == 3, to); } else { code_range(w, op.a, from, to); }
+}
+// The same number in another type.
 fn code_convert(w: WasmCoder*, op: Op*): void {
     var p = &w.places;
     var from = wasm_class(p, op.a); var to = operation_class(p.body.types, op.type);
@@ -635,14 +729,10 @@ fn code_convert(w: WasmCoder*, op: Op*): void {
     var from_type = from_kind & 3; var to_type = to_kind & 3;
     if to == OpClass.Bool {
         if from == OpClass.Bool { return; }
-        if from_type < 2 { code_byte(w, from_type == 1 ? WasmOpcode.I64Eqz : WasmOpcode.I32Eqz); code_byte(w, WasmOpcode.I32Eqz); return; }
+        if from_type < 2 { code_zero(w, from_type, true); return; }
         code_float(w, from_type == 3, 0);
         code_put(w, w.numbers[convert(u32, OpCode.Ne) * 6 + from_kind]);
         return;
-    }
-    if wasm_again(p, op) != 0 {
-        if from_type > 1 { code_float_range(w, op.a, from_type == 3, to); } else { code_range(w, op.a, from, to); }
-        code_value(w, op.a);
     }
     if from_type != to_type { code_change(w, from_type, to_type, operation_signed(from_type > 1 ? to : from)); }
     code_clean(w, op);
@@ -751,10 +841,19 @@ fn code_index(w: WasmCoder*, op: Op*): void {
 // takes no larger alignment than its own size.
 fn code_access(w: WasmCoder*, instructions: u8*, class: OpClass, access: OpAccess, distance: u64): void {
     if access.order != OpOrder.None { code_refuse(w); return; }
-    code_put(w, instructions[convert(u32, class)]);
+    var number = convert(u32, class);
+    var stores = instructions == &w.stores[0];
+    if stores && w.wide_stores[number] != 0 && w.wrapped == w.code.length && w.wrapped != 0 {
+        // It takes the lower part of 64 bits itself.
+        code_take_back(w);
+        instructions = &w.wide_stores[0];
+    }
+    w.loaded = w.code.length;
+    code_put(w, instructions[number]);
     var natural = trailing_zeros(operation_bytes(class, w.places.pointer_bytes));
     code_number(w, access.alignment < natural ? access.alignment : natural);
     code_number(w, distance);
+    if !stores && w.wide_loads[number] != 0 { w.loaded_end = w.code.length; w.loaded_class = class; }
 }
 // WebAssembly's own instructions stop the program if the address leads nowhere, even for 0 bytes.
 // Few bytes are moved one number at a time: first all are read, then all are written.
@@ -859,17 +958,17 @@ fn code_part(w: WasmCoder*, row: u32, op: Op*): u32 {
     var code = op.code;
     if code == OpCode.Leave || code == OpCode.Next || code == OpCode.Return {
         var falls = (w.notes.data[row] & WasmFalls) != 0;
-        if code == OpCode.Leave && op.b > 1 { code_hand_over(w, row, ops[op.c].c + 1, op.b); }
-        if code == OpCode.Next { code_hand_over(w, row, op.c + 1, op.b); }
-        if code == OpCode.Return && !falls {
-            if w.places.frame != WasmNoLocal && w.calls {
-                code_get(w, w.places.frame);
-                code_add_word(w, code_frame(w.places.body));
-                code_byte(w, WasmOpcode.GlobalSet); code_gap(w, WasmGapKind.Stack, 0, 0);
-            }
-            if row + 1 != w.places.body.op_count { code_byte(w, WasmOpcode.Return); }
+        if code != OpCode.Return && op.b != 0 {
+            var first = wasm_getter(&w.places, row, op, 0);
+            if first != 0 { code_hand_over(w, row, first, op.b); }
+        }
+        var end = code == OpCode.Return && row + 1 == w.places.body.op_count;
+        if code == OpCode.Return && !falls && !w.exit {
+            if w.places.frame != WasmNoLocal && w.calls { code_give_back(w); }
+            if !end { code_byte(w, WasmOpcode.Return); }
             w.flow = WasmFlow.Left;
-        } else if !falls { code_byte(w, WasmOpcode.Branch); code_number(w, code_label(w, row)); w.flow = WasmFlow.Left; }
+        } else if end { w.flow = WasmFlow.Left; }
+        else if !falls { code_byte(w, WasmOpcode.Branch); code_number(w, code_label(w, row)); w.flow = WasmFlow.Left; }
         return row + 1;
     }
     if code == OpCode.Trap {
@@ -883,26 +982,45 @@ fn code_part(w: WasmCoder*, row: u32, op: Op*): u32 {
     }
     if code == OpCode.Else || code == OpCode.Case || code == OpCode.End { return code_divide_part(w, row, op); }
     if code != OpCode.Block && code != OpCode.Loop && code != OpCode.If && code != OpCode.Switch { code_refuse(w); return row + 1; }
-    var part: WasmPart = {row: row, depth: w.depth, leave: WasmNoLabel, again: WasmNoLabel, reached: false};
-    var labeled = (w.notes.data[row] & WasmNeedsLabel) != 0;
+    var part: WasmPart = {row: row, depth: w.depth, leave: WasmNoLabel, again: WasmNoLabel, ..default};
+    var labeled = (w.notes.data[row] & WasmNeedsLabel) != 0; var turned = (w.notes.data[row] & WasmTurned) != 0;
     w.notes.data[row] = convert(u32, w.open.length);
     var type = code_type(w, op.c);
     if code == OpCode.If {
+        if turned {
+            part.next = code_next(w, op.c);
+            code_negate(w);
+            code_jump_if(w, part.next);
+            wasm_push(&w.places, &w.open, part);
+            return row + 1;
+        }
         if !labeled {
             // A part that only jumps is a jump with a condition. The other one needs no end then.
-            if code_only_jumps(w, row + 1, op.b != 0 ? op.b : op.c) {
-                code_jump_if(w, row + 1);
+            var jump = code_only_jump(w, row + 1, op.b != 0 ? op.b : op.c);
+            if jump != 0 {
+                code_condition(w);
+                code_jump_if(w, jump);
                 if op.b == 0 { return op.c + 1; }
                 wasm_push(&w.places, &w.open, part);
                 return op.b + 1;
             }
-            if op.b != 0 && code_only_jumps(w, op.b + 1, op.c) {
+            if op.b != 0 { jump = code_only_jump(w, op.b + 1, op.c); }
+            if jump != 0 {
                 code_negate(w);
-                code_jump_if(w, op.b + 1);
+                code_jump_if(w, jump);
                 wasm_push(&w.places, &w.open, part);
                 return row + 1;
             }
         }
+        // One that does nothing isn't written. code_divide_part looks at the second one.
+        if op.b != 0 && code_only_falls(w, row + 1, op.b) {
+            code_negate(w);
+            part.leave = code_open(w, WasmOpcode.If, type);
+            part.reached = true;
+            wasm_push(&w.places, &w.open, part);
+            return op.b + 1;
+        }
+        code_condition(w);
         part.leave = code_open(w, WasmOpcode.If, type);
     } else if code == OpCode.Loop {
         code_hand_over(w, row, row + 1, op.b);
@@ -919,7 +1037,7 @@ fn code_part(w: WasmCoder*, row: u32, op: Op*): u32 {
 // What the part that ends in this row leaves on the stack.
 fn code_type(w: WasmCoder*, end: u32): u8 {
     var type = w.places.body.ops[end].type;
-    return type == 0 ? WasmEmptyBlock : convert(u8, wasm_type(operation_class(w.places.body.types, type), w.places.pointer_bytes));
+    return type == 0 || w.places.places.data[end].ready != 0 ? WasmEmptyBlock : convert(u8, wasm_type(operation_class(w.places.body.types, type), w.places.pointer_bytes));
 }
 // Begins a part and returns its label.
 fn code_open(w: WasmCoder*, instruction: WasmOpcode, type: u8): u32 {
@@ -929,16 +1047,29 @@ fn code_open(w: WasmCoder*, instruction: WasmOpcode, type: u8): u32 {
 // What a jump calls its label: how many others have begun since.
 fn code_label(w: WasmCoder*, row: u32): u32 {
     var op = &w.places.body.ops[row];
-    if op.code == OpCode.Return { return w.depth; }
+    if op.code == OpCode.Return { return w.exit ? w.depth - 1 : w.depth; }
     var part = &w.open.data[w.notes.data[op.c]];
+    if part.next != 0 { return code_label(w, part.next); }
     if op.code == OpCode.Leave { part.reached = true; }
     return w.depth - 1 - (op.code == OpCode.Leave ? part.leave : part.again);
 }
-// Whether the part from `row` up to `end` is nothing but a jump.
-fn code_only_jumps(w: WasmCoder*, row: u32, end: u32): bool {
+// If nothing happens in the part from `row` up to `end` but a jump, its row. Otherwise 0.
+fn code_only_jump(w: WasmCoder*, row: u32, end: u32): u32 {
+    row = code_quiet_end(w, row, end);
+    if row == 0 || (w.notes.data[row] & WasmFalls) != 0 { return 0; }
+    return w.places.body.ops[row].code != OpCode.Return || w.places.frame == WasmNoLocal || !w.calls || w.exit ? row : 0;
+}
+// Whether not even that happens, because the program arrives there anyway.
+fn code_only_falls(w: WasmCoder*, row: u32, end: u32): bool {
+    row = code_quiet_end(w, row, end);
+    return row != 0 && (w.notes.data[row] & WasmFalls) != 0;
+}
+// The jump at the end of the part, if it has nothing to store and nothing comes before it.
+fn code_quiet_end(w: WasmCoder*, row: u32, end: u32): u32 {
+    while row + 1 < end && code_nothing(w, row) { row++; }
     var op = &w.places.body.ops[row];
-    if row + 1 != end || op.b != 0 || (w.notes.data[row] & WasmFalls) != 0 { return false; }
-    return op.code == OpCode.Leave || op.code == OpCode.Next || op.code == OpCode.Return && (w.places.frame == WasmNoLocal || !w.calls);
+    if row + 1 != end || op.code != OpCode.Leave && op.code != OpCode.Next && op.code != OpCode.Return { return 0; }
+    return wasm_moves(&w.places, row, op) ? 0 : row;
 }
 fn code_jump_if(w: WasmCoder*, row: u32): void {
     code_mark(w, row);
@@ -949,11 +1080,7 @@ fn code_jump_if(w: WasmCoder*, row: u32): void {
 fn code_negate(w: WasmCoder*): void {
     if w.compared == w.code.length && w.compared != 0 {
         var last = &w.code.data[w.compared - 1];
-        if *last == convert(u8, WasmOpcode.I32Eqz) {
-            w.code.length--;
-            for (var i = w.marks.length; i != 0 && w.marks.data[i - 1].at > w.code.length; i--) { w.marks.data[i - 1].at--; }
-            return;
-        }
+        if *last == convert(u8, WasmOpcode.I32Eqz) { code_take_back(w); return; }
         if w.opposite[*last] != 0 { *last = w.opposite[*last]; return; }
     }
     code_byte(w, WasmOpcode.I32Eqz);
@@ -967,7 +1094,8 @@ fn code_divide_part(w: WasmCoder*, row: u32, op: Op*): u32 {
     if op.code == OpCode.Else {
         // The second half was only a jump, and is written.
         if !labels { return op.c; }
-        if w.flow == WasmFlow.Lost && ops[op.c].type != 0 { code_byte(w, WasmOpcode.Unreachable); }
+        if code_only_falls(w, row + 1, op.c) { part.reached = true; return op.c; }
+        if w.flow == WasmFlow.Lost && code_type(w, op.c) != WasmEmptyBlock { code_byte(w, WasmOpcode.Unreachable); }
         code_byte(w, WasmOpcode.Else);
         w.flow = WasmFlow.Runs;
         return row + 1;
@@ -979,15 +1107,16 @@ fn code_divide_part(w: WasmCoder*, row: u32, op: Op*): u32 {
         w.flow = WasmFlow.Runs;
         return row + 1;
     }
+    if part.next != 0 { w.open.length--; return part.next + 1; }
     if ops[op.a].code == OpCode.If && ops[op.a].b == 0 { part.reached = true; }
     if labels {
-        if w.flow == WasmFlow.Lost && op.type != 0 { code_byte(w, WasmOpcode.Unreachable); }
+        if w.flow == WasmFlow.Lost && code_type(w, row) != WasmEmptyBlock { code_byte(w, WasmOpcode.Unreachable); }
         for (; w.depth != part.depth; w.depth--) { code_byte(w, WasmOpcode.End); }
         w.flow = WasmFlow.Lost;
     }
     if part.reached { w.flow = WasmFlow.Runs; }
     w.open.length--;
-    if op.type != 0 { code_result(w, row); }
+    if code_type(w, row) != WasmEmptyBlock { code_result(w, row); }
     return row + 1;
 }
 

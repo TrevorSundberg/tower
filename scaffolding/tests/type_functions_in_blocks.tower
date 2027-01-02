@@ -1,0 +1,84 @@
+import tower;
+import .library.intervals;
+
+// A type function can have statements, and the checker knows the type only when they have run. Blocks that hand on
+// values, loops that carry some, labels and `switch` check their own types and values. Each of these places stands in
+// here, once with a type and once with a call whose result has one. Prints how many results are wrong.
+var wrong: u32 = 0;
+var zero: u8 = 0;
+fn same(equal: bool): void { if !equal { wrong++; } }
+fn wider(T: type): type { if sizeof(T) == 1 { return i32; } return i64; }
+fn next(T: type, value: T): wider(T) { return convert(wider(T), value) + 1; }
+
+fn of_an_if(n: u8): i32 {
+    let small: wider(u8) = if convert(wider(u8), n) < 10 { yield(convert(wider(u8), n)); } else { yield(next(n)); }
+    let again: i32 = if next(n) == 256 { yield(1); } else { yield(0); }
+    return small * 10 + again;
+}
+same(of_an_if(3) == 30 && of_an_if(255) == 2561);
+fn of_two(n: u8): i64 {
+    let (first: wider(u8), second: wider(i32)) = if n in 1 .. 4 { yield(next(n), next(convert(i32, n))); } else { yield(0, 7); }
+    return second * 100 + first;
+}
+same(of_two(3) == 404 && of_two(4) == 700);
+
+fn of_a_switch(n: u8): i32 {
+    switch next(n) { 1 => { return 50; } _ => {} }
+    let small: i32 = switch convert(wider(u8), n) { 1 => { yield(next(n)); } 3 => { yield(convert(wider(u8), 7)); } _ => { yield(2); } }
+    return small;
+}
+same(of_a_switch(0) == 50 && of_a_switch(1) == 2 && of_a_switch(3) == 7 && of_a_switch(4) == 2);
+
+fn of_a_loop(n: u8): i32 {
+    let last: wider(u8) = loop (i: wider(u8) = next(n), sum: i64 = convert(wider(i64), n)) {
+        if sum in 20 .. 40 { break(i + convert(i32, sum) * 100); }
+        continue(i + next(zero), sum + i + next(convert(i32, 1)));
+    }
+    return last;
+}
+// The pairs are 4 and 3, 5 and 9, 6 and 16, 7 and 24.
+same(of_a_loop(3) == 2407);
+fn of_names(n: u8): i32 {
+    let found: i32 = outer: loop (i: i32 = 0) {
+        if i > 9 { break outer(next(n)); }
+        continue outer(i + convert(wider(u8), 4));
+    }
+    let block: i32 = around: { if n > 2 { break around(next(n)); } break around(convert(wider(u8), 1)); }
+    return found * 10 + block;
+}
+same(of_names(3) == 44 && of_names(1) == 21);
+
+// The jump comes first, so it needs the types of the label before the label is checked.
+fn of_a_label(n: u8): i64 {
+    jump(behind, next(n), convert(wider(i32), n));
+    label(behind, first: wider(u8), second: wider(i64));
+    if second > 100 { return second + first; }
+    jump(behind, first + next(zero), second * 10);
+}
+same(of_a_label(3) == 306);
+
+// Blocks in blocks, and a cleanup that runs behind the value.
+fn of_more(n: u8): i32 {
+    var sum: i32 = 0;
+    {
+        let outer: i32 = if n > 2 {
+            defer sum += 1;
+            let inner: wider(u8) = switch n { 3 => { yield(next(n) + sum); } _ => { yield(0); } }
+            yield(inner + next(convert(u8, sum)));
+        } else { yield(2); }
+        sum += outer;
+    }
+    return sum;
+}
+same(of_more(3) == 6 && of_more(5) == 2 && of_more(0) == 2);
+
+// The same outside of all functions, where the checker goes on in another way.
+{
+    let here: wider(u8) = if next(convert(u8, wrong)) == 1 { yield(next(convert(u8, 7))); } else { yield(convert(wider(u8), 1)); }
+    let sum: wider(i8) = loop (i: wider(u8) = next(convert(u8, 1)), of: i32 = 0) {
+        if i in 5 .. 9 { break(of + next(zero)); }
+        continue(i + next(zero), of + i);
+    }
+    switch convert(wider(u8), here) { 8 => { same(sum == 10); } _ => { same(false); } }
+}
+print(wrong);

@@ -77,3 +77,39 @@ parse Statement |= 'two_names' $out:Identifier ';' => run {
     if left == right || left == hint { report(out, "Fresh variables shared an identity"); }
     replace { { var $left = 2; var $right = 3; $out += $left * 10 + $right; } };
 };
+
+// These rules hand on what they captured. Nobody but the next run reads a statement that a run has made, so its
+// captures move out of it into the result. One that the result needs twice, or beside a part of it, is copied.
+parse StepPair = '(' $low:TowerExpression ',' $high:TowerExpression ')';
+parse Statement |= 'steps' $pair:StepPair $body:CoreBlock 'finally' $end:CoreBlock => run {
+    var low = checked_operand(pair.low, u32);
+    var high = checked_operand(pair.high, u32);
+    if checked_info(low).bits == checked_info(high).bits { replace { { $end $body } }; }
+    replace { { $body steps (comptime($(pair.low) + 1), $(pair.high)) $body finally { $end print($(pair.high)); } } };
+};
+
+parse Statement |= 'beside_last' $high:TowerExpression ',' $pair:StepPair ',' $low:TowerExpression ',' $body:CoreBlock
+    => run { replace { { print($high - $low); print($(pair.high)); $body } }; };
+parse Statement |= 'beside_part' $pair:StepPair ',' $high:TowerExpression ',' $body:CoreBlock
+    => run { replace { { print($high); beside_last $(pair.high), $pair, $(pair.low), $body } }; };
+parse Statement |= 'beside' $pair:StepPair $body:CoreBlock => run { replace { beside_part $pair, $(pair.high), $body }; };
+
+parse Statement |= 'framed_last' $body:CoreBlock $value:TowerExpression ';' => run {
+    var framed = compose_frame(syntax(Identifier, witness), body);
+    var shown = syntax(CoreBlock, { print($value); });
+    replace { { $(framed.block) $shown $body $shown $(framed.block) } };
+};
+parse Statement |= 'framed' $body:CoreBlock $value:TowerExpression ';' => run { replace { framed_last $body $value; }; };
+
+// What a helper returns is finished before the rule asks about it, so the words of a spliced list count one by one.
+parse ListedWord = '(' $word:TowerExpression ')';
+parse WordList = '[' $words:ListedWord* ']';
+fn with_word(list: syntax(WordList), word: syntax(TowerExpression)): syntax(WordList) {
+    return syntax(WordList, [$(list.words) ($word)]);
+}
+parse Statement |= 'first_and_last' $list:WordList ';' => run {
+    var count = syntax_info(list.words).child_count;
+    var longer = with_word(with_word(list, list.words[0].word), list.words[count - 1].word);
+    if syntax_info(longer.words).child_count != count + 2 { report(list, "A helper returned an unfinished list"); }
+    replace { print($(longer.words[count].word) * 10 + $(longer.words[count + 1].word)); };
+};

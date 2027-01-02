@@ -70,6 +70,7 @@ struct ExpansionState {
     input: SyntaxExpansionInput*;
     result: SyntaxExpansionResult*;
     borrow_captures: bool;
+    own: bool*; // For each hole of a computed quotation: nobody else needs its value, so it moves into the template.
     origin_rows: vector(SyntaxPiece)*;
     origin_hole: usize;
     normal: vector(usize);

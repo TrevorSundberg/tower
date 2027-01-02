@@ -6,6 +6,7 @@ enum ComputerSystem: u8 { Windows, Linux, MacOS }
 struct Computer {
     system: ComputerSystem;
     arm64: bool;          // what this program was built for, otherwise x64
+    translated: bool;     // the processor is an arm64, and Windows translates this program for it
     threads: u32;         // that run at the same time
     memory: u64;          // bytes of memory in this computer
     free_memory: u64;     // bytes that programs can still get without slowing others down

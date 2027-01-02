@@ -320,16 +320,17 @@ sRGB-format hardware pixels, device loss and other adapters remain unqualified.
 
 ## Same-window acquisition regression
 
-After the Linux build above, run the Tower WSI recorder from the checkout.
+`scaffolding/library/graphics/vulkan/sdl3_presentation_test.tower` plays the driver
+itself, so it runs on every computer and without a display.
 
 ```sh
-scaffolding/examples/vulkan_generated_draw/check_usage build/generated-draw
+sh .githooks/check vulkan/sdl3_presentation
 ```
 
 On a 720×450 FIFO drawable the ordinary frame times out at acquisition.
 Requesting transfer source on the same drawable must produce totals of two
 capability queries, two creates and one acquisition. The new chain must
 request usage 17, identity transform and unclipped images. A second capture
-and a return to color-only drawing both reuse it. The fixture also refuses
+and a return to color-only drawing both reuse it. The test also refuses
 unsupported flags and rotation, retains the previous handle on refusal, and
-checks retirement after failed driver calls. It runs without a display.
+checks retirement after failed driver calls.

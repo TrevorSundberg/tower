@@ -17,7 +17,7 @@ fn clock_cases(): void {
 fn sleep_cases(): void {
     var late = maxof(u64);
     for (var i = 0; i < 20 || late > 5000000; i++) {
-        assert(i < 20000, "a 5 ms sleep ends on time");
+        if i == 5000 { print(late); assert(false, "a 5 ms sleep ends on time"); }
         var deadline = clock_now() + 5000000;
         thread_sleep_until(deadline);
         var end = clock_now();

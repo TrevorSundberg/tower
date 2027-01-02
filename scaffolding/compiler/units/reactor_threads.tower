@@ -1,0 +1,8 @@
+import tower;
+// The threads of the compiler in a page, and the lock of the heap that they share.
+import host.work_dispatch;
+import host.work_memory_wasi;
+import host.work_wasi;
+
+var heap: WorkHeap = default;
+export fn work_heap_state(): WorkHeap* { return &heap; }

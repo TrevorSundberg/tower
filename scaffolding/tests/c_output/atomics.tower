@@ -1,0 +1,10 @@
+import tower;
+import .atomic_rows;
+import library.atomic_instructions;
+import library.platform;
+
+// The atomic operations of traps.tower and its null function for BrightScript, which has no functions of a C library.
+var which: u8 = 0;
+platform_read(0, &which, 1);
+if which == b'8' { var nothing: function(u64, u64) = null; print(nothing(7)); }
+print(atomic_load(bits(u32*, convert(usize, which - b'6'))));

@@ -1,0 +1,131 @@
+import tower;
+import proof_program;
+import .backend.link_inputs;
+import .backend.link_types;
+import .backend.rows_object_types;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.libc;
+import .library.text_builder;
+import .library.vector;
+
+// Writes a compiled program for each of our systems at each of the levels, with Tower's own machine code and
+// linkers, and what it has to print into a file beside them. native_programs.tower says more about the files.
+struct Maker {
+    root: ProofRoot; targets: u8*; levels: u8*;
+    systems: MakerSystem[5];
+    programs: u32; failed: u32; bytes: u64;
+}
+struct MakerSystem { name: u8*; triple: u8*; ending: u8*; once: bool; list: TextBuilder; }
+var RunSteps: usize = 100000000;
+
+extern fn machine_rows_object(request: RowsObject*): bool;
+extern fn rows_object_dispose(request: RowsObject*): void;
+extern fn backend_link_tower_native(link: BackendLink*, triple: u8*): bool;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn make_runnable(path: u8*): bool;
+
+fn maker_open(m: Maker*): void {
+    m.systems = {{name: "windows", triple: "x86_64-pc-windows-msvc", ending: ".exe", ..default}, {name: "linux", triple: "x86_64-unknown-linux-gnu", ending: "", ..default},
+        {name: "linux-arm64", triple: "aarch64-unknown-linux-gnu", ending: ".arm64", ..default}, {name: "macos", triple: "x86_64-apple-macos11", ending: ".mac", once: true, ..default},
+        {name: "macos-arm64", triple: "arm64-apple-macos11", ending: ".mac-arm64", once: true, ..default}};
+}
+// Writes the list for each system.
+fn maker_close(m: Maker*): bool {
+    var ok = true;
+    foreach (var &system in &m.systems) { ok &&= maker_write(m, system.name, ".list", system.list.span()); system.list.dispose(); }
+    return ok;
+}
+fn maker_levels(levels: u8*): bool {
+    for (var i: usize = 0; levels[i] != 0; i++) { if levels[i] < b'0' || levels[i] > b'2' { return false; } }
+    return levels[0] != 0;
+}
+fn maker_says(m: Maker*, name: ByteSpan, problem: u8*, more: u8*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    puts(line.text(name).text(": ").text(problem).text(more).c_text());
+    m.failed++;
+    return false;
+}
+fn maker_read(m: Maker*, path: u8*, out: ByteBuffer*): bool {
+    proof_file(&m.root, path);
+    return driver_read_file(path, out) || maker_says(m, path, "This file can't be read", "");
+}
+fn maker_write(m: Maker*, name: u8*, ending: u8*, data: ByteSpan): bool {
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(name).text(ending);
+    var file = fopen(path.c_text(), "wb");
+    if file == null { return maker_says(m, path.c_text(), "This file can't be written", ""); }
+    var ok = data.length == 0 || fwrite(data.data, 1, data.length, file) == data.length;
+    return fclose(file) == 0 && ok || maker_says(m, path.c_text(), "This file can't be written", "");
+}
+
+// Runs the program in the interpreter. Where that stops with a message, a program prints it, too, and ends with 1.
+fn maker_wanted(m: Maker*, p: ProofProgram*, name: ByteSpan, short: u8*): bool {
+    var session: ExecutionSession = {program: p.program, ..default};
+    // Its other parts belong to the session, but the program stays with p.
+    defer { session.program = default; execution_session_close(&session); }
+    session.machine.budget = &p.budget; session.machine.stack = InterpreterRootBase; session.machine.heap = InterpreterStackBytes;
+    execution_session_step(&session, RunSteps);
+    if !session.machine.done || session.machine.output_truncated { return maker_says(m, name, "It does not come to an end", ""); }
+    var output: TextBuilder = default; defer output.dispose();
+    output.text({data: session.output.data, length: session.output.length});
+    if session.machine.failed { output.text({data: session.error.data, length: session.error.length}).text("\n"); }
+    maker_lines(m, session.machine.failed, short);
+    return maker_write(m, short, ".txt", output.span());
+}
+fn maker_lines(m: Maker*, fails: bool, short: u8*): void {
+    for (var i: usize = 0; m.levels[i] != 0; i++) { foreach (var &system in &m.systems) { if maker_makes(m, system, i) { maker_line(&system.list, fails, short, m.levels[i], system.ending); } } }
+}
+// Some systems get each program at one of the levels only, and the next one at the next level.
+fn maker_makes(m: Maker*, system: MakerSystem*, level: usize): bool { return !system.once || convert(usize, m.programs) % strlen(m.levels) == level; }
+fn maker_line(list: TextBuilder*, fails: bool, short: u8*, level: u8, ending: u8*): void {
+    list.text(fails ? "1\t@" : "0\t@").text(short).text(".txt\t\t"); maker_file(list, short, level, ending); list.text("\n");
+}
+fn maker_file(out: TextBuilder*, short: u8*, level: u8, ending: u8*): void { out.text(short).text("-").byte(level).text(ending); }
+fn maker_systems(m: Maker*, p: ProofProgram*, name: ByteSpan, short: u8*): bool {
+    for (var i: usize = 0; m.levels[i] != 0; i++) { foreach (var &system in &m.systems) { if maker_makes(m, system, i) && !maker_native(m, p, name, system, short, m.levels[i]) { return false; } } }
+    return true;
+}
+fn maker_native(m: Maker*, p: ProofProgram*, name: ByteSpan, system: MakerSystem*, short: u8*, level: u8): bool {
+    var triple = system.triple;
+    var r: RowsObject = {root: p.program.root, functions: p.program.functions.data, count: p.program.functions.length, pointer_bytes: 8, target: triple, workers: 1, level: level - b'0', ..default};
+    defer rows_object_dispose(&r);
+    if !machine_rows_object(&r) { return maker_says(m, name, r.problem ?? "There is not enough memory for the code", r.subject); }
+    var windows = span_contains(triple, "windows"); var macos = span_contains(triple, "apple"); var ok = true;
+    var link: BackendLink = default;
+    defer { backend_link_inputs_release(&link.inputs); link.inputs.dispose(); link.generated.dispose(); link.arguments.dispose(); link.output.dispose(); link.error.dispose(); }
+    var words: u8*[3] = {windows ? "tower-pe-link" : macos ? "tower-macho-link" : "tower-elf-link", windows ? "/entry:mainCRTStartup" : macos ? "-e" : "-static", windows ? "/subsystem:console" : macos ? "_main" : null};
+    foreach (var word in &words) { if word != null { ok &&= link.arguments.push(word); } }
+    ok &&= backend_link_input_store(&link.inputs, "program.o", r.file, r.size) && link.arguments.push("program.o");
+    var runtime: TextBuilder = default; defer runtime.dispose();
+    runtime.text(triple).text("-runtime.o");
+    var libraries: u8*[4] = {runtime.c_text(), macos ? "libSystem.tbd" : "ucrtbase.lib", "kernel32.lib", "kernelbase.lib"};
+    for (var i: u32 = 0; i < (windows ? 4 : macos ? 2 : 1); i++) {
+        var path: TextBuilder = default; defer path.dispose();
+        var data: ByteBuffer = default; defer bytes_dispose(&data);
+        ok &&= maker_read(m, path.text(m.targets).text("/").text(libraries[i]).c_text(), &data) && backend_link_input_store(&link.inputs, libraries[i], data.data, data.length)
+            && link.arguments.push(libraries[i]);
+    }
+    var file: TextBuilder = default; defer file.dispose();
+    maker_file(&file, short, level, system.ending);
+    if !windows { ok &&= link.arguments.push("-o") && link.arguments.push(file.c_text()); }
+    if !ok { return maker_says(m, name, "There is not enough memory to link it", ""); }
+    if !backend_link_tower_native(&link, triple) { link.error.push(0); return maker_says(m, name, "It can't be linked: ", link.error.data); }
+    m.bytes += link.output.length;
+    return maker_write(m, file.c_text(), "", {data: link.output.data, length: link.output.length})
+        && (windows || make_runnable(file.c_text()) || maker_says(m, name, "This file can't become a program", ""));
+}
+
+// Nothing here calls a function of the system.
+export fn im_pointer_bytes(machine: IMState*): usize { return convert(usize, bits(ExecutionSession*, machine).program.pointer_bytes); }
+export fn im_root(machine: IMState*): void* { return bits(ExecutionSession*, machine).program.root; }
+export fn im_has_foreign(machine: IMState*): bool { return false; }
+export fn im_fail(machine: IMState*, text: u8*, offset: usize): void { execution_session_fail(bits(ExecutionSession*, machine), text, offset); }
+export fn im_append(machine: IMState*, text: u8*, count: usize): void { execution_session_append(bits(ExecutionSession*, machine), text, count); }
+export fn im_missing_foreign(machine: IMState*, node: void*, offset: usize): void { im_fail(machine, "The program calls a function of the system", offset); }
+export fn im_foreign(machine: IMState*, node: void*, args: u64*, count: usize): u64 { im_missing_foreign(machine, node, 0); return 0; }

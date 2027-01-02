@@ -1,0 +1,253 @@
+import tower;
+import .library.random;
+import .library.testing;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .tests.operation_random;
+import operation_body;
+import operation_places;
+import operation_types;
+import operation_uses;
+
+// ---- The values of one variable ----
+
+// Every value can be anywhere, but each `if` compares by itself.
+fn example(p: Places*, body: Body*): void {
+    var shapes: OpShape[OpCodeCount]; operation_shapes(&shapes[0]);
+    var uses: OpUse[32];
+    operation_uses(body.ops, body.op_count, body.list, &shapes[0], &uses[0]);
+    assert(places_begin(p, body.op_count), "there is room");
+    for (var i: u32 = 1 .. body.op_count) {
+        var op = &body.ops[i]; var row = &p.rows.data[i];
+        if op.type == 0 { continue; }
+        row.kind = PlaceKind.Free;
+        if op.code != OpCode.Eq && op.code != OpCode.Lt && op.code != OpCode.Le { continue; }
+        row.kind = PlaceKind.Folded; row.first = op.a; row.second = op.b;
+        for (var k: u32 = 0 .. 2) { var value = k == 0 ? op.a : op.b; if value < OpConstantBit && uses[value].last < uses[i].last { uses[value].last = uses[i].last; } }
+    }
+    assert(places_find(p, body, &shapes[0], &uses[0]), "there is room for the walks");
+}
+
+// One loop of the square root in library/float_math.tower. `rest` and `root` change on one way only, and the function gives
+// back the last root.
+//
+//     while bit != 0 { var sum = root + bit; if sum <= rest { rest -= sum; root = sum + bit; } bit >>= 1; }
+//
+// If all values of a variable have one place, then no round has to move anything.
+test() {
+    var number = OpConstantBit;
+    var ops: Op[26] = {
+        {OpCode.None, 0, 0, 0, 0},
+        {OpCode.Param, 6, 0, 0, 0}, {OpCode.Param, 6, 1, 0, 0},
+        {OpCode.Loop, 0, 0, 3, 24},
+        {OpCode.Param, 6, 0, 0, 0}, {OpCode.Param, 6, 1, 0, 0}, {OpCode.Param, 6, 2, 0, 0},
+        {OpCode.Eq, 1, 4, number, 0},
+        {OpCode.If, 0, 7, 0, 10},
+        {OpCode.Leave, 0, 3, 1, 3},
+        {OpCode.End, 0, 8, 0, 0},
+        {OpCode.Add, 6, 6, 4, 0},
+        {OpCode.Le, 1, 11, 5, 0},
+        {OpCode.If, 0, 12, 17, 19},
+        {OpCode.Sub, 6, 5, 11, 0},
+        {OpCode.Add, 6, 11, 4, 0},
+        {OpCode.Leave, 0, 4, 2, 13},
+        {OpCode.Else, 0, 13, 0, 19},
+        {OpCode.Leave, 0, 6, 2, 13},
+        {OpCode.End, 0, 13, 2, 0},
+        {OpCode.Result, 6, 0, 0, 0}, {OpCode.Result, 6, 1, 0, 0},
+        {OpCode.ShiftRight, 6, 4, number, 0},
+        {OpCode.Next, 0, 8, 3, 3},
+        {OpCode.End, 6, 3, 1, 0},
+        {OpCode.Return, 0, 11, 1, 0}
+    };
+    var list: u32[12] = {1, 2, number, 6, 14, 15, 5, 6, 22, 20, 21, 24};
+    var body: Body = {ops: &ops[0], op_count: 26, list: &list[0], list_count: 12, parameter_count: 2, ..default};
+    var budget: WorkBudget = default; assert(work_budget_init(&budget, 1, 1048576, 1), "a budget");
+    var p: Places = {budget: &budget, ..default}; defer places_dispose(&p);
+    example(&p, &body);
+    var rows = p.rows.data;
+    assert(rows[1].place == 1 && rows[4].place == 1 && rows[22].place == 1, "the bit has one place, also in front of the loop");
+    assert(rows[2].place == 2 && rows[5].place == 2 && rows[14].place == 2 && rows[20].place == 2, "the rest has one place");
+    assert(rows[6].place == 6 && rows[15].place == 6 && rows[21].place == 6 && rows[24].place == 6, "the root has one place, also behind the loop");
+    assert(rows[11].place == 0, "the sum is nobody's");
+    assert(rows[1].last == 23 && rows[2].last == 23 && rows[6].last == 25, "each place is kept until the last of its values has gone");
+}
+
+// The next row behind `step` that reads `a` is on another way, but the next round reads it as well.
+//
+//     if b { loop { var step = b ? 5 : a; sum += step; if sum < 5 { break; } } return sum; } return a + 5;
+//
+// Without the loop, `step` could stand where `a` is.
+test() {
+    var number = OpConstantBit;
+    var ops: Op[22] = {
+        {OpCode.None, 0, 0, 0, 0},
+        {OpCode.Param, 6, 0, 0, 0}, {OpCode.Param, 1, 1, 0, 0},
+        {OpCode.If, 0, 2, 0, 19},
+        {OpCode.Loop, 0, 0, 1, 17},
+        {OpCode.Param, 6, 0, 0, 0},
+        {OpCode.If, 0, 2, 8, 10},
+        {OpCode.Leave, 0, 0, 1, 6},
+        {OpCode.Else, 0, 6, 0, 10},
+        {OpCode.Leave, 0, 1, 1, 6},
+        {OpCode.End, 6, 6, 1, 0},
+        {OpCode.Add, 6, 5, 10, 0},
+        {OpCode.Lt, 1, 11, number, 0},
+        {OpCode.If, 0, 12, 0, 15},
+        {OpCode.Leave, 0, 2, 1, 4},
+        {OpCode.End, 0, 13, 0, 0},
+        {OpCode.Next, 0, 2, 1, 4},
+        {OpCode.End, 6, 4, 1, 0},
+        {OpCode.Return, 0, 3, 1, 0},
+        {OpCode.End, 0, 3, 0, 0},
+        {OpCode.Add, 6, 1, number, 0},
+        {OpCode.Return, 0, 4, 1, 0}
+    };
+    var list: u32[5] = {number, 1, 11, 17, 20};
+    var body: Body = {ops: &ops[0], op_count: 22, list: &list[0], list_count: 5, parameter_count: 2, ..default};
+    var budget: WorkBudget = default; assert(work_budget_init(&budget, 1, 1048576, 1), "a budget");
+    var p: Places = {budget: &budget, ..default}; defer places_dispose(&p);
+    example(&p, &body);
+    assert(p.rows.data[10].place != 1, "the next round still needs what stands there");
+    // The same rows with a { } that ends after one round.
+    ops[4] = {OpCode.Block, 0, 0, 0, 17}; ops[5] = {OpCode.Mul, 6, number, number, 0}; ops[16].code = OpCode.Leave;
+    example(&p, &body);
+    assert(p.rows.data[10].place == 1, "only another way needs what stands there");
+}
+
+// ---- Any nesting ----
+
+// What each row needs in front of it, found the slow way: what it reads, and what the rows behind it need.
+struct Slow {
+    body: Body*; shapes: OpShape*;
+    words: usize;              // For each row, one bit for each value.
+    needed: vector(u64);
+    folded: vector(bool);
+}
+
+fn empty(T: type, column: vector(T)*, count: usize): void { column.reserve(count); column.length = count; fill(column.data, 0, count * sizeof(T)); }
+
+// Row number k of those that can run right behind a row. 0 behind the last one.
+fn follows(s: Slow*, i: u32, k: u32): u32 {
+    var ops = s.body.ops; var op = &ops[i];
+    if op.code == OpCode.If { return k == 0 ? i + 1 : k == 1 ? (op.b != 0 ? op.b + 1 : op.c) : 0; }
+    if op.code == OpCode.Switch {
+        var part = i + 1;
+        for (; k != 0 && ops[part].code == OpCode.Case; k--) { part = ops[part].c; }
+        return ops[part].code == OpCode.Case ? part + 1 : 0;
+    }
+    if k != 0 { return 0; }
+    // Who comes to one of these has come to the end of the { } in front of it.
+    if op.code == OpCode.Else { return op.c; }
+    if op.code == OpCode.Case { var part = i; while ops[part].code == OpCode.Case { part = ops[part].c; } return part; }
+    if op.code == OpCode.Leave { return ops[op.c].c; }
+    if op.code == OpCode.Next { return op.c + 1; }
+    if op.code == OpCode.Jump { return op.c; }
+    return (s.shapes[convert(u32, op.code)].effects & OpLeaves) != 0 ? 0 : i + 1;
+}
+fn has(s: Slow*, row: u32, value: u32): bool { return (s.needed.data[convert(usize, row) * s.words + value / 64] >> (value % 64) & 1) != 0; }
+fn read(s: Slow*, row: u32, value: u32): void {
+    if (value & OpConstantBit) != 0 { return; }
+    if !s.folded.data[value] { s.needed.data[convert(usize, row) * s.words + value / 64] |= convert(u64, 1) << (value % 64); return; }
+    var op = &s.body.ops[value]; var shape = &s.shapes[convert(u32, op.code)];
+    for (var k: u32 = 0 .. operation_operands(shape, op)) { read(s, row, *operation_operand(shape, op, s.body.list, k)); }
+}
+fn find_needs(s: Slow*): void {
+    var count = s.body.op_count;
+    s.words = convert(usize, count) / 64 + 1;
+    empty(&s.needed, s.words * count);
+    for (var i: u32 = 1 .. count) {
+        if s.folded.data[i] { continue; }
+        var op = &s.body.ops[i]; var shape = &s.shapes[convert(u32, op.code)];
+        for (var k: u32 = 0 .. operation_operands(shape, op)) { read(s, i, *operation_operand(shape, op, s.body.list, k)); }
+    }
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var i = count; i > 1;) {
+            i--;
+            for (var k: u32 = 0;; k++) {
+                var next = follows(s, i, k);
+                if next == 0 { break; }
+                for (var word: usize = 0 .. s.words) {
+                    var more = s.needed.data[next * s.words + word];
+                    if word == i / 64 { more &= ~(convert(u64, 1) << (i % 64)); }
+                    var old = s.needed.data[i * s.words + word];
+                    if (more & ~old) != 0 { s.needed.data[i * s.words + word] = old | more; changed = true; }
+                }
+            }
+        }
+    }
+}
+
+test() {
+    var shapes: OpShape[OpCodeCount]; operation_shapes(&shapes[0]);
+    var budget: WorkBudget = default; assert(work_budget_init(&budget, 1, 67108864, 1), "a budget");
+    var p: Places = {budget: &budget, ..default}; defer places_dispose(&p);
+    var r: RandomRows = default; defer random_rows_dispose(&r);
+    var s: Slow = {shapes: &shapes[0], ..default}; defer s.needed.dispose(); defer s.folded.dispose();
+    var uses: vector(OpUse) = default; defer uses.dispose();
+    var finals: vector(u32) = default; defer finals.dispose();
+    r.random.seed(3, 1);
+    var together: u32 = 0; var through: u32 = 0;
+    for (var round: u32 = 0 .. 5000) {
+        var body: Body = default; defer body_dispose(&body);
+        random_rows(&r, 20 + r.random.below(140), 8, &body);
+        var count = body.op_count;
+        s.body = &body;
+        empty(&uses, count); empty(&s.folded, count); empty(&finals, count);
+        operation_uses(body.ops, count, body.list, &shapes[0], uses.data);
+        assert(places_begin(&p, count), "there is room for the rows");
+        // Some values are computed by everybody who uses them. Then what they are made of is needed longer.
+        var behind_call = false;
+        for (var i: u32 = 0 .. count) {
+            var op = &body.ops[i]; var shape = &shapes[convert(u32, op.code)];
+            if op.code != OpCode.Result { behind_call = op.code == OpCode.Call; }
+            s.folded.data[i] = false; finals.data[i] = 1;
+            if i == 0 || op.type == 0 || op.code == OpCode.Local || op.code == OpCode.Result && behind_call { continue; }
+            var operands = operation_operands(shape, op); var sum: u32 = 0;
+            for (var k: u32 = 0 .. operands) { var value = *operation_operand(shape, op, body.list, k); if value < OpConstantBit { sum += finals.data[value]; } }
+            var plain = shape.effects == 0 && op.code != OpCode.Param && op.code != OpCode.Result && op.code != OpCode.End;
+            if plain && operands != 0 && operands <= 2 && sum <= 2 && r.random.below(3) == 0 {
+                s.folded.data[i] = true; finals.data[i] = sum;
+                var row = &p.rows.data[i];
+                row.kind = PlaceKind.Folded;
+                row.first = *operation_operand(shape, op, body.list, 0);
+                if operands == 2 { row.second = *operation_operand(shape, op, body.list, 1); }
+            } else if uses.data[i].count != 0 && r.random.below(8) != 0 { p.rows.data[i].kind = PlaceKind.Free; }
+        }
+        for (var i = count; i > 1;) {
+            i--;
+            if !s.folded.data[i] { continue; }
+            var op = &body.ops[i]; var shape = &shapes[convert(u32, op.code)];
+            for (var k: u32 = 0 .. operation_operands(shape, op)) {
+                var value = *operation_operand(shape, op, body.list, k);
+                if value < OpConstantBit && uses.data[value].last < uses.data[i].last { uses.data[value].last = uses.data[i].last; }
+            }
+        }
+        assert(places_find(&p, &body, &shapes[0], uses.data), "there is room for the walks");
+        find_needs(&s);
+        var rows = p.rows.data;
+        for (var i: u32 = 1 .. count) {
+            var place = rows[i].place;
+            if place == 0 { continue; }
+            assert(rows[i].kind == PlaceKind.Free && place <= i && rows[place].place == place, "the first value of a place stands for it");
+            assert(rows[place].last >= uses.data[i].last, "the place stays as long as each of its values");
+            if place == i { continue; }
+            together++;
+            for (var other: u32 = 1 .. count) {
+                if other == i || rows[other].place != place { continue; }
+                for (var k: u32 = 0;; k++) {
+                    var next = follows(&s, i, k);
+                    if next == 0 { break; }
+                    assert(!has(&s, next, other), "nobody needs the value that stood there any more");
+                }
+                if other < i && uses.data[other].last > i { through++; }
+            }
+        }
+    }
+    assert(together > 1000 && through > 20, "many values share a place, also some that another way still needs");
+}

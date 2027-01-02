@@ -1,282 +1,400 @@
 # What the compiler makes of the programs in tests/engines, at level 0 and at level 2: bytes and the first half of their SHA-256, and how many instructions some of them take. The last lines are whole programs for other systems.
 # Made by `sh .githooks/check --renew`. docs/ci/check.md explains it.
-basics	wasm32	25501 25d4f6a6239dbfba	4888 c39f56cee485540b
-basics	wasm32 from rows	4679 7cea240370af33af	4313 76f198f1a02f50ca
-basics	Foundation, 4 byte pointers	130346 ede29f21279fd1a5	none
-basics	C, 4 byte pointers	This source backend does not yet implement function values	283170 255f7e339da10322
-basics	BrightScript	This source backend does not yet implement function values	166890 8b3f954ed3718a8a
-basics	bytecode, 4 byte pointers	none	40321 ec0da492106660ae
-basics	bytecode without LLVM, 4 byte pointers	20627 ebaea521c7933da2	none
-basics	linux-x64	27432 d43742c5b390f7cd	7504 a7954bcc59609cc3
-basics	linux-arm64	32336 e1655fb68c17d44d	8344 be770666d9927843
-basics	windows-x64	18519 8d73a3082ab0667e	5157 2010992254bef691
-basics	windows-arm64	20624 2f90c1a8160cd5dc	5318 6dfd579bde8236e9
-basics	macos-x64	17704 faaeaf9ddb0d4375	4936 19a103e6db82028d
-basics	macos-arm64	20048 1ff24c512445804b	5376 b77dd441fea76855
-basics	wasm64	27191 dfee8d89d9c1b0b7	5272 76fe39aa448a7a44
-basics	bytecode, 8 byte pointers	none	40201 ebc274fc9522a3fb
-basics	C, 8 byte pointers	none	282061 5a235df6714414ed
-basics	bytecode without LLVM, 8 byte pointers	20627 6205fcb471523f46	none
-calls	wasm32	23270 ed4d76f8a482bde0	4114 e4895a762b677942
-calls	wasm32 from rows	8894 1d4f9d98b4f55703	10040 742c26473469d70a
-calls	Foundation, 4 byte pointers	153707 296e17fe9c11fc69	none
-calls	C, 4 byte pointers	This source backend does not yet implement function values	This source backend does not yet implement function values
-calls	BrightScript	This source backend does not yet implement function values	This source backend does not yet implement function values
-calls	bytecode, 4 byte pointers	none	68386 2dd1082807592aad
-calls	bytecode without LLVM, 4 byte pointers	64275 f6921556946abade	none
-calls	linux-x64	20232 efd5edce59fd3c72	9424 7089955ca6917fdf
-calls	linux-arm64	18144 17119f84144bd24c	7536 63a0f250acd9c441
-calls	windows-x64	19594 e9ef9301dc826402	9650 e33b65f8c9b88ca3
-calls	windows-arm64	15081 59d21c9f034767ce	6373 c2ebe85927f7af7c
-calls	macos-x64	17336 123ca80067eaf905	7232 ac59f82cb54e6876
-calls	macos-arm64	18104 2c3b24c02b5ee738	6680 0e3114cec74d51cc
-calls	wasm64	24083 66fde3004a082c1a	4261 82a49728efed5426
-calls	bytecode, 8 byte pointers	none	68289 8cf6de8a90a82b6c
-calls	C, 8 byte pointers	none	This source backend does not yet implement function values
-calls	bytecode without LLVM, 8 byte pointers	64275 47cfb41eca75e744	none
-comparisons	wasm32	43920 d5e0d241f248a107	13896 63513435a2f40236
-comparisons	wasm32 from rows	15690 63018ec031b6d2ce	18108 235874ca83843b80
-comparisons	Foundation, 4 byte pointers	246488 f22fbc4d517e6b2f	405220 54cd3229a92733c4
-comparisons	C, 4 byte pointers	1614793 50361ae57d0e1dcf	2894153 3dc6397950f6eaba
-comparisons	BrightScript	946936 a276c24532aabb06	Roku function exceeds the 200-conditional profile limit
-comparisons	bytecode without LLVM, 4 byte pointers	217938 73112b7779db82bd	none
-comparisons	linux-x64	21824 53991abeaf409a6f	16216 06b823c27bacc443
-comparisons	linux-arm64	20768 ae44f2cb5d39113e	15512 952660fbcf4568fa
-constants	wasm32	67449 7ee20af67762fe5c	14879 9e42c4af9b98471b
-constants	wasm32 from rows	15088 4e7eaaf08e819866	24432 ea7ce0207855fc82
-constants	Foundation, 4 byte pointers	336675 bd909d4ac836fa0f	334843 70f39cac147cc88e
-constants	C, 4 byte pointers	2273676 6a3fa565643de9cd	2429171 be5100060b7d0ec8
-constants	BrightScript	1658766 09a5e6dab37786f1	1377327 f5a1c26ff7f5f99e
-constants	bytecode without LLVM, 4 byte pointers	138868 9852bde7166a287e	none
-constants	linux-x64	44128 320edd6e2cec8012	18480 897ac44dc44c28c5
-constants	linux-arm64	42344 41b06820e4753b70	17064 09ab8c7322054ac0
-control	wasm32	19512 12a38320b53c6d45	6038 9a19a11cc822bd31
-control	wasm32 from rows	7279 bd3382d181c6c49e	8572 ebffcd8e5c7426c0
-control	Foundation, 4 byte pointers	114090 5e39cd5e4fc71704	59392 11492e895fea052c
-control	C, 4 byte pointers	This source backend does not yet implement function values	This source backend does not yet implement function values
-control	BrightScript	This source backend does not yet implement function values	This source backend does not yet implement function values
-control	bytecode without LLVM, 4 byte pointers	50666 c2c33920d80fcfb0	none
-control	linux-x64	15600 63768173322e1451	7840 f64b167a629b5dcd
-control	linux-arm64	17576 bbc103f174db7f45	7568 65775a4ef625550b
-conversions	wasm32	163953 30ad01a55f6805fe	16903 bf37683a2efd0981
-conversions	wasm32 from rows	38277 fe85a57c8dd4d654	41037 754e23f5e6774588
-conversions	Foundation, 4 byte pointers	970542 4751de1e42f84e50	329807 ed00a087ae8f2ae1
-conversions	C, 4 byte pointers	6067728 e72aa0ac8686cc83	2213327 0ff5ee6a6c73db09
-conversions	BrightScript	Roku source exceeds the single-file profile limit (1.9 MB)	Roku function exceeds the 240-label profile limit
-conversions	bytecode without LLVM, 4 byte pointers	373620 1779ffcb4c492d19	none
-conversions	linux-x64	119288 e97b7c062444ec6c	19712 c1839ae16a95bc5c
-conversions	linux-arm64	114928 7dac1208d211d0c2	20784 2e9abd7bc5ac2c37
-floats	wasm32	82799 1b856b0cdd557f36	13119 5e1691cca57d2ade
-floats	wasm32 from rows	15547 e5252fd306429fc3	15475 b8a650ceb1ff7b5f
-floats	Foundation, 4 byte pointers	503177 7f296f6ab638d040	395615 8a0fe8d5db47e024
-floats	C, 4 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+basics	BrightScript	14355 ebb5c2a6d7875b5a	13494 6fb27b7e7da1de10
+basics	wasm32	17862 16e6b3b8738aaec0	3364 d64e9811ec273d14
+basics	wasm32 from rows	4674 3646593c295dd2f4	4241 3acabea4db2e3744
+basics	Foundation, 4 byte pointers	95247 d5f1ccc370073767	none
+basics	bytecode, 4 byte pointers	none	35032 f9cb8d683df15c20
+basics	bytecode without LLVM, 4 byte pointers	14673 04309a40d08d072e	none
+basics	C, 8 byte pointers	13636 27096ceff2432585	12465 cf4f4f37a543f4ef
+basics	linux-x64	19888 8eb832731cc80c2a	6080 d14a93ba81c9be65
+basics	linux-x64 from rows	9128 dbcdd9a87980ba54	8408 053c0eda13111dd1
+basics	linux-arm64	23144 db8bf4c204ab9e9f	6456 73640b0d8024ad7d
+basics	linux-arm64 from rows	11880 e0f8c641e978489c	10816 f773041977797897
+basics	windows-x64	13361 3bb3978a11095c50	4119 7aa256d7d312524f
+basics	windows-x64 from rows	6265 09b22dd4ea59c6e7	5513 b2439d506a63f21f
+basics	windows-arm64	14798 69844d5ec4163cb5	4078 01d637bcc86de3c1
+basics	macos-x64	12896 d776691fdcf92e19	3952 c5a67eab6a45f0a8
+basics	macos-x64 from rows	6134 be9fb78def74b93b	5822 b935ec0e672e79d2
+basics	macos-arm64	14704 1807d591574441d1	4192 27eee5f193c35e7b
+basics	macos-arm64 from rows	8750 30e3e9adff8d433c	7894 d13207fdc797a404
+basics	wasm64	19000 19479e912430fa8c	3576 b09dff16215cc794
+basics	bytecode, 8 byte pointers	none	34911 3aaf527781bae995
+basics	bytecode without LLVM, 8 byte pointers	14673 8c44cc4ebc5c4a74	none
+bit_instructions	BrightScript	11507 310758d691fe9afd	10309 50edbaccabb5eaed
+bit_instructions	wasm32	21559 81e57742952510f8	1614 406c4d98e74f2bcb
+bit_instructions	wasm32 from rows	3041 b725fe42c9b5cd4e	2657 d28df5b88e950fbc
+bit_instructions	Foundation, 4 byte pointers	114515 0c2decfa145dbe52	none
+bit_instructions	bytecode, 4 byte pointers	none	30707 0bf232ce623c7b20
+bit_instructions	bytecode without LLVM, 4 byte pointers	114328 02c4fc6c2077a5da	none
+bit_instructions	C, 8 byte pointers	11930 9e5c9161cac2e9a1	10905 58fd397ef171b643
+bit_instructions	linux-x64	25536 78007e299f7f3549	3120 85ff4dbd5d1afb1a
+bit_instructions	linux-x64 from rows	5224 a29bac85be5ce8dd	4880 478611481f6c1e0a
+bit_instructions	linux-arm64	26472 8fca440aa9959154	2912 ba213bbe7ba555f9
+bit_instructions	linux-arm64 from rows	4832 721b10a927c1c6f7	4352 d01a1c73c4020bbd
+bit_instructions	windows-x64	20556 d8c7d916123ee106	2193 c124dbf6fda01cc3
+bit_instructions	windows-x64 from rows	3859 083cce4cf2be6815	3550 76dbbc2f8b1c92c4
+bit_instructions	windows-arm64	20910 9139df46bfa62ab0	1842 c707aef808ba580d
+bit_instructions	macos-x64	21840 ac8a3ed54ca95697	2240 dbc7d70a0d7334f1
+bit_instructions	macos-x64 from rows	4071 b8fb441cedd3cd30	3859 e18ba30b07cbb6f8
+bit_instructions	macos-arm64	25536 5c292d8b521ee516	2056 b6278ccf1b23b320
+bit_instructions	macos-arm64 from rows	3543 1b63ef0a4f7875a7	3139 3a66865411f9baef
+bit_instructions	wasm64	22038 f7888791ad6e9a6a	1651 78cceaecc23fd35f
+bit_instructions	bytecode, 8 byte pointers	none	30683 b8aed2b503ef8023
+bit_instructions	bytecode without LLVM, 8 byte pointers	114328 e1267f2ab71d62d7	none
+calls	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+calls	wasm32	25402 43d39f99589a0693	4976 7dd9649914306217
+calls	wasm32 from rows	9418 4d2ebf7be178172b	10231 0be3a6a742c3ab17
+calls	Foundation, 4 byte pointers	155003 f763d1b0350dcd2e	none
+calls	bytecode, 4 byte pointers	none	76873 a2d5484c2357620b
+calls	bytecode without LLVM, 4 byte pointers	38625 d0412dd91e2afdab	none
+calls	C, 8 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+calls	linux-x64	22320 7a79f8e7039bd75e	10368 2391f61fbe941613
+calls	linux-x64 from rows	14432 6cd433a465c5500e	16352 e22079477e36fb24
+calls	linux-arm64	20480 448380283eb13f9d	8656 55c344b47477e4bf
+calls	linux-arm64 from rows	15336 484af748e81c0318	18952 1ddf38f4e079df92
+calls	windows-x64	20996 eaeaf58293d74fac	10400 c482d0c6affcfa5f
+calls	windows-x64 from rows	13056 5f6c1298e7a5dc5e	13608 ffe6b0a2cb810692
+calls	windows-arm64	16815 a3286b3c3945b739	7191 be51f4f23030cb1e
+calls	macos-x64	18848 5cf2841f7c35ed4d	8104 d76ab2aa5b79165d
+calls	macos-x64 from rows	12566 3c07015dccaab606	14294 3892a19577f138a8
+calls	macos-arm64	20320 5bf9dc68e8fadcc1	7640 0f2a19a9da6dfdf1
+calls	macos-arm64 from rows	12494 c3509c978489734a	15406 c1d89f39393b4e48
+calls	wasm64	26245 cb7e997e076a476a	5151 adbba6592c98fad9
+calls	bytecode, 8 byte pointers	none	76641 37f7195ba9af5fcd
+calls	bytecode without LLVM, 8 byte pointers	38625 8cf43afa85518b9f	none
+comparisons	BrightScript	48804 418469b3442de126	97692 d83fbdc2b0699975
+comparisons	wasm32	43759 3e5c0d89aa951859	13896 63513435a2f40236
+comparisons	wasm32 from rows	15550 74c8dfd8c95fee31	19343 f6c1a2124aaf7be6
+comparisons	Foundation, 4 byte pointers	246627 a147c44b35441d11	405220 54cd3229a92733c4
+comparisons	bytecode without LLVM, 4 byte pointers	126301 623667fb98d0599c	none
+comparisons	C, 8 byte pointers	54438 0c963db465e9f50a	77442 3004d83e74053c60
+comparisons	linux-x64	21792 52cb10d03c8370fd	16216 06b823c27bacc443
+comparisons	linux-x64 from rows	21576 e57ccab73e66b385	28352 4e7aea8515464140
+comparisons	linux-arm64	20640 2a030e89e93af71b	15512 952660fbcf4568fa
+comparisons	linux-arm64 from rows	18944 68f6add6f40de69e	31576 56a7ae9d37eb0051
+comparisons	windows-x64 from rows	20191 4f94cdc598f3b25b	23754 79146a49e002f3ef
+constants	BrightScript	43931 837511f815d224ca	110870 fe816f3cefbfbc54
+constants	wasm32	67449 feeddbbe2615d5c8	14879 9e42c4af9b98471b
+constants	wasm32 from rows	15076 f395e8cd632953cd	23723 9f94ae08cb6520d2
+constants	Foundation, 4 byte pointers	336675 3287f7f6a800d452	334843 70f39cac147cc88e
+constants	bytecode without LLVM, 4 byte pointers	96891 96f047878a716b96	none
+constants	C, 8 byte pointers	49349 078a900f0d80e48b	76360 7c7f492007b11c69
+constants	linux-x64	44128 2fa5eb1d2cff2f2b	18480 897ac44dc44c28c5
+constants	linux-x64 from rows	19056 1a3e94ba7ec85416	29792 7965f4dd026360d5
+constants	linux-arm64	42344 48437393bd097efa	17064 09ab8c7322054ac0
+constants	linux-arm64 from rows	18232 d4acdac8237057a0	32856 09fe05483fd88a52
+constants	windows-x64 from rows	17749 7db797dd020db0fb	24936 59832bc9a3eb5919
+control	BrightScript	43832 099aa14e615b0e61	65713 677c748c351f1806
+control	wasm32	37251 8d91e3faa07146f4	12231 abc7db6fadda2856
+control	wasm32 from rows	13541 7fcde07211cb14fe	13526 1dfa0d38254b673e
+control	Foundation, 4 byte pointers	240186 8c4df8c549624e10	149374 b6a11fe3cf4c8982
+control	bytecode without LLVM, 4 byte pointers	69265 285fae5544a61b46	none
+control	C, 8 byte pointers	44666 3358741b78df576a	56310 f75cfefc0fef7a96
+control	linux-x64	28480 3e7902ae65a7e550	14952 b8408246d0b42ceb
+control	linux-x64 from rows	19568 47a156ae4716556d	21248 4dcf5d74fc7bec7d
+control	linux-arm64	31568 a026663b420cc21e	13344 ef929dd4cbf8f233
+control	linux-arm64 from rows	23584 2b86aa689dfbd477	31520 2c707b9f533d084d
+control	windows-x64 from rows	16901 a2eef4e2f89a51db	16397 bb585868dc13d92c
+conversions	BrightScript	88974 59514ccf5c3fbbfd	156526 2bd7d73cabd796fd
+conversions	wasm32	161951 2f1c2f50117ff135	16901 cb87e73fafd2a542
+conversions	wasm32 from rows	37354 1e3ce8eb14da2593	39497 ccaefbe98a13bb89
+conversions	Foundation, 4 byte pointers	965106 5d8b8d3bbce2e66c	329807 ed00a087ae8f2ae1
+conversions	bytecode without LLVM, 4 byte pointers	231710 0284045ffc393744	none
+conversions	C, 8 byte pointers	102838 57df29fb79a361e5	143700 5f669cb6bdfbb6f1
+conversions	linux-x64	117856 1026e8c1e63d015e	19712 fb20bb5499110482
+conversions	linux-x64 from rows	52488 370fdad66f71c0e8	52160 ea2b89cdde863936
+conversions	linux-arm64	112904 ba74561f3e3376a4	20784 725091e0e40c4c67
+conversions	linux-arm64 from rows	52440 20bc2156eb5d996d	55536 81652179eeb476b7
+conversions	windows-x64 from rows	45838 19aa9da16127747c	45558 aa62e446e017e0eb
 floats	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
-floats	bytecode without LLVM, 4 byte pointers	163367 79f6abb8c0b0d419	none
-floats	linux-x64	80432 0a071608ab3caf16	20616 c58749b0d548db4b
-floats	linux-arm64	75440 e286e5ddca9f8d2d	16392 1411034abbe62285
-idioms	wasm32	71805 91cf2cc21760ea5d	18311 e3723164f7154bd1
-idioms	wasm32 from rows	26591 b4cdb0ac10140907	32819 067a2b1d84626d32
-idioms	Foundation, 4 byte pointers	430061 0dd7bf3a7512ec86	431930 04db90c0cfb4e58a
-idioms	C, 4 byte pointers	2606969 799b6896b2af1fcc	3045427 fb85cb2389baccac
-idioms	BrightScript	1723809 c7284448df49da3b	Roku function exceeds the 200-conditional profile limit
-idioms	bytecode without LLVM, 4 byte pointers	322963 9095e4cc199dc007	none
-idioms	linux-x64	48952 7598845669fae8c6	21696 cbf03b6912d28b1e
-idioms	linux-arm64	46408 3af32da651744740	19152 f8df44a10d2241eb
-integers	wasm32	39587 545247b3e021c536	17529 3c40c7993b751a35
-integers	wasm32 from rows	16000 9709968b9e39bfce	23029 896ff9f7e9129c35
-integers	Foundation, 4 byte pointers	240021 a36f0a5f2e38005c	453682 2610c70c1cb9080d
-integers	C, 4 byte pointers	1622411 7f61d80d47df2631	3138776 907d98123d789dfa
-integers	BrightScript	998122 1f9ab1fadf229d9d	Roku function exceeds the 240-label profile limit
-integers	bytecode without LLVM, 4 byte pointers	153014 3eb12d8b4ce341f5	none
-integers	linux-x64	27944 12b629d0e425c16b	19120 b1a48f28e8cc3289
-integers	linux-arm64	26752 b014b5cd93acabdd	19784 eea41aec1a1fdf73
-large	wasm32	123741 b150d764f3d5de9e	9475 e27cb33c791b0964
-large	wasm32 from rows	25614 d83cd92e4049ee12	13409 ebc3d3d902c7ea11
-large	Foundation, 4 byte pointers	667956 b5c916b47c570517	162813 538399e2cf174866
-large	C, 4 byte pointers	4503697 6862f46bc6142b52	1172641 eb6656b509e94217
-large	BrightScript	Roku function exceeds the 240-label profile limit	Roku function exceeds the 200-conditional profile limit
-large	bytecode without LLVM, 4 byte pointers	318175 d04cb248c2739f9a	none
-large	linux-x64	87544 62c5dc7d93df6e83	17928 1b073b9fd1827712
-large	linux-arm64	73104 a91fd153bc25f575	14288 cfc1f9c6780fcf10
-layout	wasm32	18503 c4252a04ea26e48c	3609 c4ec02d6c9627474
-layout	wasm32 from rows	4628 14c4754d05949553	6389 f302398f17c673e4
-layout	Foundation, 4 byte pointers	105545 c6561e0457f61f0b	none
-layout	C, 4 byte pointers	682004 36569c47f4857970	251053 ed3cd947ffe5b4c1
-layout	BrightScript	398899 42d68a3d408f9507	158241 ce9ffc5c8a28d80c
-layout	bytecode, 4 byte pointers	none	43786 cfbae6f5c61db5dd
-layout	bytecode without LLVM, 4 byte pointers	31742 025b3e3d80a28de1	none
-layout	linux-x64	19256 6efbf494c94246dc	5984 bd87fdc5ae052b29
-layout	linux-arm64	21032 188ec47bca3ccb34	5952 7eb0b6ee055497cb
-layout	windows-x64	13939 b0edfc86ccf14e19	4894 732fa23463649914
-layout	windows-arm64	14358 388fc3d4f1d24f17	5317 944b8f5373224d91
-layout	macos-x64	13640 c2ccc35e80c42b08	4176 994472df51c14961
-layout	macos-arm64	14584 36a4fe53ea48371e	4544 3796ce1c43bb1de0
-layout	wasm64	19807 3e9710d62d8fb8f2	3679 225a458fd8b3afd5
+floats	wasm32	76109 5d43b049310ee7b6	14133 0ea8c0e9ff21bee0
+floats	wasm32 from rows	16445 6ccc284d851e07e4	15906 292776479a651b72
+floats	Foundation, 4 byte pointers	467042 d6c24af32935b460	404858 b2a396b7678d6fd8
+floats	bytecode without LLVM, 4 byte pointers	118490 58dcb30dd1b1ec87	none
+floats	C, 8 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+floats	linux-x64	71728 b1ab36086abbed43	22248 bf89994e8e779cbc
+floats	linux-x64 from rows	26008 4a11fa3ad8be201d	24400 4e36d51f3d811289
+floats	linux-arm64	64416 2555895017e56374	17760 9859c5d1e953d41d
+floats	linux-arm64 from rows	29856 bfe81301c4e35666	29896 867c3591661b9e6c
+floats	windows-x64 from rows	20284 d86ba0c66e0a54f2	17964 515f1c163f1b35aa
+idioms	BrightScript	77599 7b01381a5ed781cb	129668 c6cc963e58326d93
+idioms	wasm32	75866 2706daad78c40889	18622 9a6c238addf9ec1c
+idioms	wasm32 from rows	25440 ebcf3c7024578cf3	29092 71ce711a3d1e1ca2
+idioms	Foundation, 4 byte pointers	451635 bad94edf07b29259	435697 91d1a3f239b5c493
+idioms	bytecode without LLVM, 4 byte pointers	214608 b8318a163084228b	none
+idioms	C, 8 byte pointers	83950 501742d1c18432ed	104637 43be5709d428a272
+idioms	linux-x64	51152 562c2d5dcc36b2c0	21984 156fe03b75e9c1c6
+idioms	linux-x64 from rows	36376 c1d043ea865838d9	42184 459ee4e208b7d874
+idioms	linux-arm64	48504 e215da3dfd651833	19248 4675dafd1dec9de4
+idioms	linux-arm64 from rows	32552 c19de3b25402ff46	47016 d7c1077458c69633
+idioms	windows-x64 from rows	33975 1b999897c7b28aca	34407 4bfbe071612c207c
+integers	BrightScript	46300 b8ca436b38704d64	94268 af3ab71265905901
+integers	wasm32	39227 ec875a6e9eebd2d9	17565 31e04bc593e66116
+integers	wasm32 from rows	16026 211fe7d5ed35862d	21363 3046fd871f5004bc
+integers	Foundation, 4 byte pointers	238527 674d7a8f61bcf5e2	454399 3608a490e3c5550f
+integers	bytecode without LLVM, 4 byte pointers	102156 b978828c6bb71fb2	none
+integers	C, 8 byte pointers	53626 f510515e12ee345c	87675 75be4287387b41b4
+integers	linux-x64	27504 077a306c46f4153e	19200 78225f8936181e97
+integers	linux-x64 from rows	21632 7c39c9bbca59ab0a	33432 8b692f74d495b46e
+integers	linux-arm64	26240 f5bc4d2ac87540a3	19864 0ac23c763aa122ac
+integers	linux-arm64 from rows	22992 634e25ebd6655923	39808 4b090668a0ce998a
+integers	windows-x64 from rows	18927 88ae1bc34ab7fd4a	27071 67aba1a624dba631
+large	BrightScript	Roku function exceeds the 200-conditional profile limit	Roku function exceeds the 200-conditional profile limit
+large	wasm32	123741 ffc767e0b8b02456	9475 e27cb33c791b0964
+large	wasm32 from rows	25281 a1d4fa0f7531c1c2	12400 a2f17a1d13dab1a3
+large	Foundation, 4 byte pointers	667956 b5696391499902bf	162813 538399e2cf174866
+large	bytecode without LLVM, 4 byte pointers	179973 59d3ad0fc918e8a5	none
+large	C, 8 byte pointers	81964 1868b6c51a1710bc	54630 ae7c4a23d4e43964
+large	linux-x64	85576 a68fdf4a7554cc10	17928 1b073b9fd1827712
+large	linux-x64 from rows	30832 62cef1a4be9dd2be	21312 2321280ba6fa6b85
+large	linux-arm64	72288 ca07d4eea25fa55d	14288 cfc1f9c6780fcf10
+large	linux-arm64 from rows	27096 494bdb2701901a61	15960 538f41ad363a5a55
+large	windows-x64 from rows	30258 cfcdeee1f1198428	20485 964e29c38102bf22
+layout	BrightScript	21225 d4ea52de96c6de4a	27945 18701289456fee8e
+layout	wasm32	18046 0d64c2d244590e7f	3607 2b08962b1afaeb61
+layout	wasm32 from rows	4613 e88a3f64466725da	6064 de7f70a51586d9bf
+layout	Foundation, 4 byte pointers	103783 5ae7198884de4931	none
+layout	bytecode, 4 byte pointers	none	43786 c27a0b589444e742
+layout	bytecode without LLVM, 4 byte pointers	24488 1abb028eca87c900	none
+layout	C, 8 byte pointers	22075 ea47d5914b379574	26607 421277da99c3086a
+layout	linux-x64	18832 de7819a79a2ae961	5984 98eece11a90230a9
+layout	linux-x64 from rows	7896 c6c0770ae7839e25	10400 b6b71b230dc3a269
+layout	linux-arm64	20512 c0b2f167736a3c57	5952 0f46510176d2bdbd
+layout	linux-arm64 from rows	8696 46356ba14e9a07fb	12944 ddaca6f1e7fc5dc2
+layout	windows-x64	13631 dac1e57663a09eb2	4893 faf446ffae91d150
+layout	windows-x64 from rows	6001 3d1ae7a76b9bfc5a	7540 575d9889e973baf4
+layout	windows-arm64	14026 4eeedba181cf512c	5316 d2da75ec6da21840
+layout	macos-x64	13352 07ad5edc9482721a	4176 7fabb8f1456a4ad7
+layout	macos-x64 from rows	5904 87232dbc2e634c79	7620 590b3f9432a1b6be
+layout	macos-arm64	14280 68114a22fce676ec	4544 ec3c491b1c9dd8a2
+layout	macos-arm64 from rows	6608 c7530f12e82248d3	9700 f75c56c1e33eee45
+layout	wasm64	19317 41f9fd7537e90493	3677 ce6e312bddf38b88
 layout	bytecode, 8 byte pointers	none	40488 5b8c4063e28b8051
-layout	C, 8 byte pointers	none	228001 fd6d3bd3ce1a30a7
-layout	bytecode without LLVM, 8 byte pointers	31780 341c011e926836bd	none
-memory	wasm32	41428 9ee874099d8b680c	7841 f03d79016d9edd24
-memory	wasm32 from rows	13542 cda835a55cf6c40c	13852 64a92c66cb4975b5
-memory	Foundation, 4 byte pointers	311194 0716f7e7e60aa7ea	none
-memory	C, 4 byte pointers	This source backend does not yet implement function values	This source backend does not yet implement function values
-memory	BrightScript	This source backend does not yet implement function values	This source backend does not yet implement function values
-memory	bytecode, 4 byte pointers	none	136079 f86c04975d5dbcf6
-memory	bytecode without LLVM, 4 byte pointers	140848 63962b49b17fc68c	none
-memory	linux-x64	26024 a50db96608e3cfed	15144 18934b929d0cf34b
-memory	linux-arm64	25088 195375d4ea01cc09	13808 f63e4edffd764032
-memory	windows-x64	23144 2d7be64b2edf88e7	20181 a1d2050a04e6c946
-memory	windows-arm64	21065 2fabd14299c19034	19230 a6ac57ccd05b8247
-memory	macos-x64	23312 a404d800b2a653f7	10728 0288f9d914291754
-memory	macos-arm64	23528 64c96c741c560c2a	12984 1f3b67f7bbb3e25c
-memory	wasm64	43036 9b2c4ad0a15bc11f	8044 ad2f4d434907d579
-memory	bytecode, 8 byte pointers	none	136637 2966a5dd4f86ea0a
-memory	C, 8 byte pointers	none	This source backend does not yet implement function values
-memory	bytecode without LLVM, 8 byte pointers	140858 b05817cd447d995f	none
-number_instructions	wasm32	79325 55a2508f0d2dce32	6344 238d5f8a9eafd065
-number_instructions	wasm32 from rows	4805 986be4f7c42a694e	5025 9b10fcac0748a6c6
-number_instructions	Foundation, 4 byte pointers	444638 8603890de208952a	none
-number_instructions	C, 4 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+layout	bytecode without LLVM, 8 byte pointers	24526 6ded0e50b08f2808	none
+memory	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+memory	wasm32	38686 e01016a82387d437	8329 a7d30ea03f089db2
+memory	wasm32 from rows	13207 d9d06f91705d50f0	13718 36405eaab54c5c31
+memory	Foundation, 4 byte pointers	283743 b640f295abe3aaef	none
+memory	bytecode, 4 byte pointers	none	144482 442d9efb92bddece
+memory	bytecode without LLVM, 4 byte pointers	76628 a2789da640d79e42	none
+memory	C, 8 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+memory	linux-x64	25656 e0f8115f557fbc98	15600 f4c5513633e51a51
+memory	linux-x64 from rows	17632 39cf4d04312c7033	19144 e0b016e85177bf91
+memory	linux-arm64	24688 5a8d0e037d48bced	14272 2b1ad63997b9d536
+memory	linux-arm64 from rows	18496 4eade773a723e471	21776 e021da31923cf78e
+memory	windows-x64	22735 15dc7b52da090aca	20618 59bc402cf67bb3ef
+memory	windows-x64 from rows	15791 fba61641b519c197	16167 d1db97a7a4f00caf
+memory	windows-arm64	20826 b41584ffc914f3ea	19639 a7017b807179d34a
+memory	macos-x64	23048 e8b6468c495ed8d1	11216 0a832bf54d943919
+memory	macos-x64 from rows	15274 ee05c4d584502707	16770 ea87854e8df823e7
+memory	macos-arm64	23584 17141f0fd100b491	13432 3b61ad9c2ab3f0c5
+memory	macos-arm64 from rows	15154 0baa6322abf5e2ad	18394 2eb3d5b40891e30b
+memory	wasm64	40225 4f1fa18df7676e68	8537 81e1429977eaa691
+memory	bytecode, 8 byte pointers	none	145046 8915b887abbdf756
+memory	bytecode without LLVM, 8 byte pointers	76638 eeafbfca166fdb84	none
 number_instructions	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
-number_instructions	bytecode, 4 byte pointers	none	149879 3e7bf679408a3d6e
-number_instructions	bytecode without LLVM, 4 byte pointers	268656 83f81c8a99e00a7f	none
-number_instructions	linux-x64	74128 219537d45857b080	8832 c68e90b03b94a550
-number_instructions	linux-arm64	72328 5b6b0d5ae919fe8a	8720 2eaf81d6bf4676b8
-number_instructions	windows-x64	64016 4d80f18fb75f7a48	7170 6718024d5b99fa25
-number_instructions	windows-arm64	56486 ec33da763529b976	7116 092ea4010028b356
-number_instructions	macos-x64	58736 8351c9637b311024	6896 74c28b4a7f24fff7
-number_instructions	macos-arm64	63464 091bb36063c71fd6	7008 01211d17c6dba2d4
-number_instructions	wasm64	81144 59cf3f8d51d2c45b	6476 da4c65f9ca6eca99
-number_instructions	bytecode, 8 byte pointers	none	152579 249c3bc4f0ef7b3e
-number_instructions	C, 8 byte pointers	none	This source backend does not yet implement strict floating-point values
-number_instructions	bytecode without LLVM, 8 byte pointers	268656 24059dd7df276ca9	none
-pressure	wasm32	43345 d41f973774441f84	9248 a21e02e93985eb71
-pressure	wasm32 from rows	12643 0030c7ef1b83bb03	12473 faeca50e8f2ac70e
-pressure	Foundation, 4 byte pointers	357748 8607eba0fdd6a515	216897 833dfd5e6136cf9d
-pressure	C, 4 byte pointers	This source backend does not yet implement function values	This source backend does not yet implement function values
-pressure	BrightScript	This source backend does not yet implement function values	This source backend does not yet implement function values
-pressure	bytecode without LLVM, 4 byte pointers	92913 9499b5242737d52a	none
-pressure	linux-x64	36984 1550031af0dbf32c	21616 f29bf0eaa89bba0d
-pressure	linux-arm64	28232 b5ed779e41f74dc2	11376 b3b9e0e054d4c27e
-printing	wasm32	17698 26dda22283ee98ad	2213 4d47eb7694f0dd5b
-printing	wasm32 from rows	3167 2b2fa83a73dc4759	2353 4e3e9ba504c41892
-printing	Foundation, 4 byte pointers	95350 68f06eb61c52ae1d	none
-printing	C, 4 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+number_instructions	wasm32	52899 b6d36f0823783948	5817 db280673eb3beaf9
+number_instructions	wasm32 from rows	3253 64bd96096a9367e3	3616 fe427d020b494fd3
+number_instructions	Foundation, 4 byte pointers	309010 235f124f3b03e8cf	none
+number_instructions	bytecode, 4 byte pointers	none	145563 53d50caccf0eea48
+number_instructions	bytecode without LLVM, 4 byte pointers	112435 a1244368b9c4e203	none
+number_instructions	C, 8 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+number_instructions	linux-x64	47984 42d0a8ae172a63dd	7560 c8579bee64bdbe36
+number_instructions	linux-x64 from rows	6472 a5a37cc22a37da27	10280 40c969ba693e4da5
+number_instructions	linux-arm64	45040 192470a72ac19ec2	7512 833482448bca6b25
+number_instructions	linux-arm64 from rows	5352 19ea077905257e73	7848 6ce819572a17cfae
+number_instructions	windows-x64	43120 1697f43df90f9a5f	6288 0a2db4d54e3bfb82
+number_instructions	windows-x64 from rows	5379 df3ea5148eb1eb3b	8267 5c33c49c9ed27b66
+number_instructions	windows-arm64	35463 bedba0e52a48c01f	6314 e96ac566b8f268c1
+number_instructions	macos-x64	37000 c68bae6b15c078b1	6104 3507631e2e0845ac
+number_instructions	macos-x64 from rows	5539 a8204d8eda7399a2	8291 ca64bfa6b07aac6d
+number_instructions	macos-arm64	38864 87237344e57a24a3	6264 0872012ff289458e
+number_instructions	macos-arm64 from rows	4355 ca6d7f10bf505069	5795 065b74f4829def0a
+number_instructions	wasm64	54065 4bbbf86070e0cf7e	5949 a105d8fd0b366903
+number_instructions	bytecode, 8 byte pointers	none	148314 fece3169ae0368d2
+number_instructions	bytecode without LLVM, 8 byte pointers	112435 bf1f4a211b420577	none
+order	BrightScript	Roku function exceeds the 200-conditional profile limit	Roku function exceeds the 200-conditional profile limit
+order	wasm32	228178 6146956486c4c2df	48760 ee0878d5831bc9c9
+order	wasm32 from rows	75184 3b083bd125c31fcc	117778 e723ccbe0fb19c7d
+order	Foundation, 4 byte pointers	1457021 39767fac36050c6d	477800 6a459fa0e7e648c6
+order	bytecode without LLVM, 4 byte pointers	837486 0b909df6f7ade4bb	none
+order	C, 8 byte pointers	276417 ce3c57c6dcadede8	464622 c99fce65b719bd27
+order	linux-x64	118880 00df2534989c2752	64000 8b6b53536f19b9ec
+order	linux-x64 from rows	92984 e92d37cab6d5f9b8	173000 1c304fc8b176fd08
+order	linux-arm64	102136 28f46afe164c7354	51584 1695f789b24f7149
+order	linux-arm64 from rows	95920 b441d38b3ef8310a	284072 eab076cc5d6900ad
+order	windows-x64 from rows	83248 5dfe8d49f936af8a	126375 42c02ffdf3688fee
+pressure	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+pressure	wasm32	44459 1c43efad018c808f	9957 407814eb6016e728
+pressure	wasm32 from rows	13159 6cb0532da6c2546a	11398 abbfdda8af6a7aae
+pressure	Foundation, 4 byte pointers	370393 101fb635fb4d6ad0	223610 979502c5bc5054be
+pressure	bytecode without LLVM, 4 byte pointers	58386 4cbbe6616fc806e4	none
+pressure	C, 8 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+pressure	linux-x64	38208 fe63cad6242243c6	22368 403b680eb5cf494c
+pressure	linux-x64 from rows	17416 4db0d48256b84288	22264 9f2d614355809a73
+pressure	linux-arm64	29136 0b9cf379aa6e0fb6	12520 307573a678d7d2e4
+pressure	linux-arm64 from rows	15952 d34377d0dc2922af	19992 4dab42de319e1e26
+pressure	windows-x64 from rows	16039 30fd8e7095d8979a	20271 5999b0e52e77d6dd
 printing	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
-printing	bytecode, 4 byte pointers	none	28160 fc8dde57a42dd269
-printing	bytecode without LLVM, 4 byte pointers	14175 69f0b568bcea3c24	none
-printing	linux-x64	21136 89f350711ba14128	7120 6aa3483f8b0d7794
-printing	linux-arm64	22176 cd1c6e5008d1f4dd	5656 61be4c02ca8a18e5
-printing	windows-x64	16616 e326bdbe34b26d91	6934 c1026e904331340a
-printing	windows-arm64	14903 86af0408d56b767f	4203 2641fa7679721491
-printing	macos-x64	12904 983cf966ef2fa7cd	3880 4dcbd5ed6f53bc21
-printing	macos-arm64	13896 0dd8a3b97f2da3b2	3824 8bab1d368643b1ce
-printing	wasm64	18280 b65c92daa385d089	2249 e52019f97d0b289c
-printing	bytecode, 8 byte pointers	none	28236 622fcfee85a856b8
-printing	C, 8 byte pointers	none	This source backend does not yet implement strict floating-point values
-printing	bytecode without LLVM, 8 byte pointers	14175 0298b6575212033a	none
-shifts	wasm32	38207 0f6087211f8ba630	14537 c309fc35ad3ac049
-shifts	wasm32 from rows	14546 ce78e3225e6279e8	17120 17cfee9cd1d9e6a3
-shifts	Foundation, 4 byte pointers	221645 1e9462aaa011f4f1	378416 adcd267b36310502
-shifts	C, 4 byte pointers	1525544 f9c5f061bc2bb2c5	2685730 f59d7bec5e92b272
-shifts	BrightScript	958004 6d2d9d54dbc40015	1516443 9d59b4913232ea04
-shifts	bytecode without LLVM, 4 byte pointers	164062 00809fedf0a18819	none
-shifts	linux-x64	23792 5e44a57af32b2799	17384 60588e9462f850ec
-shifts	linux-arm64	21576 62ef2f105d6eaa40	17560 91989f7bf2ab7367
-simd	wasm32	40445 7f5bb61dc5b568c4	3750 d0095bad5e3ee5a2
-simd	wasm32 from rows	15299 7135a8480e9e29bf	12929 0be27bdc291e0b20
-simd	Foundation, 4 byte pointers	466263 aafef91171ac4e9f	79235 8e363670ff03065d
-simd	C, 4 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+printing	wasm32	12234 6475f656636a2614	2212 a86190acaaf8a4fd
+printing	wasm32 from rows	3143 47397807aa80c835	2229 d4ef3a51dfff02a8
+printing	Foundation, 4 byte pointers	73404 7d7c90fd7ddc8d99	none
+printing	bytecode, 4 byte pointers	none	28160 ca51b5cf1b9caff2
+printing	bytecode without LLVM, 4 byte pointers	10655 76445e66c5066f47	none
+printing	C, 8 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+printing	linux-x64	15768 9588451aa4b24aba	7128 7ae5222b64d32ce9
+printing	linux-x64 from rows	6944 40f30e39efc051b3	5152 08d3b210bd039172
+printing	linux-arm64	15816 f116370153ba7afc	5656 91ae03c47885d6fe
+printing	linux-arm64 from rows	8432 b8e1398655ba451b	4928 77b13751885ec3c0
+printing	windows-x64	12964 eb775fc7cf7bbf8b	6943 aa9671974e70c18e
+printing	windows-x64 from rows	4587 3d896a6a6f0733f4	3475 85a30d709aaa2bd2
+printing	windows-arm64	10945 9893e4c4dbdc4969	4203 3ae53f366638b0b2
+printing	macos-x64	9504 294b745968bda150	3888 d5c466bf00a89b5f
+printing	macos-x64 from rows	4606 070473c8923483fd	3886 2e341bdf8f4655e1
+printing	macos-arm64	10288 5c5cbc849c698d21	3824 62c6bfff2236b852
+printing	macos-arm64 from rows	5846 e4cda76218446bd1	3478 a80b074c1390d499
+printing	wasm64	12610 4aa738b896fae6d2	2248 a0b393df7bd484b9
+printing	bytecode, 8 byte pointers	none	28236 3d738b2f7921c4db
+printing	bytecode without LLVM, 8 byte pointers	10655 75e3fa161cbc3f26	none
+shifts	BrightScript	45092 72df2618e26a683e	88571 5546feaadeb39480
+shifts	wasm32	38963 f5f6236fcb8749a0	14799 6e74642237125026
+shifts	wasm32 from rows	14806 b38d15b1d9417c07	20480 ade57495a28fcb7b
+shifts	Foundation, 4 byte pointers	222180 44383a2b7d8cd5a9	382454 25b34758afed592b
+shifts	bytecode without LLVM, 4 byte pointers	111486 65426227ed71e7f6	none
+shifts	C, 8 byte pointers	51931 f8025a0e0a3e9d2e	67678 b5994b887bf90be5
+shifts	linux-x64	23808 0781f235abf4bec3	17712 c6c2a11136eeb121
+shifts	linux-x64 from rows	18992 889cb7a8fdd8202c	25584 aedb5949ff34bbf7
+shifts	linux-arm64	21696 3281067c28844e8f	17832 361ac4ce21938e11
+shifts	linux-arm64 from rows	18168 85b6d85b57a8ab95	29296 f57935c6ff573777
+shifts	windows-x64 from rows	17468 c2a8be585db0dffc	20751 129c00b78a6dd848
 simd	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
-simd	bytecode without LLVM, 4 byte pointers	1711436 5b34ec1e44b6a695	none
-simd	linux-x64	19672 edee300a00bbce22	6184 d593c4aeaf1f3506
-simd	linux-arm64	19296 783a83d85972b89a	3896 a17caf6eb94c534a
-speed_calls	wasm32	16839 5ebd1aa633ded705	3283 e965a81d1ba53e29
-speed_calls	wasm32 from rows	5803 079403075ad968f7	5510 cc2a3fb9e116e127
-speed_calls	Foundation, 4 byte pointers	121475 26bb96ed66257cc7	49805 b4c93f73bbb8e3f2
-speed_calls	instructions of bytecode, 4 byte pointers	1746198	174971
-speed_calls	C, 4 byte pointers	This source backend does not yet implement function values	This source backend does not yet implement function values
-speed_calls	BrightScript	This source backend does not yet implement function values	This source backend does not yet implement function values
-speed_calls	bytecode without LLVM, 4 byte pointers	55123 52f8e3087cdd6405	none
-speed_calls	instructions of bytecode without LLVM, 4 byte pointers	174409	52708
-speed_calls	linux-x64	10080 7ef077fb1b606c15	5128 646d38ced59c8a32
-speed_calls	linux-arm64	10328 cd03b019a791eb7d	4920 b65f08dcce7395b7
-speed_calls	instructions of wasm32	1697756	132565
-speed_calls	instructions of wasm32 from rows	436502	137995
-speed_data	wasm32	13806 a2d180641abe90c0	3747 c97b16c164edada1
-speed_data	wasm32 from rows	6396 7193bb928cb3a706	7005 045ffadd71fffa99
-speed_data	Foundation, 4 byte pointers	108107 c683a108a8388378	60849 c5c152771a16b66e
-speed_data	instructions of bytecode, 4 byte pointers	5142284	2001479
-speed_data	C, 4 byte pointers	661249 bc72821327bc0cb6	368213 55a3b88c1a9435a2
-speed_data	BrightScript	Roku target supports only the platform_write foreign function	Roku target supports only the platform_write foreign function
-speed_data	bytecode without LLVM, 4 byte pointers	57795 56e2ae4e6ce4afe7	none
-speed_data	instructions of bytecode without LLVM, 4 byte pointers	831391	648319
-speed_data	linux-x64	11656 7749b0752e4be824	6056 2e5eb14ec664f50b
-speed_data	linux-arm64	11704 70968e7df9cba8e8	5672 4f23e9c320b03057
-speed_data	instructions of wasm32	7841418	2478221
-speed_data	instructions of wasm32 from rows	2647894	2018759
-speed_floats	wasm32	14114 5e315f49ff6f5d91	4397 5f85cba0e1832a81
-speed_floats	wasm32 from rows	4582 a388524e04b8c872	6207 e0dac06fc49ed087
-speed_floats	Foundation, 4 byte pointers	140933 80879e920e71d9a4	85892 02f7a7324ee53de2
-speed_floats	instructions of bytecode, 4 byte pointers	8399868	4394249
-speed_floats	C, 4 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+simd	wasm32	36574 ec0cb192e184c699	3750 d0095bad5e3ee5a2
+simd	wasm32 from rows	12987 20bcdc184e99ff99	12004 6f966f22475226c9
+simd	Foundation, 4 byte pointers	358300 a06b71e58d0cc347	79235 8e363670ff03065d
+simd	bytecode without LLVM, 4 byte pointers	391055 94dd60f46af7e179	none
+simd	C, 8 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+simd	linux-x64	18960 7efe07a55007a71f	6184 d593c4aeaf1f3506
+simd	linux-x64 from rows	16408 f8f6d493cdbe88b8	15544 7e136e6ee7b3a01f
+simd	linux-arm64	18872 97a1d03d5c1a9487	3896 a17caf6eb94c534a
+simd	linux-arm64 from rows	16432 6f12ad6a5b1d876f	16200 fdc15c980ef2d7d7
+simd	windows-x64 from rows	15116 ed02a044811ad003	13356 0f3436247238393b
+speed_calls	BrightScript	21398 2a4661c9a6b8b65a	23858 5ae0c38984646e1c
+speed_calls	wasm32	15339 251add49f428f31e	3283 b9cde5690fd655ea
+speed_calls	wasm32 from rows	5501 da7148a554838065	5385 405571aba452d248
+speed_calls	Foundation, 4 byte pointers	107243 f5ba6dd734bc5c60	49805 f73af5b84d3d782b
+speed_calls	instructions of bytecode, 4 byte pointers	1138786	172716
+speed_calls	bytecode without LLVM, 4 byte pointers	27394 b273a7e950e81c8a	none
+speed_calls	instructions of bytecode without LLVM, 4 byte pointers	134989	46496
+speed_calls	C, 8 byte pointers	25719 69912e858f44c938	23782 ed4a34f357258aa9
+speed_calls	linux-x64	9752 3a59e927c6289ef0	5128 904509c145753294
+speed_calls	linux-x64 from rows	7912 04195043e20cbf63	8040 922bac33b6edb9c5
+speed_calls	linux-arm64	9992 0956c1f1634cf059	4920 388960f12bcdcc35
+speed_calls	linux-arm64 from rows	8432 f0594b41151a3c3b	9296 ebab815751c9119b
+speed_calls	windows-x64 from rows	6887 1a834e0dfcf9c014	6519 ac110b23b87b55ee
+speed_calls	instructions of wasm32	1213356	132565
+speed_calls	instructions of wasm32 from rows	367317	122590
+speed_data	BrightScript	28410 d00bbb69d0975e0a	33140 62bca3af267d975a
+speed_data	wasm32	13668 68011187f51afec3	3747 a15c5380b825078f
+speed_data	wasm32 from rows	6340 6f7462e93a1b4610	6210 a6c4010380d9358f
+speed_data	Foundation, 4 byte pointers	107464 113d4a60a381bb25	60849 c5c152771a16b66e
+speed_data	instructions of bytecode, 4 byte pointers	5092523	1978258
+speed_data	bytecode without LLVM, 4 byte pointers	35890 accb691acf6ed3c1	none
+speed_data	instructions of bytecode without LLVM, 4 byte pointers	804982	532679
+speed_data	C, 8 byte pointers	29138 611d0edfdf658d8f	30786 82e59b696cc4ec8d
+speed_data	linux-x64	11528 a0e54ccdc1f79528	6056 8aab2e89e20ebd1b
+speed_data	linux-x64 from rows	9904 bccbac439b7d86a8	9944 68a94032d4dc2f4d
+speed_data	linux-arm64	11552 9ea2cd8891c397ea	5672 8dc323b0bb031aa4
+speed_data	linux-arm64 from rows	9824 04d0731a6c007b2c	11592 a34aca12e7d4536b
+speed_data	windows-x64 from rows	8903 39f98842b6b07147	8138 ca7faa56155c985e
+speed_data	instructions of wasm32	7723659	2478032
+speed_data	instructions of wasm32 from rows	2558544	1748753
 speed_floats	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
-speed_floats	bytecode without LLVM, 4 byte pointers	106033 06c7ccc5ce493d2f	none
-speed_floats	instructions of bytecode without LLVM, 4 byte pointers	514576	449481
-speed_floats	linux-x64	12144 ae10f028e89ece22	8976 515f972940a782c1
-speed_floats	linux-arm64	11208 df8890d4d49ba019	6328 c89b881dc5fe7770
+speed_floats	wasm32	13967 39cc042314b006dc	4397 5f85cba0e1832a81
+speed_floats	wasm32 from rows	4588 b2204663b1acf2c7	5808 f24c70eb8f3c4c06
+speed_floats	Foundation, 4 byte pointers	140272 5050f1a9c322a446	85911 10e50a04c6d62310
+speed_floats	instructions of bytecode, 4 byte pointers	8326783	4566399
+speed_floats	bytecode without LLVM, 4 byte pointers	71471 8f392c515cfdbfaa	none
+speed_floats	instructions of bytecode without LLVM, 4 byte pointers	505936	458411
+speed_floats	C, 8 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
+speed_floats	linux-x64	11984 460869c27024f0b7	8976 515f972940a782c1
+speed_floats	linux-x64 from rows	7032 508cce6f7337189e	8280 a25dc82607d62ade
+speed_floats	linux-arm64	11032 d433596fef38f5f6	6328 c89b881dc5fe7770
+speed_floats	linux-arm64 from rows	6760 0fac3cfd6d87385c	8976 ff7fb198266b450c
+speed_floats	windows-x64 from rows	6181 4e85884d85a0ae0e	7488 302ec2e6b999ad86
 speed_floats	instructions of wasm32	3529296	768150
-speed_floats	instructions of wasm32 from rows	1517129	1080734
-speed_integers	wasm32	21480 0733966c8d849e3f	5756 d782a1087eabbf7c
-speed_integers	wasm32 from rows	8763 8dfa2cd56bc8fa03	9588 255c766d7a0da332
-speed_integers	Foundation, 4 byte pointers	160608 4ced67acb60e6fe0	103792 512a727ac730e579
-speed_integers	instructions of bytecode, 4 byte pointers	2408029	846274
-speed_integers	C, 4 byte pointers	982754 9c1ca25ee82bd3d5	633297 b9122b359805c53e
-speed_integers	BrightScript	Roku target supports only the platform_write foreign function	Roku target supports only the platform_write foreign function
-speed_integers	bytecode without LLVM, 4 byte pointers	96621 9f498ae159cee9b1	none
-speed_integers	instructions of bytecode without LLVM, 4 byte pointers	618136	462451
-speed_integers	linux-x64	16344 96eeb099e94b2918	10416 09e08a0402c20644
-speed_integers	linux-arm64	16000 6302851059da6079	7360 749f964b4fcf3f20
-speed_integers	instructions of wasm32	4671541	784111
-speed_integers	instructions of wasm32 from rows	1807199	1205344
-speed_text	wasm32	13022 6a59b0497b1b74c7	3214 255bf8c2acde79f9
-speed_text	wasm32 from rows	5131 5af4fca8aae3a967	5659 885dd27770fb74fa
-speed_text	Foundation, 4 byte pointers	94658 9cfd60d25c59d78f	50518 fb14c71934092834
-speed_text	instructions of bytecode, 4 byte pointers	3746411	1306546
-speed_text	C, 4 byte pointers	536624 195b6ea6eefe5b87	249033 641ed139b88c3ffd
-speed_text	BrightScript	Roku target supports only the platform_write foreign function	Roku target supports only the platform_write foreign function
-speed_text	bytecode without LLVM, 4 byte pointers	61011 c32833c376c92d15	none
-speed_text	instructions of bytecode without LLVM, 4 byte pointers	908159	741026
-speed_text	linux-x64	10960 15465bb6a4b42caf	5336 4b64ef54e1481f00
-speed_text	linux-arm64	11224 d54ec77830f6de61	5256 57eb874a153fca4b
+speed_floats	instructions of wasm32 from rows	1516879	1001424
+speed_integers	BrightScript	29121 fde3f5582793c3ae	35535 e2acc54bf907b61e
+speed_integers	wasm32	20169 8d19b87e37ac37b6	5756 198c7530f93f3511
+speed_integers	wasm32 from rows	8215 1b3254fb0021113d	8368 d13d4e5b12cdb996
+speed_integers	Foundation, 4 byte pointers	150409 57a58de183173e32	103792 d58e0afcb06da94c
+speed_integers	instructions of bytecode, 4 byte pointers	2379034	844394
+speed_integers	bytecode without LLVM, 4 byte pointers	59605 8b00ceb3fcceaa4a	none
+speed_integers	instructions of bytecode without LLVM, 4 byte pointers	574141	391226
+speed_integers	C, 8 byte pointers	33179 d278fb208602b6d2	39045 d01000fc5dd613aa
+speed_integers	linux-x64	15680 eff873fa36b31692	10432 9b94199fa101d78d
+speed_integers	linux-x64 from rows	12008 7bf8720bb1583a77	12112 74d77ab050e37587
+speed_integers	linux-arm64	15472 ed025a1aa7e9517e	7360 1968298f9c4c296e
+speed_integers	linux-arm64 from rows	11568 e8cfa8bad7476d38	14064 ccf00d8650e047fe
+speed_integers	windows-x64 from rows	10724 69a1e30d44c5c2e3	10124 4216bdde62a05d9e
+speed_integers	instructions of wasm32	4614071	784111
+speed_integers	instructions of wasm32 from rows	1609769	910489
+speed_text	BrightScript	21227 aa07699d59c4da30	23112 6c61ef36f1eae61d
+speed_text	wasm32	12915 41766d3e17241671	3214 255bf8c2acde79f9
+speed_text	wasm32 from rows	5118 157dcc4b5aea3c13	4770 6798132fdf2abd5e
+speed_text	Foundation, 4 byte pointers	94219 dd011ec1767234fc	50518 fb14c71934092834
+speed_text	instructions of bytecode, 4 byte pointers	3745623	1304505
+speed_text	bytecode without LLVM, 4 byte pointers	43461 6fdfbe69c120fa45	none
+speed_text	instructions of bytecode without LLVM, 4 byte pointers	902028	703426
+speed_text	C, 8 byte pointers	21113 b27d76602eb2d3f1	21477 10ce18a6c960f794
+speed_text	linux-x64	10776 8d355090646c7546	5336 4b64ef54e1481f00
+speed_text	linux-x64 from rows	8176 7c63949e44052a79	7432 4dc3158624f493d6
+speed_text	linux-arm64	11096 11bb5ac013d97534	5256 57eb874a153fca4b
+speed_text	linux-arm64 from rows	8432 3d3415a58fe1102b	9264 3650ee6030f421fe
+speed_text	windows-x64 from rows	7045 a267e66cae1dc604	6149 529ee6a7f02932ed
 speed_text	instructions of wasm32	6621170	1590107
-speed_text	instructions of wasm32 from rows	2438589	1999197
-traps	wasm32	31555 d2500bd3048aed16	6417 18ccd2b378b7843d
-traps	wasm32 from rows	6265 d88eb1c7ae80883b	5404 62ecc6f24fbde9b7
-traps	Foundation, 4 byte pointers	133685 24b4921c0dfc7df6	none
-traps	C, 4 byte pointers	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
-traps	BrightScript	This source backend does not yet implement strict floating-point values	This source backend does not yet implement strict floating-point values
-traps	bytecode, 4 byte pointers	none	53053 a82d2b20a3ed94a0
-traps	bytecode without LLVM, 4 byte pointers	19228 b6f146e5d258d414	none
-traps	linux-x64	27224 f19318405396c5c6	10288 4a706d3047de5c04
-traps	linux-arm64	29352 9cebe6b0f27e4b0c	9728 8b25dee6f018568a
-traps	windows-x64	19139 dcee9dc56748e21b	6916 3701f29e9e97d1d5
-traps	windows-arm64	20067 e62f8b70bf214322	5833 a640385010415faf
-traps	macos-x64	17712 6bf11349dd7c150e	5952 8f3f4f702c504d47
-traps	macos-arm64	21360 f1b3c831dc4890e7	6128 1fff29f60f2acb01
-traps	wasm64	32622 6f11f2ce89bac10d	6880 20872fe1d805dbee
-traps	bytecode, 8 byte pointers	none	55988 2008016187d50d7f
-traps	C, 8 byte pointers	none	This source backend does not yet implement strict floating-point values
-traps	bytecode without LLVM, 8 byte pointers	19228 b4c1a7ec483951b6	none
-speed_calls	instructions of linux-x64	15718000	5040000
-speed_data	instructions of linux-x64	15583000	4903000
+speed_text	instructions of wasm32 from rows	2429736	1797102
+traps	BrightScript	16058 e9657e5187ef80f8	14713 a9c6b15d2c880bec
+traps	wasm32	32078 73c2c64fa66bea5f	7310 2906846958cd9609
+traps	wasm32 from rows	7524 f5f2fbae3d9d0a43	6531 5fa0c4d2c899df90
+traps	Foundation, 4 byte pointers	145720 d16b415e64971ef2	none
+traps	bytecode, 4 byte pointers	none	61796 b9ef5ce42d459f43
+traps	bytecode without LLVM, 4 byte pointers	16225 e5fcfe9f7c53a158	none
+traps	C, 8 byte pointers	17255 fa5496dde678b7b7	16037 1e7e9baf4deb5f3c
+traps	linux-x64	25840 4fc9aa2dea09f2cc	11192 91861bff77b50185
+traps	linux-x64 from rows	13976 88626cded8d322d6	12464 3aed920465eb7cbb
+traps	linux-arm64	28536 90c522815a2f01c1	11104 684f5189759574e6
+traps	linux-arm64 from rows	18048 d1e1c960ee35ed8f	14432 32c017b4893b4e59
+traps	windows-x64	17267 d3d6acaf956f4eed	6913 8e931d66794cfc66
+traps	windows-x64 from rows	9419 6783c484022ea3cf	8883 1b2d5f0292fc8fa6
+traps	windows-arm64	19961 2513563ac87d7105	6599 6c382148c99139f9
+traps	macos-x64	16992 0ff402815ef04d84	6472 1f17f0b3ac135fac
+traps	macos-x64 from rows	8995 5545250e4328fde8	8731 65280fa222e2568b
+traps	macos-arm64	21880 fdb348c456c71f3c	6928 2f4c7984755d1a33
+traps	macos-arm64 from rows	12747 f57e3a8fa8649328	10099 95f872c93155188e
+traps	wasm64	33318 1ee641a82bd50309	7873 4525a61d73d3565d
+traps	bytecode, 8 byte pointers	none	66086 d4ebacd80c659350
+traps	bytecode without LLVM, 8 byte pointers	16225 e5049f698b39e308	none
+speed_calls	instructions of linux-x64	13339000	5040000
+speed_calls	instructions of linux-x64 from rows	10999000	4712000
+speed_data	instructions of linux-x64	15183000	4903000
+speed_data	instructions of linux-x64 from rows	10336000	5744000
 speed_floats	instructions of linux-x64	15645000	5184000
-speed_integers	instructions of linux-x64	16071000	4891000
+speed_floats	instructions of linux-x64 from rows	11013000	8518000
+speed_integers	instructions of linux-x64	15825000	4891000
+speed_integers	instructions of linux-x64 from rows	11254000	5284000
 speed_text	instructions of linux-x64	14943000	5937000
-speed_calls	instructions of linux-arm64	16445000	3583000
-speed_data	instructions of linux-arm64	14699000	4561000
+speed_text	instructions of linux-x64 from rows	11120000	6321000
+speed_calls	instructions of linux-arm64	14061000	3583000
+speed_calls	instructions of linux-arm64 from rows	11738000	5648000
+speed_data	instructions of linux-arm64	14369000	4561000
+speed_data	instructions of linux-arm64 from rows	11386000	9234000
 speed_floats	instructions of linux-arm64	16483000	4797000
-speed_integers	instructions of linux-arm64	15759000	3237000
+speed_floats	instructions of linux-arm64 from rows	13027000	10647000
+speed_integers	instructions of linux-arm64	15591000	3237000
+speed_integers	instructions of linux-arm64 from rows	12231000	6890000
 speed_text	instructions of linux-arm64	13781000	3910000
-macho_link	program for macos-x64	22640 ec0865c33b30462b	18496 b54eca8dc4c6e6b1
-macho_link	program for macos-arm64	35008 d8b3cf59a147e487	35008 decafcb3c061d4ea
-pe_link	program for windows-x64	15872 0e683c03db55a382	15360 edb2186123603a4a
+speed_text	instructions of linux-arm64 from rows	11227000	8848000
+macho_link	program for macos-x64	18512 ca28f91a1d2da85c	18496 ef34edba0f57793c
+macho_link	program for macos-arm64	35008 7e3e1062be55dd0c	35008 24f91813f72e2816
+pe_link	program for windows-x64	15360 8f7dd8fe1472f186	14848 12617a5e1d69866e

@@ -1,0 +1,98 @@
+import tower;
+import .backend.arm64_code;
+import .backend.isa;
+import .backend.isa_arm64;
+import .backend.isa_x64;
+import .backend.machine_code_types;
+import .backend.machine_look;
+import .backend.machine_types;
+import .backend.x64_code;
+import .compiler.operation_types;
+import .library.bytes_types;
+import .library.libc;
+import .library.program;
+import .library.random;
+import .library.text_builder;
+import link_fixture_file;
+import machine_sections;
+
+// Where a function finds its arguments, by Clang and by Tower. Both have to say the same, or neither could call the other.
+//
+//     machine-arguments text SYSTEM PROCESSOR FILE     writes functions in C. Each of them returns one of its arguments
+//     machine-arguments same SYSTEM PROCESSOR FILE     FILE is the object that Clang has made of them
+//
+// The first instruction of each function reads its argument from a register or from the stack, unless it already lies
+// in the register of the result.
+
+var ArgumentFunctions: u32 = 1000; var ArgumentMost: u32 = 20;
+var ArgumentTypes: u32 = 13;   // From OpClass.Bool to OpClass.Pointer.
+// Each function begins at a multiple of this, so nobody has to look for it.
+var ArgumentRoom: usize = 32;
+
+struct Argument { register: u32; place: u32; }
+
+fn argument_type(class: OpClass): u8* {
+    var names: u8*[ArgumentTypes] = {"_Bool", "signed char", "unsigned char", "short", "unsigned short", "int", "unsigned", "long long", "unsigned long long", "unsigned long long", "float", "double", "void*"};
+    return names[convert(u32, class) - convert(u32, OpClass.Bool)];
+}
+// The types of a function's parameters, and which of them it returns.
+fn argument_types(random: Random*, types: OpClass*, count: u32*): u32 {
+    *count = 1 + random.below(ArgumentMost);
+    // Some have mostly floats, so that these don't have registers for all of them either.
+    var floats = random.below(4) == 0;
+    for (var i: u32 = 0 .. *count) { types[i] = floats && random.below(8) != 0 ? random.below(2) == 0 ? OpClass.F32 : OpClass.F64 : convert(OpClass, 1 + random.below(ArgumentTypes)); }
+    return random.below(*count);
+}
+// Where Tower puts it.
+fn argument_ours(calls: MachineCalls*, types: OpClass*, which: u32): Argument {
+    var next: MachineArguments = default; var found: Argument = default;
+    for (var i: u32 = 0 .. which + 1) { found = default; found.register = machine_argument(calls, &next, types[i], &found.place); }
+    return found;
+}
+// Where Clang's function takes it from.
+fn argument_theirs(table: IsaTable*, arm64: bool, calls: MachineCalls*, code: u8*, float: bool, found: Argument*): bool {
+    var one: IsaCode; var bytes = arm64 ? arm64_read_bytes(table, code, ArgumentRoom, &one) : x64_read(table, code, ArgumentRoom, &one);
+    if bytes == 0 { return false; }
+    *found = {register: float ? MachineFloats : 0, ..default};
+    if strcmp(bits(u8*, table.names.data + one.form.name), "ret") == 0 { return true; }
+    var from: IsaValue = default;
+    for (var k: usize = 0; k < IsaOperandCount && one.form.operands[k].kind != 0; k++) { if one.values[k].kind == IsaValueKind.Register || one.values[k].kind == IsaValueKind.Address { from = one.values[k]; } }
+    if from.kind == IsaValueKind.Register { found.register = (float ? MachineFloats : 0) + from.base; return true; }
+    if from.kind != IsaValueKind.Address || from.base != (arm64 ? arm64_processor().stack : x64_processor().stack) { return false; }
+    // On x64 the address to return to lies in front of them.
+    *found = {register: MachineNowhere, place: convert(u32, from.number) - calls.below - (arm64 ? 0 : 8)};
+    return true;
+}
+fn argument_say(out: TextBuilder*, what: Argument*): void {
+    if what.register == MachineNowhere { out.format("place {} on the stack").value(what.place); } else { out.format("register {}").value(what.register); }
+}
+
+fn machine_arguments(argc: i32, argv: u8**): i32 {
+    if argc != 5 { puts("machine-arguments text|same SYSTEM PROCESSOR FILE"); return 1; }
+    var system = argv[2] == "windows" ? MachineSystem.Windows : argv[2] == "macos" ? MachineSystem.MacOS : MachineSystem.Linux; var arm64 = argv[3] == "arm64";
+    var calls = arm64 ? arm64_calls(system) : x64_calls(system); var writes = argv[1] == "text";
+    var out: TextBuilder = default; var file: ByteBuffer = default; var table: IsaTable = default; var random: Random; random.seed(2027, 3);
+    if !writes && (!link_fixture_read(argv[4], &file) || !(arm64 ? arm64_table(&table) : x64_table(&table))) { return 1; }
+    var code = writes ? default : section_of(file.data, system, system == MachineSystem.MacOS ? "__text" : ".text");
+    if !writes && code.length < (ArgumentFunctions - 1) * ArgumentRoom { puts("Some functions are missing"); return 1; }
+    for (var f: u32 = 0 .. ArgumentFunctions) {
+        var types: OpClass[ArgumentMost]; var count: u32; var which = argument_types(&random, &types[0], &count);
+        if writes {
+            out.format("__attribute__((aligned({}))) ").value(ArgumentRoom).text(argument_type(types[which])).format(" f{}(").value(f);
+            for (var i: u32 = 0 .. count) { out.text(i != 0 ? ", " : "").text(argument_type(types[i])).format(" a{}").value(i); }
+            out.format(") { return a{}; }\n").value(which);
+            continue;
+        }
+        var ours = argument_ours(&calls, &types[0], which); var theirs: Argument;
+        var known = argument_theirs(&table, arm64, &calls, code.data + f * ArgumentRoom, machine_is_float(types[which]), &theirs);
+        if known && ours.register == theirs.register && ours.place == theirs.place { continue; }
+        out.format("Function f{}, argument {}: Tower takes ").value(f).value(which); argument_say(&out, &ours);
+        out.text(", Clang "); if known { argument_say(&out, &theirs); } else { out.text("something else"); }
+        program_print(out.c_text());
+        return 1;
+    }
+    if writes { return out.ok() && link_fixture_write(argv[4], out.buffer.data, out.buffer.length) ? 0 : 1; }
+    program_print(out.format("{} functions find their arguments in the same places").value(ArgumentFunctions).c_text());
+    return 0;
+}
+program_exit(link_fixture_main(machine_arguments));

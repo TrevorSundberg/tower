@@ -2,6 +2,7 @@ import tower;
 import .compiler.execution_session;
 import .compiler.format_types;
 import .compiler.interpreter_types;
+import .compiler.operation_output_types;
 import .compiler.semantic_program_types;
 import .library.work_budget_types;
 import .library.work_vector_types;
@@ -11,7 +12,7 @@ import .library.work_vector_types;
 // both. The instructions come from what the text says about blocks and the values that they hand on,
 // but the graph interpreter sees variables and loops in their place. So this also shows that both do
 // the same. A program that needs something from the host comes to the same message.
-extern fn operation_listing(root: void*, pointer_bytes: u32, workers: usize, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
+extern fn operation_output(root: void*, options: OutputOptions*, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
 extern fn check_rows_of_text(root: void*, text: void*, width: usize): void;
 extern fn format_dispose(text: FormatResult*): void;
 extern fn compiler_node_world(node: void*): void*;
@@ -53,7 +54,8 @@ var TextTurns: usize = 2048;
 fn text_compile(program: ExecutionSession*, other: ExecutionSession*, text: FormatResult*, modules: void*): void {
     var place: usize = 0;
     var width = program.program.pointer_bytes; var root = program.program.root; var world = compiler_node_world(root);
-    var problem = operation_listing(root, width, 1, compiler_world_work_budget(world), text, &place);
+    var options: OutputOptions = {text: OutputText.Instructions, pointer_bytes: width, workers: 1, ..default};
+    var problem = operation_output(root, &options, compiler_world_work_budget(world), text, &place);
     if problem != null { text_differs("There is none", problem, text); }
     var places = frontend_modules_create();
     if places == null || !frontend_modules_sources_copy(modules, places) { text_differs("No memory for the program's places", null, text); }

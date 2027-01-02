@@ -39,6 +39,7 @@ fn sem_aggregate_parameter(c: SemanticContext*, subject: void*, type: Foundation
     sem_set_type(&value.type, type);
     value.type.pointers++;
     sem_add_local(c, parameter);
+    value.settled = !c.program.every_step;
     return parameter;
 }
 
@@ -168,18 +169,21 @@ fn sem_aggregate_load(c: SemanticContext*, block: void*, pointer: void*, type: F
 }
 
 fn sem_aggregate_field(c: SemanticContext*, block: void*, pointer: void*, field: void*): void* {
+    return sem_lift_address(c, block, sem_aggregate_place(c, block, pointer, field));
+}
+// The field of a place, or of what a pointer leads to.
+fn sem_aggregate_place(c: SemanticContext*, block: void*, pointer: void*, field: void*): void* {
     if !sem_ok(c) { return default; }
     var place = sem_control_node(c, block, KField);
     if place == null { return default; }
     var value = sem_get(place);
     var declaration = sem_get(field);
     value.left = pointer;
-    value.indirect = true;
+    value.indirect = sem_get(pointer).type.pointers != 0;
     value.binding = field;
     value.byte_offset = declaration.byte_offset;
     sem_set_type(&value.type, &declaration.type);
-    if !sem_set_name(c, value, sem_name(declaration)) { return default; }
-    return sem_lift_address(c, block, place);
+    return sem_set_name(c, value, sem_name(declaration)) ? place : null;
 }
 
 fn sem_aggregate_element(c: SemanticContext*, block: void*, pointer: void*, index: void*, type: FoundationType*): void* {
@@ -213,30 +217,36 @@ fn sem_byte_transfer(c: SemanticContext*, node: void*, destination: void*, sourc
 // Copy field values, not padding or pointed-to storage. The caller supplies an
 // independent source snapshot whenever destination/source might overlap. Array
 // fields use ordinary counted loops rather than expanding one node per element.
-// Ordinary loads/stores also work under the strict compile-time interpreter.
+// Each other field is one ordinary assignment, which also works under the strict
+// compile-time interpreter. Nothing can change the two addresses in between.
+// With every_step it has a statement for each address, the read and the write.
 fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*, source: void*, type: FoundationType*, origin: void*): void {
     if !sem_storage_allowed(c, block, type) { return; }
     if !semantic_aggregate(type) {
-        var loaded = sem_lift_snapshot(c, block, sem_aggregate_load(c, block, source, type));
-        if !sem_ok(c) { return; }
-        var target = sem_aggregate_load(c, block, destination, type);
-        if target == null { return; }
-        sem_byte_transfer(c, target, null, source, 0);
-        if origin != null { sem_lift_span(target, origin); }
-        sem_lift_store(c, block, target, loaded);
+        sem_aggregate_move(c, block, sem_aggregate_load(c, block, destination, type), sem_aggregate_load(c, block, source, type), origin);
         return;
     }
     var record = sem_get(type.record);
     if type.scalar == SStruct {
         foreach(var field in &record.items) {
+            var part = &sem_get(field).type;
+            if !c.program.every_step && !semantic_aggregate(part) {
+                if !sem_storage_allowed(c, block, part) { return; }
+                sem_aggregate_move(c, block, sem_aggregate_place(c, block, destination, field), sem_aggregate_place(c, block, source, field), origin);
+                if !sem_ok(c) { return; }
+                continue;
+            }
             var to = sem_aggregate_field(c, block, destination, field);
             if !sem_ok(c) { return; }
             var from = sem_aggregate_field(c, block, source, field);
             if !sem_ok(c) { return; }
-            sem_aggregate_transfer(c, block, to, from, &sem_get(field).type, origin);
+            sem_aggregate_transfer(c, block, to, from, part, origin);
         }
         return;
     }
+    destination = sem_aggregate_pointer(c, block, destination);
+    source = sem_aggregate_pointer(c, block, source);
+    if !sem_ok(c) { return; }
     var integer = sem_type_new(c, SUSize, 0, null);
     if !sem_ok(c) { return; }
     var index = sem_control_local(c, block, sem_surface_constant(c, block, integer, 0));
@@ -274,26 +284,53 @@ fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*,
     if !sem_ok(c) { return; }
 }
 
+// Writes one field, and notes for a compile-time evaluation which bytes it comes from.
+fn sem_aggregate_move(c: SemanticContext*, block: void*, target: void*, source: void*, origin: void*): void {
+    if !sem_ok(c) { return; }
+    sem_byte_transfer(c, target, null, source, 0);
+    if origin != null { sem_lift_span(target, origin); }
+    sem_lift_store(c, block, target, c.program.every_step ? sem_lift_snapshot(c, block, source) : source);
+}
+
 fn sem_aggregate_copy(c: SemanticContext*, block: void*, target: void*, source: void*): void {
     if !sem_ok(c) { return; }
-    var to = sem_lift_target(c, block, target);
+    var to = sem_lift_storage(c, block, target);
     if !sem_ok(c) { return; }
-    var from = sem_lift_target(c, block, source);
+    var from = sem_lift_storage(c, block, source);
     if !sem_ok(c) { return; }
     var place = sem_get(to);
-    sem_aggregate_transfer(c, block, place.value, sem_get(from).value, &place.type, place.start < place.end ? to : null);
+    sem_aggregate_transfer(c, block, sem_aggregate_base(to), sem_aggregate_base(from), &place.type, place.start < place.end ? to : null);
+}
+// What the fields of this storage begin with: the variable, or the address.
+fn sem_aggregate_base(storage: void*): void* { return sem_get(storage).kind == KLoad ? sem_get(storage).value : storage; }
+fn sem_aggregate_pointer(c: SemanticContext*, block: void*, base: void*): void* {
+    return !sem_ok(c) || sem_get(base).type.pointers != 0 ? base : sem_lift_address(c, block, base);
+}
+// Where a copy can read from. When the source can share storage with the target, that is a copy of its own.
+fn sem_aggregate_source(c: SemanticContext*, block: void*, n: void*, apart: bool): void* {
+    return apart && sem_aggregate_stands(c, n) ? sem_lift_storage(c, block, n) : sem_lift_value(c, block, n);
+}
+// Whether a copy can read from where this value is.
+fn sem_aggregate_stands(c: SemanticContext*, n: void*): bool {
+    var kind = sem_get(n).kind;
+    return !c.program.every_step && (kind == KOperand || kind == KLoad || kind == KField || kind == KIndex);
 }
 
 fn sem_aggregate_arguments(c: SemanticContext*, block: void*, call: void*): void {
     if !sem_ok(c) { return; }
     var value = sem_get(call);
-    foreach(var &argument in &value.items) {
+    // The arguments from here on write nothing while they are computed.
+    var last = value.items.length;
+    while last != 0 && sem_lift_quiet(value.items.data[last - 1], LiftQuietDepth) { last--; }
+    if last != 0 { last--; }
+    for (var at: usize = 0 .. value.items.length) {
+        var argument = &value.items.data[at];
         var input = sem_get(*argument);
         // The target consumes the declaration itself. A temporary would turn the
         // checked binding into a read of a runtime function value.
         if input.kind == KFunctionReference && semantic_indexed_compute_key_declaration(sem_get(value.binding)) { continue; }
         var aggregate = semantic_aggregate(&input.type);
-        *argument = sem_lift_value(c, block, *argument);
+        *argument = sem_lift_part(c, block, *argument, at >= last);
         if !sem_ok(c) { return; }
         if aggregate { *argument = sem_lift_address(c, block, *argument); }
         if !sem_ok(c) { return; }
@@ -313,7 +350,7 @@ fn sem_aggregate_value(c: SemanticContext*, block: void*, n: void*): void* {
         return sem_lift_result(c, n, sem_lift_value(c, block, value.right));
     }
     if value.kind == SurfaceAssign {
-        var target = sem_lift_target(c, block, value.target);
+        var target = sem_lift_storage(c, block, value.target);
         if !sem_ok(c) { return default; }
         var source = sem_lift_value(c, block, value.value);
         if !sem_ok(c) { return default; }
@@ -325,7 +362,7 @@ fn sem_aggregate_value(c: SemanticContext*, block: void*, n: void*): void* {
     // A target can reject the temporary before it reaches the expression that needs it.
     sem_lift_span(sem_get(result).binding, n);
     if value.kind == SurfaceStorageFill || value.kind == SurfaceInitializer {
-        sem_lift_initialization(c, block, result, n);
+        sem_lift_initialization(c, block, result, n, true);
         if !sem_ok(c) { return default; }
         return result;
     }
@@ -336,8 +373,13 @@ fn sem_aggregate_value(c: SemanticContext*, block: void*, n: void*): void* {
         if yes == null { return default; }
         var no = sem_control_branch(c, block, condition, yes);
         if !sem_ok(c) { return default; }
-        sem_aggregate_copy(c, yes, result, sem_lift_value(c, yes, value.left));
-        sem_aggregate_copy(c, no, result, sem_lift_value(c, no, value.right));
+        if c.program.every_step {
+            sem_aggregate_copy(c, yes, result, sem_lift_value(c, yes, value.left));
+            sem_aggregate_copy(c, no, result, sem_lift_value(c, no, value.right));
+        } else {
+            sem_lift_initialization(c, yes, result, value.left, true);
+            sem_lift_initialization(c, no, result, value.right, true);
+        }
         return sem_lift_result(c, n, result);
     }
     if value.kind == KCall {
@@ -350,6 +392,6 @@ fn sem_aggregate_value(c: SemanticContext*, block: void*, n: void*): void* {
         if !sem_ok(c) { return default; }
         return result;
     }
-    sem_aggregate_copy(c, block, result, sem_lift_place(c, block, n));
+    sem_aggregate_copy(c, block, result, c.program.every_step ? sem_lift_place(c, block, n, false) : sem_lift_storage(c, block, n));
     return result;
 }

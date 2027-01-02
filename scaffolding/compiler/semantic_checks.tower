@@ -356,8 +356,23 @@ fn sem_checked_trap_stub(c: SemanticContext*, return_type: FoundationType*, stub
     return function;
 }
 
-fn sem_publish_check_queries(c: SemanticContext*): void {
+fn sem_publish_check_queries(c: SemanticContext*, questions: vector(void*)*): void {
     if !sem_ok(c) || !c.checked_queries { return; }
+    // Only a function that asks for something has to be walked.
+    var asks: vector(bool) = default;
+    defer asks.dispose();
+    var everywhere = false;
+    if !asks.reserve(c.program.functions.length) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+    fill(asks.data, 0, c.program.functions.length * sizeof(bool));
+    foreach (var node in questions) {
+        if sem_get(node).op < CheckedPropertyBase { continue; }
+        var index = c.program.functions.length;
+        for (var at = node; at != null && index == c.program.functions.length; at = sem_parent(at)) {
+            var value = sem_get(at);
+            if value != null && value.index < index && c.program.functions.data[value.index] == at { index = value.index; }
+        }
+        if index == c.program.functions.length { everywhere = true; } else { asks.data[index] = true; }
+    }
     var stubs: vector(void*) = default;
     defer stubs.dispose();
     var builders: vector(void*) = default;
@@ -371,7 +386,7 @@ fn sem_publish_check_queries(c: SemanticContext*): void {
     for (var i: usize = 0; i < fn_count && sem_ok(c); ++i) {
         var fn_entity = c.program.functions.data[i];
         var fn_node = sem_get(fn_entity);
-        if fn_node == null || fn_node.external { continue; }
+        if fn_node == null || fn_node.external || !everywhere && !asks.data[i] { continue; }
         pending.length = 0;
         if fn_node.kind == KProgram {
             foreach (var item in &fn_node.items) {

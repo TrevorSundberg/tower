@@ -1,0 +1,10 @@
+import tower;
+
+struct Game { moves: u32[8]; x: u32; }
+export fn play(game: Game*): void {
+    for (var i: usize = 0 .. 8) {
+        var x = game.x + game.moves[i];
+        if x > 100 { x = 100; }
+        game.x = x;
+    }
+}

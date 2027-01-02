@@ -3,6 +3,7 @@ import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
 import operation_body;
+import operation_intervals;
 import operation_look;
 import operation_memory;
 import operation_relation;
@@ -20,7 +21,7 @@ import operation_values;
 //
 // Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/PromoteMemoryToRegister.cpp PromoteMem2Reg::RenamePass idea
 //   Differs: results and parameters of { } in place of phi, in the order of the rows
-// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/SimplifyCFG.cpp foldTwoEntryPHINode, SimplifyCFGOpt::speculativelyExecuteBB idea
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/SimplifyCFG.cpp foldTwoEntryPHINode, SimplifyCFGOpt::speculativelyExecuteBB, llvm::foldBranchToCommonDest idea
 // Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/InlineFunction.cpp llvm::InlineFunction idea
 struct Simplify {
     look: Look*;
@@ -33,9 +34,13 @@ struct Simplify {
     ways: work_vector(SimplifyWay);
     moved: work_vector(Op); origins: work_vector(u32); asked: work_vector(u32);   // For simplify_select.
     relation: OpRelation*;              // null if nobody asks what becomes of the rows.
+    alike: work_vector(SimplifyAlike);  // Rows for which others stand, for the relation.
     // Counts.
-    decided: u32; selects: u32; replaced: u32;
+    decided: u32; selects: u32; replaced: u32; joined: u32;
 }
+// From `first` on, `count` old rows are the same as those from `other` on, which were read. So are the
+// tests in front of them, which have become one.
+struct SimplifyAlike { first: u32; other: u32; count: u32; }
 struct SimplifyFrame {
     copy: BodyCopy;
     base: u32;          // Where its rows begin in the look.
@@ -62,7 +67,7 @@ struct SimplifyWay { row: u32; before: u32; }
 
 fn simplify_dispose(s: Simplify*): void {
     foreach (var &frame in &s.frames) { body_copy_dispose(&frame.copy); }
-    work_vector_dispose(&s.open); work_vector_dispose(&s.saved); work_vector_dispose(&s.ways); work_vector_dispose(&s.moved); work_vector_dispose(&s.origins); work_vector_dispose(&s.asked);
+    work_vector_dispose(&s.open); work_vector_dispose(&s.saved); work_vector_dispose(&s.ways); work_vector_dispose(&s.moved); work_vector_dispose(&s.origins); work_vector_dispose(&s.asked); work_vector_dispose(&s.alike);
 }
 
 // Writes the function that the look has read through `to`. All errors are in the writer there.
@@ -71,22 +76,33 @@ fn simplify(s: Simplify*, l: Look*, to: Memory*): void {
     // There was no memory even to begin.
     if l.functions.length == 0 { body_begin(s.writer, 0); s.writer.error = l.error; return; }
     var body = l.functions.data[0].body;
-    s.open.length = 0; s.saved.length = 0; s.ways.length = 0;
+    s.open.length = 0; s.saved.length = 0; s.ways.length = 0; s.alike.length = 0;
     s.depth = 0; s.now = &s.frames[0];
     s.now.base = 0; s.place = convert(u32, body.frame_bytes);
     s.writer.asked = s.relation == null ? null : &s.relation.asked;
     memory_begin(to, body.op_count);
     if s.writer.error == WorkBudgetError.None { s.writer.error = l.refused ? WorkBudgetError.Invalid : l.error; }
     body_copy_begin(&s.now.copy, s.writer, body);
+    s.now.copy.measured = true;
     if s.relation != null { relation_clear(s.relation); relation_copy(s.relation, s.writer, body, 0, null, null); }
-    simplify_rows(s, 1);
-    if s.writer.error == WorkBudgetError.None { body_copy_end(&s.now.copy); }
+    simplify_rows(s, 1, body.op_count);
+    if s.writer.error != WorkBudgetError.None { return; }
+    body_copy_end(&s.now.copy);
+    // The later of them can have been joined with others again.
+    for (var i = s.alike.length; i != 0; i--) {
+        var alike = s.alike.data[i - 1]; var fates = s.relation.fates.data;
+        for (var k: u32 = 0 .. alike.count) {
+            var fate = fates[alike.other + k];
+            if fate.why == OpWhy.Done { fate.why = OpWhy.Shared; }
+            fates[alike.first + k] = fate;
+        }
+    }
 }
 // The look and this walk share the place where they are.
-fn simplify_rows(s: Simplify*, row: u32): void {
+fn simplify_rows(s: Simplify*, row: u32, end: u32): void {
     var body = s.now.copy.body;
     s.look.body = body; s.look.base = s.now.base;
-    while row < body.op_count && s.writer.error == WorkBudgetError.None {
+    while row < end && s.writer.error == WorkBudgetError.None {
         var at = row; var left = s.writer.left; var written = convert(u32, s.writer.ops.length);
         s.writer.asks = s.now.copy.first + at;
         row = simplify_row(s, at, &body.ops[at]);
@@ -279,7 +295,7 @@ fn simplify_callee(s: Simplify*, row: u32, op: Op*, function: u32): u32 {
         simplify_straight(s, {old: 0, region: region, target: row, frame: s.depth, saved: convert(u32, s.saved.length), ..default}, &l.parts.data[l.regions.data[region - 1].part - 1], origin);
     }
     s.depth++; s.now = callee;
-    simplify_rows(s, 1 + body.parameter_count);
+    simplify_rows(s, 1 + body.parameter_count, body.op_count);
     s.depth--; s.now = caller;
     l.body = old; l.base = caller.base;
     writer.asks = caller.copy.first + row;
@@ -357,12 +373,99 @@ fn simplify_loop(s: Simplify*, row: u32, op: Op*): u32 {
     return row + 1 + op.b;
 }
 fn simplify_if(s: Simplify*, row: u32, op: Op*): u32 {
-    var l = s.look; var writer = s.writer;
     var condition = simplify_value(s, op.a);
-    if writer.error != WorkBudgetError.None { return row; }
+    if s.writer.error != WorkBudgetError.None { return row; }
+    condition = value_known(s.values, condition);
+    var first = row; var written = convert(u32, s.writer.ops.length);
+    for (var next = row; next != 0; next = simplify_second(s, row, &condition)) { row = next; }
+    if s.writer.error != WorkBudgetError.None { return row; }
+    var next = simplify_test(s, row, &s.now.copy.body.ops[row], condition);
+    if row != first && s.relation != null { simplify_relate(s, row, next, false, written); }
+    return next;
+}
+// Another If after this one, if both are one test: `if x < 0 { return 0; } if x > 5 { return 0; }`, also with
+// an `else` between them, or `if x >= 3 { if x <= 9 { ... } }`. Then `condition` is that test, and the row of
+// the second one comes back. Else 0. What stands between them happens in any case then, so it may be little,
+// and nobody can notice it.
+fn simplify_second(s: Simplify*, row: u32, condition: u32*): u32 {
+    var writer = s.writer; var body = s.now.copy.body; var op = &body.ops[row];
+    var tested: Tested;
+    // Who counts the steps has to see which of the two it was.
+    if writer.error != WorkBudgetError.None || s.values.target.counts_steps || !interval_read(&s.values.rules, *condition, &tested) { return 0; }
+    var part = simplify_part(s, row); var divided = op.b != 0;
+    var leaves = part.ways == 0;
+    if !leaves && (divided || part.ways != 1 || !part.last) { return 0; }
+    var last = divided ? op.b : op.c;
+    var from = leaves ? last + 1 : row + 1; var second = from;
+    while second < body.op_count && second - from < SimplifyBetween && simplify_quiet(s, body.ops[second].code) { second++; }
+    if second == body.op_count || body.ops[second].code != OpCode.If { return 0; }
+    var other_last = body.ops[second].b != 0 ? body.ops[second].b : body.ops[second].c;
+    if leaves ? !simplify_same(s, row + 1, last, second + 1, other_last) : body.ops[other_last].code != OpCode.End || other_last + 1 != last { return 0; }
+    var back = convert(u32, writer.ops.length); var origin = simplify_origin(s, second);
+    simplify_rows(s, from, second);
+    writer.asks = s.now.copy.first + second;
+    var other = value_known(s.values, simplify_value(s, body.ops[second].a));
+    if writer.error != WorkBudgetError.None { return 0; }
+    // The second test is one of these rows, and goes away again.
+    var rows = convert(u32, writer.ops.length); var joined: u32 = 0;
+    var fits = rows - back <= s.values.target.limits.select_rows + 1;
+    for (var at = back; fits && at < rows; at++) { fits = value_harmless(s.values, &writer.ops.data[at]); }
+    if fits { joined = value_pair(s.values, leaves ? OpCode.Or : OpCode.And, *condition, other, false, origin); }
+    if joined == 0 {
+        if rows != back { memory_back(s.memory, back); }
+        writer.asks = s.now.copy.first + row;
+        return 0;
+    }
+    // An End belongs to them as well, but an Else doesn't.
+    if s.relation != null { simplify_push(s, &s.alike, init(SimplifyAlike) {first: s.now.copy.first + row, other: s.now.copy.first + second, count: !leaves ? 1 : last - row + convert(u32, !divided && body.ops[second].b == 0)}); }
+    // The second one stands in the first, which has no test any more.
+    if divided || !leaves { simplify_straight(s, simplify_new(s, row), divided ? simplify_part(s, op.b) : part, simplify_origin(s, row)); }
+    *condition = joined;
+    s.joined++;
+    return second;
+}
+var SimplifyBetween: u32 = 8;
+// Whether a row only computes something, or loads it.
+fn simplify_quiet(s: Simplify*, code: OpCode): bool { return (s.values.flags[convert(u32, code)] & ValueFound) != 0 || code == OpCode.Load; }
+// Whether two parts that never come to their end do the same: the rows from `one` to `one_end`, and those
+// from `other` on. They may only compute, set variables that have become values, and go somewhere.
+fn simplify_same(s: Simplify*, one: u32, one_end: u32, other: u32, other_end: u32): bool {
+    var body = s.now.copy.body; var count = one_end - one;
+    if other_end - other != count || count > SimplifyBetween { return false; }
+    for (var i: u32 = 0 .. count) {
+        var a = &body.ops[one + i]; var b = &body.ops[other + i];
+        if a.code != b.code || a.type != b.type { return false; }
+        var traits = body_code_traits(s.writer, a.code); var checks = (s.values.flags[convert(u32, a.code)] & ValueChecks) != 0;
+        var carried = (a.code == OpCode.Load || a.code == OpCode.Store || a.code == OpCode.Fill) && simplify_carried(s, one + i) && simplify_carried(s, other + i);
+        if !carried && !simplify_quiet(s, a.code) && (traits.flags & BodyLeaves) == 0 { return false; }
+        // What can end the program says where it stands.
+        var ends = a.code == OpCode.Trap || a.code == OpCode.Load && !carried || checks && (a.code == OpCode.Index) == (a.c != 0);
+        if ends && !simplify_same_place(body, body.origins[one + i], body.origins[other + i]) { return false; }
+        var fields = &traits.a; var left = &a.a; var right = &b.a;
+        for (var k: u32 = 0 .. 3) {
+            if fields[k] == OpHolds.List {
+                // The next field is the count.
+                if left[k + 1] != right[k + 1] { return false; }
+                for (var v: u32 = 0 .. left[k + 1]) { if !simplify_alike(body.list[left[k] + v], body.list[right[k] + v], one, other) { return false; } }
+            } else if fields[k] == OpHolds.Value || fields[k] == OpHolds.From || fields[k] == OpHolds.To {
+                if !simplify_alike(left[k], right[k], one, other) { return false; }
+            } else if left[k] != right[k] { return false; }
+        }
+    }
+    return true;
+}
+fn simplify_same_place(body: Body*, a: u32, b: u32): bool {
+    var one = &body.sources[a]; var other = &body.sources[b];
+    return one.start == other.start && one.end == other.end && one.call == other.call && one.function == other.function;
+}
+// The same value, or that of the same row in its part.
+fn simplify_alike(a: u32, b: u32, one: u32, other: u32): bool {
+    return a == b || (a | b) < OpConstantBit && a >= one && a - one == b - other;
+}
+fn simplify_test(s: Simplify*, row: u32, op: Op*, condition: u32): u32 {
+    var l = s.look; var writer = s.writer;
     var open = simplify_new(s, row);
     var origin = simplify_origin(s, row);
-    condition = value_known(s.values, condition);
     var number: u64 = 0;
     if simplify_number(s, condition, &number) {
         s.decided++;
@@ -590,6 +693,9 @@ fn simplify_select(s: Simplify*, open: SimplifyOpen*, old: u32, origin: u32): bo
         s.saved.data[map + i] = now;
     }
     if s.relation != null { simplify_related(s, open, map, rows); }
+    // The names of the source are put onto the rows at the end.
+    var copied = &s.frames[s.depth].copy;
+    for (var row = open.old .. copied.body.ops[open.old].c) { copied.rows.data[row] = simplify_mapped(s, map, open.row, rows, copied.rows.data[row]); }
     var at = simplify_first(s, open);
     for (var i: u32 = 0 .. count) {
         writer.asks = i < old ? simplify_target(s, open, i, old) : 0;

@@ -197,6 +197,9 @@ test() {
     expect_number(t, OpCode.Eq, OpClass.U32, 0, "local.get 0 i32.eqz end");
     expect_number(t, OpCode.Eq, OpClass.I64, 0, "local.get 0 i64.eqz end");
     expect_number(t, OpCode.Eq, OpClass.F32, 0, "local.get 0 f32.const 0 f32.eq end");
+    expect_number(t, OpCode.Ne, OpClass.U32, 0, "local.get 0 i32.eqz i32.eqz end");
+    expect_number(t, OpCode.Ne, OpClass.I64, 0, "local.get 0 i64.eqz i32.eqz end");
+    expect_number(t, OpCode.Ne, OpClass.F64, 0, "local.get 0 f64.const 0 f64.ne end");
     expect_number(t, OpCode.Add, OpClass.I8, 255, "local.get 0 i32.const - 1 i32.add i32.extend8_s end");
     // A count is taken modulo the width.
     expect_two(t, OpCode.ShiftLeft, OpClass.U32, "local.get 0 local.get 1 i32.shl end");
@@ -268,6 +271,38 @@ test() {
     w = example(t, pointer, int);
     add(w, OpCode.Store, 0, 1, 2, 0);
     expect(t, 0, "local.get 0 local.get 1 i32.store end");
+    // The first field is where the struct begins.
+    w = example(t, Record, int);
+    var record = convert(u32, body_type(w, {class: OpClass.Struct, scalar: OpClass.Struct, bytes: 12, alignment: 4, symbol: body_symbol(w, &t.rows.entities[0]), ..default})) << 16;
+    add(w, OpCode.Store, 0, add(w, OpCode.Field, pointer, 1, record, 0), 2, 0);
+    add(w, OpCode.Store, 0, add(w, OpCode.Field, pointer, 1, record | 1, 4), 2, 0);
+    expect(t, 0, "local.get 0 local.get 1 i32.store local.get 0 i32.const 4 i32.add local.get 1 i32.store end");
+    // An address as a number with a sign is looked at, although it is known where it lies.
+    w = example(t, int, int);
+    var address = add(w, OpCode.Bits, type_of(OpClass.USize), add(w, OpCode.Local, pointer, 8, 1, 0), 0, 0);
+    w.frame_bytes = 16;
+    expect(t, add(w, OpCode.Convert, int, address, 0, 0), "1 i32 global.get <stack> i32.const 16 i32.sub local.tee 2 i32.const 8 i32.add i32.const 2147483647 i32.gt_u if unreachable end local.get 2 i32.const 8 i32.add end");
+    // A load and a store change the width themselves.
+    var narrow: OpClass[7] = {OpClass.Bool, OpClass.I8, OpClass.U8, OpClass.I16, OpClass.U16, OpClass.I32, OpClass.U32};
+    var loads: u8*[7] = {"local.get 0 i64.load8_u end", "local.get 0 i64.load8_s end", "local.get 0 i64.load8_u end", "local.get 0 i64.load16_s end", "local.get 0 i64.load16_u end", "local.get 0 i64.load32_s end", "local.get 0 i64.load32_u end"};
+    for (var i: u32 = 0 .. 7) {
+        w = example(t, pointer, int);
+        expect(t, add(w, OpCode.Convert, type_of(operation_signed(narrow[i]) ? OpClass.I64 : OpClass.U64), add(w, OpCode.Load, type_of(narrow[i]), 1, 0, 0), 0, 0), loads[i]);
+    }
+    var stores: u8*[6] = {"local.get 0 local.get 1 i64.store8 end", "local.get 0 local.get 1 i64.store8 end", "local.get 0 local.get 1 i64.store16 end", "local.get 0 local.get 1 i64.store16 end", "local.get 0 local.get 1 i64.store32 end", "local.get 0 local.get 1 i64.store32 end"};
+    for (var i: u32 = 0 .. 6) {
+        w = example(t, pointer, type_of(OpClass.U64));
+        // Something has proved that the number fits.
+        add(w, OpCode.Store, 0, 1, add(w, OpCode.Convert, type_of(narrow[i + 1]), 2, 0, 1), 0);
+        expect(t, 0, stores[i]);
+    }
+    // But 32 bits whose sign has changed on the way are extended as the new number.
+    w = example(t, pointer, int);
+    var changed = add(w, OpCode.Bits, int, add(w, OpCode.Load, type_of(OpClass.U32), 1, 0, 0), 0, 0);
+    expect(t, add(w, OpCode.Convert, type_of(OpClass.I64), changed, 0, 0), "local.get 0 i64.load32_s end");
+    w = example(t, pointer, int);
+    changed = add(w, OpCode.Bits, type_of(OpClass.U32), add(w, OpCode.Convert, int, add(w, OpCode.Load, type_of(OpClass.I8), 1, 0, 0), 0, 0), 0, 0);
+    expect(t, add(w, OpCode.Convert, type_of(OpClass.U64), changed, 0, 0), "local.get 0 i32.load8_s i64.extend_i32_u end");
     w = example(t, Record, size);
     expect(t, add(w, OpCode.Index, Record, 1, 2, 0), "local.get 0 local.get 1 i32.const 12 i32.mul i32.add end");
     w = example(t, pointer, size);
@@ -307,6 +342,19 @@ test() {
     place = add(w, OpCode.Local, pointer, 8, 1, 0);
     add(w, OpCode.Free, 0, 1, 0, 0);
     expect(t, place, "1 i32 global.get <stack> i32.const 16 i32.sub local.tee 2 global.set <stack> local.get 0 call <runtime> 5 local.get 2 i32.const 8 i32.add local.get 2 i32.const 16 i32.add global.set <stack> end");
+
+    // One that returns early gives its part back at one place.
+    for (var gives: u32 = 0 .. 2) {
+        w = example(t, type_of(OpClass.Bool), int);
+        w.frame_bytes = 16;
+        add(w, OpCode.If, 0, 1, 0, 0);
+        if gives == 0 { add(w, OpCode.Return, 0, 0, 0, 0); } else { leave_with(w, OpCode.Return, number(w, OpClass.I32, 7), 0); }
+        add(w, OpCode.End, 0, 0, 0, 0);
+        add(w, OpCode.Free, 0, add(w, OpCode.Local, pointer, 8, 1, 0), 0, 0);
+        expect(t, gives == 0 ? 0 : 2, gives == 0
+            ? "1 i32 global.get <stack> i32.const 16 i32.sub local.tee 2 global.set <stack> block local.get 0 br_if 0 local.get 2 i32.const 8 i32.add call <runtime> 5 end local.get 2 i32.const 16 i32.add global.set <stack> end"
+            : "1 i32 global.get <stack> i32.const 16 i32.sub local.tee 2 global.set <stack> block i32 local.get 0 if i32.const 7 br 1 end local.get 2 i32.const 8 i32.add call <runtime> 5 local.get 1 end local.get 2 i32.const 16 i32.add global.set <stack> end");
+    }
 
     // Few bytes are loaded and stored. More, or a number that isn't known, takes an instruction of its own.
     w = example(t, pointer, pointer);
@@ -400,6 +448,129 @@ test() {
     var next: u32[2] = {add(w, OpCode.Add, word, sum, element, 0), add(w, OpCode.Add, size, i, number(w, OpClass.USize, 1), 0)};
     add(w, OpCode.Next, 0, body_list(w, &next[0], 2), 2, round);
     expect(t, add(w, OpCode.End, word, 0, 1, 0), "2 i32 i32.const 0 i32.const 0 local.set 3 local.set 2 block i32 loop i32 local.get 3 local.get 1 i32.ge_u if local.get 2 br 2 end local.get 2 local.get 0 local.get 3 i32.const 2 i32.shl i32.add i32.load i32.add local.get 3 i32.const 1 i32.add local.set 3 local.set 2 br 0 end end end");
+
+    // A loop whose variable is compared after it has grown. Its end is one instruction, and nothing moves.
+    w = example(t, int, int);
+    var start: u32 = 1;
+    round = add(w, OpCode.Loop, 0, body_list(w, &start, 1), 1, 0);
+    i = add(w, OpCode.Add, int, add(w, OpCode.Param, int, 0, 0, 0), number(w, OpClass.I32, 1), 0);
+    add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, i, 2, 0), 0, 0);
+    leave_with(w, OpCode.Next, i, round);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, round);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    expect(t, 0, "loop local.get 0 i32.const 1 i32.add local.tee 0 local.get 1 i32.lt_s br_if 0 end end");
+    // The same with the test in front of the next round, and with more to do for who leaves. That stands behind the round.
+    for (var more: u32 = 0 .. 2) {
+        w = example(t, int, int);
+        round = add(w, OpCode.Loop, 0, body_list(w, &start, 1), 1, 0);
+        i = add(w, OpCode.Add, int, add(w, OpCode.Param, int, 0, 0, 0), number(w, OpClass.I32, 1), 0);
+        add(w, OpCode.If, 0, add(w, OpCode.Ge, truth, i, 2, 0), 0, 0);
+        if more != 0 { add(w, OpCode.Print, 0, number(w, OpClass.I64, 7), 0, 0); }
+        add(w, OpCode.Leave, 0, 0, 0, round);
+        add(w, OpCode.End, 0, 0, 0, 0);
+        leave_with(w, OpCode.Next, i, round);
+        add(w, OpCode.End, 0, 0, 0, 0);
+        expect(t, 0, more == 0 ? "loop local.get 0 i32.const 1 i32.add local.tee 0 local.get 1 i32.lt_s br_if 0 end end"
+            : "loop local.get 0 i32.const 1 i32.add local.tee 0 local.get 1 i32.lt_s br_if 0 i32.const 6 i64.const 7 i32.const 4 call <runtime> 0 end end");
+    }
+    // Who leaves that part before its end comes to the next round, too. And it can lead somewhere else than behind the loop.
+    w = example(t, truth, int);
+    var around = add(w, OpCode.Block, 0, 0, 0, 0);
+    round = add(w, OpCode.Loop, 0, 0, 0, 0);
+    add(w, OpCode.If, 0, add(w, OpCode.Eq, truth, 2, number(w, OpClass.I32, 5), 0), 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, round);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    var early = add(w, OpCode.If, 0, 1, 0, 0);
+    add(w, OpCode.If, 0, add(w, OpCode.Eq, truth, 2, number(w, OpClass.I32, 6), 0), 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, early);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, around);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Next, 0, 0, 0, round);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Print, 0, number(w, OpClass.I64, 7), 0, 0);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    expect(t, 0, "block block loop local.get 1 i32.const 5 i32.eq br_if 1 local.get 0 i32.eqz br_if 0 local.get 1 i32.const 6 i32.eq br_if 0 br 2 end end i32.const 6 i64.const 7 i32.const 4 call <runtime> 0 end end");
+    // Who leaves a block that ends right behind the loop falls out of both.
+    w = example(t, truth, int);
+    around = add(w, OpCode.Block, 0, 0, 0, 0);
+    round = add(w, OpCode.Loop, 0, 0, 0, 0);
+    add(w, OpCode.If, 0, 1, 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, around);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Next, 0, 0, 0, round);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    expect(t, 0, "loop local.get 0 i32.eqz br_if 0 end end");
+    // A round that has to store something in front of the next one keeps its own jump.
+    w = example(t, int, int);
+    var both: u32[2] = {1, 2};
+    round = add(w, OpCode.Loop, 0, body_list(w, &both[0], 2), 2, 0);
+    both[1] = add(w, OpCode.Param, int, 0, 0, 0); both[0] = add(w, OpCode.Param, int, 1, 0, 0);
+    add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, both[1], both[0], 0), 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, round);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Next, 0, body_list(w, &both[0], 2), 2, round);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    expect(t, 0, "block loop local.get 0 local.get 1 i32.lt_s br_if 1 local.get 1 local.get 0 local.set 1 local.set 0 br 0 end end end");
+    // A part that ends with a trap doesn't come to the next round either. One that can come to its end does, and one that jumps there.
+    var endless: u8*[3] = {"loop local.get 0 local.get 1 i32.lt_s if i32.const 6 i64.const 7 i32.const 4 call <runtime> 0 end br 0 end unreachable end",
+        "loop local.get 0 local.get 1 i32.ge_s br_if 0 i32.const 0 i32.const 0 unreachable end unreachable end",
+        "loop local.get 0 local.get 1 i32.ge_s br_if 0 i32.const 6 i64.const 7 i32.const 4 call <runtime> 0 br 0 end unreachable end"};
+    for (var last: u32 = 0 .. 3) {
+        w = example(t, int, int);
+        round = add(w, OpCode.Loop, 0, 0, 0, 0);
+        early = add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, 1, 2, 0), 0, 0);
+        if last == 1 { add(w, OpCode.Trap, 0, number(w, OpClass.Pointer, 0), number(w, OpClass.USize, 0), 0); }
+        else { add(w, OpCode.Print, 0, number(w, OpClass.I64, 7), 0, 0); }
+        if last == 2 { add(w, OpCode.Leave, 0, 0, 0, early); }
+        add(w, OpCode.End, 0, 0, 0, 0);
+        add(w, OpCode.Next, 0, 0, 0, round);
+        add(w, OpCode.End, 0, 0, 0, 0);
+        body_dispose(&t.body);
+        assert(body_finish(w, &t.body) == WorkBudgetError.None, "a whole function");
+        trial_code(t);
+        trial_say(t, t.coder.code.length);
+        assert(same_text(&t.text[0], endless[last]), &t.text[0]);
+    }
+    // Who leaves where nothing comes any more needs no jump.
+    w = example(t, pointer, int);
+    add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, 2, number(w, OpClass.I32, 9), 0), 0, 0);
+    add(w, OpCode.Store, 0, 1, 2, 0);
+    add(w, OpCode.Return, 0, 0, 0, 0);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Index, pointer, 1, number(w, OpClass.USize, 0), 0);
+    expect(t, 0, "local.get 1 i32.const 9 i32.lt_s if local.get 0 local.get 1 i32.store end end");
+    // A half that does nothing isn't there, whichever it is.
+    for (var half: u32 = 0 .. 2) {
+        w = example(t, int, int);
+        var one = number(w, OpClass.I32, 1);
+        var may = add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, 1, 2, 0), 0, 0);
+        leave_with(w, OpCode.Leave, half == 0 ? add(w, OpCode.Add, int, 1, one, 0) : 1, may);
+        add(w, OpCode.Else, 0, 0, 0, 0);
+        leave_with(w, OpCode.Leave, half == 1 ? add(w, OpCode.Add, int, 1, one, 0) : 1, may);
+        var grown = add(w, OpCode.End, int, 0, 1, 0);
+        expect(t, add(w, OpCode.Mul, int, grown, grown, 0), half == 0
+            ? "local.get 0 local.get 1 i32.lt_s if local.get 0 i32.const 1 i32.add local.set 0 end local.get 0 local.get 0 i32.mul end"
+            : "local.get 0 local.get 1 i32.ge_s if local.get 0 i32.const 1 i32.add local.set 0 end local.get 0 local.get 0 i32.mul end");
+    }
+    // A condition needs no comparison with 0 if the number has 32 bits. Turned around, it needs one.
+    for (var side: u32 = 0 .. 4) {
+        var wide = side >= 2;
+        w = example(t, wide ? type_of(OpClass.U64) : word, int);
+        add(w, OpCode.If, 0, add(w, OpCode.Ne, truth, 1, number(w, wide ? OpClass.U64 : OpClass.U32, 0), 0), 0, 0);
+        if side % 2 != 0 { add(w, OpCode.Return, 0, 0, 0, 0); }
+        else { add(w, OpCode.Print, 0, number(w, OpClass.I64, 7), 0, 0); }
+        add(w, OpCode.End, 0, 0, 0, 0);
+        add(w, OpCode.Print, 0, number(w, OpClass.I64, 8), 0, 0);
+        expect(t, 0, side == 0 ? "local.get 0 if i32.const 6 i64.const 7 i32.const 4 call <runtime> 0 end i32.const 6 i64.const 8 i32.const 4 call <runtime> 0 end"
+            : side == 1 ? "local.get 0 br_if 0 i32.const 6 i64.const 8 i32.const 4 call <runtime> 0 end"
+            : side == 2 ? "local.get 0 i64.eqz i32.eqz if i32.const 6 i64.const 7 i32.const 4 call <runtime> 0 end i32.const 6 i64.const 8 i32.const 4 call <runtime> 0 end"
+            : "local.get 0 i64.eqz i32.eqz br_if 0 i32.const 6 i64.const 8 i32.const 4 call <runtime> 0 end");
+    }
+    w = example(t, word, int);
+    expect(t, add(w, OpCode.Select, int, add(w, OpCode.Ne, truth, 1, number(w, OpClass.U32, 0), 0), 2, number(w, OpClass.I32, 7)), "local.get 1 i32.const 7 local.get 0 select end");
 
     // An if that only leaves is one instruction. So is the other half of one.
     w = example(t, int, int);

@@ -7,7 +7,9 @@ import .library.work_budget_types;
 import .library.work_pool;
 import .library.work_vector;
 import .library.work_vector_types;
+import arm64_code;
 import isa;
+import isa_arm64;
 import isa_x64;
 import machine_code;
 import machine_code_types;
@@ -22,7 +24,8 @@ struct MachineProgram {
     // Set these before. All threads take their memory from this budget.
     budget: WorkBudget*;
     kind: CompilerKernelKind;     // Under which the pool runs machine_program_kernel.
-    system: MachineSystem; quiet: bool; clean: bool;   // See MachineCode.
+    arm64: bool;                  // Otherwise it is for x64.
+    system: MachineSystem; quiet: bool; clean: bool; level: u32;   // See MachineCode.
     // In the order of the program of rows.
     functions: work_vector(MachineFunction);
     lanes: work_vector(MachineLane); pieces: work_vector(MachinePiece);
@@ -30,7 +33,7 @@ struct MachineProgram {
     problem: u8*; place: usize;
     error: WorkBudgetError;
     // The processor. Every thread reads these.
-    table: IsaTable; forms: X64Forms; processor: MachineProcessor; calls: MachineCalls;
+    table: IsaTable; x64_forms: X64Forms; arm64_forms: Arm64Forms; processor: MachineProcessor; calls: MachineCalls;
 }
 // Where a function begins in the columns of its lane.
 struct MachinePiece { lane: u32; code: u32; note: u32; mark: u32; step: u32; }
@@ -50,8 +53,9 @@ fn machine_program(p: MachineProgram*, pool: WorkPool*, rows: OpProgram*): bool 
     var count = rows.functions.length;
     p.problem = null;
     p.error = WorkBudgetError.Memory;
-    if p.table.forms.length == 0 && (!x64_table(&p.table) || !x64_forms(&p.forms, &p.table)) { return false; }
-    p.processor = x64_processor(); p.calls = x64_calls(p.system);
+    if p.table.forms.length == 0 && !(p.arm64 ? arm64_table(&p.table) && arm64_forms(&p.arm64_forms, &p.table) : x64_table(&p.table) && x64_forms(&p.x64_forms, &p.table)) { return false; }
+    p.processor = p.arm64 ? arm64_processor() : x64_processor(); p.calls = p.arm64 ? arm64_calls(p.system) : x64_calls(p.system);
+    var forms = p.arm64 ? bits(void*, &p.arm64_forms) : bits(void*, &p.x64_forms);
     p.error = p.functions.reserve_result(p.budget, count);
     if p.error == WorkBudgetError.None { p.error = p.pieces.reserve_result(p.budget, count); }
     if p.error != WorkBudgetError.None { return false; }
@@ -65,8 +69,8 @@ fn machine_program(p: MachineProgram*, pool: WorkPool*, rows: OpProgram*): bool 
     for (var i: usize = 0 .. wanted) {
         var lane = &p.lanes.data[i]; var coder = &lane.coder;
         coder.look.budget = p.budget; coder.look.calls = &p.calls; coder.processor = &p.processor;
-        coder.table = &p.table; coder.forms = bits(void*, &p.forms);
-        coder.system = p.system; coder.quiet = p.quiet; coder.clean = p.clean;
+        coder.table = &p.table; coder.forms = forms;
+        coder.system = p.system; coder.quiet = p.quiet; coder.clean = p.clean; coder.level = p.level;
         lane.rows = rows.functions.data; lane.functions = p.functions.data; lane.pieces = p.pieces.data; lane.number = convert(u32, i);
         lane.code.length = 0; lane.notes.length = 0; lane.marks.length = 0; lane.steps.length = 0;
     }
@@ -98,6 +102,7 @@ fn machine_program_kernel(lane: MachineLane*): void {
 }
 fn machine_lane_write(lane: MachineLane*, place: usize): bool {
     var m = &lane.coder;
+    m.begins = convert(u32, sem_get(lane.rows[place].entity).start);
     if !machine_code(m, lane.rows[place].body) { return false; }
     var start = convert(u32, m.start); var bytes = m.code.length - m.start;
     foreach (var &note in &m.notes) { note.at -= start; }

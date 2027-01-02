@@ -129,8 +129,6 @@ Single-module objects compile their Tower source directly; template orchestratio
 uses `compiler/units/template_build.tower`. The generated host and parser profile
 entries remain inputs to bootstrap comparison. Browser packaging maps direct
 objects to the same Tower sources and collects their real dependency closure.
-The `scaffolding/tests/compiler_project_units.tower` fixture exports that closure
-from `REPOSITORY BUILD OUTPUT OBJECT ...` for independent object comparison.
 
 Driver objects also compile directly. The Tower platform modules select the libc
 `stat` call, including `stat$INODE64` on Intel macOS, without a separate LLVM

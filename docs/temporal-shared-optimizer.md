@@ -466,9 +466,10 @@ legal program and edit.
 Today's recorder keeps 56 bytes for every operation that has run, and
 its links on top of that. The next one works on
 [Tower's rows](tower-instructions.md) and keeps one **record** for a
-whole piece of work. This is the plan for it. The numbers come from
-[counting in the model](journal/2027-01-01-2.md#temporal--how-large-a-record-should-be).
-The first step is built, see [the order](#in-which-order).
+whole piece of work. This is the plan for it, and the first two steps of
+it are built, see [the order](#in-which-order). The numbers come from
+[counting in the model](journal/2027-01-01-2.md#temporal--how-large-a-record-should-be)
+and from [the recorder itself](journal/2027-01-02.md#temporal--recording-in-the-model-of-the-rows).
 
 ### What a record is
 
@@ -489,7 +490,9 @@ one fixed recipe of the optimizer, whichever engine runs them. The
 level then only says how much work goes into the machine code. Level 0
 rows serve to stop inside of a record. They never cut one.
 
-One function says where a record ends, and everybody asks it. If records
+One function says where a record ends, `record_cut` in
+[`operation_records`](../scaffolding/compiler/operation_records.tower),
+and everybody asks it. If records
 turn out to cost too much time, it can join small visits into one
 record. In the programs below, joining all visits of up to 256 rows
 would save 0.2 bytes per row, and up to seven times as many rows would
@@ -497,20 +500,47 @@ run again. So nobody joins them now.
 
 ### What the history keeps
 
-For each record, in the order of the program:
+A record keeps only what nobody can find out again without it:
 
-- **The way through its rows**: the place in the code where it begins,
-  and one bit for each `if`.
-- **The values that the way doesn't tell**: what the record has computed
-  and hands on, bytes from the host, the address of new memory, and a
-  distance in memory that it has computed.
-- **The end**, if a trap or a limit has ended the program in it.
+- **How it went on**, where no value tells it. An `if` that asks for `i < 8`
+  keeps nothing, because `i` is known. If one value from memory decides
+  about the whole record, this value is kept. Otherwise it is the *way*:
+  one number for all choices of the record together. For a loop whose
+  rounds all go the same way, it is only how often it went on.
+- **Values that follow from memory**, if the next record gets them, or
+  if a place or the bytes that it writes follow from them. Of
+  `from[0] + from[1]` only the sum is kept. If one record reads a number
+  and the next one computes a place from it, that is the number.
+- **What came from outside**: an answer of the host, or the address of
+  new memory, if somebody needs it.
 
-It doesn't keep what the way does tell. A record that takes `i` and
-hands on `i + 1` is an example, and so is the place of `text[i]`. That
-makes the history small. It also makes a record the same wherever it
-stands. After an insertion, the records behind it are bit for bit those
-of a fresh run, and nobody has to write into them.
+In front of all records stand 16 bytes: how many there are, and how the
+run has ended.
+
+What follows from known values by adding a number, or by multiplying
+with one, is never kept. A record that gets `i` and hands on `i + 1` is
+an example, and so is the place of `text[i]`. Neither are bytes that a
+record only moves from one place to another.
+
+Nor is a value that a record has only **read for the next one**, if that
+one just compares it or writes it somewhere. An example is the next
+letter of a text. Whoever wants to know it reads it where the first of
+the two has read it, as it stood there at that time. In the meantime the
+program may have written another letter there, so the place alone
+doesn't say enough. Both records are readers of this place: an edit of
+it concerns the second one even if the first one comes to the same
+result.
+
+So somebody who goes through a history knows without the memory of the
+program which way each record took, which values one hands to the next,
+or where it has read them, where it reads and writes, and what it
+writes, unless it only moves it. And nobody has to run one record for a
+value of another.
+
+Some of the kept values are places themselves, such as the start of a
+word that the program had written down. Behind an insertion they all move
+by the same distance. Then one entry says so for the whole stretch of
+records, and nobody rewrites them.
 
 Everything else is made from this when somebody needs it. It can be
 thrown away at any time:
@@ -522,8 +552,8 @@ thrown away at any time:
   that nobody outside can see isn't in it. The query about private
   scratch finds that.
 - **A summary for each larger visit**, see below.
-- **A value as a number**: the last one that is kept, and what the ways
-  since then did to it.
+- **Who reads what.** The places follow from the records, so a search
+  finds every reader of a byte. An index only makes it faster.
 
 To show a value inside of a record, the inspector runs that record
 again from its inputs. A record depends on nothing else, and has no
@@ -534,18 +564,43 @@ whole private call (1 January 2027).
 
 The Playground is to get a visual debugger that walks through a recorded
 run and shows the history as it is really saved (the owner, 1 January
-2027). So the description of a way also has the layout of its records, as
-data: for each value or range of bytes the row it belongs to, its place in
-the record, its width and its form. The recorder writes by this table, and
-so the two can't differ. It is made while compiling, and a record gets no
-larger for it.
+2027). So the layout of the records is data, in
+[`operation_record_layout`](../scaffolding/compiler/operation_record_layout.tower):
+for each byte of a record the row it belongs to, its place, its width and
+its form. Whoever writes or reads a history goes by this table, so the two
+can't differ. It is made while compiling, and a record gets no larger for
+it.
 
-With the relation between the rows of each pass, a reader can then say
-for each value of a step that it is stored, that it was computed again,
-or which pass has removed it. A test adds up a history by this table.
-Each of its bytes belongs to exactly one entry, every stored value is the
-one in memory, and every value that was computed again is the one that a
-recording of everything has.
+[`operation_record_view`](../scaffolding/compiler/operation_record_view.tower)
+gives the run as a list of records with their rows. For every value it says
+one of these, and never nothing:
+
+- it is **saved**, and where,
+- an instruction of this record **computes it again**, or **reads it again**
+  from the memory of that time, and who has written it there. That can
+  also be an instruction of the record in front, which has read it for this
+  one,
+- the run has **begun** with it,
+- it came from outside and nobody needed it, so it is **not known any
+  more**,
+- there is none, because the call hasn't come to this instruction, or
+  has gone by on another way, or because a pass of the compiler has changed
+  it. Then it says which one, by the
+  [relation](optimizer.md) between the rows.
+
+`print_history` shows all of that as text:
+
+```
+print_history ROOT DEPFILE game.tower --set game.moves=10 --edit "game.moves[5]=3"
+```
+
+It calls the function in the file with the memory that the options
+describe, and shows its source, its instructions and every record: the
+bytes, what they mean, and the values that aren't saved. Then it changes
+the memory and shows which records come out differently, and why. Such
+texts stand beside their programs in `scaffolding/tests/history`, and
+the check compares them byte for byte. `stars` is the one with a value
+that is read for the next record.
 
 ### What may move
 
@@ -560,11 +615,15 @@ moves by a distance:
 
 | Mark | What it says | Where it stands |
 | --- | --- | --- |
-| carried | The result moves by the same distance, or by the same one backwards | `add`, `sub`, `field`, `bits`, `convert` between integers as long as the number fits, the base of `index`, what `select` and `load` hand on, the value of a `store` |
-| times | The result moves by a multiple of it | the number in `index`, `mul` and a shift to the left by a constant |
-| asked | The answer has to stay the same | every comparison, and the check of a number in `index` |
-| place | The same bytes have to stand at the new place | the address of a `load`, `store`, `copy` or `fill` |
-| exact | Every bit counts | everything else, and every operation without an entry |
+| `Same` | The row hands it on as it is | what `select` chooses from, `bits`, the value of a `store` |
+| `Along`, `Against` | The result moves by the same distance, or by it in the other direction | `add`, `sub`, `field`, the base of `index` and `back`, `convert` between integers as long as the number fits |
+| `Times` | The result moves by a multiple of it | the number in `index` and `back`, `mul` and a shift to the left by a known number |
+| `Asked` | The answer has to stay the same | every comparison |
+| `Place` | The same bytes have to stand at the new place | the address of a `load`, `store`, `copy` or `fill` |
+| `Exact` | Every bit counts | everything else, and every operation without an entry |
+
+The recorder goes by the same marks when it asks whether a value follows
+from another one.
 
 An input is exact as soon as one of its uses is. Division, masks,
 floats, `print` and the host make it exact. So a place that is hashed,
@@ -595,21 +654,31 @@ and then work with places in it, which is the hardest case for an
 insertion. The JSON text is the largest one, with 5,027 letters.
 
 **The history.** At 56 bytes for each row, the JSON text alone would
-take 14.6 MB.
+take 14 MB.
 
-| Program | Rows that ran | Records | Bytes | Per row | Ways |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `numbers` | 1,472 | 90 | 557 | 0.38 | 16 |
-| `repeats` | 385 | 36 | 130 | 0.34 | 9 |
-| `spelling` | 8,957 | 293 | 1,319 | 0.15 | 32 |
-| `digest` | 28,858 | 1,698 | 10,016 | 0.35 | 92 |
-| `sorted` | 5,411 | 255 | 824 | 0.15 | 46 |
-| `objects` | 4,089 | 297 | 1,226 | 0.30 | 89 |
-| the JSON text | 260,413 | 18,764 | 79,778 | 0.31 | 106 |
+| Program | Rows that ran | Records | Bytes | Per row |
+| --- | ---: | ---: | ---: | ---: |
+| `numbers` | 1,436 | 87 | 760 | 0.53 |
+| `repeats` | 366 | 36 | 75 | 0.20 |
+| `spelling` | 7,907 | 275 | 2,496 | 0.32 |
+| `digest` | 27,796 | 1,581 | 5,766 | 0.21 |
+| `sorted` | 5,137 | 238 | 798 | 0.16 |
+| `objects` | 3,973 | 301 | 2,658 | 0.67 |
+| the JSON text | 250,565 | 18,424 | 151,211 | 0.60 |
 
-The descriptions of the ways come on top, by a rough count 1 to 39 KB
-for a program. They grow with the code that has run, and hardly with
-the length of the run. The summaries aren't counted yet.
+About half of the values that are kept were only read from memory and
+handed on. Without them the JSON text takes 112,273 bytes.
+
+Against the library `temporal_history` with its 320 bytes for each tick,
+here is a small game of eight ticks,
+[`play`](../scaffolding/tests/history/play.tower). Its history in that
+library has 3,488 bytes, 928 for the input and 2,560 for the ticks. Ours
+has 48, and 16 of them are the front. A repair needs the readers of a
+place on top of that. The library has them in its bytes already.
+
+The summaries aren't counted yet. The next two tables come from the
+count that was made before there was a recorder, with the rows of that
+day.
 
 **One letter changed in place.** What runs again:
 
@@ -655,13 +724,25 @@ and Larus, *Efficient Path Profiling*, 1996). Then it stores this sum and
 the values, and moves the end of the history.
 
 A piece with one way and no value has nothing to store. A loop whose
-rounds all go the same way only needs their number. In the JSON text
-that leaves 9,194 of the 18,764 records, with 21,333 `if`s and 9,447
-values in them.
+rounds all go the same way only needs their number.
 
-When this writer is designed, its instructions are counted in the code
-of these seven programs, in percent of their own. That number decides
-whether small visits have to be joined.
+To know the price before the writer exists, the seven programs were
+written as C from their rows, without and with the recording, compiled by
+Clang at `-O2`, and their machine instructions counted step by step:
+
+| Program | Instructions | With recording | More |
+| --- | ---: | ---: | ---: |
+| `repeats` | 449 | 551 | 22.7 % |
+| `numbers` | 1,288 | 1,610 | 25.0 % |
+| `sorted` | 2,556 | 3,211 | 25.6 % |
+| `objects` | 5,108 | 6,478 | 26.8 % |
+| `digest` | 18,779 | 22,090 | 17.6 % |
+| `spelling` | 7,320 | 8,375 | 14.4 % |
+| the JSON text | 414,027 | 495,209 | 19.6 % |
+
+One more thing will take a part of that away, see [the order](#in-which-order).
+The count is made again with the real writer, and decides whether small
+visits have to be joined.
 
 ### How a repair goes
 
@@ -686,6 +767,42 @@ further on.
 5. What the old run did in between is dropped. The places where it has
    written become differences.
 6. The repair is done when nobody takes a difference any more.
+
+### Where a repair stops, and what a pass has to keep
+
+Today's recorder runs everything again from a decision that has changed
+to the first place that all ways from there have to pass, the *immediate
+post-dominator*. A pass can move this place. On 1 January 2027 a shorter
+list of LLVM's passes left a second test of `count == 0` in front of a
+loop, and the way for "none" went from there past the next loop, too. The
+program never took this way. But the place now was behind the next loop,
+so an edit of the decision ran all of its rounds again.
+
+Records don't need such a place. A repair stops at the first record that
+the old run had too, step 4 above, and that compares the ways that were
+taken and not those that could have been. So these passes may run for
+recorded functions as for all others: a `leave` that goes past a loop
+because the answer is known there, a `{ }` that hands `true` or `false`
+to the `if` behind it, and an `if` in front of a loop.
+
+What a pass has to keep is that **a piece of code behind an `if` stands
+there once, for both of its ways**:
+
+- It doesn't write a loop, a call or a row with an effect twice, once for
+  each answer. LLVM calls that jump threading and unswitching. An edit
+  that turns the answer would run the whole copy, although nothing in it
+  is different. Copies that end inside of one record are fine, and so is a
+  loop with a known number of rounds that becomes its rounds.
+- It doesn't hand on a value that only says which way it was. Everything
+  that gets it would run again.
+
+The test for that is the program in which it was found,
+`tests/whole_program_generic_multiple_signals_fixture.tower`, with 128
+rounds. If the decision turns so that the first loop is skipped, the new
+run has 20 instructions that the old one didn't have, of 2,991. Turned
+back they are 919 of 3,890, because then that loop is really new. No
+repair can run fewer. From step 3 of [the order](#in-which-order) on, the repair itself is
+counted there.
 
 ### When the code is edited
 
@@ -777,8 +894,17 @@ another one.
    may write it, or has always written it at the end. What it can't
    prove, it tells with the row that stands in the way.
    [What it found](journal/2027-01-02.md#temporal--what-a-call-does-with-memory-that-only-it-can-see).
-2. Recording in the model of the rows.
-3. Repair in the same model.
+2. Recording in the model of the rows, with the layout as data, and a
+   text that shows a history record by record. Done on 1 January 2027,
+   [how it was tested](journal/2027-01-02.md#temporal--recording-in-the-model-of-the-rows).
+   A value that was only read, and that the next record only compares or
+   writes, isn't kept: whoever wants it reads it again where it stood.
+   One more thing comes before the writer, because it makes the records
+   smaller and the recording cheaper: memory that only one record can see
+   needs no places.
+3. Repair in the same model. Then it can be counted what the loops with a
+   small known number of rounds cost if they are written out: their rounds
+   become one record, so more runs again.
 4. The writer: the pass that puts the recording into the rows, so that
    every engine writes the same history as the model, and the count of
    its instructions. Then threads, the heap, limits, and edits of the

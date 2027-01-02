@@ -1,4 +1,5 @@
 import tower;
+import engine_machine;
 import engine_runs;
 import engines;
 import .backend.rows_object_types;
@@ -27,11 +28,14 @@ import .library.vector;
 //
 //     engines benchmarks SOURCES RUNTIMES FOLDER [OPTION...] OUTPUT... -- PROGRAM.tower...
 //
-//     bytecode-0           what the compiler makes of a program, and the level at which it optimizes
+//     bytecode-2           what the compiler makes of a program, and the level at which it optimizes
 //     llvm-bytecode-2      the same the way it was before Tower had an optimizer of its own
 //     wasm32-2             a module, in Node. It needs --node
 //     llvm-wasm32-2        the same, written by LLVM
-//     llvm-native-2        a program for this computer
+//     native-2             a program for this computer. Tower itself writes them for Linux and for Windows on x64
+//     llvm-native-2        the same, written by LLVM
+//     linux-x64-2          a program for Linux, in an emulated machine that counts instructions. It
+//     llvm-linux-x64-2     has no time, and needs the options of engine_machine.tower
 //
 //     --times N            how often each program runs for its time, from 0 to 9, and 5 without this.
 //                          The least time counts. All outputs take turns, so that other work on
@@ -41,16 +45,17 @@ import .library.vector;
 //
 // Beside PROGRAM.tower, PROGRAM.expected says what the program reads and prints, in the form that
 // engine_runs.tower explains. The first run has no work. What the run "<fast" takes more than that one
-// is the result for bytecode, and for the count in WebAssembly. The run "<native" is for the time
+// is the result for bytecode, and for every count. The run "<native" is for the time
 // of machine code and WebAssembly, which need more work for a good one. A program that prints
 // something else fails.
 //
 // Instructions of bytecode and of WebAssembly are counted one by one, so they are the same on every
-// computer, and nothing that runs beside them matters. Those of a processor can't be counted here.
+// computer, and nothing that runs beside them matters. The emulated machine counts in thousands, and
+// a little of what its system does is among them. Processors themselves don't tell it to everybody.
 
 extern fn fflush(file: void*): i32;
 
-enum BenchKind: u8 { Bytecode, Wasm32, Native }
+enum BenchKind: u8 { Bytecode, Wasm32, Native, Linux }
 struct BenchOutput { name: u8*; what: ByteSpan; kind: BenchKind; llvm: bool; level: u32; }
 // What an output made of a program.
 struct BenchForm {
@@ -60,7 +65,8 @@ struct BenchForm {
     normal: Normalized;
     file: u8*; counted: u8*;        // a module or a program, and the module that counts
     problem: u8*;                   // why this output can't do the program
-    making: u64;                    // nanoseconds from the checked program to what can run
+    making: u64;                    // nanoseconds from the checked program to what can run,
+    prepared: u64;                  // and for bytecode those of the fastest run until its first instruction
     bytes: u64;                     // how long the file is that can run
     empty: u64;                     // nanoseconds of the fastest run without work
     time: u64;                      // and of the fastest run with it
@@ -68,6 +74,7 @@ struct BenchForm {
 struct BenchMark { program: u8*; output: BenchOutput*; instructions: u64; time: u64; checking: u64; making: u64; bytes: u64; missing: bool; }
 struct Benchmarks {
     sources: u8*; runtimes: u8*; folder: u8*; node: u8*;
+    machine: EngineMachine; system: u8*;    // linux-x64 or linux-arm64, when it has started
     times: u64;
     outputs: vector(BenchOutput);
     forms: BenchForm*;              // one for each output
@@ -87,12 +94,12 @@ fn read_output(word: u8*): BenchOutput {
     need(text.length > 2 && text.data[text.length - 2] == b'-' && text.data[text.length - 1] >= b'0' && text.data[text.length - 1] <= b'2', "An output ends with its level, as in bytecode-0: ", word);
     out.level = text.data[text.length - 1] - b'0'; out.what = span_slice(text, 0, text.length - 2);
     if span_equal(out.what, "bytecode") { out.kind = BenchKind.Bytecode; } else if span_equal(out.what, "wasm32") { out.kind = BenchKind.Wasm32; }
-    else if span_equal(out.what, "native") { out.kind = BenchKind.Native; } else { stop("An output is bytecode, wasm32 or native: ", word); }
-    need(out.llvm || out.kind != BenchKind.Native, "Only LLVM writes that so far. Put llvm- before it: ", word);
-    need(out.llvm ? out.level != 1 : out.level == 0 || out.kind != BenchKind.Bytecode, out.llvm ? "LLVM has only the levels 0 and 2: " : "Tower's own bytecode has only level 0 so far: ", word);
+    else if span_equal(out.what, "native") { out.kind = BenchKind.Native; } else if span_equal(out.what, "linux-x64") || span_equal(out.what, "linux-arm64") { out.kind = BenchKind.Linux; }
+    else { stop("An output is bytecode, wasm32, native, linux-x64 or linux-arm64: ", word); }
+    need(!out.llvm || out.level != 1, "LLVM has only the levels 0 and 2: ", word);
     return out;
 }
-fn BenchOutput_width(output: BenchOutput*): u32 { return output.kind == BenchKind.Native ? 8 : 4; }
+fn BenchOutput_width(output: BenchOutput*): u32 { return output.kind == BenchKind.Native || output.kind == BenchKind.Linux ? 8 : 4; }
 
 // ---- making ----
 
@@ -102,9 +109,9 @@ fn make_form(e: Engines*, form: BenchForm*, session: ExecutionSession*, modules:
         form.session = output.llvm ? &form.loaded : session;
         if output.llvm { form.problem = load_bytecode(e, form, session, modules); }
     } else {
-        var native = output.kind == BenchKind.Native;
-        var target: EngineTarget = {output.name, native ? e.own : "wasm32-unknown-unknown", output.width(), true};
-        form.file = bench_path(e, lasting(lasting("-", output.name), native ? ".exe" : ".wasm"));
+        var triple: u8* = output.kind == BenchKind.Native ? e.own : output.kind == BenchKind.Wasm32 ? "wasm32-unknown-unknown" : span_equal(output.what, "linux-x64") ? "x86_64-unknown-linux-gnu" : "aarch64-unknown-linux-gnu";
+        var target: EngineTarget = {output.name, triple, output.width(), true};
+        form.file = bench_path(e, lasting(lasting("-", output.name), output.kind == BenchKind.Native ? ".exe" : output.kind == BenchKind.Wasm32 ? ".wasm" : ""));
         if output.llvm {
             var backend = lowered(e, session, &target, output.level); defer backend_close(backend);
             linked(e, backend, null, &target, session, form.file);
@@ -148,10 +155,13 @@ fn measured(e: Engines*, native: bool): EngineRun* {
 fn run_form(b: Benchmarks*, e: Engines*, form: BenchForm*, run: EngineRun*, count: bool, modules: void*): u64 {
     if form.output.kind == BenchKind.Native { return run_process(e, form.file, run, form.output.name, ""); }
     if form.output.kind == BenchKind.Wasm32 { return run_module(b, e, form, run, count); }
+    if form.output.kind == BenchKind.Linux { return run_linux(b, e, form, run); }
+    // Tower's optimizer works on a program when it starts, and LLVM's is through with its own.
+    form.session.machine.level = form.output.llvm ? 0 : form.output.level;
     var got = interpreted(e, form.session, run, true, count, modules); defer got.dispose();
     e.runs.judge(run, form.output.name, "", got.span(), run.wanted);
-    if count { return form.session.machine.steps; }
-    return e.ran;
+    form.prepared = least(form.prepared, e.prepared);
+    return count ? form.session.machine.steps : e.ran;
 }
 // engines.mjs runs the module in Node, and writes the number behind the last tab of a file. A time
 // is in microseconds there.
@@ -183,7 +193,16 @@ fn run_module(b: Benchmarks*, e: Engines*, form: BenchForm*, run: EngineRun*, co
     for (; at < value.length && value.data[at] >= b'0' && value.data[at] <= b'9'; at++) { number = number * 10 + (value.data[at] - b'0'); }
     return count ? number : number * 1000;
 }
+// The system interrupts a program now and then. The lowest count has the least of that.
+fn run_linux(b: Benchmarks*, e: Engines*, form: BenchForm*, run: EngineRun*): u64 {
+    var fault: u8* = null; var system = text_copy(form.output.what) ?? ""; var count: u64 = 0;
+    if b.system == null { b.system = system; fault = b.machine.open(system, lasting(lasting(b.folder, "/"), system)); need(fault == null, "There is no machine for this output: ", fault ?? ""); }
+    need(span_equal(b.system, system), "One machine runs only programs for its own processor: ", form.output.name);
+    for (var again: u32 = 0 .. 3) { count = least(count, b.machine.run(&e.runs, run, form.output.name, "", form.file, &fault)); need(fault == null, "The emulated machine has failed: ", fault ?? ""); }
+    return count;
+}
 fn time_form(b: Benchmarks*, e: Engines*, form: BenchForm*, modules: void*): void {
+    if form.output.kind == BenchKind.Linux { return; }
     var work = measured(e, form.output.kind != BenchKind.Bytecode); var first = e.runs.all.data;
     if work != first { form.empty = least(form.empty, run_form(b, e, form, first, false, modules)); }
     form.time = least(form.time, run_form(b, e, form, work, false, modules));
@@ -240,29 +259,24 @@ fn print_sum(b: Benchmarks*, output: BenchOutput*): void {
     }
     print_row(&sum);
 }
-enum BenchNumber: u8 { Instructions, Bytes, Time }
+enum BenchNumber: u8 { Instructions, Bytes, Time, Building }
 fn BenchMark_number(mark: BenchMark*, which: BenchNumber): u64 {
-    return which == BenchNumber.Instructions ? mark.instructions : which == BenchNumber.Bytes ? mark.bytes : mark.time;
+    return which == BenchNumber.Instructions ? mark.instructions : which == BenchNumber.Bytes ? mark.bytes : which == BenchNumber.Time ? mark.time : mark.checking + mark.making;
 }
-// How the first output does in comparison with another one: the mean, and the best and the worst program.
-fn compare_outputs(b: Benchmarks*, other: BenchOutput*, which: BenchNumber): void {
+// How an output does in comparison with another one: the mean, and the best and the worst program.
+fn compare_outputs(b: Benchmarks*, output: BenchOutput*, other: BenchOutput*, which: BenchNumber): void {
     var sum: f32 = 0.0; var count: f32 = 0.0; var low: f32 = 0.0; var high: f32 = 0.0; var best: u8* = ""; var worst: u8* = "";
     foreach (var &mark in &b.marks) {
-        if mark.output != b.outputs.data { continue; }
-        foreach (var &against in &b.marks) {
-            if against.output != other || !span_equal(against.program, mark.program) { continue; }
-            var mine = mark.number(which); var theirs = against.number(which);
-            if mine == 0 || theirs == 0 { continue; }
-            var part = convert(f32, mine) / convert(f32, theirs);
-            if count == 0.0 || part < low { low = part; best = mark.program; }
-            if count == 0.0 || part > high { high = part; worst = mark.program; }
-            sum += log2f(part); count += 1.0;
-        }
+        var part: f32 = mark.output == output ? bench_share(b, mark.program, output, other, which) : 0.0;
+        if part == 0.0 { continue; }
+        if count == 0.0 || part < low { low = part; best = mark.program; }
+        if count == 0.0 || part > high { high = part; worst = mark.program; }
+        sum += log2f(part); count += 1.0;
     }
     if count == 0.0 { return; }
     var line: TextBuilder = default; defer line.dispose();
-    line.format("{} takes ").text(b.outputs.data.name).fixed(convert(f64, exp2f(sum / count)), 2);
-    line.text(which == BenchNumber.Instructions ? " of the instructions of " : which == BenchNumber.Bytes ? " of the bytes of " : " of the time of ").text(other.name);
+    line.format("{} takes ").text(output.name).fixed(convert(f64, exp2f(sum / count)), 2);
+    line.text(which == BenchNumber.Instructions ? " of the instructions of " : which == BenchNumber.Bytes ? " of the bytes of " : which == BenchNumber.Time ? " of the time of " : " of the time to check and build of ").text(other.name);
     line.text(" in the mean, from ").fixed(convert(f64, low), 2).format(" for {} to ").text(best).fixed(convert(f64, high), 2).text(" for ").text(worst); say(&line);
 }
 // What an output takes of what another one takes for this program, or 0 if one of them has no number.
@@ -340,7 +354,7 @@ fn run_benchmark(b: Benchmarks*, source: u8*): void {
             var mark: BenchMark = {program: e.name, output: output, missing: form.problem != null, ..default};
             if mark.missing { print_problem(&mark, form.problem); } else {
                 mark.checking = checking; mark.instructions = count_form(b, &e, form, modules); mark.time = form.time > form.empty ? form.time - form.empty : 0;
-                mark.making = form.making + (output.kind == BenchKind.Bytecode ? e.prepared : 0); mark.bytes = form.bytes;
+                mark.making = form.making + form.prepared; mark.bytes = form.bytes;
                 print_row(&mark);
             }
             need(vector_push(&b.marks, mark), "Out of memory", "");
@@ -362,23 +376,33 @@ fn close_forms(b: Benchmarks*, width: u32): void {
 
 fn run_benchmarks(count: usize, words: u8**): i32 {
     var b: Benchmarks = {times: 5, ..default}; var list: u8* = null; var at: usize = 3;
-    need(count > 4, "Usage: engines benchmarks SOURCES RUNTIMES FOLDER [--times N] [--list FILE] [--node FILE] OUTPUT... -- PROGRAM.tower...", "");
+    need(count > 4, "Usage: engines benchmarks SOURCES RUNTIMES FOLDER [--times N] [--list FILE] [--node FILE] [--qemu FILE --firmware FOLDER --kernel FILE --guest FILE --library FOLDER] OUTPUT... -- PROGRAM.tower...", "");
     b.sources = words[0]; b.runtimes = words[1]; b.folder = words[2];
     for (; at < count && words[at] != "--"; at++) {
         var word = words[at]; var value: u8* = at + 1 < count ? words[at + 1] : "";
         if word == "--times" { b.times = value[0] - b'0'; at++; } else if word == "--list" { list = value; at++; } else if word == "--node" { b.node = value; at++; }
+        else if b.machine.option(word, value) { at++; }
         else { need(vector_push(&b.outputs, read_output(word)), "Out of memory", ""); }
     }
     need(b.outputs.length != 0 && at + 1 < count, "This needs an output, and a program after --", "");
     b.forms = alloc(BenchForm, b.outputs.length); need(b.forms != null, "Out of memory", "");
+    // The emulated machine takes only absolute paths. This one stays until the program ends.
+    var folder: ByteBuffer = default; need(driver_path_full(b.folder, &folder), "Cannot find ", b.folder); b.folder = folder.data;
     need(directory_create(b.folder) == 0, "Cannot create ", b.folder);
-    b.list.text("# The instructions that the benchmarks take in Tower's own bytecode, at each level. docs/benchmarks.md has more.\n");
+    b.list.text("# The instructions that the benchmarks take in"); foreach (var &output in &b.outputs) { if !output.llvm { b.list.text(" ").text(output.name); } }
+    b.list.text(". docs/benchmarks.md has more.\n");
     b.list.text("# Made by `sh .githooks/check --renew`. docs/ci/check.md explains it.\n");
     print_header();
     for (var i = at + 1; i < count; i++) { run_benchmark(&b, words[i]); }
     foreach (var &output in &b.outputs) { print_sum(&b, output); }
-    for (var i: usize = 1 .. b.outputs.length) { compare_outputs(&b, &b.outputs.data[i], BenchNumber.Instructions); compare_outputs(&b, &b.outputs.data[i], BenchNumber.Time); }
+    var first = b.outputs.data;
+    for (var i: usize = 1 .. b.outputs.length) { compare_outputs(&b, first, first + i, BenchNumber.Instructions); compare_outputs(&b, first, first + i, BenchNumber.Time); }
+    // A higher level may only take a little longer to build.
+    foreach (var &output in &b.outputs) {
+        foreach (var &other in &b.outputs) { if output.level != 0 && other.level == 0 && output.kind == other.kind && output.llvm == other.llvm { compare_outputs(&b, output, other, BenchNumber.Building); } }
+    }
     if list != null { need(driver_write_file(list, b.list.buffer.data, b.list.buffer.length), "Cannot write ", list); }
     print_shares(&b);
+    if b.system != null { b.machine.close(); }
     return b.wrong == 0 ? 0 : 1;
 }

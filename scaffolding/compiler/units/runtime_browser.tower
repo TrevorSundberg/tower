@@ -3,3 +3,4 @@ import tower;
 import host.guest_runtime;
 import host.guest_bytes;
 import host.guest_wasm_runtime;
+import host.wide_product;

@@ -94,10 +94,11 @@ fn read_loops(program: OpProgram*): void {
     }
 }
 
-// The number that an old row has in the relation of the function where it is now. In the head of a turned
-// loop `rest` gets the one that it has for the rest of the round, otherwise 0.
-fn number_of(relation: OpRelation*, frame: Frame*, function: u32, row: u32, rest: u32*): u32 {
-    *rest = 0;
+// The number that a row in the head of a turned loop has for the rest of the round, or 0. And the row with which that begins.
+struct Rest { number: u32; begin: u32; }
+// The number that an old row has in the relation of the function where it is now.
+fn number_of(relation: OpRelation*, frame: Frame*, function: u32, row: u32, rest: Rest*): u32 {
+    *rest = default;
     var around: u32[64]; var depth: u32 = 0;
     for (var at = loops.data[loops_first[function] + row]; at != 0; at = loops.data[loops_first[function] + at]) { around[depth++] = at; }
     var one = &relation.copies.data[frame.copy];
@@ -110,7 +111,7 @@ fn number_of(relation: OpRelation*, frame: Frame*, function: u32, row: u32, rest
             if copy.from != from || copy.function != null || row < copy.start || row - copy.start >= relation_rows(relation, copy) { continue; }
             if round != copy.round && (copy.every == 0 || round < copy.round || (round - copy.round) % copy.every != 0) { continue; }
             if copy.by != 0 && copy.by != one.first + ways.data[frame.rounds + around[depth]] - one.start { continue; }
-            if copy.round == 0 || copy.every != 0 { *rest = one.first + row - one.start; }
+            if copy.round == 0 || copy.every != 0 { *rest = {number: one.first + row - one.start, begin: copy.start + relation_rows(relation, copy)}; }
             one = copy;
             break;
         }
@@ -124,7 +125,7 @@ fn follow(program: OpProgram*, entry: u32): Frame {
     var row = old.data[entry]; var caller = frame_of(entry); var next: Frame = default;
     if !caller.found { return next; }
     var relation = relation_at(caller.to);
-    var rest: u32 = 0;
+    var rest: Rest;
     var number = number_of(relation, caller, row.function, row.row, &rest);
     for (var k: u32 = 1 .. convert(u32, relation.copies.length)) {
         if relation.copies.data[k].from == number && relation.copies.data[k].function != null { return {found: true, to: caller.to, copy: k, rounds: 0}; }
@@ -153,30 +154,25 @@ fn compare_runs(program: OpProgram*): u8* {
         var frame = frame_of(i);
         if op.code == OpCode.Loop { rounds.data[frame.rounds + entry.row] = 0; }
         if entry.done && frame.found && fault == null {
-            var rest: u32 = 0;
+            var rest: Rest;
             var number = number_of(relation_at(frame.to), frame, entry.function, entry.row, &rest);
             compared[convert(u32, relation_at(frame.to).fates.data[number].why)]++;
             compare_row(program, frame, entry, op, number);
-            if rest != 0 && op.type != 0 && fault == null && goes_on(i) { compare_row(program, frame, entry, op, rest); }
+            if rest.number != 0 && op.type != 0 && fault == null && goes_on(i, rest.begin) { compare_row(program, frame, entry, op, rest.number); }
         }
         if op.code == OpCode.Next { rounds.data[frame.rounds + op.c]++; ways.data[frame.rounds + op.c] = entry.row; }
     }
     return fault;
 }
-// Whether the rest of the round comes behind this row in the head of a loop.
-fn goes_on(entry: u32): bool {
+// Whether the rest of the round comes behind this row in the head of a loop. It begins with the row `begin`.
+fn goes_on(entry: u32, begin: u32): bool {
     var function = old.data[entry].function; var ops = bodies[function].ops; var around = loops.data[loops_first[function] + old.data[entry].row];
     for (var at = entry + 1; at < old.length && old.data[at].caller == old.data[entry].caller; at++) {
         var row = old.data[at].row;
         if row >= ops[around].c || row <= around { return false; }
-        // The first If that leaves the loop ends the head, and its End is the last row of it.
-        if ops[row].code == OpCode.End && ops[ops[row].a].code == OpCode.If && leaves(ops, ops[row].a, around) { return true; }
+        if row >= begin { return true; }
     }
     return false;
-}
-fn leaves(ops: Op*, first: u32, around: u32): bool {
-    var last = &ops[ops[first].c - 1];
-    return last.code == OpCode.Return || last.code == OpCode.Leave && last.c <= around;
 }
 fn compare_row(program: OpProgram*, frame: Frame*, entry: OpTraced*, op: Op*, number: u32): void {
     var place = &paths.data[frame.to]; var relation = relation_at(frame.to); var ops = program.functions.data[place.function].body.ops;
@@ -232,6 +228,13 @@ fn compare_asked(program: OpProgram*): u8* {
             if asked != 0 && relation.fates.data[asked].why == OpWhy.Unreached { return "A row was written for one that nobody reaches"; }
             // So an edit can change each choice without the others, also in every round of a loop that has become its rounds.
             if asked != 0 && chooses && relation.fates.data[asked].now != row { return "Two rows choose for one old one"; }
+        }
+        for (var number: u32 = 1 .. convert(u32, relation.fates.length)) {
+            var fate = relation.fates.data[number];
+            if fate.why != OpWhy.Done || fate.now == 0 || relation.asked.data[fate.now] == number { continue; }
+            // A round begins with its loop, which stands there only once.
+            var copy = relation_of(relation, number);
+            if !relation_is_round(copy) || number != copy.first { return "A row was done by one that was written for another"; }
         }
     }
     return null;

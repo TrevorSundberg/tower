@@ -1,0 +1,1204 @@
+import tower;
+import source_random_meaning;
+import source_random_text;
+import source_random_types;
+import .library.random;
+import .library.text_builder;
+import .library.vector;
+
+// Programs in Tower's own language, made by chance, that know what they have to do. Random rows
+// (operation_random.tower) begin behind the checker, and engines that agree with each other can all have
+// got the same wrong program from it. Here the result comes from docs/tower.md alone.
+//
+//     var s: SrcMaker = {pointer_bytes: 8, ..default}; defer source_random_dispose(&s);
+//     source_random(&s, seed, number);                // one program
+//     source_program_text(&s, &out);                  // as text
+//
+// Each statement of the main function is carried out as soon as it is made. One that would stop, take too
+// long or do what the documents leave open goes away again. The same seed and number give the same program
+// on every computer.
+//
+// Every mistake that they find becomes a small program that always runs. So far: asked_types.tower,
+// comptime_operands.tower, type_functions_in_blocks.tower and the end of null_operators.tower.
+struct SrcMaker {
+    pointer_bytes: u32;             // Set before, and the next one.
+    old: bool;                      // Only what the compiler of bootstrap/first.txt knows, too.
+    p: SrcProgram;
+    m: SrcMachine;
+    before: SrcBefore;
+    random: Random;
+    visible: vector(u32);           // The variables that a name leads to here, the innermost last,
+    scope: usize;                   // and where those of the innermost block begin.
+    useful: vector(u32);            // The types of most variables.
+    module: vector(u32);            // The variables of the module.
+    owner: u32;                     // The function that gets the variables. 0 for the module.
+    result: u32; returns: bool;     // What it gives, and whether it may end early here.
+    generics: u32;                  // How many types it takes.
+    loops: u32;                     // How many are around this place.
+    labels: vector(SrcLabel); reach: usize;   // Those with a name. What stands in front of `reach` is out of reach.
+    region: SrcRegion;
+    more: vector(u32);              // Statements that belong behind the one that was made last.
+    names: u32; notes: u32; parts: u32;
+    trace: u32;
+}
+enum SrcUse: u8 { Read, Write, Address }
+struct SrcLabel { number: u32; rounds: bool; }
+// What the innermost block around this place hands on: an If or Match with `yield`, a Block with `break NAME(...)`,
+// or a Carry with `break(...)` and `continue(...)`.
+struct SrcRegion {
+    code: SrcCode; label: u32;
+    near: bool;                     // No other loop is in between, so it needs no name.
+    count: u32; types: u32[3];
+    first: u32; carried: u32;       // The variables of the loop. The first one counts.
+}
+var SrcGenericNote: u32 = 13;       // The functions before it are those for one type each.
+
+fn source_random_dispose(s: SrcMaker*): void {
+    src_dispose(&s.p); machine_dispose(&s.m); before_dispose(&s.before);
+    s.visible.dispose(); s.useful.dispose(); s.module.dispose(); s.labels.dispose(); s.more.dispose();
+}
+fn some(s: SrcMaker*, bound: u32): u32 { return s.random.below(bound); }
+fn often(s: SrcMaker*, percent: u32): bool { return s.random.below(100) < percent; }
+fn kind_of(s: SrcMaker*, type: u32): SrcKind { return s.p.types.data[type].kind; }
+fn add(s: SrcMaker*, node: SrcNode): u32 { return src_node(&s.p, node); }
+fn is_fixed(s: SrcMaker*, n: u32): bool { return s.p.nodes.data[n].fixed; }
+fn type_of(s: SrcMaker*, n: u32): u32 { return s.p.nodes.data[n].type; }
+fn one_of(s: SrcMaker*, codes: SrcCode*, count: u32): SrcCode { return codes[some(s, count)]; }
+fn with_list(s: SrcMaker*, node: SrcNode, items: vector(u32)*): u32 {
+    node.first = src_list(&s.p, items); node.count = convert(u32, items.length);
+    return add(s, node);
+}
+
+// ---- one program ----
+
+fn source_random(s: SrcMaker*, seed: u64, number: u32): void {
+    var p = &s.p;
+    p.types.length = 0; p.parts.length = 0; p.nodes.length = 0; p.lists.length = 0; p.variables.length = 0; p.functions.length = 0;
+    s.visible.length = 0; s.useful.length = 0; s.module.length = 0; s.labels.length = 0; s.more.length = 0; s.reach = 0; s.region = default; s.parts = 0;
+    p.number = number; p.pointer_bytes = s.pointer_bytes; p.main = 0;
+    s.random.seed(seed, number);
+    s.owner = 0; s.loops = 0; s.generics = 0; s.names = SrcWords; s.notes = 0; s.scope = 0; s.returns = false; s.result = 0;
+    src_types(p);
+    add(s, default);
+    p.functions.push(default);
+    make_notes(s);
+    machine_start(&s.m, p);
+    s.m.limit = 1000000;
+    machine_declare(&s.m, s.trace, src_plain(SrcPlain.U32), literal(s, src_plain(SrcPlain.U32), 0));
+    make_types(s);
+    for (var i = some(s, 3); i != 0; i--) { make_module_variable(s); }
+    for (var i = some(s, 5); i != 0; i--) { make_function(s); }
+    for (var i = some(s, 2); i != 0; i--) { make_module_variable(s); }
+    make_main(s);
+}
+fn literal(s: SrcMaker*, type: u32, value: u64): u32 { return add(s, {code: SrcCode.Literal, type: type, value: value, ..default}); }
+fn name_of(s: SrcMaker*, variable: u32): u32 { return add(s, {code: SrcCode.Variable, type: s.p.variables.data[variable].type, a: variable, fixed: true, ..default}); }
+
+// `note_u8(n, x)` gives x and writes down that it ran. One function for each simple type and a generic one.
+fn make_notes(s: SrcMaker*): void {
+    var number = src_plain(SrcPlain.U32);
+    s.p.variables.push({word: SrcWord.Shared, type: number, ..default}); s.trace = 0;
+    for (var type = src_plain(SrcPlain.Bool) .. SrcGenericNote + 1) {
+        var function = convert(u32, s.p.functions.length); var first = convert(u32, s.p.variables.length);
+        s.p.variables.push({word: SrcWord.Parameter, name: 6, type: number, function: function, ..default});
+        s.p.variables.push({word: SrcWord.Parameter, name: 7, type: type, function: function, ..default});
+        var steps: vector(u32) = default; defer steps.dispose();
+        var product = add(s, {code: SrcCode.Multiply, type: number, a: name_of(s, s.trace), b: literal(s, number, 31), fixed: true, ..default});
+        var sum = add(s, {code: SrcCode.Add, type: number, a: product, b: name_of(s, first), fixed: true, ..default});
+        steps.push(add(s, {code: SrcCode.Do, a: add(s, {code: SrcCode.Assign, type: number, a: name_of(s, s.trace), b: sum, ..default}), ..default}));
+        steps.push(add(s, {code: SrcCode.Return, a: name_of(s, first + 1), ..default}));
+        s.p.functions.push({task: SrcTask.Note, shared: true, result: type, first: first, count: 2, parameters: 2,
+            generics: type == SrcGenericNote ? 1 : 0, body: with_list(s, {code: SrcCode.Block, ..default}, &steps), ..default});
+    }
+}
+
+// ---- types ----
+
+fn some_int(s: SrcMaker*): u32 { return src_plain(SrcPlain.I8) + some(s, 9); }
+fn some_useful(s: SrcMaker*): u32 { return s.useful.data[some(s, convert(u32, s.useful.length))]; }
+fn make_types(s: SrcMaker*): void {
+    for (var i = 3 + some(s, 3); i != 0; i--) { s.useful.push(some_int(s)); }
+    s.useful.push(src_plain(SrcPlain.Bool));
+    if often(s, 50) { s.useful.push(often(s, 50) ? src_plain(SrcPlain.F32) : src_plain(SrcPlain.F64)); }
+    if often(s, 50) { s.useful.push(make_enum(s, 0)); }
+    if often(s, 40) { s.useful.push(src_array(&s.p, some_useful(s), 2 + some(s, 4))); }
+    for (var i = 1 + some(s, 3); i != 0; i--) { var made = make_struct(s, i); s.useful.push(made); s.useful.push(made); }
+    if often(s, 35) { s.useful.push(src_array(&s.p, some_useful(s), 2 + some(s, 3))); }
+    if often(s, 30) {
+        var template = make_template(s, 9);
+        var other = some_useful(s); if src_is(&s.p, other, SrcKind.Array) { other = some_int(s); }
+        s.useful.push(src_instance(&s.p, template, some_int(s))); s.useful.push(src_instance(&s.p, template, other));
+    }
+    for (var i = 1 + some(s, 2); i != 0; i--) { s.useful.push(src_pointer(&s.p, some_useful(s))); }
+    if often(s, 20) { s.useful.push(src_pointer(&s.p, src_plain(SrcPlain.U8))); }
+}
+fn make_enum(s: SrcMaker*, name: u32): u32 {
+    var element = some_int(s); var t = s.p.types.data[element]; var first = convert(u32, s.p.parts.length);
+    var count = 2 + some(s, 4); var value: u64 = often(s, 50) ? 0 : t.signed && often(s, 50) ? 0 - convert(u64, some(s, 100)) : some(s, 100);
+    for (var i: u32 = 0; i < count; i++) {
+        s.p.parts.push({value: value & src_mask(t.bits), ..default});
+        value += often(s, 70) ? 1 : 1 + some(s, 6);
+    }
+    return src_type(&s.p, {kind: SrcKind.Enum, element: element, name: name, first: first, count: count, slots: 1, ..default});
+}
+fn make_struct(s: SrcMaker*, name: u32): u32 {
+    var fields: vector(u32) = default; defer fields.dispose();
+    for (var i = 1 + some(s, 4); i != 0; i--) {
+        var type = often(s, 40) ? some_int(s) : some_useful(s);
+        if s.p.types.data[type].slots > 12 { type = some_int(s); }
+        if often(s, 12) { type = src_pointer(&s.p, type); } else if often(s, 12) { type = src_array(&s.p, type, 2 + some(s, 3)); }
+        fields.push(type);
+    }
+    return src_struct(&s.p, name, &fields);
+}
+fn make_template(s: SrcMaker*, name: u32): u32 {
+    var fields: vector(u32) = default; defer fields.dispose();
+    var first = src_plain(SrcPlain.First);
+    fields.push(first); fields.push(often(s, 50) ? src_array(&s.p, first, 2) : some_int(s));
+    if often(s, 40) { fields.push(src_pointer(&s.p, first)); }
+    var made = src_struct(&s.p, name, &fields); var t = &s.p.types.data[made];
+    t.made = made; t.element = first; t.generic = true;
+    return made;
+}
+
+// ---- variables ----
+
+fn same_name(s: SrcMaker*, a: SrcVariable*, word: SrcWord, name: u32): bool { return a.name == name && (name < SrcWords || a.word == word) && a.word != SrcWord.Module && a.word != SrcWord.Shared; }
+// Whether its name still leads to it.
+fn is_hidden(s: SrcMaker*, at: usize): bool {
+    var v = s.p.variables.data[s.visible.data[at]];
+    for (var i = at + 1 .. s.visible.length) { if same_name(s, &s.p.variables.data[s.visible.data[i]], v.word, v.name) { return true; } }
+    return false;
+}
+// Sometimes a name that is already there outside of this block. `from` is the first node that belongs to its
+// first value, which must not mean the other variable.
+fn some_name(s: SrcMaker*, word: SrcWord, from: usize): u32 {
+    if !often(s, 15) { return s.names++; }
+    var name = often(s, 60) || s.visible.length == 0 ? some(s, SrcWords) : s.p.variables.data[s.visible.data[some(s, convert(u32, s.visible.length))]].name;
+    for (var i: usize = 0 .. s.visible.length) {
+        if !same_name(s, &s.p.variables.data[s.visible.data[i]], word, name) { continue; }
+        if i >= s.scope { return s.names++; }
+        for (var j = from .. s.p.nodes.length) { var n = s.p.nodes.data[j]; if n.code == SrcCode.Variable && n.a == s.visible.data[i] { return s.names++; } }
+    }
+    return name;
+}
+fn new_variable(s: SrcMaker*, v: SrcVariable): u32 { v.function = s.owner; s.p.variables.push(v); return convert(u32, s.p.variables.length - 1); }
+
+fn make_module_variable(s: SrcMaker*): void {
+    var type = some_useful(s); var value = want(s, type, 2); var n = s.p.nodes.data[value];
+    var still = often(s, 40) && !src_many(&s.p, type);
+    var variable = new_variable(s, {word: SrcWord.Module, name: convert(u32, s.module.length), type: type, still: still, ..default});
+    machine_keep(&s.m, &s.before);
+    machine_declare(&s.m, variable, type, value);
+    if s.m.fault != null { machine_back(&s.m, &s.before); value = add(s, {code: SrcCode.Default, type: type, ..default}); machine_declare(&s.m, variable, type, value); }
+    s.p.variables.data[variable].still = still;
+    s.module.push(add(s, {code: SrcCode.Declare, a: variable, b: value, type: type, spelled: !n.fixed || often(s, 60), ..default}));
+    if s.p.nodes.data[value].code == SrcCode.Default { s.p.nodes.data[s.module.data[s.module.length - 1]].spelled = true; }
+    s.visible.push(variable);
+}
+
+// ---- functions ----
+
+fn make_function(s: SrcMaker*): void {
+    for (var tries: u32 = 0; tries < 6; tries++) { if try_function(s) { return; } }
+}
+fn try_function(s: SrcMaker*): bool {
+    var p = &s.p; var number = convert(u32, p.functions.length); var visible = s.visible.length;
+    var nodes = p.nodes.length; var lists = p.lists.length; var variables = p.variables.length;
+    var f: SrcFunction = {result: often(s, 12) ? 0 : some_useful(s), first: convert(u32, variables), ..default};
+    if src_is(p, f.result, SrcKind.Array) { f.result = some_int(s); }
+    var parameters: vector(u32) = default; defer parameters.dispose();
+    var choice = some(s, 100); var owner = some_useful(s);
+    if src_is(p, owner, SrcKind.Struct) && p.types.data[owner].made == 0 && choice < 45 {
+        if choice < 30 { f.task = SrcTask.Method; parameters.push(often(s, 75) ? src_pointer(p, owner) : owner); }
+        else {
+            var signs: SrcCode[4] = {SrcCode.Add, SrcCode.Subtract, SrcCode.Xor, SrcCode.Equal};
+            f.task = SrcTask.Operator; f.how = one_of(s, &signs[0], 4);
+            f.result = f.how == SrcCode.Equal ? src_plain(SrcPlain.Bool) : owner;
+            parameters.push(owner); parameters.push(f.how == SrcCode.Equal || often(s, 60) ? owner : some_int(s));
+            foreach (var &other in &p.functions) { if other.task == SrcTask.Operator && other.how == f.how && p.variables.data[other.first].type == owner { return false; } }
+        }
+    } else if choice > 75 {
+        f.generics = 1 + some(s, 2); s.generics = f.generics;
+        if often(s, 50) { f.result = src_plain(SrcPlain.First); }
+        parameters.push(src_plain(SrcPlain.First));
+        if f.generics == 2 { parameters.push(src_plain(SrcPlain.Second)); }
+        if often(s, 40) { parameters.push(src_pointer(p, src_plain(SrcPlain.First))); }
+    }
+    if f.task != SrcTask.Operator { for (var i = some(s, 4); i != 0; i--) { var type = some_useful(s); if !src_is(p, type, SrcKind.Array) { parameters.push(type); } } }
+    f.parameters = convert(u32, parameters.length);
+    s.owner = number; s.result = f.result; s.returns = true;
+    p.functions.push(f);
+    var scope = s.scope; s.scope = s.visible.length;
+    foreach (var type in &parameters) {
+        var name = some_name(s, SrcWord.Parameter, p.nodes.length);
+        s.visible.push(new_variable(s, {word: SrcWord.Parameter, name: name, type: type, still: often(s, 30), ..default}));
+    }
+    var body = make_body(s, 2, 1 + some(s, 5), true);
+    s.visible.length = visible; s.scope = scope; s.owner = 0; s.returns = false; s.generics = 0;
+    var made = &p.functions.data[number];
+    made.body = body; made.count = convert(u32, p.variables.length - variables);
+    if f.generics == 0 && f.task == SrcTask.Plain { made.type = src_signature(p, f.result, &parameters); }
+    if function_works(s, number) { return true; }
+    p.nodes.length = nodes; p.lists.length = lists; p.variables.length = variables; p.functions.length = number;
+    return false;
+}
+// Calls it with a few values. Most of these calls have to come to an end.
+fn function_works(s: SrcMaker*, number: u32): bool {
+    var f = s.p.functions.data[number]; var good: u32 = 0;
+    for (var tries: u32 = 0; tries < 6; tries++) {
+        machine_keep(&s.m, &s.before);
+        var generics: u32[2] = {some_int(s), some_int(s)}; var places: u32[8];
+        var answer = machine_new(&s.m, src_filled(&s.p, f.result, &generics[0])); var start = s.m.values.length;
+        for (var i: u32 = 0; i < f.parameters; i++) {
+            var type = src_filled(&s.p, s.p.variables.data[f.first + i].type, &generics[0]);
+            places[i] = machine_new(&s.m, type); some_value(s, places[i], type, 3);
+        }
+        s.m.limit = s.m.steps + 500;
+        machine_run(&s.m, &f, &places[0], f.parameters, &generics[0], answer, start);
+        if s.m.fault == null { good++; }
+        machine_back(&s.m, &s.before);
+    }
+    return good >= 3;
+}
+fn some_bits(s: SrcMaker*, type: u32): u64 {
+    var t = s.p.types.data[type];
+    if t.kind == SrcKind.Bool { return some(s, 2); }
+    if t.kind == SrcKind.Enum { return s.p.parts.data[t.first + some(s, t.count)].value; }
+    if t.kind == SrcKind.Float {
+        var number = convert(i32, some(s, 200)) - 60;
+        return t.bits == 64 ? bits(u64, convert(f64, number) / 8.0) : convert(u64, bits(u32, convert(f32, number) / 8.0));
+    }
+    var choice = some(s, 100); var value = convert(u64, some(s, 12));
+    if choice > 50 { value = some(s, 200); }
+    if choice > 75 { value = convert(u64, s.random.next()) << 32 | convert(u64, s.random.next()); }
+    if choice > 90 { value = often(s, 50) ? src_mask(t.bits) >> 1 : convert(u64, 1) << (t.bits - 1); }   // The largest and the smallest.
+    if t.signed && choice < 50 && often(s, 30) { value = 0 - value; }
+    return value & src_mask(t.bits);
+}
+fn some_value(s: SrcMaker*, place: u32, type: u32, depth: u32): void {
+    var t = s.p.types.data[type];
+    if t.kind == SrcKind.Struct { for (var i: u32 = 0; i < t.count; i++) { var part = s.p.parts.data[t.first + i]; some_value(s, place + part.slot, part.type, depth); } return; }
+    if t.kind == SrcKind.Array { for (var i: u32 = 0; i < t.count; i++) { some_value(s, place + i * s.p.types.data[t.element].slots, t.element, depth); } return; }
+    var value: u64 = 0;
+    if t.kind == SrcKind.Pointer && depth != 0 { var target = machine_new(&s.m, t.element); some_value(s, target, t.element, depth - 1); value = target; }
+    else if t.kind == SrcKind.Function { value = function_with(s, type); }
+    else if t.kind != SrcKind.Pointer { value = some_bits(s, type); }
+    machine_write(&s.m, place, value);
+}
+fn function_with(s: SrcMaker*, type: u32): u32 {
+    var count = convert(u32, s.p.functions.length); var from = some(s, count);
+    for (var i: u32 = 0; i < count; i++) { var at = (from + i) % count; if s.p.functions.data[at].type == type && type != 0 { return at; } }
+    return 0;
+}
+
+// The main function. Each of its statements runs at once.
+fn make_main(s: SrcMaker*): void {
+    var p = &s.p; var number = convert(u32, p.functions.length);
+    p.functions.push({task: SrcTask.Main, result: src_plain(SrcPlain.U32), first: convert(u32, p.variables.length), ..default});
+    p.main = number; s.owner = number; s.scope = s.visible.length;
+    s.m.frame = 0; s.m.places.length = 0;
+    foreach (var &f in &p.functions) { if f.type != 0 && often(s, 40) { s.useful.push(f.type); } }
+    var steps: vector(u32) = default; defer steps.dispose();
+    var wanted = 8 + some(s, 14); var end = s.m.steps + 4000;
+    for (var tries: u32 = 0; steps.length < wanted && tries < wanted * 3 && s.m.steps < end; tries++) {
+        var more = s.more.length;
+        var nodes = p.nodes.length; var lists = p.lists.length; var variables = p.variables.length; var visible = s.visible.length;
+        machine_keep(&s.m, &s.before);
+        var step = more != 0 ? s.more.data[more - 1] : make_statement(s, 3);
+        if more != 0 { s.more.length--; }
+        s.m.limit = s.m.steps + 800;
+        machine_statement(&s.m, step);
+        if s.m.fault == null { p.nodes.data[step].fixed = often(s, 75); steps.push(step); continue; }
+        machine_back(&s.m, &s.before); s.more.length = 0;
+        if more == 0 { p.nodes.length = nodes; p.lists.length = lists; p.variables.length = variables; s.visible.length = visible; }
+    }
+    var main = &p.functions.data[number];
+    main.count = convert(u32, p.variables.length) - main.first;
+    main.body = with_list(s, {code: SrcCode.Block, ..default}, &steps);
+}
+
+// ---- statements ----
+
+fn make_body(s: SrcMaker*, depth: u32, count: u32, whole: bool): u32 {
+    var items: vector(u32) = default; defer items.dispose();
+    for (var i: u32 = 0; i < count; i++) { some_statement(s, depth, &items); }
+    if whole && s.result != 0 { items.push(add(s, {code: SrcCode.Return, a: want(s, s.result, 2), ..default})); }
+    return with_list(s, {code: SrcCode.Block, ..default}, &items);
+}
+fn some_statement(s: SrcMaker*, depth: u32, items: vector(u32)*): void {
+    items.push(make_statement(s, depth));
+    while s.more.length != 0 { s.more.length--; items.push(s.more.data[s.more.length]); }
+}
+fn make_block(s: SrcMaker*, depth: u32): u32 {
+    var visible = s.visible.length; var scope = s.scope; s.scope = visible;
+    var block = make_body(s, depth, 1 + some(s, 3), false);
+    s.visible.length = visible; s.scope = scope;
+    return block;
+}
+fn make_statement(s: SrcMaker*, depth: u32): u32 {
+    var choice = some(s, 100);
+    if depth > 0 {
+        if choice < 8 { return make_if(s, depth - 1); }
+        if choice < 12 { return make_match(s, depth - 1, often(s, 30) && !s.old, null); }
+        if choice < 24 { return make_loop(s, depth - 1); }
+        if choice < 26 { return make_block(s, depth - 1); }
+        if choice < 30 && s.owner != s.p.main { return make_defer(s); }
+        if choice < 34 && !s.old { return often(s, 40) ? make_labelled(s, depth - 1) : make_take(s, depth - 1); }
+    }
+    if choice < 43 { var exit = make_exit(s); if exit != 0 { return exit; } }
+    if choice < 46 { var made = make_allocation(s); if made != 0 { return made; } }
+    if choice < 48 && s.returns && is_single(s, s.result) { return add(s, {code: SrcCode.Try, type: s.result, a: want(s, s.result, 2), ..default}); }
+    if choice < 66 { return make_declaration(s); }
+    return make_effect(s, 3);
+}
+fn is_single(s: SrcMaker*, type: u32): bool { return type != 0 && !src_many(&s.p, type); }
+// Nothing in it may leave it.
+fn make_defer(s: SrcMaker*): u32 {
+    var loops = s.loops; var returns = s.returns; var region = s.region; var reach = s.reach;
+    s.loops = 0; s.returns = false; s.region = default; s.reach = s.labels.length;
+    var later = often(s, 50) ? make_effect(s, 2) : make_block(s, 0);
+    s.loops = loops; s.returns = returns; s.region = region; s.reach = reach;
+    return add(s, {code: SrcCode.Defer, a: later, ..default});
+}
+fn make_exit(s: SrcMaker*): u32 {
+    var items: vector(u32) = default; defer items.dispose();
+    if often(s, 30) { items.push(make_effect(s, 2)); }
+    var way = make_way_out(s);
+    if way == 0 { return 0; }
+    items.push(way);
+    return add(s, {code: SrcCode.If, a: exact(s, src_plain(SrcPlain.Bool), 2), b: with_list(s, {code: SrcCode.Block, ..default}, &items), ..default});
+}
+// Out of a loop, a block or the function. 0 if there is nothing around.
+fn make_way_out(s: SrcMaker*): u32 {
+    for (var tries: u32 = 0; tries < 4; tries++) {
+        var choice = some(s, 4);
+        if choice == 0 && s.loops != 0 { return add(s, {code: often(s, 50) ? SrcCode.Break : SrcCode.Continue, ..default}); }
+        if choice == 1 && s.labels.length > s.reach {
+            var label = s.labels.data[s.reach + some(s, convert(u32, s.labels.length - s.reach))];
+            return add(s, {code: label.rounds && often(s, 50) ? SrcCode.Continue : SrcCode.Break, label: label.number, ..default});
+        }
+        if choice == 2 && s.returns { return add(s, {code: SrcCode.Return, a: s.result != 0 ? want(s, s.result, 2) : 0, ..default}); }
+        if choice == 3 && s.region.code != SrcCode.Nothing && (s.region.near || s.region.label != 0) { return make_yield(s); }
+    }
+    return 0;
+}
+
+// ---- blocks with names and results ----
+
+fn some_label(s: SrcMaker*, rounds: bool): u32 { s.parts++; s.labels.push({number: s.parts, rounds: rounds}); return s.parts; }
+// A name can't stand in front of a word that the file defines.
+fn with_label(s: SrcMaker*, made: u32, label: u32): u32 { s.labels.length--; s.p.nodes.data[made].label = label; s.p.nodes.data[made].rule = SrcRule.None; return made; }
+fn make_labelled(s: SrcMaker*, depth: u32): u32 {
+    var choice = some(s, 3); var label = some_label(s, false);
+    return with_label(s, choice == 0 ? make_block(s, depth) : choice == 1 ? make_if(s, depth) : make_match(s, depth, true, null), label);
+}
+// One value for each result of the innermost block that has some, and the way to where they belong.
+fn make_yield(s: SrcMaker*): u32 {
+    var r = s.region; var how = SrcCode.Nothing; var label: u32 = 0; var items: vector(u32) = default; defer items.dispose();
+    if r.code == SrcCode.Carry { how = often(s, 40) ? SrcCode.Break : SrcCode.Continue; }
+    if !r.near || r.code == SrcCode.Block || r.label != 0 && often(s, 40) { label = r.label; if how == SrcCode.Nothing { how = SrcCode.Break; } }
+    if how == SrcCode.Continue {
+        var type = s.p.variables.data[r.first].type;
+        items.push(add(s, {code: SrcCode.Add, type: type, a: name_of(s, r.first), b: literal(s, type, 1), fixed: true, ..default}));
+        for (var i: u32 = 1; i < r.carried; i++) { items.push(want(s, s.p.variables.data[r.first + i].type, 2)); }
+    } else { for (var i: u32 = 0; i < r.count; i++) { items.push(want(s, r.types[i], 2)); } }
+    return with_list(s, {code: SrcCode.Yield, how: how, label: label, ..default}, &items);
+}
+// A block whose last statement hands on the results.
+fn make_results(s: SrcMaker*, depth: u32): u32 {
+    var items: vector(u32) = default; defer items.dispose();
+    var visible = s.visible.length; var scope = s.scope; s.scope = visible;
+    for (var i = some(s, 3); i != 0; i--) { some_statement(s, depth, &items); }
+    items.push(make_yield(s));
+    s.visible.length = visible; s.scope = scope;
+    return with_list(s, {code: SrcCode.Block, ..default}, &items);
+}
+fn make_part(s: SrcMaker*, depth: u32, results: bool): u32 { return results ? make_results(s, depth) : make_block(s, depth); }
+fn some_single(s: SrcMaker*): u32 {
+    for (var tries: u32 = 0; tries < 8; tries++) { var type = some_useful(s); if is_single(s, type) { return type; } }
+    return some_int(s);
+}
+// `let x: T = if ... { yield(a); } else { yield(b); }` and its relatives, which hand on single values.
+fn make_take(s: SrcMaker*, depth: u32): u32 {
+    var from = s.p.nodes.length; var choice = some(s, 100); var outer = s.region; var loops = s.loops; var made: u32 = 0;
+    var r: SrcRegion = {code: choice < 60 ? SrcCode.If : choice < 75 ? SrcCode.Block : SrcCode.Carry, near: true, count: often(s, 70) ? 1 : 2 + some(s, 2), ..default};
+    for (var i: u32 = 0; i < r.count; i++) { r.types[i] = s.generics != 0 && often(s, 30) ? src_plain(SrcPlain.First) : some_single(s); }
+    if r.code == SrcCode.Block || often(s, 35) { s.parts++; r.label = s.parts; }
+    if choice < 40 {
+        var test = exact(s, src_plain(SrcPlain.Bool), 2); s.region = r;
+        var yes = make_results(s, depth); made = add(s, {code: SrcCode.If, a: test, b: yes, c: make_results(s, depth), ..default});
+    } else if choice < 60 { made = make_match(s, depth, true, &r); }
+    else if choice < 75 { s.region = r; made = make_results(s, depth); }
+    else { made = make_carry(s, depth, &r); }
+    s.p.nodes.data[made].label = r.label; s.region = outer; s.loops = loops;
+    var names: vector(u32) = default; defer names.dispose(); var first = s.p.variables.length;
+    for (var i: u32 = 0; i < r.count; i++) { new_variable(s, {name: some_name(s, SrcWord.Variable, from), type: r.types[i], still: true, ..default}); }
+    for (var i = first .. s.p.variables.length) {
+        // Two of them can't have the same name.
+        for (var j = first .. i) { if s.p.variables.data[i].name == s.p.variables.data[j].name { s.p.variables.data[i].name = s.names++; } }
+        s.visible.push(convert(u32, i)); names.push(add(s, {code: SrcCode.Declare, a: convert(u32, i), type: s.p.variables.data[i].type, spelled: true, ..default}));
+    }
+    return with_list(s, {code: SrcCode.Take, a: made, ..default}, &names);
+}
+// `loop (i: u8 = 0, x: T = a) { if i == 3 { break(x); } ... continue(i + 1, y); }`
+fn make_carry(s: SrcMaker*, depth: u32, r: SrcRegion*): u32 {
+    var visible = s.visible.length; var scope = s.scope; var type = some_int(s); var bool_type = src_plain(SrcPlain.Bool);
+    var starts: vector(u32) = default; var items: vector(u32) = default; var stop: vector(u32) = default; defer { starts.dispose(); items.dispose(); stop.dispose(); }
+    starts.push(add(s, {code: SrcCode.Declare, b: literal(s, type, some(s, 2)), type: type, spelled: true, ..default}));
+    for (var i = some(s, 3); i != 0; i--) { var carried = some_single(s); starts.push(add(s, {code: SrcCode.Declare, b: want(s, carried, 2), type: carried, spelled: true, ..default})); }
+    r.first = convert(u32, s.p.variables.length); r.carried = convert(u32, starts.length); s.scope = visible;
+    foreach (var start in &starts) {
+        var variable = new_variable(s, {name: s.names++, type: s.p.nodes.data[start].type, still: true, ..default});
+        s.p.nodes.data[start].a = variable; s.visible.push(variable);
+    }
+    s.region = *r; s.loops = 0;
+    var last = 1 + some(s, 4); var values: vector(u32) = default; defer values.dispose();
+    for (var i: u32 = 0; i < r.count; i++) { values.push(want(s, r.types[i], 2)); }
+    stop.push(with_list(s, {code: SrcCode.Yield, how: SrcCode.Break, ..default}, &values));
+    var test = add(s, {code: SrcCode.GreaterEqual, type: bool_type, a: name_of(s, r.first), b: literal(s, type, last), fixed: true, ..default});
+    items.push(add(s, {code: SrcCode.If, a: test, b: with_list(s, {code: SrcCode.Block, ..default}, &stop), ..default}));
+    for (var i = some(s, 3); i != 0; i--) { some_statement(s, depth, &items); }
+    items.push(make_yield(s));
+    s.visible.length = visible; s.scope = scope;
+    var body = with_list(s, {code: SrcCode.Block, ..default}, &items);
+    return with_list(s, {code: SrcCode.Carry, d: body, ..default}, &starts);
+}
+fn make_declaration(s: SrcMaker*): u32 {
+    var type = s.generics != 0 && often(s, 40) ? src_plain(SrcPlain.First) + some(s, s.generics) : some_useful(s);
+    var from = s.p.nodes.length; var empty = often(s, 3);
+    var value = empty ? 0 : want(s, type, 3); var n = s.p.nodes.data[value];
+    var still = !empty && often(s, 35);
+    // Without a type, a literal alone is an i32 or an f64.
+    var alone = n.code == SrcCode.Literal && (type == src_plain(SrcPlain.I32) || type == src_plain(SrcPlain.F64));
+    var variable = new_variable(s, {name: some_name(s, SrcWord.Variable, from), type: type, still: still, ..default});
+    s.visible.push(variable);
+    return add(s, {code: SrcCode.Declare, a: variable, b: value, type: type, spelled: empty || !n.fixed && !alone || often(s, 40),
+        style: often(s, 30) && still && !s.old && !src_many(&s.p, type) ? 1 : 0, ..default});
+}
+// `var p = alloc(T, n);` and behind it `defer free(p);` and a loop that writes the elements.
+fn make_allocation(s: SrcMaker*): u32 {
+    var element = s.generics != 0 && often(s, 30) ? src_plain(SrcPlain.First) : some_useful(s); var size = src_plain(SrcPlain.Usize);
+    if src_is(&s.p, element, SrcKind.Array) { return 0; }
+    var type = src_pointer(&s.p, element); var count = 1 + some(s, 4); var from = s.p.nodes.length;
+    var value = add(s, {code: SrcCode.Allocate, type: type, b: literal(s, size, count), fixed: true, ..default});
+    var variable = new_variable(s, {name: some_name(s, SrcWord.Variable, from), type: type, still: true, ..default});
+    s.visible.push(variable);
+    // The one that comes first is taken last.
+    var visible = s.visible.length; var counter = new_variable(s, {word: SrcWord.Counter, name: s.names++, type: size, ..default}); s.visible.push(counter);
+    var target = add(s, {code: SrcCode.Element, type: element, a: name_of(s, variable), b: name_of(s, counter), fixed: true, ..default});
+    var items: vector(u32) = default; defer items.dispose();
+    items.push(add(s, {code: SrcCode.Do, a: add(s, {code: SrcCode.Assign, type: element, a: target, b: want(s, element, 2), fixed: true, ..default}), ..default}));
+    s.visible.length = visible;
+    var body = with_list(s, {code: SrcCode.Block, ..default}, &items);
+    s.more.push(add(s, {code: SrcCode.Count, type: size, a: counter, b: literal(s, size, 0), c: literal(s, size, count), d: body, spelled: true, ..default}));
+    if s.owner != s.p.main && often(s, 80) {
+        s.more.push(add(s, {code: SrcCode.Defer, a: add(s, {code: SrcCode.Do, a: add(s, {code: SrcCode.Free, a: name_of(s, variable), ..default}), ..default}), ..default}));
+    }
+    return add(s, {code: SrcCode.Declare, a: variable, b: value, type: type, spelled: often(s, 30), ..default});
+}
+fn make_if(s: SrcMaker*, depth: u32): u32 {
+    var test = exact(s, src_plain(SrcPlain.Bool), 3); var yes = make_block(s, depth);
+    if often(s, 8) { return add(s, {code: SrcCode.If, rule: SrcRule.Unless, a: add(s, {code: SrcCode.Not, type: src_plain(SrcPlain.Bool), a: test, fixed: true, ..default}), b: yes, ..default}); }
+    var no = often(s, 50) ? 0 : depth > 0 && often(s, 40) ? make_if(s, depth - 1) : make_block(s, depth);
+    return add(s, {code: SrcCode.If, a: test, b: yes, c: no, ..default});
+}
+// What can be compared with patterns.
+fn some_subject(s: SrcMaker*): u32 {
+    var type = some_useful(s); var kind = kind_of(s, type);
+    return kind == SrcKind.Int || kind == SrcKind.Enum || kind == SrcKind.Bool ? type : some_int(s);
+}
+// Values that aren't among those of `used`, each once.
+fn make_patterns(s: SrcMaker*, type: u32, used: vector(u64)*, patterns: vector(u32)*): void {
+    var before = used.length;
+    for (var j = 1 + some(s, 3); j != 0; j--) {
+        var value = some_bits(s, type); var known = false;
+        foreach (var other in used) { if other == value { known = true; } }
+        if !known { used.push(value); patterns.push(literal(s, type, value)); }
+    }
+}
+// A `switch` belongs to a later compiler. With results, each part hands them on.
+fn make_match(s: SrcMaker*, depth: u32, later: bool, results: SrcRegion*): u32 {
+    var type = some_subject(s); var subject = exact(s, type, 2);
+    var arms: vector(u32) = default; var used: vector(u64) = default; defer { arms.dispose(); used.dispose(); }
+    if results != null { s.region = *results; }
+    for (var i = 1 + some(s, 4); i != 0; i--) {
+        var patterns: vector(u32) = default; defer patterns.dispose();
+        make_patterns(s, type, &used, &patterns);
+        if patterns.length != 0 { arms.push(with_list(s, {code: SrcCode.Arm, a: make_part(s, depth, results != null), ..default}, &patterns)); }
+    }
+    return with_list(s, {code: SrcCode.Match, a: subject, b: make_part(s, depth, results != null), style: later ? 1 : 0, ..default}, &arms);
+}
+fn make_loop(s: SrcMaker*, depth: u32): u32 {
+    if often(s, 8) { return make_repeat(s, depth); }
+    var visible = s.visible.length; var scope = s.scope; var near = s.region.near; s.scope = visible; s.loops++; s.region.near = false;
+    var made = often(s, 25) ? make_each(s, depth) : 0;
+    if made == 0 && !s.old && often(s, 12) { made = make_past(s, depth); }
+    if made == 0 { made = often(s, 65) ? make_for(s, depth) : make_while(s, depth); }
+    s.visible.length = visible; s.scope = scope; s.loops--; s.region.near = near;
+    return made;
+}
+// `twice { ... }`, which the file defines for itself. What a `break` in it means isn't written anywhere.
+fn make_repeat(s: SrcMaker*, depth: u32): u32 {
+    var loops = s.loops; var near = s.region.near; s.loops = 0; s.region.near = false;
+    var body = make_block(s, depth);
+    s.loops = loops; s.region.near = near;
+    return add(s, {code: SrcCode.Repeat, d: body, value: 2, ..default});
+}
+fn make_each(s: SrcMaker*, depth: u32): u32 {
+    var array: u32 = 0;
+    for (var tries: u32 = 0; tries < 8 && array == 0; tries++) { var type = some_useful(s); if src_is(&s.p, type, SrcKind.Array) { array = type; } }
+    var from = s.p.nodes.length; var place = array == 0 ? 0 : find_place(s, array, SrcUse.Address, 2);
+    if place == 0 { return 0; }
+    var element = s.p.types.data[array].element; var borrowed = src_many(&s.p, element) || often(s, 40);
+    var source = add(s, {code: SrcCode.Address, type: src_pointer(&s.p, array), a: place, fixed: true, ..default});
+    var type = borrowed ? src_pointer(&s.p, element) : element;
+    var variable = new_variable(s, {word: SrcWord.Element, name: some_name(s, SrcWord.Element, from), type: type, still: often(s, 50), ..default});
+    s.visible.push(variable);
+    return add(s, {code: SrcCode.Each, type: type, a: variable, b: source, d: make_block(s, depth), spelled: borrowed, ..default});
+}
+fn make_counter(s: SrcMaker*, type: u32, from: usize): u32 {
+    var variable = new_variable(s, {word: SrcWord.Counter, name: some_name(s, SrcWord.Counter, from), type: type, ..default});
+    s.visible.push(variable);
+    return variable;
+}
+fn make_for(s: SrcMaker*, depth: u32): u32 {
+    var type = some_int(s); var first = some(s, 4); var rounds = some(s, 5); var from = s.p.nodes.length;
+    if often(s, 45) {
+        var start = literal(s, type, first); var end = literal(s, type, first + rounds);
+        var typed = type != src_plain(SrcPlain.I32);
+        if often(s, 30) { end = add(s, {code: SrcCode.Add, type: type, a: exact(s, type, 1), b: end, fixed: true, ..default}); }   // Mostly too many rounds.
+        if typed && often(s, 40) { start = add(s, {code: SrcCode.Convert, type: type, a: literal(s, src_plain(SrcPlain.I32), first), fixed: true, ..default}); typed = false; }
+        var variable = make_counter(s, type, from);
+        return add(s, {code: SrcCode.Count, type: type, a: variable, b: start, c: end, d: make_block(s, depth), spelled: typed || often(s, 30), ..default});
+    }
+    var down = often(s, 30); var start = literal(s, type, down ? first + rounds : first);
+    var variable = make_counter(s, type, from);
+    var declared = add(s, {code: SrcCode.Declare, a: variable, b: start, type: type, spelled: true, ..default});
+    var test = add(s, {code: down ? SrcCode.Greater : SrcCode.Less, type: src_plain(SrcPlain.Bool), a: name_of(s, variable), b: literal(s, type, down ? first : first + rounds), fixed: true, ..default});
+    if often(s, 20) { test = add(s, {code: SrcCode.Both, type: src_plain(SrcPlain.Bool), a: test, b: exact(s, src_plain(SrcPlain.Bool), 1), fixed: true, ..default}); }
+    var codes: SrcCode[4] = {SrcCode.AddAfter, SrcCode.AddBefore, SrcCode.TakeAfter, SrcCode.TakeBefore}; var at = some(s, 2); if down { at += 2; }
+    var step = add(s, {code: codes[at], type: type, a: name_of(s, variable), fixed: true, ..default});
+    if often(s, 30) { step = add(s, {code: SrcCode.Update, how: down ? SrcCode.Subtract : SrcCode.Add, type: type, a: name_of(s, variable), b: literal(s, type, 1 + some(s, 2)), fixed: true, ..default}); }
+    if often(s, 20) { step = add(s, {code: SrcCode.Comma, type: type, a: make_first(s, 2), b: step, fixed: true, ..default}); }
+    return add(s, {code: SrcCode.For, a: declared, b: test, c: step, d: make_block(s, depth), ..default});
+}
+// Inside of a block that has the counter.
+fn make_while(s: SrcMaker*, depth: u32): u32 {
+    var type = some_int(s); var rounds = some(s, 5); var bool_type = src_plain(SrcPlain.Bool);
+    var start = often(s, 50) ? add(s, {code: SrcCode.Convert, type: type, a: literal(s, src_plain(SrcPlain.I32), rounds), fixed: true, ..default}) : literal(s, type, rounds);
+    var variable = make_counter(s, type, s.p.nodes.length);
+    var outer: vector(u32) = default; var inner: vector(u32) = default; defer { outer.dispose(); inner.dispose(); }
+    outer.push(add(s, {code: SrcCode.Declare, a: variable, b: start, type: type, spelled: !is_fixed(s, start) || often(s, 30), ..default}));
+    // `while i-- > 0` and its relatives.
+    var taken = add(s, {code: often(s, 50) ? SrcCode.TakeAfter : SrcCode.TakeBefore, type: type, a: name_of(s, variable), fixed: true, ..default});
+    var test = add(s, {code: often(s, 50) ? SrcCode.Greater : SrcCode.Unequal, type: bool_type, a: taken, b: literal(s, type, 0), fixed: true, ..default});
+    if often(s, 40) {
+        var stop: vector(u32) = default; defer stop.dispose(); var named = often(s, 50) && !s.old; var label: u32 = 0;
+        if named { label = some_label(s, true); }
+        stop.push(add(s, {code: SrcCode.Break, ..default}));
+        inner.push(add(s, {code: SrcCode.If, a: add(s, {code: SrcCode.Not, type: bool_type, a: test, fixed: true, ..default}), b: with_list(s, {code: SrcCode.Block, ..default}, &stop), ..default}));
+        inner.push(make_block(s, depth));
+        var made = add(s, {code: SrcCode.Loop, d: with_list(s, {code: SrcCode.Block, ..default}, &inner), ..default});
+        outer.push(named ? with_label(s, made, label) : made);
+    } else {
+        if often(s, 25) { test = add(s, {code: SrcCode.Both, type: bool_type, a: test, b: exact(s, bool_type, 2), fixed: true, ..default}); }
+        outer.push(add(s, {code: SrcCode.While, a: test, d: make_block(s, depth), ..default}));
+    }
+    return with_list(s, {code: SrcCode.Block, ..default}, &outer);
+}
+// The first `if` of this loop has a name. Some of those who come into it leave only the `if`, and the round goes on for them.
+fn make_past(s: SrcMaker*, depth: u32): u32 {
+    // The counter goes on below 0, so at last somebody leaves the loop.
+    var type = src_plain(SrcPlain.I8) + 2 * some(s, 4); var bool_type = src_plain(SrcPlain.Bool); var from = s.p.nodes.length;
+    var outer: vector(u32) = default; var inner: vector(u32) = default; var way: vector(u32) = default; var past: vector(u32) = default;
+    defer { outer.dispose(); inner.dispose(); way.dispose(); past.dispose(); }
+    var start = literal(s, type, some(s, 5)); var variable = make_counter(s, type, from);
+    outer.push(add(s, {code: SrcCode.Declare, a: variable, b: start, type: type, spelled: true, ..default}));
+    from = s.p.nodes.length;
+    var taken = add(s, {code: often(s, 50) ? SrcCode.TakeAfter : SrcCode.TakeBefore, type: type, a: name_of(s, variable), fixed: true, ..default});
+    var ended = add(s, {code: SrcCode.LessEqual, type: bool_type, a: taken, b: literal(s, type, 0), fixed: true, ..default});
+    if often(s, 70) {
+        // The rest of the round can ask for it, too.
+        var answer = new_variable(s, {name: some_name(s, SrcWord.Variable, from), type: bool_type, still: true, ..default});
+        s.visible.push(answer);
+        inner.push(add(s, {code: SrcCode.Declare, a: answer, b: ended, type: bool_type, spelled: often(s, 40), ..default}));
+        ended = name_of(s, answer);
+    }
+    var label = some_label(s, false);
+    if often(s, 30) { way.push(make_effect(s, 2)); }
+    past.push(add(s, {code: SrcCode.Break, label: label, ..default}));
+    var left = add(s, {code: SrcCode.Add, type: type, a: name_of(s, variable), b: literal(s, type, 4), fixed: true, ..default});
+    var more = add(s, {code: SrcCode.Greater, type: bool_type, a: left, b: literal(s, type, some(s, 4)), fixed: true, ..default});
+    way.push(add(s, {code: SrcCode.If, a: more, b: with_list(s, {code: SrcCode.Block, ..default}, &past), ..default}));
+    way.push(add(s, {code: SrcCode.Break, ..default}));
+    inner.push(with_label(s, add(s, {code: SrcCode.If, a: ended, b: with_list(s, {code: SrcCode.Block, ..default}, &way), ..default}), label));
+    inner.push(make_block(s, depth));
+    outer.push(add(s, {code: SrcCode.Loop, d: with_list(s, {code: SrcCode.Block, ..default}, &inner), ..default}));
+    return with_list(s, {code: SrcCode.Block, ..default}, &outer);
+}
+
+// An expression that changes something, as a statement.
+fn make_effect(s: SrcMaker*, depth: u32): u32 {
+    var choice = some(s, 100); var made: u32 = 0;
+    if choice < 20 { made = make_call(s, 0, depth - 1); }
+    for (var tries: u32 = 0; tries < 6 && made == 0; tries++) {
+        var type = s.generics != 0 && often(s, 50) ? src_plain(SrcPlain.First) + some(s, s.generics) : some_useful(s);
+        made = choice < 60 ? make_assignment(s, type, depth) : make_change(s, type, depth);
+    }
+    if made == 0 { made = exact(s, some_int(s), depth); }
+    return add(s, {code: SrcCode.Do, a: made, ..default});
+}
+// The same in front of a comma. The table of nodes can move while it grows.
+fn make_first(s: SrcMaker*, depth: u32): u32 { var statement = make_effect(s, depth); return s.p.nodes.data[statement].a; }
+fn make_assignment(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var place = find_place(s, type, SrcUse.Write, 2);
+    if place == 0 { return 0; }
+    return add(s, {code: SrcCode.Assign, type: type, a: place, b: want(s, type, depth), fixed: true, ..default});
+}
+// `++`, `--` and the compound assignments.
+fn make_change(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var kind = kind_of(s, type); var place: u32 = 0;
+    if kind == SrcKind.Struct { return make_struct_change(s, type, depth); }
+    if kind != SrcKind.Int && kind != SrcKind.Float && kind != SrcKind.Bool && kind != SrcKind.Pointer && kind != SrcKind.Parameter { return 0; }
+    place = find_place(s, type, SrcUse.Write, 2);
+    if place == 0 { return 0; }
+    if kind == SrcKind.Bool {
+        return add(s, {code: SrcCode.Update, how: often(s, 50) ? SrcCode.Both : SrcCode.Either, type: type, a: place, b: exact(s, type, depth - 1), fixed: true, ..default});
+    }
+    if kind == SrcKind.Pointer && often(s, 40) { return add(s, {code: SrcCode.Update, how: SrcCode.Coalesce, type: type, a: place, b: exact(s, type, depth - 1), fixed: true, ..default}); }
+    if often(s, 45) {
+        var codes: SrcCode[4] = {SrcCode.AddAfter, SrcCode.TakeAfter, SrcCode.AddBefore, SrcCode.TakeBefore};
+        return add(s, {code: one_of(s, &codes[0], 4), type: type, a: place, fixed: true, ..default});
+    }
+    if kind == SrcKind.Pointer { return add(s, {code: SrcCode.Update, how: often(s, 50) ? SrcCode.Add : SrcCode.Subtract, type: type, a: place, b: literal(s, src_plain(SrcPlain.I32), some(s, 3)), fixed: true, ..default}); }
+    var how = some_sign(s, kind);
+    return add(s, {code: SrcCode.Update, how: how, type: type, a: place, b: right_side(s, how, type, depth - 1), fixed: true, ..default});
+}
+fn make_struct_change(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var operator = find_operator(s, type, false);
+    var place = operator == 0 ? 0 : find_place(s, type, SrcUse.Write, 2);
+    if place == 0 { return 0; }
+    var f = s.p.functions.data[operator];
+    return add(s, {code: SrcCode.Update, how: f.how, type: type, a: place, b: exact(s, s.p.variables.data[f.first + 1].type, depth - 1), c: operator, fixed: true, ..default});
+}
+fn find_operator(s: SrcMaker*, type: u32, equal: bool): u32 {
+    for (var i: u32 = 0; i < s.p.functions.length; i++) {
+        var f = s.p.functions.data[i];
+        if f.task == SrcTask.Operator && f.body != 0 && s.p.variables.data[f.first].type == type && (f.how == SrcCode.Equal) == equal { return i; }
+    }
+    return 0;
+}
+
+// ---- places ----
+
+fn reaches(s: SrcMaker*, from: u32, to: u32, depth: u32): bool {
+    if from == to { return true; }
+    var t = s.p.types.data[from];
+    if depth == 0 { return false; }
+    if t.kind == SrcKind.Array || t.kind == SrcKind.Pointer { return reaches(s, t.element, to, depth - 1); }
+    if t.kind == SrcKind.Struct { for (var i: u32 = 0; i < t.count; i++) { if reaches(s, s.p.parts.data[t.first + i].type, to, depth - 1) { return true; } } }
+    return false;
+}
+// A variable, or a part of one, or what it points to. 0 if there is none.
+fn find_place(s: SrcMaker*, type: u32, use: SrcUse, depth: u32): u32 {
+    var count = convert(u32, s.visible.length);
+    if count == 0 { return 0; }
+    for (var tries: u32 = 0; tries < 24; tries++) {
+        // Those that were made last are the most interesting ones.
+        var at = often(s, 40) && count > 4 ? count - 1 - some(s, 4) : some(s, count);
+        var v = s.p.variables.data[s.visible.data[at]];
+        if use != SrcUse.Read && (v.still && !src_is(&s.p, v.type, SrcKind.Pointer) || v.word == SrcWord.Counter && !often(s, 5)) { continue; }
+        if v.still && use != SrcUse.Read && v.type == type || !reaches(s, v.type, type, 4) || is_hidden(s, at) { continue; }
+        var made = find_part(s, name_of(s, s.visible.data[at]), type, depth, 4);
+        if made != 0 { return made; }
+    }
+    return 0;
+}
+fn find_part(s: SrcMaker*, from: u32, type: u32, depth: u32, far: u32): u32 {
+    var here = type_of(s, from);
+    if here == type && (far == 0 || often(s, 80) || !src_is(&s.p, here, SrcKind.Pointer)) { return from; }
+    if far == 0 { return 0; }
+    var t = s.p.types.data[here]; var simple = s.p.nodes.data[from].code != SrcCode.Through;
+    if t.kind == SrcKind.Array { return find_part(s, add(s, {code: SrcCode.Element, type: t.element, a: from, b: make_index(s, t.count, depth), fixed: true, ..default}), type, depth, far - 1); }
+    var base = from; var fields = t;
+    if t.kind == SrcKind.Pointer {
+        if t.element == 0 || !reaches(s, t.element, type, far - 1) { return 0; }
+        fields = s.p.types.data[t.element];
+        // `p.x` and `(*p).x` are the same.
+        if t.element == type || fields.kind != SrcKind.Struct || often(s, 30) {
+            var through = often(s, 20) ? add(s, {code: SrcCode.Element, type: t.element, a: from, b: make_index(s, 2, depth), fixed: true, ..default}) : add(s, {code: SrcCode.Through, type: t.element, a: from, fixed: true, ..default});
+            return find_part(s, through, type, depth, far - 1);
+        }
+    }
+    if fields.kind != SrcKind.Struct { return 0; }
+    var start = some(s, fields.count);
+    for (var i: u32 = 0; i < fields.count; i++) {
+        var at = (start + i) % fields.count; var field = s.p.parts.data[fields.first + at].type;
+        if reaches(s, field, type, far - 1) { return find_part(s, add(s, {code: SrcCode.Field, type: field, a: base, b: at, fixed: true, ..default}), type, depth, far - 1); }
+    }
+    return 0;
+}
+fn make_index(s: SrcMaker*, count: u32, depth: u32): u32 {
+    var size = src_plain(SrcPlain.Usize); var choice = some(s, 100);
+    if depth == 0 || choice < 45 { return literal(s, size, some(s, count)); }
+    if choice < 60 { return note(s, literal(s, size, some(s, count)), size); }
+    // An index has a type of its own.
+    var type = some_int(s);
+    if choice < 75 { var place = find_place(s, type, SrcUse.Read, 0); if place != 0 { return place; } }
+    return add(s, {code: SrcCode.Remainder, type: type, a: exact(s, type, depth - 1), b: literal(s, type, count), fixed: true, ..default});
+}
+
+// ---- values ----
+
+// For a place that expects this type.
+fn want(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var t = s.p.types.data[type]; var choice = some(s, 100);
+    match t.kind {
+        SrcKind.Int => {
+            if choice < 15 { return some_literal(s, type); }
+            if choice < 27 { return make_narrow(s, type, depth); }
+            if choice < 60 { return operand(s, type, depth); }
+        }
+        SrcKind.Float => { if choice < 60 { return operand(s, type, depth); } }
+        SrcKind.Parameter => { if choice < 15 { return literal(s, type, some(s, 100)); } }
+        SrcKind.Pointer => { if choice < 6 { return add(s, {code: SrcCode.Null, type: type, ..default}); } }
+        SrcKind.Array => {
+            var place = choice < 50 ? find_place(s, type, SrcUse.Read, 1) : 0;
+            return place != 0 ? place : make_entries(s, type, depth);
+        }
+        SrcKind.Struct => { if choice < 45 { return make_entries(s, type, depth); } }
+        _ => {}
+    }
+    return exact(s, type, depth);
+}
+// `{...}` or `default`.
+fn make_entries(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var t = s.p.types.data[type]; var choice = some(s, 100);
+    if choice < 15 || depth == 0 { return add(s, {code: SrcCode.Default, type: type, ..default}); }
+    var items: vector(u32) = default; defer items.dispose();
+    if t.kind == SrcKind.Array || choice < 40 {
+        for (var i: u32 = 0; i < t.count; i++) { items.push(want(s, t.kind == SrcKind.Array ? t.element : s.p.parts.data[t.first + i].type, depth - 1)); }
+        return with_list(s, {code: SrcCode.Elements, type: type, ..default}, &items);
+    }
+    // In any order, and what is left out comes from behind the two points.
+    var start = some(s, t.count); var all = often(s, 50); var base: u32 = 0;
+    for (var i: u32 = 0; i < t.count; i++) {
+        var at = (start + i) % t.count;
+        if all || often(s, 50) { items.push(add(s, {code: SrcCode.Nothing, a: at, b: want(s, s.p.parts.data[t.first + at].type, depth - 1), ..default})); }
+    }
+    if items.length < t.count { base = often(s, 50) ? 0 : find_place(s, type, SrcUse.Read, 1); if base == 0 { base = add(s, {code: SrcCode.Default, type: type, ..default}); } }
+    return with_list(s, {code: SrcCode.Fields, type: type, a: base, ..default}, &items);
+}
+fn some_literal(s: SrcMaker*, type: u32): u32 {
+    var value = some_bits(s, type); var t = s.p.types.data[type]; var style = often(s, 75) ? 0 : convert(u8, 1 + some(s, 4));
+    // The smallest number has to be written in the usual way.
+    if t.signed && value == convert(u64, 1) << (t.bits - 1) { style = 0; }
+    return add(s, {code: SrcCode.Literal, type: type, value: value, style: style, ..default});
+}
+// A type that converts to this one without a word, or 0.
+fn narrower(s: SrcMaker*, type: u32): u32 {
+    for (var tries: u32 = 0; tries < 12; tries++) { var from = often(s, 50) ? some_useful(s) : some_int(s); if widens(s, from, type) { return from; } }
+    return 0;
+}
+fn widens(s: SrcMaker*, from: u32, to: u32): bool {
+    var a = s.p.types.data[from]; var b = s.p.types.data[to];
+    if a.kind == SrcKind.Enum && b.kind == SrcKind.Int { if a.element == to { return true; } a = s.p.types.data[a.element]; }
+    if a.kind == SrcKind.Float && b.kind == SrcKind.Float { return a.bits < b.bits; }
+    if a.kind != SrcKind.Int || s.p.types.data[from].kind == SrcKind.Enum && b.kind != SrcKind.Int { return false; }
+    if b.kind == SrcKind.Float { return !a.address && (a.bits < 32 || a.bits == 32 && b.bits == 64); }
+    if b.kind != SrcKind.Int { return false; }
+    // An address has 32 or 64 bits, and has to keep every value with both.
+    if a.address { return !b.address && !b.signed && b.bits == 64; }
+    if b.address { return !a.signed && a.bits <= 32; }
+    return a.bits < b.bits && (!a.signed || b.signed);
+}
+// An expression whose type stays what it is where another one is expected. That of an operation doesn't:
+// there each operand converts first, and the operation computes in the expected type.
+fn is_leaf(s: SrcMaker*, n: u32): bool {
+    match s.p.nodes.data[n].code {
+        SrcCode.Variable | SrcCode.Field | SrcCode.Element | SrcCode.Through | SrcCode.Call | SrcCode.Invoke | SrcCode.Convert | SrcCode.Bits | SrcCode.AddBefore | SrcCode.TakeBefore | SrcCode.AddAfter | SrcCode.TakeAfter | SrcCode.Assign | SrcCode.Update => { return true; }
+        _ => { return kind_of(s, type_of(s, n)) == SrcKind.Enum && s.p.nodes.data[n].code == SrcCode.Literal; }
+    }
+}
+fn leaf(s: SrcMaker*, type: u32, depth: u32): u32 {
+    for (var tries: u32 = 0; tries < 3; tries++) { var made = exact(s, type, depth); if is_leaf(s, made) { return made; } }
+    return exact_leaf(s, type, kind_of(s, type));
+}
+// An integer may also have another width or sign where it is stored, and there it has to fit. One operation may
+// stand in front of that, and it computes in its own type.
+fn make_narrow(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var from = some_int(s);
+    for (var tries: u32 = 0; tries < 8 && (from == type || widens(s, from, type)); tries++) { from = some_int(s); }
+    if from == type || widens(s, from, type) { return exact(s, type, depth); }
+    var inner = leaf(s, from, depth); var code = s.p.nodes.data[inner].code;
+    if often(s, 70) && (code == SrcCode.Variable || code == SrcCode.Field || code == SrcCode.Element || code == SrcCode.Call || code == SrcCode.Convert) {
+        var how = often(s, 60) ? SrcCode.And : often(s, 50) ? SrcCode.Add : SrcCode.Remainder; var most = room(s, from, type);
+        inner = add(s, {code: how, type: from, a: inner, b: literal(s, from, how == SrcCode.And ? most : 1 + some(s, 20)), fixed: true, ..default});
+    }
+    return add(s, {code: SrcCode.Narrow, type: type, a: inner, ..default});
+}
+// The largest value that both types have.
+fn room(s: SrcMaker*, from: u32, to: u32): u64 {
+    var a = s.p.types.data[from]; var b = s.p.types.data[to];
+    var first = src_mask(a.bits) >> (a.signed ? 1 : 0); var second = src_mask(b.bits) >> (b.signed ? 1 : 0);
+    return first < second ? first : second;
+}
+// A value of the type `from` that has room in the other one.
+fn fitting(s: SrcMaker*, from: u32, to: u32, depth: u32): u32 {
+    var inner = exact(s, from, depth);
+    if from == to || widens(s, from, to) || often(s, 15) { return inner; }
+    return add(s, {code: SrcCode.And, type: from, a: inner, b: literal(s, from, room(s, from, to)), fixed: true, ..default});
+}
+fn some_sign(s: SrcMaker*, kind: SrcKind): SrcCode {
+    var codes: SrcCode[11] = {SrcCode.Add, SrcCode.Subtract, SrcCode.Multiply, SrcCode.Divide, SrcCode.Remainder, SrcCode.And, SrcCode.Or, SrcCode.Xor, SrcCode.ShiftLeft, SrcCode.ShiftRight, SrcCode.ShiftLogical};
+    return one_of(s, &codes[0], kind == SrcKind.Float ? 4 : countof(codes));
+}
+// The right operand of a sign whose left one has the type.
+fn right_side(s: SrcMaker*, how: SrcCode, type: u32, depth: u32): u32 {
+    if how == SrcCode.ShiftLeft || how == SrcCode.ShiftRight || how == SrcCode.ShiftLogical {
+        if kind_of(s, type) == SrcKind.Parameter || often(s, 50) { return literal(s, type, some(s, 8)); }
+        var from = s.p.nodes.length; var count = exact(s, some_int(s), depth);
+        // The first compiler leaves out a shift by `comptime(...)`.
+        for (var i = from; s.old && i < s.p.nodes.length; i++) { if s.p.nodes.data[i].code == SrcCode.Known { return literal(s, type, some(s, 8)); } }
+        return count;
+    }
+    if (how == SrcCode.Divide || how == SrcCode.Remainder) && kind_of(s, type) != SrcKind.Float {
+        if often(s, 50) || depth == 0 { return literal(s, type, 1 + some(s, 20)); }
+        return add(s, {code: SrcCode.Or, type: type, a: exact(s, type, depth - 1), b: literal(s, type, 1 + some(s, 4)), fixed: true, ..default});
+    }
+    return operand(s, type, depth);
+}
+// Where the type is known already, from the other operand or from what the whole operation is for.
+fn operand(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var choice = some(s, 100); var kind = kind_of(s, type); var number = kind == SrcKind.Int || kind == SrcKind.Float;
+    if choice < 30 && (number || kind == SrcKind.Enum || kind == SrcKind.Bool) { return some_literal(s, type); }
+    if choice < 30 && kind == SrcKind.Parameter { return literal(s, type, some(s, 100)); }
+    if choice < 50 && number { var from = narrower(s, type); if from != 0 { return add(s, {code: SrcCode.Widen, type: type, a: leaf(s, from, depth), ..default}); } }
+    if choice < 65 && number && depth > 0 {
+        if choice < 52 { return add(s, {code: kind == SrcKind.Float || often(s, 50) ? SrcCode.Negative : SrcCode.Invert, type: type, a: operand(s, type, depth - 1), ..default}); }
+        if choice < 54 { return add(s, {code: SrcCode.Choice, type: type, a: exact(s, src_plain(SrcPlain.Bool), depth - 1), b: operand(s, type, depth - 1), c: operand(s, type, depth - 1), ..default}); }
+        var how = some_sign(s, kind); var left = operand(s, type, depth - 1);
+        return add(s, {code: how, type: type, a: left, b: right_side(s, how, type, depth - 1), ..default});
+    }
+    return exact(s, type, depth);
+}
+
+// A value that has the type wherever it stands.
+fn exact(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var kind = kind_of(s, type); var made: u32 = 0;
+    if depth == 0 || often(s, 25) { made = find_place(s, type, SrcUse.Read, depth); }
+    for (var tries: u32 = 0; tries < 4 && made == 0 && depth != 0; tries++) {
+        var choice = some(s, 100);
+        if choice < 8 { made = make_choice(s, type, depth - 1); }
+        else if choice < 14 { made = note(s, want_for_note(s, type, depth - 1), type); }
+        else if choice < 22 { made = make_call(s, type, depth - 1); }
+        else if choice < 24 && depth > 1 {
+            var first = make_first(s, depth - 1); var second = exact(s, type, depth - 1);
+            if is_fixed(s, second) { made = add(s, {code: SrcCode.Comma, type: type, a: first, b: second, fixed: true, spelled: true, ..default}); }
+        }
+        else if choice < 28 && !src_many(&s.p, type) { made = make_assignment_value(s, type, depth - 1); }
+        else if choice < 42 && !src_many(&s.p, type) { made = make_change(s, type, depth); }
+        else if choice < 46 && !src_many(&s.p, type) { made = make_guarded(s, type, depth - 1); }
+        else if choice < 49 && !src_many(&s.p, type) { made = make_pick(s, type, depth - 1); }
+        else { made = make_exact(s, type, kind, depth); }
+        if made != 0 && spells(s.p.nodes.data[made].code) && often(s, 8) { s.p.nodes.data[made].spelled = true; }
+    }
+    return made != 0 ? made : exact_leaf(s, type, kind);
+}
+// Where `spelled` means only brackets.
+fn spells(code: SrcCode): bool { return convert(u32, code) >= convert(u32, SrcCode.Add) && convert(u32, code) <= convert(u32, SrcCode.Coalesce) || code == SrcCode.Negative || code == SrcCode.Not || code == SrcCode.Invert; }
+fn exact_leaf(s: SrcMaker*, type: u32, kind: SrcKind): u32 {
+    var place = find_place(s, type, SrcUse.Read, 0);
+    if place != 0 { return place; }
+    match kind {
+        SrcKind.Bool | SrcKind.Enum => { return add(s, {code: SrcCode.Literal, type: type, value: some_bits(s, type), fixed: true, ..default}); }
+        SrcKind.Int => {
+            var value = some_bits(s, type); var t = s.p.types.data[type];
+            // An i32 in between, if it has the number.
+            var number = t.signed ? src_signed(value, t.bits) : bits(i64, value);
+            if number < -2147483647 || number > 2147483647 { number = some(s, 100); }
+            return add(s, {code: SrcCode.Convert, type: type, a: literal(s, src_plain(SrcPlain.I32), bits(u64, number) & src_mask(32)), fixed: true, ..default});
+        }
+        SrcKind.Float => { return add(s, {code: SrcCode.Convert, type: type, a: literal(s, src_plain(SrcPlain.F64), some_bits(s, src_plain(SrcPlain.F64))), fixed: true, ..default}); }
+        SrcKind.Parameter => { return add(s, {code: SrcCode.Convert, type: type, a: literal(s, src_plain(SrcPlain.I32), some(s, 100)), fixed: true, ..default}); }
+        SrcKind.Function => { var found = function_with(s, type); return found == 0 ? add(s, {code: SrcCode.Null, type: type, ..default}) : add(s, {code: SrcCode.Function, type: type, a: found, style: convert(u8, some(s, 2)), fixed: true, ..default}); }
+        SrcKind.Struct | SrcKind.Array => { return add(s, {code: SrcCode.Default, type: type, spelled: true, fixed: true, ..default}); }
+        _ => { return add(s, {code: SrcCode.Null, type: type, ..default}); }
+    }
+}
+fn make_exact(s: SrcMaker*, type: u32, kind: SrcKind, depth: u32): u32 {
+    var choice = some(s, 100);
+    match kind {
+        SrcKind.Int | SrcKind.Parameter => {
+            if choice < 62 {
+                var how = some_sign(s, kind);
+                // The left side of a shift says the type. Elsewhere one of both sides has to.
+                var swapped = often(s, 20) && (how == SrcCode.Add || how == SrcCode.Subtract || how == SrcCode.Multiply || how == SrcCode.And || how == SrcCode.Or || how == SrcCode.Xor);
+                var left = swapped ? left_side(s, type, depth - 1) : exact(s, type, depth - 1); var right = swapped ? find_named(s, type) : right_side(s, how, type, depth - 1);
+                if right == 0 { return 0; }
+                // The same operation, or a sum of one value with itself, in words that the file defines.
+                if how == SrcCode.Add && !swapped && often(s, 15) { return add(s, {code: how, rule: SrcRule.SumTwice, type: type, a: left, b: left, fixed: true, ..default}); }
+                return add(s, {code: how, rule: how == SrcCode.Subtract && !swapped && often(s, 15) ? SrcRule.Swapped : SrcRule.None, type: type, a: left, b: right, fixed: true, ..default});
+            }
+            if choice < 72 { return add(s, {code: often(s, 50) ? SrcCode.Negative : SrcCode.Invert, type: type, a: exact(s, type, depth - 1), fixed: true, ..default}); }
+            if kind == SrcKind.Parameter { return 0; }
+            if type == src_plain(SrcPlain.Usize) && choice < 80 || often(s, 4) { return make_measure(s, type, depth - 1); }
+            if choice < 84 { return add(s, {code: SrcCode.Convert, type: type, a: fitting(s, some_int(s), type, depth - 1), fixed: true, ..default}); }
+            if choice < 90 {
+                var other = type == src_plain(SrcPlain.Usize) ? src_plain(s.pointer_bytes == 8 ? SrcPlain.U64 : SrcPlain.U32) : type % 2 == 0 ? type + 1 : type - 1;
+                return add(s, {code: SrcCode.Bits, type: type, a: exact(s, other, depth - 1), fixed: true, ..default});
+            }
+            if choice < 94 { return add(s, {code: SrcCode.Convert, type: type, a: exact(s, often(s, 50) ? src_plain(SrcPlain.F32) : src_plain(SrcPlain.F64), depth - 1), fixed: true, ..default}); }
+            return add(s, {code: SrcCode.Known, type: type, a: constant(s, type, 3), fixed: true, ..default});
+        }
+        SrcKind.Float => {
+            if choice < 65 { return add(s, {code: some_sign(s, kind), type: type, a: exact(s, type, depth - 1), b: operand(s, type, depth - 1), fixed: true, ..default}); }
+            if choice < 75 { return add(s, {code: SrcCode.Negative, type: type, a: exact(s, type, depth - 1), fixed: true, ..default}); }
+            return add(s, {code: SrcCode.Convert, type: type, a: exact(s, often(s, 70) ? some_int(s) : type == src_plain(SrcPlain.F32) ? src_plain(SrcPlain.F64) : src_plain(SrcPlain.F32), depth - 1), fixed: true, ..default});
+        }
+        SrcKind.Bool => { return make_test(s, depth); }
+        SrcKind.Enum => { return 0; }
+        SrcKind.Pointer => {
+            var element = s.p.types.data[type].element;
+            if choice < 60 { var place = find_place(s, element, SrcUse.Address, depth); return place == 0 ? 0 : add(s, {code: SrcCode.Address, type: type, a: place, fixed: true, ..default}); }
+            if choice < 80 { var place = find_place(s, type, SrcUse.Read, depth); return place == 0 ? 0 : add(s, {code: often(s, 70) ? SrcCode.Add : SrcCode.Subtract, type: type, a: place, b: literal(s, src_plain(SrcPlain.I32), some(s, 3)), fixed: true, ..default}); }
+            if choice < 88 && element == src_plain(SrcPlain.U8) { return add(s, {code: SrcCode.Text, type: type, value: some(s, SrcTexts), fixed: true, ..default}); }
+            var first = exact(s, type, depth - 1);
+            if choice > 93 && is_fixed(s, first) && s.returns && s.result != 0 { return add(s, {code: SrcCode.OrReturn, type: type, a: first, b: want(s, s.result, depth - 1), fixed: true, ..default}); }
+            var second = exact(s, type, depth - 1);
+            return is_fixed(s, first) ? add(s, {code: SrcCode.Coalesce, type: type, a: first, b: second, fixed: true, ..default}) : 0;
+        }
+        SrcKind.Struct => {
+            var operator = find_operator(s, type, false);
+            if operator == 0 || choice < 50 { return 0; }
+            return make_operator(s, operator, type, depth);
+        }
+        _ => { return 0; }
+    }
+}
+fn make_operator(s: SrcMaker*, operator: u32, type: u32, depth: u32): u32 {
+    var f = s.p.functions.data[operator]; var sides: vector(u32) = default; defer sides.dispose();
+    sides.push(exact(s, type, depth - 1)); sides.push(exact(s, s.p.variables.data[f.first + 1].type, depth - 1));
+    return with_list(s, {code: SrcCode.Call, how: f.how, type: f.result, a: operator, fixed: true, ..default}, &sides);
+}
+fn make_test(s: SrcMaker*, depth: u32): u32 {
+    var type = src_plain(SrcPlain.Bool); var choice = some(s, 100);
+    if choice < 12 { return add(s, {code: SrcCode.Not, type: type, a: exact(s, type, depth - 1), fixed: true, ..default}); }
+    if choice < 38 {
+        return add(s, {code: often(s, 50) ? SrcCode.Both : SrcCode.Either, type: type, a: exact(s, type, depth - 1), b: exact(s, type, depth - 1), fixed: true, ..default});
+    }
+    if choice < 46 {
+        var number = often(s, 80) ? some_int(s) : src_plain(SrcPlain.F32) + some(s, 2); var item = exact(s, number, depth - 1); var low = bound(s, number, depth - 1);
+        return add(s, {code: SrcCode.Within, type: type, a: item, b: low, c: bound(s, number, depth - 1), style: convert(u8, some(s, 2)), fixed: true, ..default});
+    }
+    var of = s.generics != 0 && often(s, 40) ? src_plain(SrcPlain.First) + some(s, s.generics) : some_useful(s); var kind = kind_of(s, of);
+    if kind == SrcKind.Struct { var operator = find_operator(s, of, true); if operator != 0 { return make_operator(s, operator, of, depth); } }
+    if kind == SrcKind.Struct || kind == SrcKind.Array { of = some_int(s); kind = SrcKind.Int; }
+    var codes: SrcCode[6] = {SrcCode.Equal, SrcCode.Unequal, SrcCode.Less, SrcCode.LessEqual, SrcCode.Greater, SrcCode.GreaterEqual};
+    var how = one_of(s, &codes[0], kind == SrcKind.Int || kind == SrcKind.Float || kind == SrcKind.Parameter ? 6 : 2);
+    var left = exact(s, of, depth - 1);
+    if kind == SrcKind.Pointer && s.p.types.data[of].element == src_plain(SrcPlain.U8) && is_fixed(s, left) && s.p.nodes.data[left].code != SrcCode.Text && often(s, 60) {
+        return add(s, {code: SrcCode.SameText, how: how, type: type, a: left, value: some(s, SrcTexts), style: convert(u8, some(s, 2)), fixed: true, ..default});
+    }
+    var right = operand(s, of, depth - 1);
+    if kind == SrcKind.Pointer && often(s, 40) { right = add(s, {code: SrcCode.Null, type: of, ..default}); }
+    if !is_fixed(s, left) && !is_fixed(s, right) { return 0; }
+    if often(s, 15) { var place = find_named(s, of); if place != 0 { left = left_side(s, of, depth - 1); right = place; } }
+    return add(s, {code: how, type: type, a: left, b: right, fixed: true, ..default});
+}
+// A narrower number on the left takes the type of a variable, field or element on the right. `*p` and an enum
+// can't do that yet.
+fn find_named(s: SrcMaker*, type: u32): u32 {
+    for (var tries: u32 = 0; tries < 4; tries++) { var place = find_place(s, type, SrcUse.Read, 1); if s.p.nodes.data[place].code != SrcCode.Through { return place; } }
+    return 0;
+}
+fn left_side(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var kind = kind_of(s, type); var from = often(s, 50) && (kind == SrcKind.Int || kind == SrcKind.Float) ? narrower(s, type) : 0;
+    if from != 0 && kind_of(s, from) != SrcKind.Enum { return add(s, {code: SrcCode.Widen, type: type, a: leaf(s, from, depth), ..default}); }
+    if often(s, 50) && (kind == SrcKind.Int || kind == SrcKind.Float) { return some_literal(s, type); }
+    return exact(s, type, depth);
+}
+fn bound(s: SrcMaker*, type: u32, depth: u32): u32 { return often(s, 60) ? some_literal(s, type) : exact(s, type, depth); }
+// What the compiler knows about a type or a value, whose effects don't happen.
+fn make_measure(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var node: SrcNode = {code: SrcCode.Measure, type: type, b: type, style: convert(u8, often(s, 50) ? SrcMeasure.Largest : SrcMeasure.Smallest), fixed: true, ..default};
+    if type != src_plain(SrcPlain.Usize) || often(s, 15) { return add(s, node); }
+    var of = s.generics != 0 && often(s, 40) ? src_plain(SrcPlain.First) : some_useful(s); var what = convert(SrcMeasure, convert(u8, some(s, 5)));
+    if what == SrcMeasure.Offset && !src_is(&s.p, of, SrcKind.Struct) { what = SrcMeasure.Alignment; }
+    if what == SrcMeasure.Count || what == SrcMeasure.SizeOfValue {
+        if what == SrcMeasure.Count { for (var tries: u32 = 0; tries < 8 && !src_is(&s.p, of, SrcKind.Array); tries++) { of = some_useful(s); } }
+        node.a = what == SrcMeasure.Count ? src_is(&s.p, of, SrcKind.Array) ? find_place(s, of, SrcUse.Read, depth) : 0 : exact(s, of, depth);
+        if node.a == 0 || !is_fixed(s, node.a) { what = SrcMeasure.Size; node.a = 0; }
+    }
+    node.b = of; node.style = convert(u8, what);
+    if what == SrcMeasure.Offset { node.c = some(s, s.p.types.data[of].count); }
+    return add(s, node);
+}
+// `p?.x ?? v` or `p?[i] ?? v`. Without a value for that case, a pointer is null.
+fn make_guarded(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var count = convert(u32, s.p.types.length); var from = some(s, count);
+    for (var i: u32 = 0; i < count; i++) {
+        var at = (from + i) % count; var t = s.p.types.data[at];
+        if t.kind != SrcKind.Pointer || t.generic && s.generics == 0 || t.element == 0 { continue; }
+        var of = s.p.types.data[t.element]; var field: u32 = 0;
+        if t.element != type {
+            if of.kind != SrcKind.Struct { continue; }
+            while field < of.count && (s.p.parts.data[of.first + field].type != type || often(s, 30)) { field++; }
+            if field == of.count { continue; }
+        }
+        var base = exact(s, at, depth);
+        if !is_fixed(s, base) { return 0; }
+        if t.element == type { field = make_index(s, 2, depth); }
+        var other = src_is(&s.p, type, SrcKind.Pointer) && often(s, 50) ? 0 : exact(s, type, depth);
+        return add(s, {code: t.element == type ? SrcCode.GuardedElement : SrcCode.Guarded, type: type, a: base, b: field, c: other, fixed: true, ..default});
+    }
+    return 0;
+}
+// `match x => { 1 | 2 if b => y, _ => z }`
+fn make_pick(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var of = some_subject(s); var subject = exact(s, of, depth); var number = src_is(&s.p, type, SrcKind.Int) || src_is(&s.p, type, SrcKind.Float);
+    var arms: vector(u32) = default; var used: vector(u64) = default; defer { arms.dispose(); used.dispose(); }
+    var other = exact(s, type, depth);
+    if !is_fixed(s, other) { return 0; }
+    for (var i = 1 + some(s, 3); i != 0; i--) {
+        var patterns: vector(u32) = default; defer patterns.dispose(); var before = used.length; var guard: u32 = 0;
+        var all = often(s, 15);
+        if !all { make_patterns(s, of, &used, &patterns); if patterns.length == 0 { continue; } }
+        // Behind a guard, the same values can come again.
+        if all || often(s, 35) { guard = exact(s, src_plain(SrcPlain.Bool), depth); used.length = before; }
+        var value = number && often(s, 35) ? some_literal(s, type) : exact(s, type, depth);
+        if !number && !is_fixed(s, value) { return 0; }
+        arms.push(with_list(s, {code: SrcCode.Arm, a: value, b: guard, ..default}, &patterns));
+    }
+    if arms.length == 0 { return 0; }
+    return with_list(s, {code: SrcCode.Pick, type: type, a: subject, b: other, fixed: true, ..default}, &arms);
+}
+fn make_choice(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var test = exact(s, src_plain(SrcPlain.Bool), depth); var yes = exact(s, type, depth); var no = exact(s, type, depth);
+    if !is_fixed(s, yes) || !is_fixed(s, no) { return 0; }
+    return add(s, {code: SrcCode.Choice, type: type, a: test, b: yes, c: no, fixed: true, ..default});
+}
+fn make_assignment_value(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var made = make_assignment(s, type, depth);
+    if made != 0 { s.p.nodes.data[made].spelled = true; }
+    return made;
+}
+fn want_for_note(s: SrcMaker*, type: u32, depth: u32): u32 { return src_many(&s.p, type) || type >= SrcGenericNote ? exact(s, type, depth) : want(s, type, depth); }
+// The generic function has to get a value with a type of its own.
+fn note(s: SrcMaker*, value: u32, type: u32): u32 {
+    var items: vector(u32) = default; defer items.dispose();
+    var generic = type >= SrcGenericNote || is_fixed(s, value) && often(s, 20);
+    if generic && (!is_fixed(s, value) || src_is(&s.p, type, SrcKind.Array)) { return value; }
+    items.push(literal(s, src_plain(SrcPlain.U32), ++s.notes)); items.push(value);
+    return with_list(s, {code: SrcCode.Call, type: type, a: generic ? SrcGenericNote : type, b: generic ? type : 0, fixed: true, spelled: generic && often(s, 20), ..default}, &items);
+}
+// A call of something with this result, or of anything if it is 0.
+fn make_call(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var count = convert(u32, s.p.functions.length); var own = SrcGenericNote + 1;
+    if type == 0 && often(s, 15) || type != 0 && often(s, 25) { var made = make_invocation(s, type, depth); if made != 0 { return made; } }
+    if count <= own { return 0; }
+    var from = some(s, count - own);
+    for (var i: u32 = 0; i < count - own; i++) {
+        var at = own + (from + i) % (count - own); var f = s.p.functions.data[at];
+        if f.body == 0 || f.task == SrcTask.Main || f.task == SrcTask.Operator { continue; }
+        var types: u32[2] = {some_int(s), some_int(s)};
+        if f.generics != 0 && type != 0 && f.result == src_plain(SrcPlain.First) && kind_of(s, type) == SrcKind.Int { types[0] = type; }
+        if s.generics != 0 && f.generics != 0 { types[0] = src_plain(SrcPlain.First); if type == src_plain(SrcPlain.First) { types[0] = type; } }
+        var result = src_filled(&s.p, f.result, &types[0]);
+        if type != 0 && result != type { continue; }
+        var items: vector(u32) = default; defer items.dispose(); var good = true;
+        for (var j: u32 = 0; j < f.parameters; j++) {
+            var wanted = src_filled(&s.p, s.p.variables.data[f.first + j].type, &types[0]);
+            var exactly = f.generics != 0;
+            var item = f.task == SrcTask.Method && j == 0 ? make_receiver(s, wanted, depth) : exactly ? exact(s, wanted, depth) : want(s, wanted, depth);
+            if item == 0 || exactly && !is_fixed(s, item) { good = false; break; }
+            items.push(item);
+        }
+        if !good { continue; }
+        return with_list(s, {code: SrcCode.Call, type: result, a: at, b: f.generics > 0 ? types[0] : 0, c: f.generics > 1 ? types[1] : 0, fixed: true, spelled: often(s, 30), ..default}, &items);
+    }
+    return 0;
+}
+// A variable or a part of one, a pointer to one, or a value.
+fn make_receiver(s: SrcMaker*, type: u32, depth: u32): u32 {
+    var t = s.p.types.data[type];
+    if t.kind != SrcKind.Pointer { return find_place(s, type, SrcUse.Read, depth); }
+    if often(s, 30) { var pointer = find_place(s, type, SrcUse.Read, depth); if pointer != 0 { return pointer; } }
+    var place = find_place(s, t.element, SrcUse.Address, depth);
+    return place == 0 ? 0 : add(s, {code: SrcCode.Address, type: type, a: place, fixed: true, ..default});
+}
+// Calls a value.
+fn make_invocation(s: SrcMaker*, type: u32, depth: u32): u32 {
+    for (var i: u32 = src_plain(SrcPlain.Count); i < s.p.types.length; i++) {
+        var t = s.p.types.data[i];
+        if t.kind != SrcKind.Function || type != 0 && t.element != type || often(s, 30) { continue; }
+        var callee = find_place(s, i, SrcUse.Read, depth);
+        if callee == 0 { continue; }
+        var items: vector(u32) = default; defer items.dispose();
+        for (var j: u32 = 0; j < t.count; j++) { items.push(want(s, s.p.parts.data[t.first + j].type, depth)); }
+        return with_list(s, {code: SrcCode.Invoke, type: t.element, a: callee, fixed: true, ..default}, &items);
+    }
+    return 0;
+}
+// Only literals. The compiler computes it.
+fn constant(s: SrcMaker*, type: u32, depth: u32): u32 {
+    if depth == 0 || often(s, 30) { return exact_constant(s, type); }
+    var how = some_sign(s, SrcKind.Int);
+    var right = how == SrcCode.Divide || how == SrcCode.Remainder || how == SrcCode.ShiftLeft || how == SrcCode.ShiftRight || how == SrcCode.ShiftLogical ? literal(s, type, 1 + some(s, 9)) : constant(s, type, depth - 1);
+    return add(s, {code: how, type: type, a: constant(s, type, depth - 1), b: right, fixed: true, ..default});
+}
+fn exact_constant(s: SrcMaker*, type: u32): u32 { return add(s, {code: SrcCode.Convert, type: type, a: literal(s, src_plain(SrcPlain.I32), some(s, 100)), fixed: true, ..default}); }
+
+// ---- text ----
+
+// The program with a comparison behind most of its statements. It runs once more meanwhile.
+fn source_program_text(s: SrcMaker*, out: TextBuilder*): void {
+    var p = &s.p; var m = &s.m; var w: SrcWriter = {p: p, out: out, ..default}; var nodes = p.nodes.length;
+    text_types(&w);
+    machine_start(m, p); m.limit = 1000000;
+    var variables: vector(u32) = default; defer variables.dispose();
+    machine_declare(m, s.trace, src_plain(SrcPlain.U32), literal(s, src_plain(SrcPlain.U32), 0));
+    variables.push(s.trace);
+    foreach (var step in &s.module) {
+        machine_statement(m, step); variables.push(p.nodes.data[step].a);
+        out.text("\n"); text_statement(&w, step);
+    }
+    for (var i: u32 = 0; i < p.functions.length; i++) { if !p.functions.data[i].shared && !p.functions.data[i].gone && i != p.main { text_whole_function(&w, i); } }
+    machine_write(m, *machine_variable(m, s.trace), 0);
+    out.text("\nfn program").value(p.number).text("(): u32 {"); w.indent = 1;
+    writer_line(&w).text("trace = 0;");
+    var body = p.nodes.data[p.functions.data[p.main].body]; var open = false; var step: u32 = 0;
+    for (var i: u32 = 0; i < body.count; i++) {
+        var item = p.lists.data[body.first + i]; var n = p.nodes.data[item];
+        if item == 0 { continue; }
+        step++;
+        if !open { machine_keep(m, &s.before); }
+        machine_statement(m, item);
+        writer_line(&w); text_statement(&w, item);
+        if n.code == SrcCode.Declare { variables.push(n.a); }
+        if n.code == SrcCode.Take { for (var j: u32 = 0; j < n.count; j++) { variables.push(p.nodes.data[p.lists.data[n.first + j]].a); } }
+        open = !n.fixed;
+        if !open { text_checks(&w, m, &s.before, step, &variables); }
+    }
+    text_checks(&w, m, null, step + 1, &variables);
+    writer_line(&w).text("return 0;"); w.indent = 0;
+    writer_line(&w).text("}\n");
+    p.nodes.length = nodes;
+}
+// What a file has in front of its programs, and behind them. It prints the number of each program that went
+// wrong with the step in the last three digits, then how many programs ran.
+fn source_file_begin(s: SrcMaker*, out: TextBuilder*): void {
+    var w: SrcWriter = {p: &s.p, out: out, ..default};
+    out.text("import tower;\nimport library.match_value;\nimport library.intervals;\n");
+    // Words of its own, each with a meaning that the tree can show without them.
+    out.text("parse TowerExpression |= 'swapped' '(' $a:TowerExpression ',' $b:TowerExpression ')' => replace { ($b) - ($a) };\n");
+    out.text("parse TowerExpression |= 'sum_twice' '(' $a:TowerExpression ')' => replace { ($a) + ($a) };\n");
+    out.text("parse Statement |= 'unless' $test:CoreOperand $body:CoreBlock => replace { if $test {} else $body };\n");
+    out.text("parse Statement |= 'twice' $body:CoreBlock => replace { { var i = 0; loop { if i == 2 { break; } $body i++; } } };\n");
+    out.text("var trace: u32 = 0;\nvar ran: u32 = 0;\nfn run(number: u32, step: u32): void { ran++; if step != 0 { print(number * 1000 + step); } }");
+    for (var i: u32 = 1; i <= SrcGenericNote; i++) { if !s.p.functions.data[i].gone { text_whole_function(&w, i); } }
+    out.text("\n");
+}
+fn source_file_call(out: TextBuilder*, number: u32): void { out.text("run(").value(number).text(", program").value(number).text("());\n"); }
+fn source_file_end(out: TextBuilder*): void { out.text("print(ran);\n"); }

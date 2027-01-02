@@ -1820,10 +1820,20 @@ fn fall_word(site: u32, slots: void**, context: void*, size: usize, written: usi
 // Store 11, test parity, optionally cover the store, then read either writer.
 // Only the independent addend changes on the split and its uninterrupted undo.
 struct FallCase { x: u64; addend: u64; dispatched: usize; }
+// Any zero among the literals of the recorded program.
+fn zero_literal(): u32 {
+    var word: u64 = 1;
+    var site = tower_native_entry_count_v1();
+    loop {
+        require(tower_native_lookup_literal_v1(NativeLiteralSite | convert(u64,site),&word) == 1,"The recorded program has no zero literal");
+        if word == 0 { return convert(u32,CompiledLiteralSite) | site; }
+        ++site;
+    }
+}
 fn check_fallthrough(): void {
     var cases: FallCase[6] = {{3,11,6},{5,11,1},{5,12,3},{5,11,3},{4,11,2},{5,11,4}};
     var entry: function(void,u32,void**,void*,usize,usize*) = fall_word;
-    var zero = convert(u32,CompiledLiteralSite) | tower_native_entry_count_v1();
+    var zero = zero_literal();
     var arms: NativeConditionalTargets = {4,6,0};
     var steps: CompiledEntryStep[12] = default;
     steps[1] = {tag:convert(u32,NativeOpcode.Store)+1,width:64,inputs:{11,10,0},..default};

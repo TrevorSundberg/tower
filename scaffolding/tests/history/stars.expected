@@ -1,0 +1,125 @@
+    // Puts a star in place of each letter that is the same as the one in front of it. So each round reads a letter that the
+    // next one compares, and may have put a star there before that one begins.
+    export fn stars(text: u8*, length: usize): void {
+        var before: u8 = 0;
+        for (var i: usize = 0 .. length) {
+            var letter = text[i];
+            if letter == before { text[i] = b'*'; }
+            before = letter;
+        }
+    }
+
+The compiler makes these instructions of it:
+
+       3  let v3: bool = length == 0;
+       4  if v3 {
+       5  } else {
+       6      loop (v7: u8 = 0, v8: usize = 0) {
+       9          let v9: u8* = &text[v8];
+      10          let letter: u8 = *v9;
+      11          let v11: bool = v7 == letter;
+      12          if v11 {
+      13              *v9 = 42;
+      14          }
+      15          let v15: usize = v8 + 1;
+      16          let v16: bool = length <= v15;
+      17          if v16 {
+      18              break;
+      19          }
+      20          continue(letter, v15);
+      21      }
+      22  }
+
+stars is called once, with text = aabbb, length = 5 and everything else 0. The history has 21 bytes. In front stands how the run went:
+
+    at 0      07 00 00 00 00 00 00 00         7   so many records are whole
+    at 8      00 00 00 00                     0   no other one was left in the middle
+    at 12     01 00 00 00                     1   how it ended: the program has returned
+
+Record 1, 0 bytes: stars, from its start to instruction 6.
+
+       1  text              &text[0]   what the run begins with
+       2  length                   5   what the run begins with
+       3  v3                   false   computed again
+
+Record 2, 1 byte: stars, from instruction 7 to instruction 20.
+
+    at 16     00                              0   the way that it took
+
+       7  v7                       0   from instruction 6 of the record in front
+       8  v8                       0   from instruction 6 of the record in front
+       9  v9                &text[0]   computed again
+      10  letter                  97   read from text[0], where it stood before the run
+      11  v11                  false   computed again
+      12                       false   the way tells it
+      15  v15                      1   computed again
+      16  v16                  false   computed again
+
+Record 3, 1 byte: stars, from instruction 7 to instruction 20.
+
+    at 17     01                              1   the way that it took
+
+       7  v7                      97   letter of the record in front, read from text[0], where it stood before the run
+       8  v8                       1   v15 of the record in front
+       9  v9                &text[1]   computed again
+      10  letter                  97   read from text[1], where it stood before the run
+      11  v11                   true   computed again
+      12                        true   the way tells it
+      13                          42   written to text[1]
+      15  v15                      2   computed again
+      16  v16                  false   computed again
+
+Record 4, 1 byte: stars, from instruction 7 to instruction 20.
+
+    at 18     00                              0   the way that it took
+
+       7  v7                      97   letter of the record in front, read from text[1], where it stood before the run
+       8  v8                       2   v15 of the record in front
+       9  v9                &text[2]   computed again
+      10  letter                  98   read from text[2], where it stood before the run
+      11  v11                  false   computed again
+      12                       false   the way tells it
+      15  v15                      3   computed again
+      16  v16                  false   computed again
+
+Record 5, 1 byte: stars, from instruction 7 to instruction 20.
+
+    at 19     01                              1   the way that it took
+
+       7  v7                      98   letter of the record in front, read from text[2], where it stood before the run
+       8  v8                       3   v15 of the record in front
+       9  v9                &text[3]   computed again
+      10  letter                  98   read from text[3], where it stood before the run
+      11  v11                   true   computed again
+      12                        true   the way tells it
+      13                          42   written to text[3]
+      15  v15                      4   computed again
+      16  v16                  false   computed again
+
+Record 6, 1 byte: stars, from instruction 7 to instruction 18.
+
+    at 20     01                              1   the way that it took
+
+       7  v7                      98   letter of the record in front, read from text[3], where it stood before the run
+       8  v8                       4   v15 of the record in front
+       9  v9                &text[4]   computed again
+      10  letter                  98   read from text[4], where it stood before the run
+      11  v11                   true   computed again
+      12                        true   the way tells it
+      13                          42   written to text[4]
+      15  v15                      5   computed again
+      16  v16                   true   computed again
+
+Record 7, 0 bytes: stars, from instruction 22 to its end.
+
+text[1] becomes 99. It was 97.
+
+    record  at  bytes  now  was  why it runs again
+         1 to 2 stay as they are. Nobody looks at them.
+         3  17  00       0       It wasn't in the run before.
+         4  18  00       0       It wasn't in the run before.
+         5 to 7 stay as they are. Nobody looks at them.
+
+    2 of 7 records weren't in the run before, with 20 of 56 instructions, and 2 of its records are gone.
+    All others can stay. What really runs again is up to the repair, and that isn't there yet.
+

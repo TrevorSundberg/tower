@@ -59,6 +59,8 @@ extern fn sem_resource_record(program: SemanticProgram*, error: WorkBudgetError,
 
 extern fn host_json_unsigned(text: vector(u8)*, value: u64): bool;
 
+extern fn bytes_append(target: vector(u8)*, data: u8*, count: usize): bool;
+
 // Check the entry for this exact token, so a surrounding function's details
 // cannot accidentally satisfy an assertion about its body.
 fn editor_world_entry(output: u8*, source: u8*, spelling: u8*, detail_text: u8*): void {
@@ -81,6 +83,27 @@ fn editor_world_entry(output: u8*, source: u8*, spelling: u8*, detail_text: u8*)
     }
     if !matches { puts(spelling); puts(detail_text); puts(output); }
     units_check(matches, "Inspection describes the selected token");
+}
+
+// The editor shows the last one of the shortest entries at a place. That one has to be the token itself, with this detail.
+fn editor_world_shown(output: u8*, source: u8*, spelling: u8*, length: usize, detail_text: u8*): void {
+    var position = strstr(source, spelling);
+    units_check(position is not null, "Inspection fixture token exists");
+    var from = bits(usize, position) - bits(usize, source);
+    var key: vector(u8) = default;
+    defer vector_dispose(&key);
+    units_check(bytes_append(&key, "{\"from\":", 8) && host_json_unsigned(&key, convert(u64, from)) && bytes_append(&key, ",\"to\":", 6)
+        && host_json_unsigned(&key, convert(u64, from + length)) && vector_push(&key, *",") && vector_push(&key, 0), "Inspection entry key");
+    var entry: u8* = null;
+    for (var next = strstr(output, key.data); next is not null; next = strstr(next + 1, key.data)) { entry = next; }
+    var matches = false;
+    if entry is not null {
+        var end = strstr(entry + 1, "{\"from\":");
+        var detail = strstr(entry, detail_text);
+        matches = detail is not null && (end is null || bits(usize, detail) < bits(usize, end));
+    }
+    if !matches { puts(spelling); puts(detail_text); puts(output); }
+    units_check(matches, "The editor shows what the token means");
 }
 
 // Exercise the public output boundary after a producer's fixed receipt survives
@@ -138,6 +161,18 @@ fn editor_world_inspection(world: void*, environment: void*, width: u32): void {
     editor_world_entry(constructed, constructors, "pointer_type(element)", "Constructs a raw pointer type");
     editor_world_entry(constructed, constructors, "array_type(i32,count)", "\"kind\":\"primitive type constructor\"");
     editor_world_entry(constructed, constructors, "array_type(i32,count)", "Constructs an inline array type");
+
+    // A match takes its arms apart while the program is checked. What the editor asks about is the text itself, so that stays whole.
+    var matching: u8* = "import tower; fn name(kind: i32, near: i32): i32 { match kind { 1 => { var inside = near + 5; return inside; } 2 | 3 => { return near; } _ => { return 0; } } }";
+    var matched = language_document_world(world, environment, matching, strlen(matching), 0, width);
+    units_check(matched is not null, "Match inspection query");
+    defer completion_dispose(matched);
+    var arms = language_document_result(matched);
+    editor_world_shown(arms, matching, "inside =", 6, "var inside: i32");
+    editor_world_shown(arms, matching, "inside; }", 6, "var inside: i32");
+    editor_world_shown(arms, matching, "near; }", 4, "\"kind\":\"parameter\"");
+    editor_world_shown(arms, matching, "3 =>", 1, "\"type\":\"i32\"");
+    editor_world_shown(arms, matching, "=> { return near", 2, "statements run when this function is called");
 
     var grammar: u8* = "[comment] skip Remark = /#[^\\n]*/; [precedence(10, left)] parse Choice = 'x';";
     var attributes = language_document_world(world, environment, grammar, strlen(grammar), 0, width);

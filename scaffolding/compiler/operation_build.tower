@@ -32,7 +32,7 @@ struct OpBuilder {
     pointer_bytes: u32;
     checks_indices: bool;      // An index outside of its array traps.
     cards: bool;               // For a graphics card, which has more operations.
-    intrinsics: void*;         // From attribute_intrinsics.
+    intrinsics: void*; counts: void*;    // From attribute_intrinsics and attribute_counts.
     // Why there are no rows, and where. Without a text, writer.error tells it.
     problem: u8*; place: usize;
     start: usize;              // Of the function, in the source.
@@ -556,6 +556,13 @@ fn build_call(b: OpBuilder*, n: FoundationNode*): u32 {
     if n.value == null && sem_get(n.binding).op != 0 { return build_instruction(b, n, convert(OpCode, sem_get(n.binding).op)); }
     var named = n.value == null && !n.script_call ? build_named(b, sem_get(n.binding)) : null;
     if named != null { return build_named_call(b, n, named.code); }
+    // The same for the library's counts of bits. Shaders call them as functions.
+    var counts = n.value == null && !n.script_call && !b.cards ? attribute_count(sem_get(n.binding), b.counts) : 0;
+    if counts != 0 {
+        var code = counts == BitCountLeadingZeros ? OpCode.LeadingZeros : counts == BitCountTrailingZeros ? OpCode.TrailingZeros : OpCode.CountOnes;
+        var value = build_value(b, n.items.data[0]);
+        return build_add(b, code, build_type(b, &n.type), value, 0, 0);
+    }
     var target = n.value != null ? build_value(b, n.value) : build_function(b, n.binding, n.script_call);
     var first = b.values.length;
     foreach (var argument in &n.items) { build_push(b, &b.values, build_value(b, argument)); }

@@ -139,7 +139,9 @@ fn object_runtime(w: WasmObjectWriter*, which: u32): u32 {
         var host = which == convert(u32, WasmRuntime.Print) || which == convert(u32, WasmRuntime.Trap);
         w.runtime[which] = object_outside(w.symbols, names[which], host ? "tower" : "");
         // Without the host's functions these two only end the program. The linked runtime still calls them.
-        if host && w.code.quiet && !object_failed(w.symbols) { w.symbols.symbols.data[w.runtime[which]].flags = ObjectFunction | ObjectWeak; }
+        if host && w.code.quiet && !object_failed(w.symbols) && w.symbols.symbols.data[w.runtime[which]].entity == null {
+            w.symbols.symbols.data[w.runtime[which]].flags = ObjectFunction | ObjectWeak;
+        }
     }
     return w.runtime[which];
 }
@@ -354,8 +356,9 @@ fn object_imports(w: WasmObjectWriter*): void {
 fn object_global_name(which: u32): u8* { return which == 0 ? "__stack_pointer" : which == 1 ? "__memory_base" : "__table_base"; }
 // The host knows two functions of the runtime by shorter names.
 fn object_import_name(w: WasmObjectWriter*, symbol: u32): u8* {
-    if symbol == w.runtime[convert(u32, WasmRuntime.Print)] { return "print"; }
-    if symbol == w.runtime[convert(u32, WasmRuntime.Trap)] { return "trap"; }
+    var own = w.symbols.symbols.data[symbol].entity == null;
+    if own && symbol == w.runtime[convert(u32, WasmRuntime.Print)] { return "print"; }
+    if own && symbol == w.runtime[convert(u32, WasmRuntime.Trap)] { return "trap"; }
     return object_name(w.symbols, symbol);
 }
 fn object_functions(w: WasmObjectWriter*): void {

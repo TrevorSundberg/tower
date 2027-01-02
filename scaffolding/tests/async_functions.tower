@@ -12,7 +12,7 @@ extern fn tower_suspension_v1(value: Suspension*): void;
 fn async_mark(): AsyncFunction { return {start: begin, argument: keep}; }
 fn wait_mark(): Suspension { return {kind: 1}; }
 
-var list: Waiting[8];
+var list: Waiting[16];
 var length: u32 = 0;
 var waits = false;
 var value: i32 = 0;   // What a call waits for, and later what it gets.
@@ -35,7 +35,7 @@ parse Statement |= 'async' 'fn' $name:Identifier '(' $params:CoreParameters? ')'
 [precedence(140, right)] parse TowerExpression |= 'await' $value:TowerExpression
     => replace { (wait_begin({value: $value}), wait_end().value) };
 
-var results: i32[7];
+var results: i32[11];
 
 // Waits in a loop and in one inside of it, and leaves the outer one.
 async fn sum(id: u32, limit: i32): Number {
@@ -93,13 +93,84 @@ async fn sum_carried(id: u32, limit: i32): Number {
     return {value: 0};
 }
 
+struct Inner { left: i32; right: i32; }
+struct Record { head: i32; inner: Inner; list: i32[2]; }
+
+// Waits between two fields of one record, which is a variable, a part of another record or behind a pointer.
+// A later field sees what an earlier one wrote, so the last record gets {9, 10}.
+async fn records(id: u32): Number {
+    var inner: Inner = {left: 1, right: 2};
+    var target = &inner;
+    var record: Record = {head: 3, inner: {left: 4, right: await 5}, list: {6, await 7}};
+    results[id] = ((((((inner.left * 10 + inner.right) * 10 + record.head) * 10 + record.inner.left) * 10
+        + record.inner.right) * 10 + record.list[0]) * 10) + record.list[1];
+    await 0;
+    *target = {left: 8, right: await 9};
+    record.inner = *target;
+    var other = record;
+    var place = &other.inner;
+    await 0;
+    *place = {left: place.right, right: await place.left + 1};
+    other.list[1]++;
+    results[id] -= (((other.head * 10 + other.inner.left) * 10 + other.inner.right) * 10 + other.list[0]) * 10 + other.list[1];
+    return {value: 0};
+}
+
+struct Node { value: i32; }
+struct Nodes { first: Node; second: Node; }
+var kept: Node*[4];
+fn Node_keep(this: Node*, place: i32): void { kept[place] = this; }
+fn same(x: i32): i32 { return x; }
+
+// A method keeps the address of its receiver, which is a variable, a part of one or a parameter.
+async fn receivers(id: u32, given: Node): Number {
+    var node: Node = {value: 5};
+    var nodes: Nodes = {first: {value: 6}, second: {value: 7}};
+    node.keep(0);
+    nodes.second.keep(same(1));
+    given.keep(same(2));
+    var last = &nodes.first;
+    last.keep(3);
+    await 0;
+    results[id] = ((kept[0].value * 10 + kept[1].value) * 10 + kept[2].value) * 10 + kept[3].value;
+    return {value: 0};
+}
+
+// A deferred block has a variable of its own whose address is kept, and a deferred statement takes an address.
+async fn deferred(id: u32): Number {
+    var node: Node = {value: 6};
+    { defer { var own: Node = {value: 5}; own.keep(0); await 0; results[id] = kept[0].value; } }
+    { defer kept[1] = &node; }
+    await 0;
+    results[id] = results[id] * 10 + kept[1].value;
+    return {value: 0};
+}
+
+struct Line { cells: i32[3]; }
+struct Table { lines: Line[2]; last: i32; }
+fn table(first: i32): Table {
+    var result: Table;
+    for (var i: i32 = 0; i < 6; i++) { result.lines[i / 3].cells[i % 3] = first * (i + 1); }
+    result.last = first;
+    return result;
+}
+// Loops in loops copy these arguments.
+async fn tables(id: u32, left: Table, right: Table): Number {
+    await 0;
+    var total: i32 = 0;
+    for (var i: i32 = 0; i < 6; i++) { total = total * 2 + left.lines[i / 3].cells[i % 3] - right.lines[i / 3].cells[i % 3]; }
+    results[id] = total + left.last * 1000 + right.last * 10000;
+    return {value: 0};
+}
+
 // The tests compare the whole memory of both interpreters. The fast one has the variables of a
 // function with labels in registers, so this overwrites what the other one left on the stack.
 fn clear_stack(): u8 { var bytes: u8[4096] = default; return bytes[0]; }
 
-sum(0, 5); sum(1, 2); sum(2, 9); search(3, 4); search(4, 9); choose(5, 13); sum_carried(6, 9);
+sum(0, 5); sum(1, 2); sum(2, 9); search(3, 4); search(4, 9); choose(5, 13); sum_carried(6, 9); records(7); receivers(8, {value: 4});
+deferred(9); tables(10, table(3), table(1));
 var failures: i32 = 0;
-if length != 7 { failures++; }
+if length != 11 { failures++; }
 var rounds: u32 = 0;
 while length != 0 {
     var next = list[0];
@@ -108,8 +179,8 @@ while length != 0 {
     go_on(next);
     rounds++;
 }
-if rounds != 12 + 6 + 19 + 5 + 9 + 5 + 19 { failures++; }
-var correct: i32[7] = {47, 21, 78, 1370, 999, 58, 78};
-for (var i: u32 = 0; i < 7; i++) { if results[i] != correct[i] { failures++; } }
+if rounds != 12 + 6 + 19 + 5 + 9 + 5 + 19 + 6 + 1 + 2 + 1 { failures++; }
+var correct: i32[11] = {47, 21, 78, 1370, 999, 58, 78, 1234567 - 40068, 5746, 56, 13240};
+for (var i: u32 = 0; i < 11; i++) { if results[i] != correct[i] { failures++; } }
 clear_stack();
 print(failures);

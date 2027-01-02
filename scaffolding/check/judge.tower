@@ -272,15 +272,18 @@ fn shares(judge: Judge*): bool { return judge.shared.folder != null && !judge.fr
 // A result of another clone that counts here too. From now on this clone has it as well.
 fn shared_result(judge: Judge*, trial: Trial*): Result* {
     if !shares(judge) || trial.plan.row.always { return null; }
-    var folder = shared_path(&judge.shared, "/results/", &trial.key); defer free(folder);
-    var list: FileList = default; var path: ByteBuffer = default; var found: SharedResult = default;
-    defer { file_list_dispose(&list); bytes_dispose(&path); found.clear(); }
-    if directory_list(folder, false, &list) != 0 { return null; }
+    var start = passed_path(&judge.shared, &trial.key); defer free(start);
+    var folder: ByteBuffer = default; var list: FileList = default; var path: ByteBuffer = default; var found: SharedResult = default;
+    defer { bytes_dispose(&folder); file_list_dispose(&list); bytes_dispose(&path); found.clear(); }
+    if !bytes_assign_text(&folder, start, text_length(start)) { no_memory(); }
+    if !path_parent(&folder) || directory_list(folder.data, false, &list) != 0 { return null; }
+    var key = start + folder.length + 1;
     for (var i: usize = 0 .. list.count) {
-        var name: LineReader = {text: file_list_name(&list, i), good: true, ..default};
+        var entry = file_list_name(&list, i);
+        if !text_starts_with(entry, key) || path_ends_with(entry, ".d") { continue; }
+        var name: LineReader = {text: entry + text_length(key), good: true, ..default};
         var wanted = name.digest(b'.');
-        if path_ends_with(file_list_name(&list, i), ".d") { continue; }
-        if !path_join(&path, folder, file_list_name(&list, i)) { no_memory(); }
+        if !path_join(&path, folder.data, entry) { no_memory(); }
         if !name.good || !read_shared(&judge.shared, judge.files, path.data, &found) { continue; }
         var read: Digest = default;
         if found.numbers.length != 0 && !list_digest(judge, &found.numbers, &read) { continue; }

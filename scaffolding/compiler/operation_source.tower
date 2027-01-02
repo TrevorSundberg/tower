@@ -1,0 +1,830 @@
+import tower;
+import format_types;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_program;
+import operation_types;
+import .library.byte_span;
+import .library.decimal_text;
+import .library.hash_index;
+import .library.integer_bits;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn format_text(f: FormatEngine*, text: u8*): void;
+extern fn format_write(f: FormatEngine*, bytes: u8*, count: usize): void;
+extern fn format_repeat(f: FormatEngine*, byte: u8, count: usize): void;
+extern fn format_unsigned(f: FormatEngine*, value: u64): void;
+
+// Writes the rows of a function as source text of a language with { }, whatever that language calls them.
+// Who knows the language provides the words, and a type that has a SourceWriter as `source` and can write
+// a single row:
+//
+//     source_reach(s, body); source_plan(s);      then `s.rows` says which rows need a variable
+//     source_rows(writer);                        calls writer.line(row), writer.condition(value, negated) ...
+//
+// A row that only one other row needs stands inside of that one. Nobody must be able to tell the
+// difference. So a row with an effect moves only as long as no row in between could notice it, and only
+// one of them has an effect in each line, because languages compute the parts of it in any order.
+enum SourceFate: u8 {
+    Gone,      // Nobody needs it, or no path leads there.
+    Inside,    // Its only reader writes it.
+    Alone      // It has a line of its own.
+}
+struct SourceRow {
+    place: u32;      // For the language: where a variable lies.
+    reader: u32;     // The row that needs its value, or the last one of several.
+    readers: u32;
+    free: u8;        // The effects that no row has between this one and the line in which it stands. Its readers don't count.
+    name: u32;       // That of the source: its place in the names of the function, plus 1.
+    fate: SourceFate;
+    truth: SourceTruth;  // What is known about a comparison. Then nobody reads the row.
+    reached: bool;
+    target: bool;    // A jump leads to this label.
+    read: bool;      // Something reads this variable, or uses its address.
+    memory: bool;    // Something else than loads and stores of its own class uses the address of this variable.
+    wanted: bool;    // Something that others can notice needs its value.
+    falls: bool;     // The part in front of this `else`, `case` or `end` runs into it.
+    lazy: bool;      // Its reader may not compute it: the value of a `select` that isn't chosen.
+    waits: bool;     // Its new value is needed before everyone has read the old one. See source_hand_over.
+    apart: bool;     // This `if` or `case` can't be an `else if`, because a label stands in it. See SourceLanguage.
+    depth: u8;       // How many rows stand inside of each other in its text.
+}
+// A block, loop, if or switch that has not ended.
+enum SourceKind: u8 { Plain, Choice, Loop, Switch }
+struct SourceOpen {
+    row: u32;
+    kind: SourceKind;
+    shared: bool;    // `else if`: it ends together with the one around it.
+    other: u32;      // The `if` or `case` whose part is the open one, if that is an `else if`.
+    deeper: u32;     // How many cases of this switch stand in an `else`, each in that of the one before.
+    left: bool;      // A jump leads behind it.
+    again: bool;     // A jump leads to the end of a loop's body.
+    parts: bool;     // A switch had a case already.
+    skips: bool;     // The `else` of this if only leaves the loop, and the head of the loop says so.
+    late: u32;       // The row that leaves a loop with such a head, if values go with it.
+}
+struct SourceWriter {
+    // Set before.
+    program: OpProgram*;
+    language: SourceLanguage;
+    comments: bool;
+    format: FormatEngine;
+    // Why there is no text: a program that the language can't say. Otherwise `error` or the format's result tell it.
+    problem: u8*; place: usize;    // And where in the source that lies.
+    error: WorkBudgetError;
+    things: work_vector(SourceThing); thing_index: HashIndex;
+    body: Body*; node: FoundationNode*; row: u32;
+    returned: u32;                 // A row with which the function comes back, or 0.
+    rows: work_vector(SourceRow);
+    open: work_vector(SourceOpen);
+    notes: work_vector(FoundationNode*); noted: usize;   // Nodes with comments, and how many of them have been written.
+    again: bool;                   // The rows have to be written once more, because a label stands in an `else if`.
+    never: work_vector(bool);                            // By the place of a function in the program: no call of it comes back.
+    names: SourceNames;                                  // Of everything that has the same name in the whole text.
+    shapes: OpShape[OpCodeCount];
+}
+// A function, a variable of a module or a text, in the order in which the program first names them. For a
+// function also where its comment, its first line and its rows begin in the text of all functions.
+struct SourceThing {
+    entity: void*;
+    name: u32;                     // Its place in the names.
+    place: u32;                    // For the language: where it lies in memory.
+    memory: bool;                  // It needs a place there.
+    begin: usize; head: usize; body: usize; end: usize;
+}
+// Each name ends with a 0. Nothing has the place 0.
+struct SourceNames { text: work_vector(u8); index: HashIndex; one_case: bool; }
+// What is known about a condition.
+enum SourceTruth: u8 { Open, No, Yes }
+struct SourceLanguage {
+    round: u8*; round_end: u8*;
+    while_true: u8*; while_then: u8*;  // In front of the condition of a loop, and behind it.
+    choice: u8*; choice_then: u8*; other_choice: u8*; otherwise: u8*; choice_end: u8*;
+    leave: u8*; again: u8*;            // Null if the language has no such statement.
+    go: u8*; place: u8*;               // What stands in front of the name of a label, and behind it where it is.
+    line_end: u8*;
+    group: u8*; group_end: u8*;        // Around lines with variables of their own. Null if nobody has to declare them.
+    switches: bool;                    // It has a statement for a `switch`.
+    hides: bool;                       // Nobody finds a label in an `else if`, only in an `if`, an `else` and a loop.
+    manner: function(u8, SourceWriter*, Op*);
+}
+// What the manner of a row says.
+var SourceTwice: u8 = 1;               // Its text has each value twice, as `a < b ? a : b` has.
+var SourceLine: u8 = 2;                // It has a line of its own, most often because the language has a statement for it and no value.
+var SourceLazy: u8 = 4;                // It may compute only its first value, as `a and b` does in BrightScript if a is false.
+// How many values stand inside of each other. C promises 32 levels of ( ).
+var SourceDepth: u8 = 14;
+
+fn source_dispose(s: SourceWriter*): void {
+    s.rows.dispose(); s.open.dispose(); s.notes.dispose(); s.never.dispose();
+    s.names.text.dispose(); s.names.index.dispose();
+    s.things.dispose(); s.thing_index.dispose();
+}
+fn source_failed(s: SourceWriter*): bool { return s.problem != null || s.error != WorkBudgetError.None || s.format.result.failed; }
+fn source_problem(s: SourceWriter*, problem: u8*): void { if !source_failed(s) { s.problem = problem; s.place = source_place(s); } }
+// Where in the source the row lies that the writer is at.
+fn source_place(s: SourceWriter*): usize {
+    var n = s.node;
+    if n == null { return 0; }
+    if s.body == null || s.row >= s.body.op_count || s.body.origins[s.row] == 0 { return convert(usize, n.start); }
+    var place = &s.body.sources[s.body.origins[s.row]];
+    if place.function != 0 { n = sem_get(bits(void*, s.body.symbols[place.function])); }
+    return convert(usize, n.start) + convert(usize, place.start);
+}
+fn source_push(T: type, s: SourceWriter*, column: work_vector(T)*, element: T): void {
+    if s.error == WorkBudgetError.None { s.error = column.push_result(s.program.budget, element); }
+}
+fn source_constant(s: SourceWriter*, value: u32): OpConstant* { return (value & OpConstantBit) != 0 ? &s.body.constants[value & ~OpConstantBit] : null; }
+fn source_class(s: SourceWriter*, value: u32): OpClass {
+    var constant = source_constant(s, value);
+    return operation_class(s.body.types, constant != null ? constant.type : s.body.ops[value].type);
+}
+fn source_inside(s: SourceWriter*, value: u32): bool { return (value & OpConstantBit) == 0 && s.rows.data[value].fate == SourceFate.Inside; }
+// Whether a call finds its function only while the program runs. Null is never one.
+fn source_computes(s: SourceWriter*, target: u32): bool { var constant = source_constant(s, target); return constant == null || constant.kind == OpConstantKind.Number; }
+
+// The value that a `min` or `max` always gives, or 0: without signs, min(x, 0) is 0. Compilers warn about that comparison, too.
+fn source_chosen(s: SourceWriter*, op: Op*): u32 {
+    if op.code != OpCode.Min && op.code != OpCode.Max { return 0; }
+    var compared = *op; compared.code = op.code == OpCode.Min ? OpCode.Lt : OpCode.Gt;
+    var truth = source_compare(s, &compared);
+    return truth == SourceTruth.Open ? 0 : truth == SourceTruth.Yes ? op.a : op.b;
+}
+
+// Finds the functions that never come back. Compilers warn about lines behind a call of one.
+fn source_begin(s: SourceWriter*): void {
+    operation_shapes(&s.shapes[0]);
+    var functions = &s.program.functions;
+    for (var i: usize = 0 .. functions.length) { source_push(s, &s.never, false); }
+    var again = true;
+    while again && s.error == WorkBudgetError.None {
+        again = false;
+        for (var i: usize = 0 .. functions.length) {
+            var function = &functions.data[i];
+            if function.body == null || s.never.data[i] || source_reach(s, function.body) || s.error != WorkBudgetError.None { continue; }
+            s.never.data[i] = true;
+            again = true;
+        }
+    }
+}
+fn source_never(s: SourceWriter*, target: u32): bool {
+    var constant = source_constant(s, target);
+    if constant == null || constant.kind != OpConstantKind.Function { return false; }
+    var number = sem_get(s.body.symbols[constant.symbol]).index;
+    return number < s.program.places.length && s.never.data[s.program.places.data[number]];
+}
+
+// Starts with a function and finds the rows that a path leads to. Returns whether the function can come back.
+fn source_reach(s: SourceWriter*, body: Body*): bool {
+    s.body = body; s.row = 0; s.returned = 0;
+    s.rows.length = 0;
+    if s.error == WorkBudgetError.None { s.error = s.rows.reserve_result(s.program.budget, body.op_count); }
+    if s.error != WorkBudgetError.None { return true; }
+    s.rows.length = body.op_count;
+    fill(s.rows.data, 0, body.op_count * sizeof(SourceRow));
+    for (var row: u32 = 1 .. body.op_count) { s.rows.data[row].truth = source_compare(s, &body.ops[row]); }
+    for (var i = body.name_count; i != 0; i--) { s.rows.data[body.names[i - 1].row].name = i; }
+    var returns = false;
+    // A jump back can lead to a label that was no part of the program until then.
+    while source_reach_labels(s, &returns) {}
+    return returns;
+}
+fn source_reach_labels(s: SourceWriter*, returns: bool*): bool {
+    var ops = s.body.ops; var rows = s.rows.data;
+    var again = false; var live = true;
+    s.open.length = 0;
+    for (var row: u32 = 1; row < s.body.op_count; row++) {
+        var op = &ops[row]; var code = op.code;
+        if code == OpCode.Else || code == OpCode.Case || code == OpCode.End { rows[row].falls = live; }
+        // Rows can run into a label without parameters.
+        if code == OpCode.Label { live = rows[row].reached || live && op.a == 0; }
+        else if code == OpCode.Else {
+            if live { rows[op.c].reached = true; }
+            live = rows[op.a].reached && source_truth(s, ops[op.a].a) != SourceTruth.Yes;
+        } else if code == OpCode.Case {
+            var choice = s.open.data[s.open.length - 1].row;
+            if live { rows[ops[choice].c].reached = true; }
+            live = rows[choice].reached;
+        } else if code == OpCode.End {
+            live ||= rows[row].reached;
+            if ops[op.a].code == OpCode.Switch { s.open.length--; }
+        }
+        rows[row].reached = live;
+        if code == OpCode.Switch { source_push(s, &s.open, init(SourceOpen) {row: row, ..default}); if s.error != WorkBudgetError.None { return false; } }
+        if !live { continue; }
+        if code == OpCode.If {
+            var truth = source_truth(s, op.a);
+            if op.b == 0 && truth != SourceTruth.Yes { rows[op.c].reached = true; }
+            live = truth != SourceTruth.No;
+        }
+        if code == OpCode.Leave { rows[ops[op.c].c].reached = true; }
+        if code == OpCode.Jump {
+            again ||= op.c < row && !rows[op.c].reached;
+            rows[op.c].reached = true; rows[op.c].target = true;
+        }
+        if code == OpCode.Return { *returns = true; s.returned = row; }
+        if code == OpCode.Switch || (s.shapes[convert(u32, code)].effects & OpLeaves) != 0 || code == OpCode.Call && source_never(s, op.a) { live = false; }
+    }
+    return again;
+}
+fn source_truth(s: SourceWriter*, value: u32): SourceTruth {
+    var number: u64;
+    if (value & OpConstantBit) == 0 { return s.rows.data[value].truth; }
+    return source_number(s, value, &number) ? (number == 0 ? SourceTruth.No : SourceTruth.Yes) : SourceTruth.Open;
+}
+// Whether the text has a constant instead of the value.
+fn source_fixed(s: SourceWriter*, value: u32): bool { return (value & OpConstantBit) != 0 || s.rows.data[value].truth != SourceTruth.Open; }
+fn source_number(s: SourceWriter*, value: u32, number: u64*): bool {
+    *number = 0;
+    var constant = source_constant(s, value);
+    if constant == null { *number = s.rows.data[value].truth == SourceTruth.Yes ? 1 : 0; return s.rows.data[value].truth != SourceTruth.Open; }
+    *number = constant.bits;
+    return constant.kind == OpConstantKind.Number || constant.kind == OpConstantKind.Size || constant.kind == OpConstantKind.Alignment;
+}
+// Compilers warn about a comparison of two constants, or with the smallest or largest number of a type.
+fn source_compare(s: SourceWriter*, op: Op*): SourceTruth {
+    var code = op.code;
+    if convert(u32, code) < convert(u32, OpCode.Eq) || convert(u32, code) > convert(u32, OpCode.Ge) { return SourceTruth.Open; }
+    var class = source_class(s, op.a);
+    if (operation_takes(class) & (OpTakesInteger | OpTakesBool)) == 0 { return SourceTruth.Open; }
+    // A C compiler refuses to compare a value with itself.
+    if op.a == op.b { return code == OpCode.Eq || code == OpCode.Le || code == OpCode.Ge ? SourceTruth.Yes : SourceTruth.No; }
+    var a: u64; var b: u64;
+    var known = source_number(s, op.a, &a); var other = source_number(s, op.b, &b);
+    // With its sign turned round, the smallest number becomes 0.
+    var most = class == OpClass.Bool ? 1 : low_bits_mask(8 * operation_bytes(class, s.program.pointer_bytes));
+    if operation_signed(class) { var sign = most - (most >> 1); a ^= sign; b ^= sign; }
+    a &= most; b &= most;
+    if known && other {
+        var less = a < b; var same = a == b;
+        var yes = code == OpCode.Eq ? same : code == OpCode.Ne ? !same : code == OpCode.Lt ? less : code == OpCode.Le ? less || same : code == OpCode.Gt ? !less && !same : !less;
+        return yes ? SourceTruth.Yes : SourceTruth.No;
+    }
+    if other && (b == 0 && code == OpCode.Lt || b == most && code == OpCode.Gt) || known && (a == most && code == OpCode.Lt || a == 0 && code == OpCode.Gt) { return SourceTruth.No; }
+    if other && (b == 0 && code == OpCode.Ge || b == most && code == OpCode.Le) || known && (a == most && code == OpCode.Ge || a == 0 && code == OpCode.Le) { return SourceTruth.Yes; }
+    return SourceTruth.Open;
+}
+
+// What others could notice if the row ran later.
+fn source_effects(s: SourceWriter*, op: Op*): u8 {
+    var effects = s.shapes[convert(u32, op.code)].effects;
+    if op.code == OpCode.Index ? op.c == 0 : (op.code == OpCode.Div || op.code == OpCode.Rem || op.code == OpCode.Convert) && op.c != 0 { effects &= ~OpTraps; }
+    if op.code == OpCode.Convert && operation_fits(source_class(s, op.a), operation_class(s.body.types, op.type), s.program.pointer_bytes) { effects &= ~OpTraps; }
+    // It waits for what other threads have written.
+    if op.code == OpCode.Load && op.c != 0 && convert(u32, s.body.accesses[op.c].order) > convert(u32, OpOrder.Relaxed) { effects |= OpWrites; }
+    return effects;
+}
+
+// Finds the values that something needs. A value that a loop only hands to itself is none of them.
+fn source_want(s: SourceWriter*): void { while source_want_more(s) {} }
+fn source_want_more(s: SourceWriter*): bool {
+    var rows = s.rows.data; var again = false;
+    for (var row = s.body.op_count; row > 1;) {
+        row--;
+        var op = &s.body.ops[row]; var at = &rows[row];
+        if !at.reached || !at.wanted && (source_effects(s, op) & ~OpReads) == 0 { continue; }
+        var shape = &s.shapes[convert(u32, op.code)];
+        for (var i: u32 = 0 .. operation_operands(shape, op)) {
+            var value = *operation_operand(shape, op, s.body.list, i);
+            if source_fixed(s, value) || rows[value].wanted || !source_takes(s, row, i) { continue; }
+            rows[value].wanted = true;
+            // What a loop or a label needs comes from later rows, too.
+            again ||= s.body.ops[value].code == OpCode.Param && value > s.body.parameter_count;
+        }
+    }
+    return again;
+}
+// Row i behind a call is one of its several results.
+fn source_result(s: SourceWriter*, call: u32, i: u32): bool {
+    var row = call + 1 + i;
+    return row < s.body.op_count && s.body.ops[row].code == OpCode.Result && s.body.ops[row].a == i;
+}
+// Whether somebody needs what a row hands over as value `i`.
+fn source_takes(s: SourceWriter*, row: u32, i: u32): bool {
+    var op = &s.body.ops[row]; var chosen = source_chosen(s, op);
+    if chosen != 0 { return (i == 0 ? op.a : op.b) == chosen; }
+    var to = op.code == OpCode.Loop ? row + 1 : op.code == OpCode.Next || op.code == OpCode.Jump ? op.c + 1 : op.code == OpCode.Leave ? source_results(s, op.c) : 0;
+    return to == 0 || s.rows.data[to + i].wanted;
+}
+// The first row with a result of this block, loop, if or switch.
+fn source_results(s: SourceWriter*, region: u32): u32 {
+    var end = s.body.ops[region].c;
+    return s.body.ops[end].b == 1 ? end : end + 1;
+}
+
+// Decides about each row, from the last one to the first, so that all readers of a value are known before it.
+fn source_plan(s: SourceWriter*): void {
+    source_want(s);
+    var rows = s.rows.data; var ops = s.body.ops;
+    // For each effect the next row that has it, and the next one that begins, divides or ends a stretch of rows.
+    var end = s.body.op_count;
+    var edge = end; var next: u32[8]; for (var bit: u32 = 0 .. 8) { next[bit] = end; }
+    for (var row = end; row > 1 && s.error == WorkBudgetError.None;) {
+        row--;
+        var at = &rows[row]; var op = &ops[row];
+        if !at.reached { continue; }
+        var effects = source_effects(s, op); var manner = s.language.manner(s, op);
+        at.fate = SourceFate.Alone; at.free = 255;
+        if (effects & (OpRegion | OpLeaves)) != 0 { edge = row; }
+        else if op.code == OpCode.None || op.code == OpCode.Param || op.code == OpCode.Result || op.code == OpCode.Local {
+            if !at.wanted { at.fate = SourceFate.Gone; }
+            continue;
+        } else if !at.wanted {
+            if (effects & ~OpReads) == 0 { at.fate = SourceFate.Gone; continue; }
+        } else if at.readers == 1 && at.reader <= edge && (manner & SourceLine) == 0 {
+            var free = rows[at.reader].free;
+            for (var bit: u32 = 0 .. 8) { if next[bit] < at.reader { free &= ~(convert(u8, 1) << convert(u8, bit)); } }
+            // A row that writes can't pass any other effect, one that reads only those that write, and
+            // of two messages the first one has to come first.
+            var passes: u8 = 0;
+            if (effects & ~(OpReads | OpTraps)) != 0 { passes = 255; }
+            if (effects & OpReads) != 0 { passes |= OpWrites; }
+            if (effects & OpTraps) != 0 { passes |= OpTraps | OpOutside; }
+            if (passes & ~free) == 0 && (!at.lazy || (effects & ~OpReads) == 0) && !source_repeats(s, row, at.reader) {
+                if source_keeps(s, row, at.reader) { at.fate = SourceFate.Gone; rows[at.reader].fate = SourceFate.Gone; continue; }
+                at.fate = SourceFate.Inside; at.free = free;
+            }
+        }
+        // The text asks whether there is a function at all before it computes what that one gets.
+        if op.code == OpCode.Call && source_computes(s, op.a) { at.free &= ~OpTraps; }
+        for (var bit: u32 = 0 .. 8) { if (effects >> convert(u8, bit) & 1) != 0 { next[bit] = row; } }
+        var shape = &s.shapes[convert(u32, op.code)];
+        for (var i: u32 = 0 .. operation_operands(shape, op)) {
+            var value = *operation_operand(shape, op, s.body.list, i);
+            if source_fixed(s, value) || !source_takes(s, row, i) { continue; }
+            var from = &rows[value];
+            if from.readers == 0 { from.reader = row; }
+            // Without a statement for it, each case of a switch compares the value.
+            from.readers += op.code == OpCode.Switch && !s.language.switches || (manner & SourceTwice) != 0 ? 2 : 1;
+            from.lazy = (op.code == OpCode.Select || (manner & SourceLazy) != 0) && i != 0 || at.fate == SourceFate.Inside && at.lazy;
+        }
+    }
+    for (var row: u32 = 1; row < end; row++) {
+        var at = &rows[row]; var op = &ops[row];
+        if at.fate == SourceFate.Gone { continue; }
+        var shape = &s.shapes[convert(u32, op.code)];
+        for (var i: u32 = 0 .. operation_operands(shape, op)) {
+            var value = *operation_operand(shape, op, s.body.list, i);
+            if source_fixed(s, value) { continue; }
+            if ops[value].code == OpCode.Local {
+                if op.code != OpCode.Store || i != 0 { rows[value].read = true; }
+                if i != 0 || source_accesses(s, op) != source_local_class(s, value) { rows[value].memory = true; }
+            }
+            if source_inside(s, value) && rows[value].depth >= at.depth { at.depth = rows[value].depth + 1; }
+        }
+        if at.fate == SourceFate.Inside && at.depth > SourceDepth { at.fate = SourceFate.Alone; at.depth = 0; }
+    }
+}
+
+// Whether the row is one side of a comparison and has the same text as the other. Compilers warn about that.
+fn source_repeats(s: SourceWriter*, row: u32, reader: u32): bool {
+    var op = &s.body.ops[reader];
+    return convert(u32, op.code) >= convert(u32, OpCode.Eq) && convert(u32, op.code) <= convert(u32, OpCode.Ge) && source_alike(s, row, op.a == row ? op.b : op.a);
+}
+fn source_alike(s: SourceWriter*, a: u32, b: u32): bool {
+    if a == b { return true; }
+    if ((a | b) & OpConstantBit) != 0 || !source_inside(s, b) { return false; }
+    var one = &s.body.ops[a]; var other = &s.body.ops[b]; var shape = &s.shapes[convert(u32, one.code)];
+    if one.code != other.code || one.type != other.type || operation_operands(shape, one) != operation_operands(shape, other) { return false; }
+    var fields = &one.a; var others = &other.a;
+    for (var i: u32 = shape.values; !shape.list && i < 3; i++) { if fields[i] != others[i] { return false; } }
+    for (var i: u32 = 0 .. operation_operands(shape, one)) {
+        if !source_alike(s, *operation_operand(shape, one, s.body.list, i), *operation_operand(shape, other, s.body.list, i)) { return false; }
+    }
+    return true;
+}
+
+// Whether the reader stores in a variable what the row has just loaded from it. Compilers warn about `a = a`.
+fn source_keeps(s: SourceWriter*, row: u32, reader: u32): bool {
+    var from = &s.body.ops[row]; var to = &s.body.ops[reader];
+    if from.code != OpCode.Load || to.code != OpCode.Store || to.a != from.a || to.b != row || (from.c | to.c) != 0 { return false; }
+    var constant = source_constant(s, from.a);
+    return constant == null ? s.body.ops[from.a].code == OpCode.Local : constant.kind == OpConstantKind.Variable;
+}
+
+// The class of what a row loads from the address in its first field, or stores there. None for other rows.
+fn source_accesses(s: SourceWriter*, op: Op*): OpClass {
+    return op.code == OpCode.Load ? operation_class(s.body.types, op.type) : op.code == OpCode.Store ? source_class(s, op.b) : OpClass.None;
+}
+// The class of a variable whose address the row is.
+fn source_local_class(s: SourceWriter*, row: u32): OpClass {
+    var entry = &s.body.types[convert(u32, s.body.ops[row].type) - OpTypeFirst];
+    return entry.pointers == 1 ? entry.scalar : OpClass.Pointer;
+}
+
+// Fields of fields, and elements with a known number, are one distance from where all of them begin.
+fn source_base(s: SourceWriter*, base: u32*, bytes: u64*): void {
+    while source_inside(s, *base) {
+        var op = &s.body.ops[*base]; var number: u64;
+        if op.code == OpCode.Field { *bytes += convert(u64, op.c); *base = op.a; continue; }
+        if op.code != OpCode.Index && op.code != OpCode.Back || !source_number(s, op.b, &number) || op.code == OpCode.Index && op.c != 0 && number >= convert(u64, op.c) { return; }
+        var distance = source_extended(s, op.b, number) * s.body.types[convert(u32, op.type) - OpTypeFirst].bytes;
+        *bytes = op.code == OpCode.Index ? *bytes + distance : *bytes - distance;
+        *base = op.a;
+    }
+}
+// A number with the sign of its type in 64 bits.
+fn source_extended(s: SourceWriter*, value: u32, number: u64): u64 {
+    var class = source_class(s, value); var width = 8 * operation_bytes(class, s.program.pointer_bytes);
+    return operation_signed(class) && (number >> convert(u64, width - 1) & 1) != 0 ? number | ~low_bits_mask(width) : number;
+}
+
+// The statements with comments, in the order of the source.
+fn source_find_notes(s: SourceWriter*, entity: void*): void {
+    if entity == null || !s.comments { return; }
+    var n = sem_get(entity);
+    if n.kind == KFunction { return; }
+    if n.comments.length != 0 { source_push(s, &s.notes, n); }
+    if n.kind == KProgram || n.kind == KBlock { foreach (var item in &n.items) { source_find_notes(s, item); } }
+    if n.kind == KIf || n.kind == KLoop { source_find_notes(s, n.body); source_find_notes(s, n.otherwise); }
+}
+// Writes the comments that stand in front of a row. All that are left for row 0.
+fn source_notes(W: type, w: W*, row: u32): void {
+    var s = &w.source;
+    while s.noted < s.notes.length {
+        var n = s.notes.data[s.noted];
+        if row != 0 {
+            var place = &s.body.sources[s.body.origins[row]];
+            if place.function != 0 || s.body.origins[row] == 0 || convert(u64, n.start) > convert(u64, s.node.start) + place.start { return; }
+        }
+        s.noted++;
+        w.note(n);
+    }
+}
+
+// Writes the functions that the text needs, in the order of the source, and the program's own code last. If a function
+// stands only inside of others now, or nothing leads to it any more, its comments stay.
+fn source_functions(W: type, w: W*): void {
+    var s = &w.source; var root = s.program.functions.data[0].entity;
+    foreach (var item in &sem_get(root).items) {
+        var n = sem_get(item);
+        if n.kind != KFunction || operation_program_body(s.program, item) == null { continue; }
+        if source_find_thing(s, item) != 0 { source_function(w, item); continue; }
+        s.notes.length = 0; s.noted = 0;
+        source_push(s, &s.notes, n); source_find_notes(s, n.body);
+        var before = s.format.result.text.length;
+        source_notes(w, 0);
+        if s.format.result.text.length != before { format_text(&s.format, "\n"); }
+    }
+    source_function(w, root);
+}
+fn source_function(W: type, w: W*, entity: void*): void {
+    var s = &w.source; var thing = &s.things.data[convert(usize, source_find_thing(s, entity)) - 1];
+    format_write(&s.format, w.functions.text.data + thing.begin, thing.end - thing.begin);
+}
+
+fn source_indent(s: SourceWriter*): void { format_repeat(&s.format, b' ', 4 * (s.format.result.depth < 24 ? s.format.result.depth : 24)); }
+fn source_line(s: SourceWriter*, text: u8*): void { source_indent(s); format_text(&s.format, text); }
+// A place to jump to, and a jump there.
+fn source_label_name(s: SourceWriter*, name: u8*, row: u32): void { format_text(&s.format, name); format_unsigned(&s.format, row); }
+fn source_label(s: SourceWriter*, name: u8*, row: u32): void {
+    source_label_name(s, name, row); format_text(&s.format, s.language.place);
+    for (var i: usize = 0; s.language.hides && i < s.open.length; i++) {
+        var other = s.open.data[i].other;
+        if other != 0 { s.rows.data[other].apart = true; s.again = true; }
+    }
+}
+fn source_jump(s: SourceWriter*, name: u8*, row: u32): void {
+    source_line(s, s.language.go); source_label_name(s, name, row); format_text(&s.format, s.language.line_end);
+}
+
+// Writes the function. Its first lines are there already.
+fn source_rows(W: type, w: W*): void {
+    var s = &w.source; var result = s.format.result;
+    var begin = result.text.length; var depth = result.depth; var noted = s.noted;
+    loop {
+        s.open.length = 0; s.again = false;
+        for (s.row = s.body.parameter_count + 1; s.row < s.body.op_count && !source_failed(s);) { s.row = source_row(w, s.row); }
+        source_notes(w, 0);
+        if !s.again || source_failed(s) { return; }
+        result.text.length = begin; result.depth = depth; s.noted = noted;
+    }
+}
+// Returns the next row to look at.
+fn source_row(W: type, w: W*, row: u32): u32 {
+    var s = &w.source; var op = &s.body.ops[row]; var code = op.code;
+    if code == OpCode.Else || code == OpCode.Case || code == OpCode.End { return source_part(w, row); }
+    var region = code == OpCode.Block || code == OpCode.Loop || code == OpCode.If || code == OpCode.Switch;
+    if !source_shows(s, row) { return (region ? op.c : row) + 1; }
+    source_notes(w, row);
+    if region { return source_region(w, row, false); }
+    if code == OpCode.Label { if s.rows.data[row].target { source_label(s, "label_", row); } return row + 1; }
+    if code == OpCode.Leave || code == OpCode.Next || code == OpCode.Jump { source_leave(w, row); return row + 1; }
+    source_indent(s); w.line(row);
+    return row + 1;
+}
+// Whether a row has a line in the text.
+fn source_shows(s: SourceWriter*, row: u32): bool {
+    var code = s.body.ops[row].code;
+    return s.rows.data[row].reached && s.rows.data[row].fate == SourceFate.Alone && (code != OpCode.Label || s.rows.data[row].target)
+        && code != OpCode.None && code != OpCode.Param && code != OpCode.Result && code != OpCode.Local && code != OpCode.Relax;
+}
+// The next row that the text shows, or that divides or ends what is around.
+fn source_next(s: SourceWriter*, row: u32): u32 {
+    var ops = s.body.ops;
+    row++;
+    while row < s.body.op_count {
+        var code = ops[row].code;
+        if code == OpCode.Else || code == OpCode.Case || code == OpCode.End || source_shows(s, row) { return row; }
+        if code == OpCode.Block || code == OpCode.Loop || code == OpCode.If || code == OpCode.Switch { row = ops[row].c; }
+        row++;
+    }
+    return 0;
+}
+
+// Returns the next row to look at.
+fn source_region(W: type, w: W*, row: u32, shared: bool): u32 {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row];
+    var kind = SourceKind.Plain;
+    if op.code == OpCode.Loop {
+        source_hand_over(w, op.a, op.b, row + 1, false);
+        var head: SourceHead;
+        if source_head(s, row, &head) {
+            var choice = &s.body.ops[head.choice];
+            source_line(s, s.language.while_true); w.condition(choice.a, head.leaves); format_text(f, s.language.while_then);
+            source_push(s, &s.open, init(SourceOpen) {row: row, kind: SourceKind.Loop, late: head.late, ..default});
+            source_push(s, &s.open, init(SourceOpen) {row: head.choice, kind: SourceKind.Plain, skips: !head.leaves, ..default});
+            f.result.depth++;
+            // What only leaves the loop is not there any more.
+            return head.leaves ? (choice.b != 0 ? choice.b + 1 : choice.c) : head.choice + 1;
+        }
+        kind = SourceKind.Loop;
+        source_line(s, s.language.round);
+    } else if op.code == OpCode.If && source_truth(s, op.a) == SourceTruth.Open {
+        kind = SourceKind.Choice;
+        if shared { source_line(s, s.language.other_choice); } else { source_line(s, s.language.choice); }
+        w.condition(op.a, false); format_text(f, s.language.choice_then);
+    } else if op.code == OpCode.Switch {
+        // Without a statement for it, every case is a choice.
+        kind = s.language.switches ? SourceKind.Switch : SourceKind.Choice;
+        if s.language.switches { source_indent(s); w.switch_line(op.a); }
+    }
+    source_push(s, &s.open, init(SourceOpen) {row: row, kind: kind, shared: shared, other: shared ? row : 0, ..default});
+    if kind != SourceKind.Plain && op.code != OpCode.Switch { f.result.depth++; }
+    return row + 1;
+}
+// A loop that begins with the question whether it goes on.
+struct SourceHead {
+    choice: u32;     // The row of this if.
+    leaves: bool;    // It leaves the loop if the condition is true, else if it is false.
+    late: u32;       // The row that leaves, if values go with it. Nothing else may leave the loop then.
+}
+fn source_head(s: SourceWriter*, row: u32, head: SourceHead*): bool {
+    var ops = s.body.ops; var choice = source_next(s, row);
+    *head = {choice: choice, ..default};
+    if choice == 0 || ops[choice].code != OpCode.If || source_truth(s, ops[choice].a) != SourceTruth.Open { return false; }
+    // A comment would lose its place.
+    if s.noted < s.notes.length && !source_before(s, choice, s.notes.data[s.noted]) { return false; }
+    var first = source_next(s, choice);
+    head.leaves = ops[first].code == OpCode.Leave && ops[first].c == row;
+    if !head.leaves {
+        if ops[choice].b == 0 { return false; }
+        first = source_next(s, ops[choice].b);
+        if ops[first].code != OpCode.Leave || ops[first].c != row { return false; }
+    }
+    var op = &ops[first]; var results = source_results(s, row);
+    for (var i: u32 = 0 .. op.b) { if s.rows.data[results + i].wanted { head.late = first; } }
+    for (var other = row + 1; head.late != 0 && other < ops[row].c; other++) {
+        if other != first && ops[other].code == OpCode.Leave && ops[other].c == row && s.rows.data[other].reached { return false; }
+    }
+    return true;
+}
+// The next half of an if, the next case of a switch, or the end.
+fn source_part(W: type, w: W*, row: u32): u32 {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row]; var language = &s.language;
+    if s.open.length == 0 { return row + 1; }
+    var open = &s.open.data[s.open.length - 1];
+    if op.code == OpCode.Else {
+        if open.skips { return s.body.ops[row].c; }
+        if open.kind == SourceKind.Plain { return row + 1; }
+        var next = source_next(s, row);
+        // Nothing happens there.
+        if source_ends(s, next, open.row) { return s.body.ops[row].c; }
+        f.result.depth--;
+        open.other = 0;
+        if source_only_choice(s, next, open.row) { return source_region(w, next, true); }
+        source_line(s, language.otherwise);
+        f.result.depth++;
+        return row + 1;
+    }
+    var switch_row = s.body.ops[open.row].code == OpCode.Switch;
+    // Without a word for it, a case would run into the next one.
+    if switch_row && open.parts { if language.switches && s.rows.data[row].falls { source_line(s, language.leave); } f.result.depth--; }
+    if op.code == OpCode.Case {
+        var apart = open.parts && s.rows.data[row].apart;
+        if apart { source_line(s, language.otherwise); f.result.depth++; open.deeper++; }
+        open.other = open.parts && !apart && op.b != 0 ? row : 0;
+        w.case_line(row, !open.parts || apart);
+        open.parts = true;
+        f.result.depth++;
+        return row + 1;
+    }
+    var ended = *open;
+    s.open.length--;
+    if ended.kind == SourceKind.Loop {
+        if ended.again { source_label(s, "next_", ended.row); }
+        f.result.depth--;
+        source_line(s, language.round_end);
+        if ended.late != 0 { var late = &s.body.ops[ended.late]; source_hand_over(w, late.a, late.b, source_results(s, ended.row), false); }
+    } else if switch_row {
+        w.switch_end();
+        for (; ended.deeper != 0; ended.deeper--) { f.result.depth--; w.switch_end(); }
+    }
+    else if ended.kind == SourceKind.Choice && !ended.shared { f.result.depth--; source_line(s, language.choice_end); }
+    if ended.left { source_label(s, "leave_", ended.row); }
+    return row + 1;
+}
+// Whether the row only ends this region.
+fn source_ends(s: SourceWriter*, row: u32, region: u32): bool {
+    var op = &s.body.ops[row];
+    return row != 0 && (op.code == OpCode.End && op.a == region || op.code == OpCode.Leave && op.c == region && op.b == 0);
+}
+// Whether an else has nothing but the `if` in this row, so that it can become an `else if`.
+fn source_only_choice(s: SourceWriter*, row: u32, region: u32): bool {
+    var op = &s.body.ops[row];
+    if row == 0 || op.code != OpCode.If || s.rows.data[row].apart || source_truth(s, op.a) != SourceTruth.Open || s.body.ops[region].code != OpCode.If { return false; }
+    if s.noted < s.notes.length && !source_before(s, row, s.notes.data[s.noted]) { return false; }
+    return source_ends(s, source_next(s, op.c), region);
+}
+// Whether the row stands in front of a comment.
+fn source_before(s: SourceWriter*, row: u32, note: FoundationNode*): bool {
+    return convert(u64, s.node.start) + s.body.sources[s.body.origins[row]].start < convert(u64, note.start);
+}
+
+// The values for what is left, for the next round or for the label, and the way there.
+fn source_leave(W: type, w: W*, row: u32): void {
+    var s = &w.source; var op = &s.body.ops[row];
+    if op.code == OpCode.Leave { source_hand_over(w, op.a, op.b, source_results(s, op.c), false); }
+    else { source_hand_over(w, op.a, op.b, op.c + 1, true); }
+    if op.code == OpCode.Jump { source_jump(s, "label_", op.c); return; }
+    var round = op.code == OpCode.Next;
+    var top = s.open.length - 1;
+    if source_falls(s, top, op.c, round) { return; }
+    var i = top;
+    if round {
+        while s.open.data[i].kind != SourceKind.Loop { i--; }
+        if s.language.again != null && s.open.data[i].row == op.c { source_line(s, s.language.again); return; }
+    }
+    // What a `break` here leaves, and whether that leads there, too.
+    i = top + 1;
+    while i != 0 && !source_breaks(&s.open.data[i - 1]) { i--; }
+    if i != 0 && source_behind(s, i - 1, op.c, round) { source_line(s, s.language.leave); return; }
+    i = top;
+    while s.open.data[i].row != op.c { i--; }
+    while s.open.data[i].shared { i--; }
+    var open = &s.open.data[i];
+    if round { open.again = true; } else { open.left = true; }
+    source_jump(s, round ? "next_" : "leave_", open.row);
+}
+fn source_breaks(open: SourceOpen*): bool { return open.kind == SourceKind.Loop || open.kind == SourceKind.Switch; }
+// Whether the text gets there by itself from the end of what stands in `open` at i.
+fn source_falls(s: SourceWriter*, i: usize, region: u32, round: bool): bool {
+    var open = &s.open.data[i];
+    if round && open.row == region { return true; }
+    return !source_breaks(open) && source_behind(s, i, region, round);
+}
+// The same from behind it.
+fn source_behind(s: SourceWriter*, i: usize, region: u32, round: bool): bool {
+    var ops = s.body.ops;
+    loop {
+        var open = &s.open.data[i];
+        if open.row == region { return !round; }
+        var next = source_next(s, ops[open.row].c);
+        if next == 0 { return false; }
+        var op = &ops[next];
+        if op.code == (round ? OpCode.Next : OpCode.Leave) && op.c == region && op.b == 0 { return true; }
+        if op.code != OpCode.Else && op.code != OpCode.Case && op.code != OpCode.End || i == 0 { return false; }
+        i--;
+        if round && s.open.data[i].row == region { return true; }
+        if source_breaks(&s.open.data[i]) { return false; }
+    }
+}
+
+// Gives the rows from `to` on the values in the list. Each is read before its row changes, so some
+// have to wait until the others have been read.
+fn source_hand_over(W: type, w: W*, list: u32, count: u32, to: u32, changes: bool): void {
+    var s = &w.source; var values = s.body.list + list; var rows = s.rows.data;
+    var waiting = false;
+    for (var i: u32 = 0 .. count) { rows[to + i].waits = false; }
+    for (var i: u32 = 1; changes && i < count; i++) { if rows[to + i].wanted && source_find_read(s, values[i], to, to + i) { waiting = true; } }
+    if waiting && s.language.group != null { source_line(s, s.language.group); s.format.result.depth++; }
+    // First those that wait go into a variable of their own.
+    for (var turn: u32 = waiting ? 0 : 1; turn < (waiting ? 3 : 2); turn++) {
+        for (var i: u32 = 0 .. count) {
+            var at = &rows[to + i];
+            if !at.wanted || values[i] == to + i || at.waits != (turn != 1) { continue; }
+            source_indent(s); w.give(to + i, values[i], turn);
+        }
+    }
+    if waiting && s.language.group != null { s.format.result.depth--; source_line(s, s.language.group_end); }
+}
+// Marks the rows from `first` up to `last` that the text of a value reads.
+fn source_find_read(s: SourceWriter*, value: u32, first: u32, last: u32): bool {
+    if source_fixed(s, value) { return false; }
+    if value >= first && value < last { s.rows.data[value].waits = true; return true; }
+    if !source_inside(s, value) { return false; }
+    var op = &s.body.ops[value]; var shape = &s.shapes[convert(u32, op.code)];
+    var found = false;
+    for (var i: u32 = 0 .. operation_operands(shape, op)) { if source_find_read(s, *operation_operand(shape, op, s.body.list, i), first, last) { found = true; } }
+    return found;
+}
+
+// The number of a thing, from 1 on. 0 if the text doesn't name it.
+fn source_find_thing(s: SourceWriter*, entity: void*): u32 {
+    var search = s.thing_index.find(source_thing_hash(entity));
+    loop {
+        var number = s.thing_index.next(&search);
+        if number == 0 || s.things.data[number - 1].entity == entity { return number; }
+    }
+}
+fn source_thing_hash(entity: void*): u32 { return hash_word(convert(u64, bits(usize, entity))); }
+// The same, and from now on the text names it. 0 if there is no memory.
+fn source_thing(s: SourceWriter*, entity: void*): u32 {
+    var number = source_find_thing(s, entity);
+    if number != 0 || source_failed(s) { return number; }
+    source_push(s, &s.things, init(SourceThing) {entity: entity, ..default});
+    if s.error == WorkBudgetError.None { s.error = s.thing_index.add(s.program.budget, s.thing_index.find(source_thing_hash(entity)), convert(u32, s.things.length)); }
+    return s.error == WorkBudgetError.None ? convert(u32, s.things.length) : 0;
+}
+// The two functions from outside that every output has.
+enum SourceStream: u8 { None, Write, Read }
+fn source_stream(n: FoundationNode*): SourceStream {
+    var name: ByteSpan = {data: n.name.data, length: n.name.length};
+    if !n.external { return SourceStream.None; }
+    return span_equal(name, "platform_write") ? SourceStream.Write : span_equal(name, "platform_read") ? SourceStream.Read : SourceStream.None;
+}
+
+// The place of a name, or 0 if nothing has it. `search` is where it would come.
+fn source_find_name(s: SourceWriter*, name: ByteSpan, search: HashSearch*): u32 {
+    var names = &s.names;
+    var hash: u64 = 0;
+    for (var i: usize = 0 .. name.length) { hash = hash * 31 + convert(u64, source_letter(names, name.data[i])); }
+    *search = names.index.find(hash_word(hash));
+    loop {
+        var at = names.index.next(search);
+        if at == 0 { return 0; }
+        var known = names.text.data + at; var i: usize = 0;
+        while i < name.length && known[i] != 0 && source_letter(names, known[i]) == source_letter(names, name.data[i]) { i++; }
+        if i == name.length && known[i] == 0 { return at; }
+    }
+}
+fn source_letter(names: SourceNames*, byte: u8): u8 { return names.one_case && byte >= b'A' && byte <= b'Z' ? byte + 32 : byte; }
+// Gives a name away. Returns 0 if something has it already.
+fn source_take_name(s: SourceWriter*, name: ByteSpan): u32 {
+    var search: HashSearch;
+    if s.names.text.length == 0 { source_push(s, &s.names.text, 0); }
+    if source_find_name(s, name, &search) != 0 || source_failed(s) { return 0; }
+    var at = convert(u32, s.names.text.length);
+    for (var i: usize = 0 .. name.length) { source_push(s, &s.names.text, name.data[i]); }
+    source_push(s, &s.names.text, 0);
+    if s.error == WorkBudgetError.None { s.error = s.names.index.add(s.program.budget, search, at); }
+    return at;
+}
+// A name that begins like this one and that nothing has yet. What is no letter or digit becomes `_`.
+fn source_new_name(s: SourceWriter*, prefix: u8*, name: ByteSpan): u32 {
+    var word: work_vector(u8) = default; defer word.dispose();
+    for (var i: usize = 0; prefix[i] != 0; i++) { source_push(s, &word, prefix[i]); }
+    for (var i: usize = 0 .. name.length) { source_push(s, &word, source_plain(name.data[i])); }
+    var length = word.length;
+    for (var number: u32 = 2; !source_failed(s); number++) {
+        var at = source_take_name(s, {data: word.data, length: word.length});
+        if at != 0 { return at; }
+        word.length = length;
+        source_push(s, &word, b'_');
+        var digits: DecimalDigits;
+        var count = decimal_unsigned(&digits[0], convert(u64, number));
+        for (var i: usize = 0 .. count) { source_push(s, &word, digits[i]); }
+    }
+    return 0;
+}
+fn source_plain(byte: u8): u8 { return byte >= b'a' && byte <= b'z' || byte >= b'A' && byte <= b'Z' || byte >= b'0' && byte <= b'9' ? byte : b'_'; }
+fn source_name(s: SourceWriter*, place: u32): void { if place != 0 { format_text(&s.format, s.names.text.data + place); } }
+
+// The name of a row: the one in the source with its number behind it, or v and the number.
+fn source_row_name(s: SourceWriter*, row: u32): void {
+    var f = &s.format; var start = f.result.text.length;
+    var name = s.rows.data[row].name;
+    if name != 0 {
+        var text = s.body.text + s.body.names[name - 1].text;
+        for (var i: usize = 0; text[i] != 0; i++) { var byte = source_plain(text[i]); format_write(f, &byte, 1); }
+        format_text(f, "_");
+    } else { format_text(f, "v"); }
+    format_unsigned(f, convert(u64, row));
+    source_free_name(s, start);
+}
+// The name for the new value of a row until everyone has read the old one.
+fn source_new_value_name(s: SourceWriter*, row: u32): void {
+    var start = s.format.result.text.length;
+    source_row_name(s, row); format_text(&s.format, "_new");
+    source_free_name(s, start);
+}
+// A function from outside can be called like the text from `start` on.
+fn source_free_name(s: SourceWriter*, start: usize): void {
+    var f = &s.format; var search: HashSearch;
+    while !source_failed(s) && source_find_name(s, {data: f.result.text.data + start, length: f.result.text.length - start}, &search) != 0 { format_text(f, "_"); }
+}

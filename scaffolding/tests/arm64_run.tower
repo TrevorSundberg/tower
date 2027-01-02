@@ -1,0 +1,475 @@
+import tower;
+import .backend.arm64_code;
+import .backend.isa;
+import .backend.isa_arm64;
+import .backend.machine_code;
+import .backend.machine_look;
+import .backend.machine_code_types;
+import .backend.machine_types;
+import .compiler.foundation_arithmetic;
+import .compiler.foundation_meaning;
+import .compiler.foundation_memory;
+import .compiler.operation_meaning;
+import .library.float_bits;
+import .library.float_math;
+import .library.integer_bits;
+import .library.libc;
+import .library.random;
+import .library.vector;
+import machine_run;
+
+// What the instructions of arm64 do, for machine_run.tower. This follows the Arm Architecture Reference
+// Manual. What a caller, a system or the processor itself may do in several ways is done in the one that
+// wrong code stumbles over.
+
+// In the order of arm64_run_words.
+enum ArmVerb: u8 {
+    Move, MoveHalf, Page, Add, Sub, Compare, CompareMinus, Minus, And, Or, Xor, Test,
+    Mul, MulAdd, MulSub, LongSigned, LongAddSigned, LongSubSigned, Div, DivSigned,
+    Left, Right, RightSigned, Turn, Take, TakeSigned, PutSigned, Insert, CutByte, CutHalf, SignByte, SignHalf, SignWord,
+    TurnBits, TurnBytes, TurnHalves, Zeros, Choose, Truth, CompareIf, CompareMinusIf,
+    Jump, JumpIf, JumpZero, JumpNotZero, Call, CallValue, Return, Stop, Wait, SettingOut, SettingIn,
+    Load, LoadNear, LoadSigned, LoadSignedNear, Store, StoreNear, LoadFloat, LoadFloatNear, StoreFloat, StoreFloatNear, LoadPair, StorePair,
+    LoadFirst, StoreLast, LoadAlone, StoreAlone, FloatMove, Fill, Count, Sum, ChooseFloat, Abs, Float, None
+}
+fn arm64_run_words(): u8* {
+    return "mov movk adrp add sub cmp cmn neg and orr eor tst mul madd msub smull smaddl smsubl udiv sdiv lsl lsr asr ror ubfx sbfx sbfiz bfi uxtb uxth sxtb sxth sxtw rbit rev rev16 clz csel cset ccmp ccmn b b.% cbz cbnz bl blr ret brk yield mrs msr ldr{bhw} ldur{bhw} ldrs{bh} ldurs{bh} str{bhw} stur{bhw} ldr ldur str stur ldp stp ldar{bhw} stlr{bhw} ldaxr{bhw} stlxr{bhw} fmov movi cnt addv fcsel fabs float none";
+}
+enum ArmFloat: u8 { Add, Sub, Mul, Div, Least, Most, Root, Floor, Ceil, Trunc, Nearest, Compare, CompareIf, Other, FromSigned, FromWhole, ToSigned, ToWhole }
+fn arm64_run_floats(): u8* { return "fadd fsub fmul fdiv fminnm fmaxnm fsqrt frintm frintp frintz frintn fcmp fccmp fcvt scvtf ucvtf fcvtzs fcvtzu"; }
+
+var CpuMinus: u32 = 8; var CpuZero: u32 = 4; var CpuCarry: u32 = 2; var CpuOver: u32 = 1;   // The flags, as an instruction names them.
+var CpuStack: u32 = 31;               // sp in the registers here and in the steps of the frame. An instruction calls it 32, and 31 is always 0 there.
+var CpuReturn: u32 = 30;              // Where a function goes back to.
+var CpuSetting: i64 = 23072;          // The register that says how to round.
+var CpuOneNan: u32 = 33554432;        // Every NaN has the same bits. That is how Tower's programs expect it.
+
+fn arm64_cpu(): MachineCpu {
+    return {isa: {read: arm64_read_bytes, text: arm64_text, target: arm64_target, number: arm64_number_at}, words: arm64_run_words(), floats: arm64_run_floats(), registers: 32, stack: CpuStack, beside: 0, link: machine_bit(CpuReturn), whole: false,
+        // Where it rounds to, and whether small numbers become 0.
+        normal: CpuOneNan, loose: 29360128 | CpuOneNan, first: convert(u8, ArmVerb.LoadFirst), waits: convert(u8, ArmVerb.StoreLast), systems: {MachineSystem.Linux, MachineSystem.Windows, MachineSystem.MacOS},
+        prepare: cpu_prepare, kept: cpu_keeps, argument: cpu_next_argument, frame: cpu_frame, note: cpu_note, table: cpu_table, step: cpu_step};
+}
+fn cpu_prepare(r: MachineRun*): bool {
+    if r.forms == null {
+        var forms = alloc(Arm64Forms, 1);
+        r.forms = bits(void*, forms);
+        if forms == null || !arm64_table(&r.table) || !arm64_forms(forms, &r.table) { return false; }
+    }
+    r.calls = arm64_calls(r.coder.system); r.processor = arm64_processor();
+    return true;
+}
+// x19 to x30 and the lower halves of v8 to v15. x18 belongs to the system, and nobody changes it.
+fn cpu_keeps(system: MachineSystem): u64 { return 2147221504 | convert(u64, 65280) << MachineFloats; }
+fn cpu_next_argument(system: MachineSystem, next: RunNext*, class: OpClass, place: u32*): u32 {
+    var float = machine_is_float(class); var number = float ? next.floats : next.numbers;
+    if float { next.floats++; } else { next.numbers++; }
+    if number < 8 { return float ? MachineFloats + number : number; }
+    // macOS wastes no room between them.
+    var bytes: u32 = system == MachineSystem.MacOS ? machine_bytes(class) : 8;
+    while next.stack % bytes != 0 { next.stack++; }
+    *place = next.stack;
+    next.stack += bytes;
+    return MachineNowhere;
+}
+// A function that keeps x29 and x30 has them above everything else.
+fn cpu_frame(w: MachineCode*): u32 {
+    foreach (var &step in &w.steps) { if step.kind == MachineFrameKind.Saved && step.register == CpuReturn { return w.frame + 16; } }
+    return w.frame;
+}
+// A file for Windows or macOS can't say that the address is farther in front of a variable.
+fn cpu_note(note: MachineNote*, step: RunStep*): bool { return note.at == step.at && note.after == 0 && (note.link != MachineLink.Page && note.link != MachineLink.Low || note.offset > -1048576); }
+fn cpu_table(now: MachineFrameStep*, next: MachineFrameStep*): bool { return true; }
+
+// Flags.
+
+// Those of a + b or of a - b.
+fn cpu_set_flags(r: MachineRun*, a: u64, b: u64, size: u32, minus: bool): void {
+    var mask = cpu_mask(size); a &= mask; b &= mask;
+    var result = (minus ? a - b : a + b) & mask; var top = size * 8 - 1;
+    var carry = minus ? a >= b : result < a; var signs = minus ? (a ^ b) & (a ^ result) : (a ^ result) & (b ^ result);
+    r.flags = ((result >> top) != 0 ? CpuMinus : 0) | (result == 0 ? CpuZero : 0) | (carry ? CpuCarry : 0) | ((signs >> top & 1) != 0 ? CpuOver : 0);
+    r.open = 0;
+}
+// Whether one of the sixteen conditions holds. Each one with an odd number is the opposite of the one before it.
+fn cpu_condition(r: MachineRun*, number: i64): bool {
+    var needs: u32[8] = {CpuZero, CpuCarry, CpuMinus, CpuOver, CpuCarry | CpuZero, CpuMinus | CpuOver, CpuMinus | CpuOver | CpuZero, 0};
+    var kind = convert(u32, number >> 1 & 7); var flags = r.flags;
+    if (r.open & needs[kind]) != 0 { cpu_broken(r, "The code asks for a flag that nobody has set"); }
+    var less = ((flags & CpuMinus) != 0) != ((flags & CpuOver) != 0);
+    var holds = kind < 4 ? (flags & needs[kind]) != 0 : kind == 4 ? (flags & needs[4]) == CpuCarry : kind == 5 ? !less : kind == 6 ? !less && (flags & CpuZero) == 0 : true;
+    return kind == 7 || holds != ((number & 1) != 0);
+}
+
+// Registers.
+
+fn cpu_is_float(operand: IsaOperand): bool { return operand.kind == b'F' || operand.kind == b'S' || operand.kind == b'D' || operand.kind == b'E' || operand.kind == b'P'; }
+fn cpu_size(step: RunStep*, k: u32): u32 {
+    var kind = step.code.form.operands[k].kind;
+    return kind == b'W' || kind == b'S' ? 4 : kind == b'X' || kind == b'D' ? 8 : kind == b'F' ? step.code.element : step.code.size;
+}
+fn cpu_base(step: RunStep*, k: u32): u32 { var base = step.code.values[k].base; return base == Arm64Stack ? CpuStack : base; }
+// Whether an operand is always 0.
+fn cpu_is_zero(step: RunStep*, k: u32): bool { return step.code.values[k].base == Arm64Zero; }
+// A part of a register as an instruction takes it: 1, 2, 4 or 8 bytes, with their sign or without.
+fn cpu_part(value: u64, change: u8): u64 { var size = convert(u32, 1) << (change & 3); return (change & 4) != 0 ? cpu_signed(value, size) : value & cpu_mask(size); }
+fn cpu_get(r: MachineRun*, step: RunStep*, k: u32): u64 {
+    var operand = step.code.form.operands[k]; var value = &step.code.values[k]; var size = cpu_size(step, k);
+    if value.kind == IsaValueKind.Number { return bits(u64, value.number); }
+    if operand.kind == b'#' && operand.detail == b'0' { return 0; }
+    if value.kind != IsaValueKind.Register { cpu_broken(r, "This operand has no meaning here"); return 0; }
+    if cpu_is_float(operand) { cpu_knows(r, MachineFloats + value.base); return r.low[value.base] & cpu_mask(size); }
+    if !isa_has("WXRZTM", operand.kind) { cpu_broken(r, "This operand has no meaning here"); return 0; }
+    if cpu_is_zero(step, k) { return 0; }
+    var base = cpu_base(step, k);
+    cpu_knows(r, base);
+    var all = r.general[base];
+    if operand.kind != b'M' { return all & cpu_mask(size); }
+    var by = convert(u32, value.number);
+    if operand.detail == b'x' { return cpu_part(all, value.change) << by & cpu_mask(size); }
+    all &= cpu_mask(size);
+    return value.change == 0 ? all << by & cpu_mask(size) : cpu_right(all, by, size, value.change == 2, value.change == 3);
+}
+fn cpu_right(value: u64, by: u32, size: u32, signed: bool, turns: bool): u64 {
+    if by == 0 { return value; }
+    return (turns ? value >> by | value << (size * 8 - by) : signed ? bits(u64, bits(i64, cpu_signed(value, size)) >> by) : value >> by) & cpu_mask(size);
+}
+// A result of 32 bits clears the upper half, and a float everything that lies above it.
+fn cpu_set_wide(r: MachineRun*, c: RunCall*, step: RunStep*, k: u32, value: u64, high: u64): void {
+    var operand = step.code.form.operands[k]; var number: u32 = step.code.values[k].base;
+    if step.code.values[k].kind != IsaValueKind.Register { cpu_broken(r, "This result has no place"); return; }
+    if cpu_is_float(operand) { r.low[number] = value; r.high[number] = high; r.unknown &= ~machine_bit(MachineFloats + number); return; }
+    if !isa_has("WXRZT", operand.kind) || cpu_is_zero(step, k) { cpu_broken(r, "This result has no place"); return; }
+    number = cpu_base(step, k);
+    var bit = machine_bit(number);
+    r.general[number] = value; r.unknown &= ~bit; c.near &= ~bit; c.fixed &= ~bit;
+}
+fn cpu_set(r: MachineRun*, c: RunCall*, step: RunStep*, k: u32, value: u64): void { cpu_set_wide(r, c, step, k, value & cpu_mask(cpu_size(step, k)), 0); }
+// What the code itself says about a register: that it is the stack register plus a number, or a number.
+fn cpu_is_near(c: RunCall*, step: RunStep*, k: u32): bool { return step.code.values[k].kind == IsaValueKind.Register && !cpu_is_zero(step, k) && (c.near & machine_bit(cpu_base(step, k))) != 0; }
+fn cpu_is_fixed(c: RunCall*, step: RunStep*, k: u32): bool { return step.code.values[k].kind == IsaValueKind.Number || cpu_is_zero(step, k) || (c.fixed & machine_bit(cpu_base(step, k))) != 0; }
+fn cpu_set_known(c: RunCall*, step: RunStep*, near: bool, fixed: bool): void {
+    var bit = machine_bit(cpu_base(step, 0));
+    if near { c.near |= bit; }
+    if fixed { c.fixed |= bit; }
+}
+
+// What the linker fills in.
+
+// adrp only gives the page. This number stands above it until another instruction adds the rest, so that nobody
+// adds that of something else.
+fn cpu_half(note: MachineNote*): u64 { return ((convert(u64, note.number) * 16 + convert(u64, note.what) + 1) * 40503 + bits(u64, note.offset)) << 32; }
+// Whether the note has the link of this instruction, and whether that is the right one for what it means.
+fn cpu_link(r: MachineRun*, c: RunCall*, step: RunStep*, verb: ArmVerb): bool {
+    var note = &c.function.notes.data[step.note - 1]; var link = note.link;
+    if verb == ArmVerb.Call { return link == MachineLink.Call; }
+    var table = cpu_in_table(r, c, step); var number = note.what == MachineOutside.Type || note.what == MachineOutside.Place;
+    if note.size != (link == MachineLink.TableLow ? 8 : 0) { return false; }
+    return verb == ArmVerb.Page ? !number && link == (table ? MachineLink.TablePage : MachineLink.Page)
+        : verb == ArmVerb.Add ? !number && !table && link == MachineLink.Low
+        : verb == ArmVerb.Load ? table && link == MachineLink.TableLow
+        : verb == ArmVerb.Move ? number && link == MachineLink.NumberLow
+        : verb == ArmVerb.MoveHalf && number && link == MachineLink.NumberHigh;
+}
+
+// Memory.
+
+// The address that an operand names. It can also change its register. The bytes are null if it isn't in the frame.
+struct CpuPlace { at: u64; cells: u16*; }
+fn cpu_place(r: MachineRun*, c: RunCall*, step: RunStep*, k: u32, size: u32): CpuPlace {
+    var value = &step.code.values[k]; var letter = step.code.form.operands[k].detail | 32; var stack = value.base == Arm64Stack; var base = cpu_base(step, k);
+    cpu_knows(r, base);
+    // Any other access ends this.
+    r.watched = 0;
+    var from = r.general[base]; var at = from;
+    if stack && from % 16 != 0 { cpu_broken(r, "The stack register isn't at a multiple of 16"); }
+    if value.index != Arm64None {
+        var index: u64 = 0;
+        if value.index != Arm64Zero && cpu_knows(r, value.index) { index = r.general[value.index]; }
+        at += cpu_part(index, value.change) * (value.scale == 0 ? 1 : value.scale);
+    } else if letter != b'a' { at += bits(u64, value.number); }
+    if letter == b'a' || letter == b'b' { r.general[base] = from + bits(u64, value.number); if stack && letter == b'b' { cpu_touch(r, at); } }
+    var near = value.index == Arm64None && (c.near & machine_bit(base)) != 0;
+    return {at: at, cells: near ? cpu_cells(r, c, at, size) : null};
+}
+// A register that goes to memory. Those of the caller only go into the frame.
+fn cpu_store(r: MachineRun*, step: RunStep*, k: u32, size: u32, place: CpuPlace, behind: u32): void {
+    var float = cpu_is_float(step.code.form.operands[k]); var number: u32 = (float ? MachineFloats : 0) + step.code.values[k].base; var at = place.at + behind;
+    var cells = place.cells == null ? null : place.cells + behind;
+    if !float && cpu_is_zero(step, k) {
+        if step.at < MachineRoom && size == 8 { cpu_touch(r, at); } else { cpu_keep(r, at, cells, size, 0); }
+        return;
+    }
+    if cells == null || size != 8 || (r.unknown & cpu_kept(r) & machine_bit(number)) == 0 { cpu_knows(r, number); }
+    if !float { cpu_keep(r, at, cells, size, r.general[number]); return; }
+    cpu_keep(r, at, cells, size < 8 ? size : 8, r.low[number - MachineFloats]);
+    if size == 16 { cpu_keep(r, at + 8, cells == null ? null : cells + 8, 8, r.high[number - MachineFloats]); }
+}
+fn cpu_load(r: MachineRun*, c: RunCall*, step: RunStep*, k: u32, size: u32, place: CpuPlace, behind: u32): void {
+    var float = cpu_is_float(step.code.form.operands[k]); var number: u32 = step.code.values[k].base; var at = place.at + behind;
+    var cells = place.cells == null ? null : place.cells + behind;
+    var value = cpu_fetch(r, at, cells, size < 8 ? size : 8);
+    cpu_set_wide(r, c, step, k, value, size == 16 ? cpu_fetch(r, at + 8, cells == null ? null : cells + 8, 8) : 0);
+    // What the caller had is back in its place, and belongs to the caller again.
+    var bit = machine_bit(float ? MachineFloats + number : number);
+    if cells != null && size == 8 && (cpu_kept(r) & bit) != 0 && value == (float ? c.low[number] : c.general[number]) { r.unknown |= bit; }
+}
+
+// Instructions.
+
+// Runs an instruction and returns the number of the next one.
+fn cpu_step(r: MachineRun*, c: RunCall*, number: u32): u32 {
+    var step = &c.function.steps.data[number]; var verb = convert(ArmVerb, step.word.verb); var next = number + 1; var values = &step.code.values;
+    var size = step.count == 0 ? 0 : cpu_size(step, 0); var width = size * 8; var note: MachineNote* = step.note == 0 ? null : &c.function.notes.data[step.note - 1];
+    if note != null && !cpu_link(r, c, step, verb) { cpu_broken(r, "The note says something else than the instruction does"); return next; }
+    match verb {
+        ArmVerb.Move => {
+            var near = cpu_is_near(c, step, 1); var fixed = cpu_is_fixed(c, step, 1); var value = cpu_get(r, step, 1);
+            if note != null { if value != 0 || size != 4 { cpu_broken(r, "The linker can't write its number here"); } value = cpu_outside(r, c, step) & 65535; }
+            cpu_set(r, c, step, 0, value);
+            cpu_set_known(c, step, near && size == 8, fixed);
+        }
+        ArmVerb.MoveHalf => {
+            var part = bits(u64, (*values)[1].number); var at: u32 = (*values)[1].scale; var fixed = cpu_is_fixed(c, step, 0); var old = cpu_get(r, step, 0);
+            if note != null { if part != 0 || at != 16 { cpu_broken(r, "The linker can't write its number here"); } part = cpu_outside(r, c, step) >> 16 & 65535; }
+            cpu_set(r, c, step, 0, old & ~(convert(u64, 65535) << at) | part << at);
+            cpu_set_known(c, step, false, fixed);
+        }
+        ArmVerb.Page => {
+            if note == null { cpu_broken(r, "Nobody knows this page"); return next; }
+            cpu_set(r, c, step, 0, cpu_half(note) + (note.link == MachineLink.Page ? cpu_outside(r, c, step) & ~convert(u64, 4095) : 0));
+        }
+        ArmVerb.Add | ArmVerb.Sub => {
+            var near = cpu_is_near(c, step, 1) && cpu_is_fixed(c, step, 2); var fixed = cpu_is_fixed(c, step, 1) && cpu_is_fixed(c, step, 2);
+            var a = cpu_get(r, step, 1); var b = cpu_get(r, step, 2);
+            if note != null { if b != 0 || size != 8 { cpu_broken(r, "The linker can't write its number here"); } b = (cpu_outside(r, c, step) & 4095) - cpu_half(note); }
+            cpu_set(r, c, step, 0, verb == ArmVerb.Add ? a + b : a - b);
+            cpu_set_known(c, step, near && size == 8, fixed);
+        }
+        ArmVerb.Choose | ArmVerb.ChooseFloat => {
+            // Both are read.
+            var yes = cpu_get(r, step, 1); var no = cpu_get(r, step, 2);
+            cpu_set(r, c, step, 0, cpu_condition(r, (*values)[3].number) ? yes : no);
+        }
+        ArmVerb.Truth => { cpu_set(r, c, step, 0, cpu_condition(r, (*values)[1].number) ? 1 : 0); }
+        ArmVerb.Jump => { return step.target; }
+        ArmVerb.JumpIf => { return cpu_condition(r, step.code.condition) ? step.target : next; }
+        ArmVerb.JumpZero | ArmVerb.JumpNotZero => { return (cpu_get(r, step, 0) == 0) == (verb == ArmVerb.JumpZero) ? step.target : next; }
+        ArmVerb.Call | ArmVerb.CallValue => {
+            var target = verb == ArmVerb.Call ? 0 : cpu_get(r, step, 0);
+            // The place to go back to. Whoever needs the one of the caller has stored it.
+            r.general[CpuReturn] = cpu_garbage(r); r.unknown |= machine_bit(CpuReturn);
+            cpu_go(r, c, step, target);
+        }
+        ArmVerb.Return => {
+            if step.count != 0 || r.general[CpuReturn] != c.general[CpuReturn] { cpu_broken(r, "The function goes back to another place"); }
+            if r.setting != r.given { cpu_broken(r, "The caller gets another way to round back"); }
+            return CpuDone;
+        }
+        ArmVerb.Stop => {
+            if !r.coder.quiet { cpu_broken(r, "The code runs into its end"); }
+            meaning_fail(r.model.m, MeaningOutcome.Trap, "", r.at);
+        }
+        ArmVerb.Wait => {}
+        ArmVerb.SettingOut | ArmVerb.SettingIn => {
+            var out = verb == ArmVerb.SettingOut;
+            if (*values)[out ? 1 : 0].number != CpuSetting { cpu_broken(r, "This register of the system has no meaning here"); return next; }
+            if out { cpu_set(r, c, step, 0, r.setting); } else { r.setting = convert(u32, cpu_get(r, step, 1) & 4294967295); }
+        }
+        ArmVerb.Load | ArmVerb.LoadNear | ArmVerb.LoadSigned | ArmVerb.LoadSignedNear | ArmVerb.LoadFloat | ArmVerb.LoadFloatNear | ArmVerb.LoadPair | ArmVerb.LoadFirst | ArmVerb.LoadAlone => { cpu_loads(r, c, step, verb, note); }
+        ArmVerb.Store | ArmVerb.StoreNear | ArmVerb.StoreFloat | ArmVerb.StoreFloatNear | ArmVerb.StorePair | ArmVerb.StoreLast | ArmVerb.StoreAlone => { cpu_stores(r, c, step, verb); }
+        ArmVerb.FloatMove | ArmVerb.Fill | ArmVerb.Count | ArmVerb.Sum => { cpu_block(r, c, step, verb); }
+        ArmVerb.Abs => { cpu_set(r, c, step, 0, cpu_get(r, step, 1) & ~float_layout(width).sign); }
+        ArmVerb.Float => { cpu_float(r, c, step); }
+        _ => { cpu_compute(r, c, step, verb); }
+    }
+    return next;
+}
+// What only reads and writes registers and flags.
+fn cpu_compute(r: MachineRun*, c: RunCall*, step: RunStep*, verb: ArmVerb): void {
+    var values = &step.code.values; var size = step.count == 0 ? 0 : cpu_size(step, 0); var width = size * 8;
+    match verb {
+        ArmVerb.Compare | ArmVerb.CompareMinus => { cpu_set_flags(r, cpu_get(r, step, 0), cpu_get(r, step, 1), size, verb == ArmVerb.Compare); }
+        ArmVerb.CompareIf | ArmVerb.CompareMinusIf => {
+            var a = cpu_get(r, step, 0); var b = cpu_get(r, step, 1);
+            if cpu_condition(r, (*values)[3].number) { cpu_set_flags(r, a, b, size, verb == ArmVerb.CompareIf); } else { r.flags = convert(u32, (*values)[2].number); r.open = 0; }
+        }
+        ArmVerb.Minus => { cpu_set(r, c, step, 0, 0 - cpu_get(r, step, 1)); }
+        ArmVerb.And | ArmVerb.Or | ArmVerb.Xor => {
+            var a = cpu_get(r, step, 1); var b = cpu_get(r, step, 2);
+            cpu_set(r, c, step, 0, verb == ArmVerb.And ? a & b : verb == ArmVerb.Or ? a | b : a ^ b);
+        }
+        ArmVerb.Test => {
+            var result = cpu_get(r, step, 0) & cpu_get(r, step, 1) & cpu_mask(size);
+            r.flags = (result == 0 ? CpuZero : 0) | ((result >> (width - 1)) != 0 ? CpuMinus : 0); r.open = 0;
+        }
+        ArmVerb.Mul | ArmVerb.MulAdd | ArmVerb.MulSub | ArmVerb.LongSigned | ArmVerb.LongAddSigned | ArmVerb.LongSubSigned => {
+            var a = cpu_get(r, step, 1); var b = cpu_get(r, step, 2); var long = verb == ArmVerb.LongSigned || verb == ArmVerb.LongAddSigned || verb == ArmVerb.LongSubSigned;
+            if long { a = cpu_signed(a, 4); b = cpu_signed(b, 4); }
+            var beside = verb == ArmVerb.Mul || verb == ArmVerb.LongSigned ? 0 : cpu_get(r, step, 3);
+            cpu_set(r, c, step, 0, verb == ArmVerb.MulSub || verb == ArmVerb.LongSubSigned ? beside - a * b : beside + a * b);
+        }
+        ArmVerb.Div | ArmVerb.DivSigned => {
+            var a = cpu_get(r, step, 1); var b = cpu_get(r, step, 2);
+            if verb == ArmVerb.DivSigned && b != 0 {
+                // The smallest number stays as it is if the other one is -1.
+                a = cpu_signed(a, size); b = cpu_signed(b, size);
+                a = b == maxof(u64) ? 0 - a : bits(u64, bits(i64, a) / bits(i64, b));
+            } else { a = b == 0 ? 0 : a / b; }
+            cpu_set(r, c, step, 0, a);
+        }
+        ArmVerb.Left | ArmVerb.Right | ArmVerb.RightSigned | ArmVerb.Turn => {
+            var value = cpu_get(r, step, 1); var by = convert(u32, cpu_get(r, step, 2) & (width - 1));
+            cpu_set(r, c, step, 0, verb == ArmVerb.Left ? value << by : cpu_right(value, by, size, verb == ArmVerb.RightSigned, verb == ArmVerb.Turn));
+        }
+        ArmVerb.Take | ArmVerb.TakeSigned | ArmVerb.PutSigned | ArmVerb.Insert => {
+            var at = convert(u32, (*values)[2].number); var count: u32 = (*values)[2].index; var from = cpu_get(r, step, 1);
+            var part = (verb == ArmVerb.Take || verb == ArmVerb.TakeSigned ? from >> at : from) & low_bits_mask(count);
+            if verb == ArmVerb.TakeSigned || verb == ArmVerb.PutSigned { part = bits(u64, bits(i64, part << (64 - count)) >> (64 - count)); }
+            cpu_set(r, c, step, 0, verb == ArmVerb.PutSigned ? part << at : verb == ArmVerb.Insert ? cpu_get(r, step, 0) & ~(low_bits_mask(count) << at) | part << at : part);
+        }
+        ArmVerb.CutByte | ArmVerb.CutHalf | ArmVerb.SignByte | ArmVerb.SignHalf | ArmVerb.SignWord => {
+            var from = cpu_get(r, step, 1); var bytes: u32 = verb == ArmVerb.CutByte || verb == ArmVerb.SignByte ? 1 : verb == ArmVerb.SignWord ? 4 : 2;
+            cpu_set(r, c, step, 0, verb == ArmVerb.CutByte || verb == ArmVerb.CutHalf ? from & cpu_mask(bytes) : cpu_signed(from, bytes));
+        }
+        ArmVerb.TurnBits | ArmVerb.TurnBytes | ArmVerb.TurnHalves | ArmVerb.Zeros => {
+            var value = cpu_get(r, step, 1); var turned: u64 = 0; var bytes: u32 = verb == ArmVerb.TurnHalves ? 2 : size;
+            if verb == ArmVerb.Zeros { cpu_set(r, c, step, 0, leading_zeros(value) - (64 - width)); return; }
+            if verb == ArmVerb.TurnBits { for (var k: u32 = 0 .. width) { turned = turned << 1 | value >> k & 1; } }
+            else { for (var k: u32 = 0 .. size) { turned |= (value >> (k * 8) & 255) << ((k / bytes * bytes + bytes - 1 - k % bytes) * 8); } }
+            cpu_set(r, c, step, 0, turned);
+        }
+        _ => { cpu_broken(r, "This instruction has no meaning here"); }
+    }
+}
+fn cpu_right_place(r: MachineRun*, place: CpuPlace, size: u32): void { if place.at % size != 0 { cpu_broken(r, "The processor itself would stop at this address"); } }
+fn cpu_loads(r: MachineRun*, c: RunCall*, step: RunStep*, verb: ArmVerb, note: MachineNote*): void {
+    var size: u32 = step.code.size;
+    if verb == ArmVerb.LoadPair { var place = cpu_place(r, c, step, 2, size * 2); cpu_load(r, c, step, 0, size, place, 0); cpu_load(r, c, step, 1, size, place, size); return; }
+    if (verb == ArmVerb.LoadFloat || verb == ArmVerb.LoadFloatNear) && step.code.form.operands[0].kind != b'E' { cpu_broken(r, "This load has no meaning here"); return; }
+    if note != null {
+        // The linker's table has the address.
+        var at = &step.code.values[1]; var base = cpu_base(step, 1);
+        if size != 8 || at.index != Arm64None || at.number != 0 || !cpu_knows(r, base) || r.general[base] != cpu_half(note) { cpu_broken(r, "This isn't the place in the linker's table"); return; }
+        cpu_set(r, c, step, 0, cpu_outside(r, c, step));
+        return;
+    }
+    var signed = verb == ArmVerb.LoadSigned || verb == ArmVerb.LoadSignedNear;
+    if signed { size = step.code.element; }
+    var place = cpu_place(r, c, step, 1, size);
+    if verb == ArmVerb.LoadFirst || verb == ArmVerb.LoadAlone { cpu_right_place(r, place, size); }
+    cpu_load(r, c, step, 0, size, place, 0);
+    if signed { cpu_set(r, c, step, 0, cpu_signed(r.general[step.code.values[0].base], size)); }
+    if verb == ArmVerb.LoadAlone { r.watched = place.at + 1; }
+}
+fn cpu_stores(r: MachineRun*, c: RunCall*, step: RunStep*, verb: ArmVerb): void {
+    var size: u32 = step.code.size;
+    if verb == ArmVerb.StorePair { var place = cpu_place(r, c, step, 2, size * 2); cpu_store(r, step, 0, size, place, 0); cpu_store(r, step, 1, size, place, size); return; }
+    if (verb == ArmVerb.StoreFloat || verb == ArmVerb.StoreFloatNear) && step.code.form.operands[0].kind != b'E' { cpu_broken(r, "This store has no meaning here"); return; }
+    if verb != ArmVerb.StoreAlone {
+        var place = cpu_place(r, c, step, 1, size);
+        if verb == ArmVerb.StoreLast { cpu_right_place(r, place, size); }
+        cpu_store(r, step, 0, size, place, 0);
+        return;
+    }
+    // It answers 0 if it has stored the number. It also fails without a reason.
+    var watched = r.watched; var answer = step.code.values[0].base;
+    var place = cpu_place(r, c, step, 2, size);
+    cpu_right_place(r, place, size);
+    if answer == step.code.values[1].base || answer == step.code.values[2].base { cpu_broken(r, "The answer has the register of something else"); return; }
+    var done = watched == place.at + 1 && r.random.below(4) != 0;
+    if done { cpu_store(r, step, 1, size, place, 0); } else { cpu_get(r, step, 1); }
+    cpu_set(r, c, step, 0, done ? 0 : 1);
+}
+// Whole registers for floats, and moves between the two kinds.
+fn cpu_block(r: MachineRun*, c: RunCall*, step: RunStep*, verb: ArmVerb): void {
+    var first = step.code.form.operands[0]; var number: u32 = step.code.values[0].base; var second = &step.code.values[1]; var all: u32 = step.code.whole;
+    if verb == ArmVerb.FloatMove {
+        if second.kind != IsaValueKind.Number { cpu_set(r, c, step, 0, cpu_get(r, step, 1)); return; }
+        // A sign, 3 bits of the power and 4 of the digits.
+        var layout = float_layout(cpu_size(step, 0) * 8); var eight = bits(u64, second.number);
+        var power = convert(u64, (eight >> 4 & 7 ^ 4) + convert(u64, layout.bias) - 3);
+        cpu_set(r, c, step, 0, ((eight & 128) != 0 ? layout.sign : 0) | power << layout.fraction | (eight & 15) << (layout.fraction - 4));
+        return;
+    }
+    if verb == ArmVerb.Fill && first.kind == b'D' { cpu_set(r, c, step, 0, bits(u64, second.number)); return; }
+    var value: RunValue = default;
+    if verb == ArmVerb.Fill && first.kind == b'b' {
+        value.low = (bits(u64, second.number) & 255) * (maxof(u64) / 255);
+        if all == 16 { value.high = value.low; }
+    } else if (first.kind == b'v' || first.kind == b'V') && step.code.element == 1 {
+        var from: RunValue = {low: r.low[second.base], high: all == 16 ? r.high[second.base] : 0};
+        cpu_knows(r, MachineFloats + second.base);
+        if verb == ArmVerb.Count { value = {low: cpu_ones(from.low), high: cpu_ones(from.high)}; }
+        else { for (var k: u32 = 0 .. 8) { value.low += (from.low >> (k * 8) & 255) + (from.high >> (k * 8) & 255); } value.low &= 255; }
+    } else { cpu_broken(r, "This instruction has no meaning here"); return; }
+    r.low[number] = value.low; r.high[number] = value.high; r.unknown &= ~machine_bit(MachineFloats + number);
+}
+// How many bits are 1, in each byte.
+fn cpu_ones(value: u64): u64 { var result: u64 = 0; for (var k: u32 = 0 .. 64) { result += (value >> k & 1) << (k & ~7); } return result; }
+
+// Floats.
+
+fn cpu_is_quiet(value: u64, width: u32): bool { return cpu_is_nan(value, width) && (value >> (float_layout(width).fraction - 1) & 1) != 0; }
+// The NaN that the processor makes of its operands: the first one that isn't quiet, then the first one that is, or its
+// own. `one` if it gives every NaN the same bits.
+fn cpu_nan(r: MachineRun*, a: u64, b: u64, width: u32, one: bool): u64 {
+    var layout = float_layout(width); var quiet = convert(u64, 1) << (layout.fraction - 1); var loud_a = cpu_is_nan(a, width) && !cpu_is_quiet(a, width); var loud_b = cpu_is_nan(b, width) && !cpu_is_quiet(b, width);
+    if one || (r.setting & CpuOneNan) != 0 { return float_nan(layout); }
+    return loud_a ? a | quiet : loud_b ? b | quiet : cpu_is_nan(a, width) ? a : cpu_is_nan(b, width) ? b : float_nan(layout);
+}
+fn cpu_float(r: MachineRun*, c: RunCall*, step: RunStep*): void {
+    if r.coder.clean && r.setting != CpuOneNan { cpu_broken(r, "This row rounds as the caller likes it"); }
+    var number: u32 = step.word.float; var kind = convert(ArmFloat, step.word.float); var values = &step.code.values; var to = cpu_size(step, 0); var width = to * 8;
+    if kind == ArmFloat.Compare || kind == ArmFloat.CompareIf {
+        var a = cpu_get(r, step, 0); var b = cpu_get(r, step, 1);
+        if kind == ArmFloat.CompareIf && !cpu_condition(r, (*values)[3].number) { r.flags = convert(u32, (*values)[2].number); r.open = 0; return; }
+        var order = float_order(a, b, float_layout(width));
+        r.flags = order == FloatOrder.Unordered ? CpuCarry | CpuOver : order == FloatOrder.Less ? CpuMinus : order == FloatOrder.Equal ? CpuZero | CpuCarry : CpuCarry;
+        r.open = 0;
+        return;
+    }
+    var from = cpu_size(step, 1); var a = cpu_get(r, step, 1); var b = step.count == 3 ? cpu_get(r, step, 2) : a; var result: u64 = 0;
+    if step.count != (number <= convert(u32, ArmFloat.Most) ? 3 : 2) { cpu_broken(r, "This instruction has no meaning here"); return; }
+    if kind == ArmFloat.ToSigned || kind == ArmFloat.ToWhole {
+        // What doesn't fit becomes the nearest number that does.
+        var fits: bool; var signed = kind == ArmFloat.ToSigned; var layout = float_layout(from * 8);
+        result = tower_float_to_integer(a, from * 8, width, signed, &fits);
+        if cpu_is_nan(a, from * 8) { result = 0; }
+        else if !fits { var negative = (a & layout.sign) != 0; var least = signed ? convert(u64, 1) << (width - 1) : 0; result = negative ? least : ~least; }
+        cpu_set(r, c, step, 0, result);
+        return;
+    }
+    if kind == ArmFloat.FromSigned || kind == ArmFloat.FromWhole { cpu_set(r, c, step, 0, tower_float_from_integer(a, from * 8, kind == ArmFloat.FromSigned, width)); return; }
+    if kind == ArmFloat.Other {
+        result = tower_float_convert(a, from * 8, width);
+        if cpu_is_nan(a, from * 8) {
+            var fraction = a & low_bits_mask(float_layout(from * 8).fraction);
+            result = r.one_nan || (r.setting & CpuOneNan) != 0 ? float_nan(float_layout(width))
+                : float_nan(float_layout(width)) | (to == 8 ? fraction << 29 : fraction >> 29) | ((a & float_layout(from * 8).sign) != 0 ? float_layout(width).sign : 0);
+        }
+        cpu_set(r, c, step, 0, result);
+        return;
+    }
+    if kind == ArmFloat.Least || kind == ArmFloat.Most {
+        // A quiet NaN beside a number counts as the largest or the smallest one. 0 is above -0.
+        var layout = float_layout(width); var least = kind == ArmFloat.Least; var far = least ? layout.infinity : layout.infinity | layout.sign;
+        var quiet_a = cpu_is_quiet(a, width); var quiet_b = cpu_is_quiet(b, width);
+        if quiet_a && !quiet_b { a = far; } else if quiet_b && !quiet_a { b = far; }
+        var order = float_order(a, b, layout);
+        result = order == FloatOrder.Unordered ? cpu_nan(r, a, b, width, false) : order == FloatOrder.Equal ? (least ? a | b : a & b) : (order == FloatOrder.Less) == least ? a : b;
+        cpu_set(r, c, step, 0, result);
+        return;
+    }
+    if number <= convert(u32, ArmFloat.Div) { result = tower_float_binary(a, b, number - convert(u32, ArmFloat.Add), width); }
+    else if kind == ArmFloat.Root { result = width == 32 ? convert(u64, bits(u32, f32_sqrt(bits(f32, convert(u32, a))))) : bits(u64, f64_sqrt(bits(f64, a))); }
+    else if cpu_is_nan(a, width) { result = a; }
+    else {
+        // A number of 32 bits is exact in 64.
+        var value = bits(f64, width == 32 ? tower_float_convert(a, 32, 64) : a);
+        value = kind == ArmFloat.Floor ? f64_floor(value) : kind == ArmFloat.Ceil ? f64_ceil(value) : kind == ArmFloat.Trunc ? f64_trunc(value) : f64_nearest(value);
+        result = width == 32 ? tower_float_convert(bits(u64, value), 64, 32) : bits(u64, value);
+    }
+    // For a root, a rounded number, or the smaller one of two, Tower promises its own NaN in any case. So there the code has to see to it.
+    cpu_set(r, c, step, 0, cpu_is_nan(result, width) ? cpu_nan(r, a, b, width, r.one_nan && number <= convert(u32, ArmFloat.Div)) : result);
+}

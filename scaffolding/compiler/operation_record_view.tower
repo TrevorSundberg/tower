@@ -1,0 +1,247 @@
+import tower;
+import operation_body;
+import operation_meaning;
+import operation_record_layout;
+import operation_record_meaning;
+import operation_records;
+import operation_relation;
+import operation_types;
+import .library.hash_index;
+import .library.vector;
+import .library.work_budget_types;
+
+// A recorded run as a list: each record with its bytes, and the instructions that ran in it with their numbers. That is
+// what somebody gets who goes through a history again. So all of it comes from the history, the rows and the memory from
+// before the run. A debugger walks through this list, and format_records.tower writes it for people.
+//
+//     record_view(&view, &run, &history);       // The run has `reads` and has started.
+//     var value = view_value(&view, 40, 11);    // Where the value of row 11 comes from, for somebody in front of view.rows[40].
+struct RecordView {
+    tables: RecordTables*;
+    // The first one is the front of the history and has no rows. So the others have their own number here.
+    records: vector(ViewRecord);
+    rows: vector(ViewRow);
+    fields: vector(RecordField); numbers: vector(u64);
+    calls: vector(usize);         // While the list is made: the last record of each call that is open.
+    words: vector(ViewWord); found: HashIndex;      // Who has written what.
+    outside: bool;                // It calls functions of the host, and nobody says here what they have written.
+}
+struct ViewRecord {
+    place: usize; bytes: usize;                 // Where it stands in the history.
+    whole: bool;                                // False if the program has ended in the middle of it.
+    function: u32; first: u32; last: u32;       // Its first row and its last one.
+    frame: usize;                               // Where the memory of its call begins.
+    before: usize;                              // The record in front of it in the same call. 0 for the first one.
+    rows: usize; row_count: usize; fields: usize; field_count: usize;
+}
+struct ViewRow {
+    row: u32;
+    // If the row didn't run because another one has handed on its value: which one and which value. `inside`: that one
+    // belongs to this record, and else to the one in front of it. At the start of the run nobody did, so `by` is 0. If nobody
+    // has saved it, `reads` says where the one in front has read it.
+    given: bool; inside: bool; by: u32; from: u32;
+    step: RecordStep;
+    reads: ViewAccess; writes: ViewAccess;
+}
+// Bytes in memory. `by`: the last record that has written one of them before. 0 if none has.
+struct ViewAccess { at: u64; bytes: u64; by: usize; }
+// The same for eight bytes, for each of them.
+struct ViewWord { at: u64; by: usize[8]; }
+
+// Where the value of a row comes from, for somebody who has the history.
+struct ViewValue {
+    source: ViewSource;
+    why: OpWhy;         // For Changed.
+    record: usize;      // The record that saves it, or in which an instruction gives it again.
+    row: u32;           // That instruction.
+    place: usize;       // Where it stands in the history, or in memory.
+    bytes: u32;
+    number: u64;
+    earlier: bool;      // It is from an earlier round of a loop. This round hasn't come to the row.
+}
+enum ViewSource: u8 {
+    Saved,        // It stands in the history.
+    Computed,     // The instruction computes it again.
+    Read,         // The instruction reads it again, as it stood in memory then.
+    Begun,        // The run has begun with it.
+    Dropped,      // It came from outside, and nobody needed it. So nobody has it.
+    // There is none, because
+    None,         // the instruction gives none,
+    NotYet,       // the call hasn't come to the instruction,
+    Passed,       // or it has gone by on another way.
+    Changed       // The compiler has changed the instruction, and `why` says how.
+}
+
+fn record_view_dispose(view: RecordView*): void {
+    view.records.dispose(); view.rows.dispose(); view.fields.dispose(); view.numbers.dispose(); view.calls.dispose(); view.words.dispose(); view.found.dispose();
+}
+
+// False if there is no memory, or if the history is wrong: `run.fault` says what.
+fn record_view(view: RecordView*, run: RecordRun*, history: vector(u8)*): bool {
+    view.tables = run.tables;
+    var front: ViewRecord = {bytes: HistoryFront, whole: true, ..default};
+    if !history_fields(&view.fields) { return false; }
+    front.field_count = view.fields.length;
+    foreach (var &field in &view.fields) { if !view.numbers.push(record_gets(run, history, convert(usize, field.place), field.bytes)) { return false; } }
+    if !view.records.push(front) { return false; }
+    while run.row != 0 {
+        var record: ViewRecord = {rows: view.rows.length, fields: view.fields.length, frame: run.meaning.frame, ..default};
+        var number = run.number;
+        record_next(run, history);
+        if run.fault != null { return false; }
+        // The program has ended between two records.
+        if run.ran.length == 0 { break; }
+        record.place = run.place; record.bytes = run.front - run.place; record.whole = run.number != number; record.function = run.function;
+        record.first = run.ran.data[0]; record.last = run.ran.data[run.ran.length - 1];
+        if view.calls.length > run.depth { view.calls.length = run.depth; }
+        while view.calls.length < run.depth { if !view.calls.push(0) { return false; } }
+        record.before = view.calls.data[run.depth - 1]; view.calls.data[run.depth - 1] = view.records.length;
+        foreach (var &given in &run.given) {
+            if !view_given(view, given, false) { return false; }
+            if given.state == RecordMoved { view_lent(view, given.from); }
+        }
+        var body = run.tables.program.functions.data[run.function].body; var inside: usize = 0;
+        for (var i: usize = 0 .. run.ran.length) {
+            var row: ViewRow = {row: run.ran.data[i], step: run.steps.data[i], ..default};
+            // These do nothing. What was handed to them stands here already.
+            if body.ops[row.row].code == OpCode.Param || body.ops[row.row].code == OpCode.Result { continue; }
+            if !view_accesses(view, body, &row) || !view.rows.push(row) { return false; }
+            while inside < run.inside.length && run.inside.data[inside].by == row.row { if !view_given(view, &run.inside.data[inside], true) { return false; } inside++; }
+        }
+        for (var i: usize = 0 .. run.fields.length) { if !view.fields.push(run.fields.data[i]) || !view.numbers.push(run.saved.data[i]) { return false; } }
+        record.row_count = view.rows.length - record.rows; record.field_count = view.fields.length - record.fields;
+        if !view.records.push(record) { return false; }
+    }
+    return run.fault == null;
+}
+fn view_given(view: RecordView*, given: RecordGiven*, inside: bool): bool {
+    return view.rows.push(init(ViewRow) {row: given.row, given: true, inside: inside, by: given.by, from: given.from, step: {value: given.value, state: given.state, ..default}, ..default});
+}
+// The last row of the list has got this value, and nobody has saved it. So it stands where the record in front has read it.
+fn view_lent(view: RecordView*, from: u32): void {
+    var front = view.records.length - 1; var ops = view_body(view, front).ops;
+    for (var i = view_end(view, front); i > view.records.data[front].rows; i--) {
+        var row = &view.rows.data[i - 1];
+        if row.row != from { continue; }
+        // It may have come there through the end of a { }.
+        if row.given { from = row.from; } else if ops[from].code == OpCode.Bits { from = ops[from].a; }
+        else { view.rows.data[view.rows.length - 1].reads = row.reads; return; }
+    }
+}
+// Where a row reads and writes.
+fn view_accesses(view: RecordView*, body: Body*, row: ViewRow*): bool {
+    var op = &body.ops[row.row]; var facts = operation_facts(op.code); var step = &row.step;
+    if op.code == OpCode.Call { view.outside = true; return true; }
+    if op.code == OpCode.Reallocate {
+        // Its contents are somewhere else from now on.
+        if step.value == 0 || step.value == step.a { return true; }
+        row.writes = {at: step.value, bytes: step.b * body.types[op.type - OpTypeFirst].bytes, ..default};
+        return view_writer(view, &row.writes, true);
+    }
+    if (facts.effects & (OpReads | OpWrites)) == 0 || facts.a.holds != OpHolds.From && facts.a.holds != OpHolds.To { return true; }
+    // The types tell how many, if no number does.
+    var class = op.type != 0 ? operation_class(body.types, op.type) : model_class(body, op.b);
+    var bytes = (facts.c.takes & OpTakesSize) != 0 ? step.c : convert(u64, operation_bytes(class, view.tables.shape.pointer_bytes));
+    if (facts.effects & OpReads) != 0 {
+        row.reads = {at: facts.b.holds == OpHolds.From ? step.b : step.a, bytes: bytes, ..default};
+        if !view_writer(view, &row.reads, false) { return false; }
+    }
+    if (facts.effects & OpWrites) == 0 { return true; }
+    row.writes = {at: step.a, bytes: bytes, ..default};
+    return view_writer(view, &row.writes, true);
+}
+// Finds who has written these bytes before. With `writes` the record that is read now has written them from then on.
+fn view_writer(view: RecordView*, access: ViewAccess*, writes: bool): bool {
+    for (var at = access.at / 8; access.bytes != 0 && at <= (access.at + access.bytes - 1) / 8; at++) {
+        var search = view.found.find(hash_word(at)); var number: u32 = 0;
+        loop { number = view.found.next(&search); if number == 0 || view.words.data[number - 1].at == at { break; } }
+        if number == 0 {
+            if !writes { continue; }
+            if !view.words.push(init(ViewWord) {at: at, ..default}) { return false; }
+            number = convert(u32, view.words.length);
+            if view.found.add(null, search, number) != WorkBudgetError.None { return false; }
+        }
+        var word = &view.words.data[number - 1];
+        for (var i: u64 = 0 .. 8) {
+            if at * 8 + i < access.at || at * 8 + i - access.at >= access.bytes { continue; }
+            if word.by[i] > access.by { access.by = word.by[i]; }
+            if writes { word.by[i] = view.records.length; }
+        }
+    }
+    return true;
+}
+
+// Where the value of a row comes from for somebody who stands in front of view.rows[at], a row that has run, or behind the
+// last one. Every row of the function gets an answer.
+fn view_value(view: RecordView*, at: usize, row: u32): ViewValue { return view_looks(view, view_record_at(view, at), at, row); }
+// The same for a row that the function had before the compiler changed it. `relation` says what became of them, and
+// `number` is one of its numbers.
+fn view_old_value(view: RecordView*, relation: OpRelation*, at: usize, number: u32): ViewValue {
+    var fate = relation.fates.data[number];
+    if fate.now == 0 { return {source: ViewSource.Changed, why: fate.why, ..default}; }
+    var value = view_value(view, at, fate.now); value.why = fate.why;
+    return value;
+}
+// The record with this row. For a place behind all rows it is the last one.
+fn view_record_at(view: RecordView*, at: usize): usize {
+    var low: usize = 0; var high = view.records.length;
+    while high - low > 1 {
+        var middle = low + (high - low) / 2;
+        if view.records.data[middle].rows <= at { low = middle; } else { high = middle; }
+    }
+    return low;
+}
+fn view_body(view: RecordView*, number: usize): Body* { return view.tables.program.functions.data[view.records.data[number].function].body; }
+// The same for somebody in record `stands`, in front of view.rows[at] or behind its last row. So one can also ask in a call
+// that waits for another one.
+fn view_looks(view: RecordView*, stands: usize, at: usize, row: u32): ViewValue {
+    var ops = view_body(view, stands).ops; var earlier = false; var asked = true;
+    if ops[row].type == 0 { return {source: ViewSource.None, ..default}; }
+    var number = stands; var end = at;
+    loop {
+        // The row has got its value in this record, or in one in front of it in the same call.
+        var record = &view.records.data[number]; var found: ViewRow* = null;
+        for (var i = end; i > record.rows && found == null; i--) { if view.rows.data[i - 1].row == row { found = &view.rows.data[i - 1]; } }
+        if found == null {
+            if asked && view_begins_round(view, number, row) { earlier = true; }
+            number = record.before;
+            if number == 0 { break; }
+            end = view_end(view, number);
+            continue;
+        }
+        var value: ViewValue = {source: ViewSource.Computed, record: number, row: row, number: found.step.value, earlier: earlier, ..default};
+        if view_saved(view, &value) { return value; }
+        if !found.given {
+            if (view.tables.plans.data[record.function].rows.data[row] & RecordAlone) != 0 { value.source = ViewSource.Dropped; }
+            else if found.reads.bytes != 0 { value.source = ViewSource.Read; value.place = convert(usize, found.reads.at); value.bytes = convert(u32, found.reads.bytes); }
+            return value;
+        }
+        if found.by == 0 { value.source = ViewSource.Begun; return value; }
+        // Another row has handed it on. So that is where it comes from.
+        if !found.inside { number--; end = view_end(view, number); }
+        value.record = number; value.row = found.by;
+        // If that was a constant, the row itself tells it.
+        if (found.from & OpConstantBit) != 0 { return value; }
+        row = found.from; asked = false;
+    }
+    var record = &view.records.data[stands];
+    var next = at < view_end(view, stands) ? view.rows.data[at].row : record.last + 1;
+    return {source: row >= next ? ViewSource.NotYet : ViewSource.Passed, ..default};
+}
+fn view_end(view: RecordView*, number: usize): usize { return view.records.data[number].rows + view.records.data[number].row_count; }
+// Whether the record begins a round of a loop around the row.
+fn view_begins_round(view: RecordView*, number: usize, row: u32): bool {
+    var head = view.records.data[number].first - 1; var op = &view_body(view, number).ops[head];
+    return op.code == OpCode.Loop && row > head && row < op.c;
+}
+// Whether the record has the value in its bytes.
+fn view_saved(view: RecordView*, value: ViewValue*): bool {
+    var record = &view.records.data[value.record];
+    for (var i = record.fields .. record.fields + record.field_count) {
+        var field = &view.fields.data[i];
+        if !record_has_value(field.form) || field.value != value.row { continue; }
+        value.source = ViewSource.Saved; value.place = record.place + convert(usize, field.place); value.bytes = field.bytes; value.number = view.numbers.data[i];
+        return true;
+    }
+    return false;
+}

@@ -59,6 +59,7 @@ var RuleFloats: u8 = 16;
 var RuleIntegers: u8 = 3;
 var RuleWhole: u8 = 15;     // Everything but floats. This is what a rule is for if it says nothing.
 var RuleAll: u8 = 31;
+var RuleRotates: u8 = 32;   // And only for an output that can rotate.
 var RuleClasses: u32 = 5;
 
 struct RuleRow { from: u16; to: u16; condition: u16; code: OpCode; takes: u8; }
@@ -144,6 +145,7 @@ fn Term_above(a: Term, b: Term): Term { return term_code(OpCode.Gt, a, b); }
 fn Term_at_least(a: Term, b: Term): Term { return term_code(OpCode.Ge, a, b); }
 fn Term_min(a: Term, b: Term): Term { return term_code(OpCode.Min, a, b); }
 fn Term_max(a: Term, b: Term): Term { return term_code(OpCode.Max, a, b); }
+fn Term_turned(a: Term, b: Term): Term { return term_code(OpCode.RotateLeft, a, b); }
 // p ? a : b
 fn Term_choose(p: Term, a: Term, b: Term): Term {
     var chosen = term_code(OpCode.Select, a, b);
@@ -367,6 +369,7 @@ fn rule_operands(run: RuleRun*, node: TermNode*, op: Op*, turned: bool): bool {
 }
 fn rule_fits(run: RuleRun*, row: RuleRow*, op: Op*): bool {
     run.compared++;
+    if (row.takes & RuleRotates) != 0 && !run.target.rotates { return false; }
     run.floats = (row.takes & RuleFloats) != 0;
     run.turns = 0;
     loop {

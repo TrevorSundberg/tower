@@ -3,25 +3,33 @@ import library.byte_span;
 import library.file_system;
 import library.file_tree;
 import library.text_builder;
+import area_c;
 import build;
 import steps;
 
 // Programs that have to do the same on every engine: both interpreters, bytecode, this computer's
-// own code, Linux x64 and arm64, and WebAssembly, at both levels and for both sizes of pointers.
+// own code, Linux x64 and arm64, and WebAssembly, at every level and for both sizes of pointers.
+// Where Tower can write the code without LLVM, both do. And as C and BrightScript, together with
+// random programs.
 // tests/engines.tower explains it. A new program is a file in tests/engines with what it prints
 // beside it. One whose name begins with speed_ is there to count its instructions.
 //
 // The same run lists the code that the compiler makes of it for every target. That list is
 // check/generated_code.tsv, so a commit shows which code it changes. docs/ci/check.md has more.
 // Its last lines are whole programs for other systems, from area_linkers.tower.
+
+// The files of all programs as C, for one command.
+struct EngineTexts { c: TextBuilder; objects: TextBuilder; lists: TextBuilder; }
+var RandomPrograms: u32 = 24;
+
 fn area_engines(check: Check*): void {
     set(check, "engine-hosts", check.system == CheckSystem.Windows
-        ? "{driver} import host.driver_native_windows; import host.process_windows;"
-        : "{driver} import host.process_{os}; import host.process_posix;");
+        ? "{driver} import host.driver_native_windows; import host.process_windows; import host.loopback_windows; import host.computer_windows;"
+        : "{driver} import host.process_{os}; import host.process_posix; import host.loopback_{os}; import host.computer_{os};");
     step(check, {name: "engines/engines source", makes: "engines/engines.tower",
         run: "{check} do write {build}/engines/engines.tower '{engine-hosts} import host.{host-files}; import host.dynamic_triple_{os-cpu}; import tests.engine_commands;'", ..default});
     unit(check, "engines/engines", "{build}/engines/engines.tower");
-    program(check, "engines/engines", "engines/engines execution/meaning execution/wasm core/files-read core/compiler core/interpreter core/memory core/threads");
+    program(check, "engines/engines", "engines/engines execution/meaning execution/wasm core/files-read core/compiler core/interpreter core/memory core/threads core/clock");
     step(check, {name: "engines/count of instructions", run: "{build}/engines/engines{exe} count", shows: "44 instructions that fill 64 bytes count as 52", ..default});
     // What an object file made from rows holds besides code.
     reading_step(check, {name: "engines/names and data of a library", run: "{build}/engines/engines{exe} names {scaffolding} {build}/compiler/share/tower {scaffolding}/tests/objects/library.tower",
@@ -31,7 +39,8 @@ fn area_engines(check: Check*): void {
 
     var folder = filled(check, null, "{scaffolding}/tests/engines"); defer free(folder);
     var files: FileList = default; var lists: TextBuilder = default; var sources: TextBuilder = default; var programs: TextBuilder = default;
-    defer { file_list_dispose(&files); lists.dispose(); sources.dispose(); programs.dispose(); }
+    var texts: EngineTexts = default;
+    defer { file_list_dispose(&files); lists.dispose(); sources.dispose(); programs.dispose(); texts.c.dispose(); texts.objects.dispose(); texts.lists.dispose(); }
     if directory_list(folder, false, &files) != 0 { check_fault(check, "engines", "cannot list", folder); }
     for (var i: usize = 0 .. files.count) {
         var file: ByteSpan = file_list_name(&files, i);
@@ -43,10 +52,14 @@ fn area_engines(check: Check*): void {
         if counted { lists.text(" {build}/engines/").text(name).text("-wasm32.tsv"); }
         sources.text(" {scaffolding}/tests/engines/").text(name).text(".tower");
         programs.text(" {scaffolding}/tests/engines/").text(name).text(".expected");
-        for (var level: usize = 0; level <= 2; level += 2) { programs.text(" {build}/engines/").text(name).text("-linux-{processor}-").value(level).text(".o"); }
+        engine_texts(&texts, "{build}/engines/", name, "-0"); engine_texts(&texts, "{build}/engines/", name, "-2");
+        texts.lists.text(" {build}/engines/").text(name).text("-c.txt");
+        var codes: u8*[5] = {"0", "2", "rows-0", "rows-1", "rows-2"};
+        foreach (var code in &codes) { programs.text(" {build}/engines/").text(name).text("-linux-{processor}-").text(code).text(".o"); }
     }
-    set(check, "processor", "x64"); set(check, "cpu", "x86_64"); engines_on_linux(check, sources.span(), programs.span());
+    engines_as_texts(check, &texts);
     set(check, "processor", "arm64"); set(check, "cpu", "aarch64"); engines_on_linux(check, sources.span(), programs.span());
+    set(check, "processor", "x64"); set(check, "cpu", "x86_64"); engines_on_linux(check, sources.span(), programs.span());
     var line: TextBuilder = default; defer line.dispose();
     line.text("{build}/engines/engines_list{exe} list {build}/engines/generated_code.tsv {scaffolding}/check/generated_code.tsv").text(lists.span());
     step(check, {name: "engines/generated_code.tsv", run: line_text(line.text(" {build}/engines/linux-x64.tsv {build}/engines/linux-arm64.tsv {build}/linkers/images.tsv")), makes: "engines/generated_code.tsv", ..default});
@@ -73,10 +86,46 @@ fn engine_rows(check: Check*, counted: bool): void {
     reading_step(check, {name: "engines/{engine-program}", shows: "engines are the same",
         run: "{build}/engines/engines{exe} {scaffolding} {build}/compiler/share/tower {scaffolding}/tests/engines/{engine-program}.tower {engine-file}.tsv",
         reads: "{build}/compiler/share/tower/targets",
-        makes: "engines/{engine-program}.tsv engines/{engine-program}.runs engines/{engine-program}-0.wasm engines/{engine-program}-2.wasm engines/{engine-program}-rows-0.wasm engines/{engine-program}-rows-1.wasm engines/{engine-program}-rows-2.wasm engines/{engine-program}-linux-x64-0.o engines/{engine-program}-linux-x64-2.o engines/{engine-program}-linux-arm64-0.o engines/{engine-program}-linux-arm64-2.o", ..default});
+        makes: "engines/{engine-program}.tsv engines/{engine-program}.runs engines/{engine-program}-0.wasm engines/{engine-program}-2.wasm engines/{engine-program}-rows-0.wasm engines/{engine-program}-rows-1.wasm engines/{engine-program}-rows-2.wasm engines/{engine-program}-linux-x64-0.o engines/{engine-program}-linux-x64-2.o engines/{engine-program}-linux-x64-rows-0.o engines/{engine-program}-linux-x64-rows-1.o engines/{engine-program}-linux-x64-rows-2.o engines/{engine-program}-linux-arm64-0.o engines/{engine-program}-linux-arm64-2.o engines/{engine-program}-linux-arm64-rows-0.o engines/{engine-program}-linux-arm64-rows-1.o engines/{engine-program}-linux-arm64-rows-2.o engines/{engine-program}-0.c engines/{engine-program}-2.c engines/{engine-program}-c.txt engines/{engine-program}-0.brs engines/{engine-program}-2.brs engines/{engine-program}-brs.runs", ..default});
     step(check, {name: "engines/{engine-program} in Node", run: counted ? "{node} {scaffolding}/tests/engines.mjs {engine-file}.runs {engine-file}-wasm32.tsv" : "{node} {scaffolding}/tests/engines.mjs {engine-file}.runs",
         prints_file: "{engine-file}.runs", makes: counted ? "engines/{engine-program}-wasm32.tsv" : null,
         reads: "{scaffolding}/tests/engines.mjs {repo}/playground/src {engine-file}-0.wasm {engine-file}-2.wasm {engine-file}-rows-0.wasm {engine-file}-rows-1.wasm {engine-file}-rows-2.wasm", ..default});
+    // The simulator of a Roku is slow, so it leaves out those that are only there to be counted.
+    if !counted {
+        step(check, {name: "engines/{engine-program} as BrightScript", run: "{node} {repo}/playground/tests/roku/programs.mjs {engine-file}-brs.runs", prints_file: "{engine-file}-brs.runs",
+            reads: "{repo}/playground/tests/roku {state}/node_modules {engine-file}-0.brs {engine-file}-2.brs", ..default});
+    }
+}
+fn engine_texts(texts: EngineTexts*, folder: u8*, name: ByteSpan, level: u8*): void {
+    texts.c.text(" ").text(folder).text(name).text(level).text(".c");
+    texts.objects.text(" {build}/engines/c/").text(name).text(level).text(".o");
+}
+// All programs as C, and random programs as C and BrightScript. Clang is enough here, because area_c.tower
+// tries every kind of compiler with larger programs.
+fn engines_as_texts(check: Check*, texts: EngineTexts*): void {
+    var line: TextBuilder = default; var scripts: TextBuilder = default; defer { line.dispose(); scripts.dispose(); }
+    line.text("{build}/execution/suites{exe} {scaffolding} random-texts ").value(RandomPrograms);
+    language_step(check, {name: "engines/random programs", run: line_text(&line), folder: "{build}/engines/random",
+        makes: "engines/random", shows: "Random programs are written as C and as BrightScript", ..default});
+    for (var i: u32 = 1; i <= RandomPrograms; i++) {
+        var name: TextBuilder = default; defer name.dispose();
+        name.text("random-").value(i); engine_texts(texts, "{build}/engines/random/", name.span(), "");
+        scripts.text("{build}/engines/random/").text(name.span()).text(".brs ");
+    }
+    texts.lists.text(" {build}/engines/random/c.txt");
+    step(check, {name: "engines/random programs as BrightScript", run: "{node} {repo}/playground/tests/roku/programs.mjs {build}/engines/random/brs.runs", prints_file: "{build}/engines/random/brs.runs",
+        reads: line_text(scripts.text("{repo}/playground/tests/roku {state}/node_modules")), ..default});
+
+    var arm = check.system == CheckSystem.Linux && check.arm64;
+    set(check, "processor", arm ? "arm64" : "x64"); set(check, "libc", "{linux-libc}/x64/lib");
+    line.clear(); line.text("{clang} --target=x86_64-unknown-linux-gnu -nostdlibinc -isystem {gcc}/headers -c -std=c99 -O1").text(strict());
+    c_listed(check, {name: "c/programs for every engine", makes: "engines/c", folder: "{build}/engines/c", reads: "{gcc}/headers", ..default}, line_text(&line), &texts.c);
+    c_listed(check, {name: "engines/c-programs", makes: "engines/c-programs", folder: "{build}/engines/c-programs", shows: "Tower hosted ELF images linked", ..default},
+        "{build}/linkers/elf-hosted{exe} --each {build}/engines/c-programs x64 {libc}/Scrt1.o {libc}/crti.o -- {libc}/libc.so.6 {libc}/crtn.o --", &texts.objects);
+    c_listed(check, {name: "engines/c.txt", makes: "engines/c.txt", ..default}, "{check} do join {build}/engines/c.txt", &texts.lists);
+    line.clear(); with_libc(check, line.text("{build}/c/each {build}/engines/c.txt "), true);
+    step(check, {name: "engines/as C", run: line_text(&line), folder: "{build}/engines/c-programs", reads: "{build}/engines/c-programs {libc} {gcc}/lib",
+        shows: " did what they should", machine: "linux-{processor}", ..default});
 }
 // The emulator's clock counts instructions. So it is a whole machine here, on Linux too.
 fn engines_on_linux(check: Check*, sources: ByteSpan, programs: ByteSpan): void {
@@ -92,14 +141,21 @@ fn benchmark_rows(check: Check*): void {
     var programs: TextBuilder = default; defer programs.dispose();
     benchmark_programs(check, &programs);
     // The instructions of our own bytecode are the same everywhere. So every check counts them.
-    reading_step(check, {name: "engines/benchmarks.tsv", run: benchmarks("--times 0 --list {build}/engines/benchmarks.tsv bytecode-0", programs.span()), makes: "engines/benchmarks.tsv", ..default});
+    reading_step(check, {name: "engines/benchmarks.tsv", run: benchmarks("--times 0 --list {build}/engines/benchmarks.tsv bytecode-0 bytecode-2", programs.span()), makes: "engines/benchmarks.tsv", ..default});
     step(check, {name: "engines/the benchmarks take what the list says", shows: "The compiler writes the code that the list names",
         run: "{build}/engines/engines_list{exe} same {build}/engines/benchmarks.tsv {scaffolding}/check/benchmarks.tsv", ..default});
-    benchmark_table(check, "bytecode", benchmarks("bytecode-0 llvm-bytecode-2", programs.span()));
+    benchmark_table(check, "bytecode", benchmarks("bytecode-2 bytecode-1 bytecode-0 llvm-bytecode-2", programs.span()));
     benchmark_table(check, "WebAssembly", benchmarks("--node {node} wasm32-2 wasm32-1 llvm-wasm32-2", programs.span()));
-    benchmark_table(check, "machine code", benchmarks("llvm-native-2", programs.span()));
-    benchmark_counts(check, "bytecode", benchmarks("--times 0 bytecode-0 llvm-bytecode-2", programs.span()));
-    benchmark_counts(check, "WebAssembly", benchmarks("--times 0 --node {node} wasm32-2 wasm32-1 llvm-wasm32-2", programs.span()));
+    benchmark_table(check, "machine code", benchmarks(check.arm64 && check.system == CheckSystem.Windows ? "llvm-native-2" : "native-2 native-1 llvm-native-2", programs.span()));
+    benchmark_counts(check, "bytecode", "{build}/compiler/share/tower/targets", benchmarks("--times 0 bytecode-2 bytecode-1 bytecode-0 llvm-bytecode-2", programs.span()));
+    benchmark_counts(check, "WebAssembly", "{build}/compiler/share/tower/targets {scaffolding}/tests/engines.mjs {repo}/playground/src", benchmarks("--times 0 --node {node} wasm32-2 wasm32-1 llvm-wasm32-2", programs.span()));
+    // Programs for Linux in the emulated machine, so these counts are the same everywhere, too.
+    linux_counts(check, "arm64", "aarch64", "arm64 code", programs.span());
+    linux_counts(check, "x64", "x86_64", "machine code", programs.span());
+}
+fn linux_counts(check: Check*, processor: u8*, cpu: u8*, where: u8*, programs: ByteSpan): void {
+    set(check, "processor", processor); set(check, "cpu", cpu);
+    benchmark_counts(check, where, "{build}/compiler/share/tower/targets {qemu-machine} {linux-libc}/{processor}", benchmarks("--times 0 --qemu {qemu-machine}/qemu-system-{cpu}{exe} --firmware {qemu-machine}/share --kernel {linux-kernels}/vmlinuz-virt-{cpu} --guest {build}/check/emulator-linux-{processor} --library {linux-libc}/{processor} linux-{processor}-2 linux-{processor}-1 llvm-linux-{processor}-2", programs));
 }
 // Their paths, each behind a space.
 fn benchmark_programs(check: Check*, programs: TextBuilder*): void {
@@ -123,8 +179,8 @@ fn benchmark_table(check: Check*, where: u8*, command: u8*): void {
         reads: "{build}/compiler/share/tower/targets {scaffolding}/tests/engines.mjs {repo}/playground/src", ..default});
 }
 // Only the instructions and the bytes. They are right on a busy computer too, and faster to have.
-fn benchmark_counts(check: Check*, where: u8*, command: u8*): void {
+fn benchmark_counts(check: Check*, where: u8*, reads: u8*, command: u8*): void {
     set(check, "benchmark-place", where);
-    reading_step(check, {name: "compare/counts in {benchmark-place}", run: command, shows: "in the mean", always: true, limit: 1800,
-        reads: "{build}/compiler/share/tower/targets {scaffolding}/tests/engines.mjs {repo}/playground/src", ..default});
+    reading_step(check, {name: "compare/counts in {benchmark-place}", run: command, shows: "in the mean", always: true, limit: 1800, memory: 800,
+        reads: reads, ..default});
 }

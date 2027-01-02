@@ -1,20 +1,20 @@
-# The instructions that the benchmarks take in Tower's own bytecode, at each level. docs/benchmarks.md has more.
+# The instructions that the benchmarks take in bytecode-0 bytecode-2. docs/benchmarks.md has more.
 # Made by `sh .githooks/check --renew`. docs/ci/check.md explains it.
-bots	instructions of bytecode	21153461
-circles	instructions of bytecode	21527161
-collisions	instructions of bytecode	18195864
-deflate	instructions of bytecode	278373560
-entities	instructions of bytecode	24989007
-entity_clones	instructions of bytecode	20762010
-entity_rows	instructions of bytecode	20031548
-entity_slots	instructions of bytecode	18238554
-fixed_columns	instructions of bytecode	22991741
-flocking	instructions of bytecode	10137383
-histogram	instructions of bytecode	21406848
-json	instructions of bytecode	37394164
-layout	instructions of bytecode	23944304
-lzma	instructions of bytecode	118637565
-mesh_indices	instructions of bytecode	20921149
-packets	instructions of bytecode	20541891
-spring_scene	instructions of bytecode	20114770
-springs	instructions of bytecode	24107695
+bots	instructions of bytecode	17659631	5838196
+circles	instructions of bytecode	20858277	12183708
+collisions	instructions of bytecode	14681908	8059140
+deflate	instructions of bytecode	249890652	173014162
+entities	instructions of bytecode	24326071	18374133
+entity_clones	instructions of bytecode	18798353	13885748
+entity_rows	instructions of bytecode	20031548	14888532
+entity_slots	instructions of bytecode	17087794	12642644
+fixed_columns	instructions of bytecode	18960981	4295565
+flocking	instructions of bytecode	7306049	1271162
+histogram	instructions of bytecode	18124448	14815232
+json	instructions of bytecode	33723840	21331975
+layout	instructions of bytecode	18129772	9967279
+lzma	instructions of bytecode	116796900	87852432
+mesh_indices	instructions of bytecode	17233849	13538134
+packets	instructions of bytecode	19803891	6027635
+spring_scene	instructions of bytecode	15362690	4978854
+springs	instructions of bytecode	18825137	10122174

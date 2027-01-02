@@ -315,7 +315,8 @@ fn body_source(writer: BodyWriter*, source: OpSource): u32 {
 }
 // The name of a value or variable, for people.
 fn body_name(writer: BodyWriter*, row: u32, name: ByteSpan): void {
-    if name.length == 0 { return; }
+    if name.length == 0 || writer.error != WorkBudgetError.None { return; }
+    if row >= writer.ops.length { writer.error = WorkBudgetError.Invalid; return; }
     body_push(writer, &writer.names, init(OpName) {row: row, text: body_text(writer, name)});
     if row > writer.named { writer.named = row; }
 }
@@ -458,6 +459,7 @@ struct BodyCopy {
     // For an inlined function: the new source entry of its call and the new number of its symbol.
     call: u32; function: u32;
     first: u32;                    // Row r has the number first + r for `asks`.
+    measured: bool;                // The sizes of types become plain numbers, so that whoever knows numbers knows them, too.
 }
 struct BodyJump { row: u32; label: u32; }
 
@@ -476,6 +478,7 @@ fn body_copy_begin(from: BodyCopy*, writer: BodyWriter*, body: Body*): void {
     from.call = 0;
     from.function = 0;
     from.first = 0;
+    from.measured = false;
     from.jumps.length = 0;
     body_copy_empty(writer, &from.rows, body.op_count);
     body_copy_empty(writer, &from.constants, body.constant_count);
@@ -503,8 +506,9 @@ fn body_copy_value(from: BodyCopy*, value: u32): u32 {
     if *known == 0 {
         var constant = from.body.constants[value & ~OpConstantBit];
         constant.type = body_copy_type(from, constant.type);
-        var of_type = constant.kind == OpConstantKind.Size || constant.kind == OpConstantKind.Alignment || constant.kind == OpConstantKind.Type;
-        constant.symbol = of_type ? body_copy_type(from, convert(u16, constant.symbol)) : body_copy_symbol(from, constant.symbol);
+        var measures = constant.kind == OpConstantKind.Size || constant.kind == OpConstantKind.Alignment;
+        if measures && from.measured { constant.kind = OpConstantKind.Number; constant.symbol = 0; }
+        else { constant.symbol = measures || constant.kind == OpConstantKind.Type ? body_copy_type(from, convert(u16, constant.symbol)) : body_copy_symbol(from, constant.symbol); }
         *known = (body_constant(writer, constant) & ~OpConstantBit) + 1;
     }
     return (*known - 1) | OpConstantBit;

@@ -95,7 +95,7 @@ fn survey_file(s: Survey*, path: u8*, width: u32, lines: bool): void {
             survey_fails(s, name, p.rows.problem ?? "There is not enough memory for the rows");
             return;
         }
-        var target: OpTarget = {pointer_bytes: width, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, counts_steps: false, limits: optimize_limits(p.level)};
+        var target: OpTarget = {pointer_bytes: width, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, rotates: false, counts_steps: false, limits: optimize_limits(p.level)};
         var optimizer: OpOptimizer = {budget: p.rows.budget, target: target, ..default}; defer operation_optimizer_dispose(&optimizer);
         if p.level != 0 && operation_optimize(&optimizer, &p.rows) != WorkBudgetError.None { survey_fails(s, name, "The optimizer has no memory"); return; }
         if lines && p.level == 0 { survey_lines(s, &p); }

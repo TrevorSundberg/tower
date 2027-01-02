@@ -77,6 +77,13 @@ fn aggregate_reject_inline_references(modules: void*, width: u32): void {
     execution_reject_staged(modules, width,
         "import tower; struct Record { alias: u8*; raw: usize; } fn f(): Record { var p = alloc(u8, 1); var r: Record = { alias: p, raw: 0 }; copy(bits(u8*, &r.raw), bits(u8*, &p), 1); return r; } var saved = comptime(f());",
         "address in non-pointer data");
+    // The same through a second copy, and through one that an exit makes.
+    execution_reject_staged(modules, width,
+        "import tower; struct Record { alias: u8*; raw: usize; } fn f(): Record { var p = alloc(u8, 1); var r: Record = { alias: p, raw: 0 }; copy(bits(u8*, &r.raw), bits(u8*, &p), 1); var s = r; return s; } var saved = comptime(f());",
+        "address in non-pointer data");
+    execution_reject_staged(modules, width,
+        "import tower; struct Record { alias: u8*; raw: usize; } fn f(): Record { var p = alloc(u8, 1); var r: Record = { alias: p, raw: 0 }; copy(bits(u8*, &r.raw), bits(u8*, &p), 1); var s: Record = default; { defer s = r; } return s; } var saved = comptime(f());",
+        "address in non-pointer data");
     execution_reject_staged(modules, width,
         "import tower; struct Record { item: u8*; } fn f(): Record { var r: Record = { item: alloc(u8, 1) }; bits(u8*, &r.item)[sizeof(u8*) - 1] = 0; return r; } var saved = comptime(f());",
         "not stored as an address");

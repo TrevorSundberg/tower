@@ -24,30 +24,14 @@ must preserve a useful error, publish no symbol and release its owned buffers.
 These cases do not establish all-input fault tolerance or threaded sanitizer
 coverage.
 
-After a default public-bootstrap native build with `TOWER_BACKEND_TESTS=ON`, run
-inside the documented Linux x64 environment (set `native` to that build cache):
+Run them on any computer with
 
 ```sh
-compiler="$PWD/bootstrap/linux-x64/tower"
-native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
-checks="$PWD/build/foreign_tool_checks"
-mkdir -p "$checks"
-"$compiler" scaffolding/tests/foreign_tool_checks.tower --library --jobs 4 \
-  --target x86_64-unknown-linux-gnu --emit llvm-optimized -o "$checks/unbound.ll"
-"$native/runtime_bind" "$checks/unbound.ll" "$checks/bound.ll" \
-  main foreign_original_main foreign_tool_check_main main
-clang-19 --target=x86_64-unknown-linux-gnu -O2 -c "$checks/bound.ll" -o "$checks/checks.o"
-"$compiler" scaffolding/host/memory.tower --library --jobs 4 \
-  --target x86_64-unknown-linux-gnu -o "$checks/memory.o"
-"$compiler" --link-executable "$checks/checks.o" "$checks/memory.o" \
-  "$native/runtime-instrumented.o" "$native/runtime-trap.o" -o "$checks/checks"
-"$checks/checks"
+sh .githooks/check "core/foreign names without memory"
 ```
 
 The existing Tower runtime binder only selects the test entry instead of the
-imported CLI's `main`. The aggregate compiler-host archive also contains text
-exports already present in this tool; linking the smallest memory unit avoids
-duplicate definitions. No native test implementation or bootstrap override is used.
+imported tool's `main`, and the program gets the allocator that counts.
 
 On KinmenB, the failing plain-text probe returned 1 before the correction; all
 regression cases now pass. The public pin compiled the changed tool and test.

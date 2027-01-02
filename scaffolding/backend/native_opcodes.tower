@@ -169,7 +169,11 @@ fn native_repair_dispatch(t: NativeLowering*, index: usize, routes: u32): void {
     var split = routes == 0 && t.regions.length != 0;
     var params: void*[5] = {b.i32,b.pointer_type,b.pointer_type,b.size_type,b.pointer_type};
     var result = split ? b.i32 : LLVMVoidTypeInContext(b.context);
-    var f = LLVMAddFunction(b.module,split ? "tower.repair.region" : "tower.repair",LLVMFunctionType(result,&params[0],5,0));
+    var name: vector(u8) = default; defer vector_dispose(&name);
+    if !backend_text(&name,split ? "tower.repair.region." : "tower.repair") || split && !backend_decimal(&name,convert(u64,index)) {
+        backend_resource_fail(b,WorkBudgetError.Memory); return;
+    }
+    var f = LLVMAddFunction(b.module,name.data,LLVMFunctionType(result,&params[0],5,0));
     LLVMSetLinkage(f,TemporalInternalLinkage);
     var entry = LLVMAppendBasicBlockInContext(b.context,f,"entry");
     var select = LLVMAppendBasicBlockInContext(b.context,f,"dispatch");

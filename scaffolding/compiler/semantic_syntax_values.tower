@@ -1544,10 +1544,29 @@ fn sem_syntax_materialized_handles(c: SemanticContext*, kind: void*, runtime: ve
     sem_syntax_records_sort(handles);
 }
 
-fn sem_publish_syntax_queries(c: SemanticContext*): void {
+// The nodes that ask for something about syntax, in the order in which they were made.
+fn sem_syntax_questions(c: SemanticContext*): vector(void*)* {
+    var found = sem_list(c);
+    if !sem_ok(c) || !c.checked_queries && (c.program.modules == null || entity_query_count(c.program.modules.capture_kind) == 0) { return found; }
+    var kind = compiler_world_type_existing(compiler_node_world(c.program.root), CompilerFoundation);
+    for (var i = 0 .. entity_query_count(kind)) {
+        var component = entity_query_at(kind, i);
+        if bits(FoundationNode*, entity_component_data(component)).kind != KSyntaxProperty { continue; }
+        if !sem_push_checked(c, found, entity_component_owner(component)) { break; }
+    }
+    return found;
+}
+
+fn sem_publish_syntax_queries(c: SemanticContext*, questions: vector(void*)*): void {
     if !sem_ok(c) || c.program.modules == null { return; }
     var registry = c.program.modules.capture_kind;
-    if entity_query_count(registry) == 0 { return; }
+    // No program calls the function of a run rule. What only those ask for needs no tables.
+    var asked = false;
+    foreach (var node in questions) {
+        var use = sem_get(node);
+        asked ||= use.kind == KSyntaxProperty && use.op < CheckedPropertyBase && use.binding == registry && !sem_syntax_erased_handler(c, node);
+    }
+    if !asked { return; }
     var kind = compiler_world_type_existing(compiler_node_world(c.program.root), CompilerFoundation);
     var count = entity_query_count(kind);
     // Live projections decide which edges to follow from run-time handles.
@@ -1562,10 +1581,9 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     var units = false;
     var walks = false;
     var live_query = false;
-    for (var i: usize = 0; i < count && sem_ok(c); i++) {
-        var component = entity_query_at(kind, i);
-        var use = bits(FoundationNode*, entity_component_data(component));
-        if use.kind != KSyntaxProperty || use.op >= CheckedPropertyBase || use.binding != registry || !sem_syntax_runtime_use(runtime, component) { continue; }
+    foreach (var node in questions) {
+        var use = sem_get(node);
+        if use.kind != KSyntaxProperty || use.op >= CheckedPropertyBase || use.binding != registry || !sem_node_set_has(runtime, node) { continue; }
         live_query = true;
         items ||= use.op == SyntaxProperty.Child;
         walks ||= use.op == SyntaxProperty.Child
@@ -1612,12 +1630,11 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     var staged_uses = sem_list(c);
     var staged_helpers = sem_list(c);
     if !sem_ok(c) { return; }
-    for (var i: usize = 0; i < count && sem_ok(c); i++) {
-        var component = entity_query_at(kind, i);
-        var use = bits(FoundationNode*, entity_component_data(component));
+    foreach (var node in questions) {
+        if !sem_ok(c) { return; }
+        var use = sem_get(node);
         if use.kind != KSyntaxProperty || use.op >= CheckedPropertyBase || use.binding != registry { continue; }
-        var node = entity_component_owner(component);
-        var reached = sem_syntax_runtime_use(runtime, component);
+        var reached = sem_node_set_has(runtime, node);
         if !reached && sem_syntax_erased_handler(c, node) { continue; }
         var helper = reached ? helpers[use.op] : staged[use.op];
         var named = sem_syntax_named(use.op);

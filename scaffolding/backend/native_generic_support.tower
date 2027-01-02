@@ -101,6 +101,34 @@ fn native_pair_writes(b: Backend*, pairs: vector(NativeWritePair)*): bool {
     return true;
 }
 
+// O2 keeps a module variable that only has two values as one bit. It still takes a byte, and the
+// recorder counts memory in bytes. So the bit is written and read as this byte.
+fn native_widen_flags(b: Backend*): void {
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var next = LLVMGetFirstInstruction(block);
+            while next != null {
+                var access = next; next = LLVMGetNextInstruction(access);
+                var op = LLVMGetInstructionOpcode(access);
+                if op != TemporalLoad && op != TemporalStore { continue; }
+                var type = LLVMTypeOf(op == TemporalLoad ? access : LLVMGetOperand(access,0));
+                if LLVMGetTypeKind(type) != LLVMGetTypeKind(b.i8) || LLVMGetIntTypeWidth(type) != 1 { continue; }
+                LLVMPositionBuilderBefore(b.builder,access);
+                if op == TemporalStore {
+                    LLVMSetOperand(access,0,LLVMBuildIntCast2(b.builder,LLVMGetOperand(access,0),b.i8,0,llvm_unnamed()));
+                    continue;
+                }
+                var byte = LLVMBuildLoad2(b.builder,b.i8,LLVMGetOperand(access,0),llvm_unnamed());
+                LLVMSetAlignment(byte,LLVMGetAlignment(access));
+                var span = LLVMGetMetadata(access,temporal_source_key(b));
+                if span != null { LLVMSetMetadata(byte,temporal_source_key(b),span); }
+                LLVMReplaceAllUsesWith(access,LLVMBuildIntCast2(b.builder,byte,type,0,llvm_unnamed()));
+                LLVMInstructionEraseFromParent(access);
+            }
+        }
+    }
+}
+
 fn native_stderr_key(b: Backend*): u32 {
     var key = "tower.temporal.stderr";
     return LLVMGetMDKindIDInContext(b.context,key,convert(u32,strlen(key)));

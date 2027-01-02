@@ -112,10 +112,11 @@ fn driver_codegen_policies_valid(options: DriverOptions*): bool {
     return true;
 }
 
-// Tower's own backend writes bytecode and WebAssembly so far, and machine code for x64 without optimization.
+// Tower's own backend writes bytecode, WebAssembly, machine code for x64 and arm64, and the texts that never come from LLVM.
 fn driver_backend_valid(options: DriverOptions*): bool {
-    if driver_same(options.emit, "instructions") && options.optimize {
-        driver_error("--emit instructions doesn't optimize yet. Add --no-optimize.", "");
+    if driver_instructed(options.emit) || driver_same(options.target, "roku") {
+        if options.raw[0] == 0 && options.optimized[0] == 0 { return true; }
+        driver_error("C, BrightScript and instructions never go through LLVM, so there are no texts of LLVM. Remove --raw-ir and --optimized-ir.", "");
         return false;
     }
     if options.backend == DriverBackend.Llvm {
@@ -127,7 +128,7 @@ fn driver_backend_valid(options: DriverOptions*): bool {
     var bytecode = options.interpret ? options.fast && driver_same(options.emit, "exe") : driver_same(options.emit, "bytecode");
     var object = !options.interpret && (driver_same(options.emit, "exe") || driver_same(options.emit, "object"));
     if !(bytecode || object) || options.raw[0] != 0 || options.optimized[0] != 0 {
-        driver_error("--backend tower makes bytecode, WebAssembly and machine code only. Use it with --emit bytecode, with --interpret-fast or for an object or a program, without LLVM's texts.", "");
+        driver_error("--backend tower makes bytecode, WebAssembly, machine code, C, BrightScript and instructions, but no texts of LLVM. Use it with --emit for one of these, with --interpret-fast, or for an object or a program.", "");
         return false;
     }
     var missing = object ? driver_rows_missing(options) : null;
@@ -144,23 +145,22 @@ fn driver_rows_missing(options: DriverOptions*): u8* {
         : options.stronghold ? "Stronghold"
         : options.execution_profile != null ? "a program that records what it does, --execution-profile"
         : options.symbol != null ? "shaders, --symbol"
-        : options.runtime ? "a part of Tower's own runtime, --runtime"
+        : options.optimize_size ? "--optimize size"
+        : options.small_aggregates ? "--small-aggregates registers"
+        : !driver_same(options.cpu, "generic") ? "--cpu"
         : driver_wasm(options.target) ? driver_wasm_missing(options) : driver_machine_missing(options);
 }
 fn driver_wasm_missing(options: DriverOptions*): u8* {
     var features = options.target_features ?? "";
     return options.browser_kind != null ? "a page"
-        : options.optimize_size ? "--optimize size"
-        : options.small_aggregates ? "--small-aggregates registers"
-        : !driver_same(options.cpu, "generic") ? "--cpu"
         : strstr(features, "+simd128") != null || strstr(features, "+relaxed-simd") != null ? "vectors, --target-features +simd128"
         : strstr(features, "+atomics") != null ? "memory that several threads share, --target-features +atomics"
         : null;
 }
 fn driver_machine_missing(options: DriverOptions*): u8* {
-    return !backend_x64_gnu_target(options.target) && !driver_same(options.target, "x86_64-pc-windows-msvc") ? "programs that don't run on x64 with Windows or Linux"
-        : options.optimize || options.level != 0 ? "optimized machine code, or add --no-optimize"
-        : !driver_same(options.cpu, "generic") ? "--cpu"
+    var known = backend_x64_gnu_target(options.target) || driver_same(options.target, "x86_64-pc-windows-msvc") || backend_arm64_gnu_target(options.target)
+        || driver_same(options.target, "x86_64-apple-macos11") || driver_same(options.target, "arm64-apple-macos11");
+    return !known ? "programs for anything but Linux and macOS, and Windows on x64"
         : options.target_features[0] != 0 ? "--target-features"
         : null;
 }

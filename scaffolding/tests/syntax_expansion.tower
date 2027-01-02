@@ -141,6 +141,31 @@ fn expansion_test_borrowed_template(input: SyntaxExpansionInput*, context: void*
         && entity_child_at(quoted.root, 0) == inserted && entity_child_at(site, 0) == capture;
 }
 
+// A value that nobody else needs moves into the template instead. Its handlers have run already, so the rule of the
+// fixture, which would replace it, has to leave it alone. A list gives its items away and stays in its place.
+fn expansion_test_own(input: SyntaxExpansionInput*, context: void*, repeated: bool): bool {
+    var f: ExpansionFixture;
+    expansion_test_init(&f, input, context, 1, repeated);
+    defer expansion_test_dispose(&f);
+    var site = f.result.root;
+    var capture = entity_child_at(site, 0);
+    var moved = repeated ? entity_child_at(capture, 0) : capture;
+    var data = lr_tree_match(moved, input.match_kind);
+    data.rule = 1;
+    node_match_set_label(data, "Statement");
+    expansion_test_child(&f, f.rule.tree, null, "x", lr_none(), 7); // A template with nothing but the value is replaced as the value is.
+    var trace = syntax_expansion_trace("Construct", 50, 70, site);
+    if trace == null { return false; }
+    defer syntax_trace_release(trace);
+    var own = true;
+    var made: SyntaxExpansionResult = default;
+    defer syntax_expansion_result_dispose(&made);
+    if !syntax_instantiate_mode(&f.input, &f.rule, site, trace, &capture, &own, 1, true, null, &made) { return false; }
+    defer entity_release(made.root);
+    return entity_child_count(made.root) == 2 && entity_child_at(made.root, 0) == moved && made.copied_nodes == 0 && made.replacements == 0
+        && entity_child_count(site) == (repeated ? 1 : 0) && entity_child_count(capture) == (repeated ? 0 : 1);
+}
+
 fn expansion_test_recursion(input: SyntaxExpansionInput*, context: void*): bool {
     var f: ExpansionFixture;
     expansion_test_init(&f, input, context, 0, false);
@@ -233,6 +258,7 @@ export fn syntax_expansion_tests(input: SyntaxExpansionInput*, context: void*): 
         return 10;
     }
     if !expansion_test_borrowed_template(input, context) { return 11; }
+    if !expansion_test_own(input, context, false) || !expansion_test_own(input, context, true) { return 12; }
     var failure = syntax_replacement_source_tests();
     ok = failure == 0;
     if !ok {

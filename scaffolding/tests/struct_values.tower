@@ -112,6 +112,83 @@ fn deferred_nested(): Point {
 }
 check(deferred_nested().x == 27 && deferred_nested().y == 28, "nested cleanup return capture");
 
+// Where the place of a value overlaps the place it goes to, all of it is read before any of it is written. Only { ... }
+// fills the place field by field, so a later field reads what an earlier one has written.
+struct Link { next: Link*; value: i32; }
+fn exchanged(p: Point*): Point { return { x: p.y, y: p.x }; }
+fn overlapping(): i32 {
+    var cells: i32[4] = { 1, 2, 3, 4 };
+    *bits(Point*, &cells[1]) = *bits(Point*, &cells[0]);
+    var up = cells[0] * 1000 + cells[1] * 100 + cells[2] * 10 + cells[3];
+    cells = { 1, 2, 3, 4 };
+    *bits(Point*, &cells[0]) = *bits(Point*, &cells[1]);
+    var down = cells[0] * 1000 + cells[1] * 100 + cells[2] * 10 + cells[3];
+    var p = make(5, 6);
+    p = { x: p.y, y: p.x };
+    var ok = p.x == 6 && p.y == 6;
+    p = make(5, 6);
+    p = exchanged(&p);
+    ok &&= p.x == 6 && p.y == 5;
+    p = p.x == 6 ? exchanged(&p) : p;
+    ok &&= p.x == 5 && p.y == 6;
+    p = make(p.y, p.x);
+    ok &&= p.x == 6 && p.y == 5;
+    var inside: Box = { point: p, ..default };
+    inside.point = exchanged(&inside.point);
+    ok &&= inside.point.x == 5 && inside.point.y == 6;
+    var kept = inside.point;
+    inside.point = p = kept;
+    p.x = 1;
+    kept = p;
+    ok &&= inside.point.x == 5 && kept.x == 1 && kept.y == 6;
+    var last: Link = { next: null, value: 9 };
+    var middle: Link = { next: &last, value: 8 };
+    var first: Link = { next: &middle, value: 7 };
+    first = *first.next;
+    ok &&= first.next == &last && first.value == 8;
+    return ok ? up * 10000 + down : 0;
+}
+check(overlapping() == 11242334, "values that overlap what they are written to");
+check(comptime(overlapping()) == 11242334, "the same while compiling");
+
+// A copy has the bits of each field.
+struct Numbers { short: f32; long: f64; zero: f32; }
+fn kept(value: Numbers): Numbers { return value; }
+fn same_bits(a: Numbers*, b: Numbers*): bool {
+    return bits(u32, a.short) == bits(u32, b.short) && bits(u64, a.long) == bits(u64, b.long) && bits(u32, a.zero) == bits(u32, b.zero);
+}
+// Two numbers that are none, with bits of their own.
+var short_bits: u32 = 2141266758;
+var long_bits: u64 = 9219994337134252596;
+var numbers: Numbers = { short: bits(f32, short_bits), long: bits(f64, long_bits), zero: -0.0 };
+var numbers_copy = numbers;
+var numbers_back: Numbers = default;
+numbers_back = kept(numbers_copy);
+check(bits(u32, numbers.short) == short_bits && bits(u64, numbers.long) == long_bits && bits(u32, numbers.zero) >> 31 == 1, "the bits of numbers");
+check(same_bits(&numbers, &numbers_copy) && same_bits(&numbers, &numbers_back), "the bits of copied numbers");
+// The place comes first, then the fields as they are written. Each runs once.
+var order = 0;
+fn place(number: i32, p: Point*): Point* { order = order * 10 + number; return p; }
+fn step(number: i32, value: i32): i32 { order = order * 10 + number; return value; }
+*place(1, &p) = { y: step(2, 30), x: step(3, 31) };
+check(order == 123 && p.x == 31 && p.y == 30, "the place, then the fields");
+*place(4, &q) = *place(5, &p);
+check(order == 12345 && q.x == 31, "the place, then the value's place");
+slots[step(6, 2)] = make(step(7, 32), step(8, 33));
+check(order == 12345678 && slots[2].x == 32 && slots[2].y == 33, "the index, then the arguments");
+// A value that moves the place it goes to comes too late for that.
+var cell = &slots[0];
+fn move_on(value: i32): i32 { cell = &slots[1]; at = 2; return value; }
+slots[0].x = 1; slots[1].x = 2; slots[2].x = 3; at = 0;
+cell.x = move_on(40);
+check(slots[0].x == 40 && slots[1].x == 2 && cell == &slots[1], "the place of a field, then its value");
+at = 0;
+slots[at].x = move_on(41) + at;
+check(slots[0].x == 43 && slots[2].x == 3, "the index of a field, then its value");
+at = 0;
+slots[at] = { x: move_on(42), y: at };
+check(slots[0].x == 42 && slots[0].y == 2 && slots[2].x == 3, "the index of a struct, then its fields");
+
 struct ExternalTable { words: u32[1048576]; last: Point; }
 fn check_external(): bool {
     var table = alloc(ExternalTable, 1);

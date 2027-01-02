@@ -42,7 +42,8 @@ struct Look {
     function: u32; body: Body*; base: u32; depth: u32;
     region: u32;                                    // The innermost { }, or 0.
     handed: usize;
-    frame: u64;                                     // So many bytes the variables can need, with those of the callees so far.
+    frame: u64;                                     // So many bytes the variables can need, with those of the callees so far,
+    deepest: u32;                                   // and so many calls stand inside of each other.
     left: bool;                                     // The row before never goes on.
     shapes: OpShape[OpCodeCount];
     asks: bool[OpCodeCount];                        // Rows that can have to do with an address, memory or a { }.
@@ -135,7 +136,7 @@ fn look(l: Look*, body: Body*, callees: Callees*, target: OpTarget*): void {
     if l.shapes[convert(u32, OpCode.End)].effects == 0 { look_prepare(l); }
     l.target = target; l.callees = callees;
     l.refused = false; l.left = false;
-    l.region = 0; l.depth = 0; l.handed = 0; l.frame = body.frame_bytes;
+    l.region = 0; l.depth = 0; l.handed = 0; l.frame = body.frame_bytes; l.deepest = 0;
     l.functions.length = 0; l.rows.length = 0; l.variables.length = 0; l.cells.length = 0; l.regions.length = 0;
     l.parts.length = 0; l.lists.length = 0; l.stores.length = 0; l.fills.length = 0;
     l.error = l.index.reset(l.budget, 16);
@@ -152,7 +153,7 @@ fn look(l: Look*, body: Body*, callees: Callees*, target: OpTarget*): void {
 // What the function does with the addresses that it gets, for its callers.
 fn look_summary(l: Look*, summary: FunctionSummary*): void {
     var body = l.functions.data[0].body;
-    summary.keeps = 0; summary.gives = 0; summary.writes = 0;
+    summary.keeps = 0; summary.gives = 0; summary.writes = 0; summary.depth = l.deepest;
     for (var i: u32 = 0; i < body.parameter_count && i < 64; i++) {
         if operation_class(body.types, body.ops[1 + i].type) != OpClass.Pointer { continue; }
         // All parameters come first, so this is no cell or call.
@@ -422,6 +423,8 @@ fn look_callee(l: Look*, row: u32, op: Op*, callee: Callee*): void {
     if l.error != WorkBudgetError.None { return; }
     l.functions.data[function].relation = callee.relation;
     l.frame += body.frame_bytes;
+    var deep = l.depth + 1 + callee.summary.depth;
+    if deep > l.deepest { l.deepest = deep; }
     var base = l.functions.data[function].base;
     for (var i: u32 = 0 .. op.c) { l.rows.data[base + 1 + i] = look_address(l, l.body.list[op.b + i]); }
     var returns: u32 = 0;

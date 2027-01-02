@@ -57,7 +57,7 @@ fn area_opcodes(check: Check*): void {
     opcode_intervals(check);
     // Sites that change places have to be noticed.
     set(check, "place", "opcodes/{opcode-system}/bulk_expression");
-    step(check, {name: "{place}: wrong places are noticed", run: "{build}/{place}/program{exe} parser 83 41 1", status: abort_status(check), shows: "Expected changed site to dispatch", ..default});
+    step(check, {name: "{place}: wrong places are noticed", run: "{build}/{place}/program{exe} parser 79 39 1", status: abort_status(check), shows: "Expected changed site to dispatch", ..default});
     // And a fresh run of another program.
     set(check, "place", "opcodes/{opcode-system}/loop_store");
     recorded_program(check, "{place}/other", "opcodes/{opcode-system}/check opcodes/{opcode-system}/span {place}/recorded opcodes/{opcode-system}/store_value/fresh {opcode-library}");
@@ -102,7 +102,7 @@ fn opcode_guests(check: Check*, system: u8*): void {
         {name: "quotient", words: "extension quotient", ..default},
         {name: "range_scan", words: "extension range-scan", ..default},
         {name: "local_resize", words: "extension local-resize", serial: true, ..default},
-        {name: "bulk_expression", words: "parser 41 83 1", serial: true, ..default},
+        {name: "bulk_expression", words: "parser 39 79 1", serial: true, ..default},
         {name: "parity", words: "parity 12 14 1", serial: true, ..default},
         {name: "branch_arms", words: "select", ..default},
         {name: "typed_blocks", words: "typed", serial: true, ..default},
@@ -197,7 +197,7 @@ fn opcode_guests(check: Check*, system: u8*): void {
     // This guest is there for a repair of more than one function.
     set(check, "place", "opcodes/{opcode-system}/repair_regions");
     step(check, {name: "{place}: two functions repair it", silent: true,
-        run: "{build}/core/runtime-bind{exe} {build}/{place}/recorded.ll two.ll tower.repair.region first tower.repair.region.1 second --exports private", ..default});
+        run: "{build}/core/runtime-bind{exe} {build}/{place}/recorded.ll two.ll tower.repair.region.0 first tower.repair.region.1 second --exports private", ..default});
 }
 
 // Makes opcodes/SYSTEM/GUEST/recorded.o and fresh.o, and a program with both.

@@ -26,6 +26,7 @@ fn sem_publish_edges(result: SemanticKnownWork*, walk: SemanticWalk*, node: Foun
     if node.kind == KFunction || node.kind == KType || node.kind == KLabel { return true; }
     if !sem_publish_push(result, walk, node.left)
         || !sem_publish_push(result, walk, node.right)
+        || !sem_publish_push(result, walk, node.third)
         || !sem_publish_push(result, walk, node.value)
         || !sem_publish_push(result, walk, node.target)
         || !sem_publish_push(result, walk, node.body)

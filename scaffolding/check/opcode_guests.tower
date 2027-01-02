@@ -29,11 +29,10 @@ fn opcode_system(check: Check*, system: u8*): void {
     set(check, "triple", "{own-triple}");
     set(check, "opcode-library", "{posix} core/memory");
     if has_part(check, "opcodes/threads") { return; }
-    if check.system == CheckSystem.Windows {
-        step(check, {name: "opcodes/threads source", makes: "opcodes/threads.tower",
-            run: "{check} do write {build}/opcodes/threads.tower 'import compiler.units.work_windows; import host.work_start_windows;'", ..default});
-        unit(check, "opcodes/threads", "{build}/opcodes/threads.tower");
-    } else { unit(check, "opcodes/threads", "host/work_{os}.tower"); }
+    if check.system == CheckSystem.Linux { unit(check, "opcodes/threads", "host/work_linux.tower"); return; }
+    step(check, {name: "opcodes/threads source", makes: "opcodes/threads.tower",
+        run: "{check} do write {build}/opcodes/threads.tower 'import compiler.units.work_{os}; import host.work_start_{os};'", ..default});
+    unit(check, "opcodes/threads", "{build}/opcodes/threads.tower");
 }
 fn wasm_guests(check: Check*): bool { return span_equal(value_of(check, "opcode-system"), "wasm32"); }
 fn arm64_guests(check: Check*): bool { return span_equal(value_of(check, "opcode-system"), "linux-arm64"); }

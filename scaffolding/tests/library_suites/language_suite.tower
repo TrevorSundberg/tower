@@ -10,5 +10,6 @@ import ..compiler.semantic_module_cases.visibility.declared_dependency_test;
 import .dynamic_shift_words_test;
 import .f32_lowering_test;
 import .float_width_conversion_test;
+import .operator_functions_test;
 import .signed_shift_constants_test;
 import .test_declaration_inputs.owner_test;

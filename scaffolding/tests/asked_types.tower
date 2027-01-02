@@ -1,0 +1,72 @@
+import tower;
+
+// Where a type is asked for, the operands of an operation become that type first, and then it computes in that
+// type. Elsewhere it computes in the type of its operands, see docs/tower.md#implicit-conversions. Here 200 and
+// 100 are bytes. Their sum is 300 in a wider type and 44 in their own. Prints how many lines are wrong.
+var wrong: u32 = 0;
+fn same(equal: bool): void { if !equal { wrong++; } }
+var a: u8 = 200;
+var b: u8 = 100;
+var wide: u32 = 1000;
+var yes = true;
+
+// A declaration, an assignment, an argument, a returned value and a field ask for their type.
+struct Row { first: u32; rest: u32[2]; }
+fn given(number: u32): u32 { return number; }
+fn returned(): u32 { return a + b; }
+var sum: u32 = a + b; same(sum == 300);
+sum = 0; sum = a + b; same(sum == 300);
+sum += a + b; same(sum == 600);
+same(given(a + b) == 300);
+same(returned() == 300);
+var row: Row = {first: a + b, rest: {a + b, 1}}; same(row.first == 300 && row.rest[0] == 300);
+row.first = 0; row.first = a + b; same(row.first == 300);
+let signed: i32 = a + b; same(signed == 300);
+var half: f64 = a + b; same(half == 300.0);
+var size: usize = a + b; same(size == 300);
+
+// So do the parts of an operation that gets its type from there.
+var part: u32 = (a + b) / 2; same(part == 150);
+part = yes ? a + b : 0; same(part == 300);
+part = (wide, a + b); same(part == 300);
+part = ~a; same(part == 4294967095);
+part = a << 1; same(part == 400);
+part = (a + b) << 1; same(part == 600);
+var negative: i32 = -a; same(negative == -200);
+
+// The left operand asks the right one for its type, and not the other way round.
+same(wide + (a + b) == 1300);
+same((a + b) + wide == 1044);
+var below = 100 + convert(u32, 0);
+same(!(below > a + b));
+same(a + b < below);
+
+// Nobody asks for a type.
+var own = a + b; same(own == 44);
+var doubled = a << 1; same(doubled == 144);
+
+// The count of a shift has a type of its own. Otherwise this one would be 3.
+part = wide << (a + b) / 100; same(part == 1000);
+part = 1; part <<= (a + b) / 100; same(part == 1);
+
+// An argument that has to tell a generic function its type. With the type in front, the function asks.
+fn same_type(T: type, value: T): T { return value; }
+part = same_type(a + b); same(part == 44);
+part = same_type(u32, a + b); same(part == 300);
+
+// The value of a conversion, an index, and what `match` and `switch` look at.
+same(convert(u32, a + b) == 44);
+var table: u8[301] = default; table[44] = 1;
+same(table[a + b] == 1);
+match a + b { 44 => {} _ => { wrong++; } }
+switch a + b { 44 => {} _ => { wrong++; } }
+
+// The right operand of an operator that a struct has.
+fn Row_add_scalar(left: Row, right: u32): Row { left.first += right; return left; }
+same((row + (a + b)).first == 344);
+
+// Operands that don't convert to the asked type by themselves compute in their own, and the result has to fit.
+var c: i8 = 50; var d: i8 = 20;
+part = c + d; same(part == 70);
+a = 0; b = 0; a = wide - 900; same(a == 100);
+print(wrong);

@@ -1,0 +1,27 @@
+import tower;
+
+// Places that are megabytes away from the beginning of a module's variable, in both directions. Object files for Windows
+// and macOS on arm64 have only 21 and 24 bits for such a distance.
+
+var bytes: u8[4][786432];
+var Places: u32[7] = {4095, 1048575, 1048576, 1048577, 2097151, 2097152, 3145727};
+
+// What the code knows when it is made, and what it finds out.
+bytes[1023][3] = 1; bytes[262143][3] = 2; bytes[262144][0] = 3; bytes[262144][1] = 4; bytes[524287][3] = 5; bytes[524288][0] = 6; bytes[786431][3] = 7;
+foreach (var place in &Places) { var byte = &bytes[0][0] + place; print(*byte); *byte += 100; }
+print(bytes[1023][3]); print(bytes[262143][3]); print(bytes[262144][0]); print(bytes[262144][1]); print(bytes[524287][3]); print(bytes[524288][0]); print(bytes[786431][3]);
+
+// Larger ones.
+*bits(f64*, &bytes[262142][0]) = 0.5; *bits(f64*, &bytes[262144][0]) = *bits(f64*, &bytes[262142][0]) + 0.25;
+var near: u32 = 262142;
+for (var i: u32 = 0 .. 2) { print(*bits(f64*, &bytes[near + i * 2][0])); }
+*bits(u32*, &bytes[700000][0]) = 4000000000; print(*bits(u32*, &bytes[near + 437858][0])); print(*bits(i32*, &bytes[700000][0]));
+
+// Far in front of it, and back again to byte 4095. The code knows only the first way.
+var back: u32 = 3000000;
+print(*(&bytes[0][0] - 2995905 + back)); print(*(&bytes[262144][0] - 4044481 + back)); print(*(&bytes[0][0] - 1048577 + (back - 1947328)));
+
+// The addresses themselves.
+fn distance(from: u8*, to: u8*): u64 { return bits(u64, to) - bits(u64, from); }
+print(distance(&bytes[0][0], &bytes[786431][3]));
+print(distance(&bytes[262144][0], &bytes[524288][1]));

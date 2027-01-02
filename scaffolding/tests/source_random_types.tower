@@ -1,0 +1,203 @@
+import tower;
+import .library.vector;
+
+// A program in Tower's own language as a tree, for source_random.tower, which makes it, for
+// source_random_meaning.tower, which says what it has to do, and for source_random_text.tower, which writes it.
+// None of the three uses anything of the compiler. So a mistake of the checker can't hide in them.
+struct SrcProgram {
+    number: u32;
+    pointer_bytes: u32;             // How wide usize is.
+    types: vector(SrcType);
+    parts: vector(SrcPart);         // Fields, members and parameters of types, one after the other.
+    nodes: vector(SrcNode);         // The first is nothing.
+    lists: vector(u32);             // Arguments, entries and statements. A 0 is one that somebody took away.
+    variables: vector(SrcVariable);
+    functions: vector(SrcFunction);
+    main: u32;                      // The function whose statements are followed by a comparison.
+}
+
+enum SrcKind: u8 { Void, Bool, Int, Float, Enum, Pointer, Function, Array, Struct, Parameter }
+struct SrcType {
+    kind: SrcKind;
+    signed: bool;
+    address: bool;                  // usize
+    generic: bool;                  // It is a parameter of a generic function or has one in it.
+    bits: u32;
+    element: u32;                   // Where a pointer leads, what an array holds, what a function gives, how an enum is stored.
+    first: u32; count: u32;         // Those in `parts`. An array has only a count.
+    slots: u32;                     // How many numbers, pointers and so on it consists of.
+    name: u32;                      // Of a struct or an enum
+    made: u32;                      // A struct from a template: its number, and its parameter in `element`.
+    gone: bool;                     // source_random_smaller.tower leaves it out.
+}
+struct SrcPart { type: u32; slot: u32; value: u64; }
+
+// The first types of every program.
+enum SrcPlain: u32 { Void, Bool, I8, U8, I16, U16, I32, U32, I64, U64, Usize, F32, F64, First, Second, Count }
+
+enum SrcCode: u8 {
+    Nothing,
+    // Values
+    Literal, Null, Default, Variable, Function, Text,
+    Field, Element, Through, Address,
+    Guarded, GuardedElement,        // `p?.x` and `p?[i]`, with what stands behind `??`
+    Negative, Not, Invert,
+    Widen, Narrow,                  // These two are not written. The place where the value goes asks for them.
+    Convert, Bits,
+    Add, Subtract, Multiply, Divide, Remainder, And, Or, Xor, ShiftLeft, ShiftRight, ShiftLogical,
+    Equal, Unequal, Less, LessEqual, Greater, GreaterEqual,
+    Both, Either, Coalesce, Choice, Comma,
+    Assign, Update,
+    AddBefore, TakeBefore, AddAfter, TakeAfter,
+    Call, Invoke,
+    Fields, Elements,
+    Known, Pick, Within, SameText, Measure, OrReturn,
+    Allocate, Free,
+    // Statements
+    Declare, Do, Block, If, While, For, Count, Loop, Each, Match, Arm, Defer, Break, Continue, Return,
+    Try, Take, Carry, Yield, Repeat
+}
+// What is measured, as the style of the node
+enum SrcMeasure: u8 { Size, SizeOfValue, Alignment, Offset, Count, Largest, Smallest }
+// Spellings that a file of programs defines for itself. See source_file_begin.
+enum SrcRule: u8 { None, Swapped, SumTwice, Unless }
+
+// What a, b, c and d are follows from the code. source_random_text.tower shows it best.
+struct SrcNode {
+    code: SrcCode;
+    how: SrcCode;                   // Of an update
+    fixed: bool;                    // It has this type wherever it stands. A literal has the one that its place expects.
+    spelled: bool;                  // With its type, where that could be left out. Also brackets that nobody needs.
+    style: u8;                      // One of several spellings
+    rule: SrcRule;
+    label: u32;                     // A name for a loop or block, or the one that is left here. 0 is none.
+    type: u32;
+    a: u32; b: u32; c: u32; d: u32;
+    first: u32; count: u32;         // In `lists`
+    value: u64;
+}
+
+// Variables with a smaller number for a name are called like a word in Tower's own templates.
+var SrcWords: u32 = 6;
+enum SrcWord: u8 { Variable, Counter, Element, Parameter, Module, Shared }
+struct SrcVariable {
+    word: SrcWord; name: u32;       // A word and a number. Two variables can have the same name.
+    type: u32;
+    function: u32;                  // Where it belongs, 0 for the module.
+    still: bool;                    // Nobody writes to it or takes its address after it has its first value.
+}
+
+// What a function does besides its statements.
+enum SrcTask: u8 { Plain, Note, Method, Operator, Main }
+struct SrcFunction {
+    task: SrcTask;
+    how: SrcCode;                   // Of an operator
+    shared: bool;                   // It stands in front of all programs.
+    type: u32;                      // As a value
+    result: u32;
+    first: u32; count: u32;         // Its variables. The parameters come first.
+    parameters: u32;
+    generics: u32;                  // How many types it takes.
+    body: u32;
+    gone: bool;                     // source_random_smaller.tower leaves it out.
+}
+
+fn src_dispose(p: SrcProgram*): void {
+    p.types.dispose(); p.parts.dispose(); p.nodes.dispose(); p.lists.dispose(); p.variables.dispose(); p.functions.dispose();
+}
+fn src_node(p: SrcProgram*, node: SrcNode): u32 { p.nodes.push(node); return convert(u32, p.nodes.length - 1); }
+fn src_list(p: SrcProgram*, items: vector(u32)*): u32 {
+    var first = convert(u32, p.lists.length);
+    foreach (var item in items) { p.lists.push(item); }
+    return first;
+}
+
+fn src_type(p: SrcProgram*, type: SrcType): u32 { p.types.push(type); return convert(u32, p.types.length - 1); }
+fn src_plain(type: SrcPlain): u32 { return convert(u32, type); }
+fn src_types(p: SrcProgram*): void {
+    var widths: u32[4] = {8, 16, 32, 64};
+    src_type(p, default);
+    src_type(p, {kind: SrcKind.Bool, slots: 1, ..default});
+    foreach (var width in &widths) {
+        src_type(p, {kind: SrcKind.Int, bits: width, signed: true, slots: 1, ..default});
+        src_type(p, {kind: SrcKind.Int, bits: width, slots: 1, ..default});
+    }
+    src_type(p, {kind: SrcKind.Int, bits: p.pointer_bytes * 8, address: true, slots: 1, ..default});
+    src_type(p, {kind: SrcKind.Float, bits: 32, slots: 1, ..default});
+    src_type(p, {kind: SrcKind.Float, bits: 64, slots: 1, ..default});
+    src_type(p, {kind: SrcKind.Parameter, generic: true, ..default});
+    src_type(p, {kind: SrcKind.Parameter, generic: true, element: 1, ..default});
+}
+// The same type again is the same number.
+fn src_pointer(p: SrcProgram*, element: u32): u32 {
+    for (var i: u32 = 0; i < p.types.length; i++) { if p.types.data[i].kind == SrcKind.Pointer && p.types.data[i].element == element { return i; } }
+    return src_type(p, {kind: SrcKind.Pointer, element: element, generic: p.types.data[element].generic, slots: 1, ..default});
+}
+fn src_array(p: SrcProgram*, element: u32, count: u32): u32 {
+    for (var i: u32 = 0; i < p.types.length; i++) {
+        var t = &p.types.data[i];
+        if t.kind == SrcKind.Array && t.element == element && t.count == count { return i; }
+    }
+    var of = p.types.data[element];
+    return src_type(p, {kind: SrcKind.Array, element: element, count: count, generic: of.generic, slots: of.slots * count, ..default});
+}
+fn src_signature(p: SrcProgram*, result: u32, parameters: vector(u32)*): u32 {
+    for (var i: u32 = 0; i < p.types.length; i++) {
+        var t = &p.types.data[i];
+        if t.kind != SrcKind.Function || t.element != result || t.count != parameters.length { continue; }
+        var same = true;
+        for (var j: u32 = 0; j < t.count; j++) { if p.parts.data[t.first + j].type != parameters.data[j] { same = false; } }
+        if same { return i; }
+    }
+    var first = convert(u32, p.parts.length);
+    foreach (var parameter in parameters) { p.parts.push({type: parameter, ..default}); }
+    return src_type(p, {kind: SrcKind.Function, element: result, first: first, count: convert(u32, parameters.length), slots: 1, ..default});
+}
+// Its fields, which come from `fields` in this order.
+fn src_struct(p: SrcProgram*, name: u32, fields: vector(u32)*): u32 {
+    var first = convert(u32, p.parts.length); var slots: u32 = 0;
+    foreach (var field in fields) { p.parts.push({type: field, slot: slots, ..default}); slots += p.types.data[field].slots; }
+    return src_type(p, {kind: SrcKind.Struct, name: name, first: first, count: convert(u32, fields.length), slots: slots, ..default});
+}
+
+// What can stand on the left of an assignment.
+fn src_has_place(code: SrcCode): bool { return code == SrcCode.Variable || code == SrcCode.Field || code == SrcCode.Element || code == SrcCode.Through; }
+// The texts that programs have.
+var SrcTexts: u32 = 8;
+fn src_text(number: u32): u8* {
+    var texts: u8*[8] = {"", "a", "ab", "abc", "abd", "b c", "0", "zzzzzz"};
+    return texts[number % SrcTexts];
+}
+fn src_text_length(number: u32): u32 { var text = src_text(number); var length: u32 = 0; while text[length] != 0 { length++; } return length; }
+
+// How many bytes a value takes, and the number that divides its address.
+fn src_size(p: SrcProgram*, type: u32): u32 { var alignment: u32 = 1; return src_layout(p, type, ~convert(u32, 0), &alignment); }
+// Up to this field of a struct.
+fn src_layout(p: SrcProgram*, type: u32, field: u32, alignment: u32*): u32 {
+    var t = p.types.data[type]; var size: u32 = 1;
+    match t.kind {
+        SrcKind.Int | SrcKind.Float => { size = t.bits / 8; }
+        SrcKind.Enum => { return src_layout(p, t.element, field, alignment); }
+        SrcKind.Pointer | SrcKind.Function => { size = p.pointer_bytes; }
+        SrcKind.Array => { return src_layout(p, t.element, ~convert(u32, 0), alignment) * t.count; }
+        SrcKind.Struct => {
+            size = 0; *alignment = 1;
+            for (var i: u32 = 0; i < t.count; i++) {
+                var own: u32 = 1; var more = src_layout(p, p.parts.data[t.first + i].type, ~convert(u32, 0), &own);
+                size = (size + own - 1) / own * own;
+                if i == field { return size; }
+                size += more; if own > *alignment { *alignment = own; }
+            }
+            return (size + *alignment - 1) / *alignment * *alignment;
+        }
+        _ => {}
+    }
+    *alignment = size;
+    return size;
+}
+
+fn src_is(p: SrcProgram*, type: u32, kind: SrcKind): bool { return p.types.data[type].kind == kind; }
+fn src_many(p: SrcProgram*, type: u32): bool { var kind = p.types.data[type].kind; return kind == SrcKind.Array || kind == SrcKind.Struct; }
+fn src_mask(width: u32): u64 { return width == 64 ? ~convert(u64, 0) : (convert(u64, 1) << width) - 1; }
+// As a number with a sign, whatever its width.
+fn src_signed(value: u64, width: u32): i64 { var up = 64 - width; return bits(i64, value << up) >> up; }

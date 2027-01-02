@@ -294,7 +294,7 @@ fn system_tests(check: Check*, place: RunPlace): void {
     system_program(check, "process-tree", "tests/process_tree_conformance.tower", " --no-optimize");
     environment = starts_itself(check, place.environment, "{build}/{to}/process-tree");
     step(check, {name: "{to}/programs that start others", run: "{build}/{to}/process-tree {itself}",
-        machine: place.machine, with: environment, reads: place.library, shows: "PASS process trees", ..default});
+        machine: place.machine, with: environment, reads: place.library, shows: "PASS process trees and file locks", ..default});
 }
 // {itself} is the name by which a program can start itself there, and the result the variables that it needs for that.
 fn starts_itself(check: Check*, environment: u8*, program: u8*): u8* {

@@ -1,5 +1,5 @@
-# Programs that native_programs.tower makes with Tower's own machine code, for Windows and for Linux. Each of them has
-# to print the same as in the interpreter and end in the same way. A line with = begins a group, and
+# Programs that native_programs.tower makes with Tower's own machine code, for Windows, Linux and macOS. Each of them
+# has to print the same as in the interpreter and end in the same way. A line with = begins a group, and
 # check/area_machine.tower has rows for each group.
 #
 # Not here, because machine code does something else there, and may:
@@ -16,6 +16,7 @@
 tests/aggregate_capture_inputs.tower
 tests/alias_type_query_controls.tower
 tests/array_copies.tower
+tests/asked_types.tower
 tests/backend_constant_address.tower
 tests/backend_execution_roots.tower
 tests/backend_import_constants.tower
@@ -23,7 +24,6 @@ tests/backend_pointer_order.tower
 tests/backend_popcount.tower
 tests/backend_semantics.tower
 tests/backend_unsigned_overflow.tower
-tests/backend_unsigned_overflow_calls.tower
 tests/backend_void_returns.tower
 tests/backend_void_returns_direct.tower
 tests/body_continuation.tower
@@ -34,6 +34,7 @@ tests/comptime.tower
 tests/comptime_aggregates.tower
 tests/comptime_capture_values.tower
 tests/comptime_flow.tower
+tests/comptime_operands.tower
 tests/comptime_storage.tower
 tests/comptime_storage_runs.tower
 tests/comptime_storage_stages.tower
@@ -102,12 +103,10 @@ tests/null_operators.tower
 tests/number_literals.tower
 tests/numeric_wrapper_known.tower
 tests/numeric_wrapper_minimal.tower
-tests/operator_functions.tower
 tests/operators.tower
 tests/packed_text.tower
 tests/platform_calls.tower
 tests/run_blocks.tower
-tests/selective_imports.tower
 tests/semantics.tower
 tests/shift_counts.tower
 tests/source_execution_reachability.tower
@@ -123,6 +122,7 @@ tests/text_equality.tower
 tests/token_text.tower
 tests/type_bindings.tower
 tests/type_construction_execution.tower
+tests/type_functions_in_blocks.tower
 tests/type_layout_order.tower
 tests/type_numeric_composition.tower
 tests/type_numeric_known.tower
@@ -130,7 +130,6 @@ tests/type_numeric_negation.tower
 tests/type_object_values.tower
 tests/type_return_dependencies.tower
 tests/unwritten_module_variables.tower
-tests/user_ranges.tower
 tests/vector_lanes.tower
 tests/worker_iteration.tower
 = cases

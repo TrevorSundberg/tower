@@ -44,9 +44,8 @@ struct RowTrial {
     entries: vector(void*);   // Texts and module variables that rows refer to.
     kinds: vector(OpConstantKind);
     types: vector(FoundationType);
-    pools: WorkPool[2]; opened: bool[2];   // For one worker and for the larger number.
+    pools: WorkPool[4]; opened: bool[4];   // For 1, 2, 4 and 8 workers.
 }
-var RowWorkers: usize = 8;
 fn rows_failed(t: RowTrial*, function: OpFunction*, text: u8*, row: u32): void {
     t.failed = true;
     puts("The rows differ from the checked program:"); puts(text); transcript_number(row);
@@ -55,9 +54,9 @@ fn rows_failed(t: RowTrial*, function: OpFunction*, text: u8*, row: u32): void {
 
 // One pool does both kinds of work, and all of it for a program. To start threads takes longer than most of the work.
 // Nobody else uses it, so Lower stands for the writer of rows here, and CompileUnit for the one of bytecode.
-fn rows_pool(t: RowTrial*, workers: usize): WorkPool* {
-    var which: usize = workers == 1 ? 0 : 1;
-    if !t.opened[which] { t.opened[which] = work_pool_open_kernel(&t.pools[which], workers, tools_execute); }
+// The pool number `which` has 1 << which workers.
+fn rows_pool(t: RowTrial*, which: usize): WorkPool* {
+    if !t.opened[which] { t.opened[which] = work_pool_open_kernel(&t.pools[which], convert(usize, 1) << which, tools_execute); }
     return t.opened[which] ? &t.pools[which] : null;
 }
 fn tools_execute(payload: void*): void {
@@ -69,8 +68,8 @@ fn rows_close(t: RowTrial*): void {
     t.entries.dispose(); t.kinds.dispose(); t.types.dispose();
 }
 
-fn rows_build(t: RowTrial*, program: OpProgram*, budget: WorkBudget*, workers: usize, root: void*): void {
-    var pool = rows_pool(t, workers);
+fn rows_build(t: RowTrial*, program: OpProgram*, budget: WorkBudget*, which: usize, root: void*): void {
+    var pool = rows_pool(t, which);
     if pool == null { rows_failed(t, null, "no threads", 0); return; }
     program.budget = budget; program.pointer_bytes = convert(u32, t.width); program.kind = CompilerKernelKind.Lower;
     program.functions_per_lane = 1;   // Most of the programs have only a few functions.
@@ -95,8 +94,8 @@ fn rows_same(t: RowTrial*, a: OpProgram*, b: OpProgram*): void {
 
 // The bytecode of these rows, too, has to be the same with every number of threads.
 fn code_execute(payload: void*): void { bytecode_kernel(bits(ByteLane*, bits(CompilerKernel*, payload).payload)); }
-fn code_build(t: RowTrial*, program: ByteProgram*, budget: WorkBudget*, workers: usize): void {
-    var pool = rows_pool(t, workers);
+fn code_build(t: RowTrial*, program: ByteProgram*, budget: WorkBudget*, which: usize): void {
+    var pool = rows_pool(t, which);
     if pool == null { rows_failed(t, null, "no threads", 0); return; }
     program.budget = budget; program.kind = CompilerKernelKind.CompileUnit; program.functions_per_lane = 1;
     if !bytecode_program(program, pool, &t.program) {
@@ -106,9 +105,12 @@ fn code_build(t: RowTrial*, program: ByteProgram*, budget: WorkBudget*, workers:
 }
 fn code_compare(t: RowTrial*, budget: WorkBudget*): void {
     var first: ByteProgram = default; defer bytecode_program_dispose(&first);
-    code_build(t, &first, budget, 1);
+    code_build(t, &first, budget, 0);
+    for (var which: usize = 1; which < countof(t.pools) && !t.failed; which++) { code_same(t, &first, budget, which); }
+}
+fn code_same(t: RowTrial*, first: ByteProgram*, budget: WorkBudget*, which: usize): void {
     var other: ByteProgram = default; defer bytecode_program_dispose(&other);
-    if !t.failed { code_build(t, &other, budget, RowWorkers); }
+    code_build(t, &other, budget, which);
     for (var i: usize = 0; i < first.functions.length && !t.failed; i++) {
         var x = &first.functions.data[i].body; var y = &other.functions.data[i].body;
         if x.op_count != y.op_count || x.registers != y.registers || x.frame_bytes != y.frame_bytes || x.parameter_count != y.parameter_count
@@ -203,7 +205,7 @@ fn rows_difference(p: RowTrial*, a: Meaning*, b: Meaning*, graph: ExecutionTrans
 // and did the same, so nothing was read that nobody had written.
 fn check_row_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*, a: Meaning*): bool {
     var p: RowTrial = {width: width, ..default}; rows_open(&p);
-    rows_every_number(&p, root, RowWorkers);
+    rows_every_number(&p, root);
     // The model reads the rows from the functions' entities, as every output does.
     if !p.failed && operation_program_publish(&p.program) != WorkBudgetError.None { rows_failed(&p, null, "The world does not take the rows", 0); }
     var compared = !p.failed && rows_compare(&p, "rows: ", root, a, fuel, graph);
@@ -219,9 +221,8 @@ fn check_row_transcript(root: void*, width: usize, fuel: usize, graph: Execution
 export fn check_rows_of_text(root: void*, text: void*, width: usize): void {
     var p: RowTrial = {width: width, ..default}; rows_open(&p);
     var source: OpProgram = default;
-    rows_build(&p, &source, &p.budget, 1, root);
-    // 2, 4 or 8, so all programs together try each number.
-    if !p.failed { rows_every_number(&p, text, convert(usize, 2) << source.functions.length % 3); }
+    rows_build(&p, &source, &p.budget, 0, root);
+    if !p.failed { rows_every_number(&p, text); }
     var pair: ProgramPair = {left: &source, right: &p.program, ..default};
     if !p.failed && programs_differ(&pair) { programs_report(&pair); rows_failed(&p, null, "The text of these rows makes others", 0); }
     program_pair_dispose(&pair); operation_program_dispose(&source);
@@ -242,20 +243,21 @@ fn rows_end(t: RowTrial*): void {
     work_signal_close(t.gate);
     if t.failed { exit(1); }
 }
-// Writes the rows with one thread and with `workers`, and lets the checker of rows look at them.
-fn rows_every_number(t: RowTrial*, root: void*, workers: usize): void {
-    rows_build(t, &t.program, &t.budget, 1, root);
-    var other: OpProgram = default;
-    if !t.failed { rows_build(t, &other, &t.budget, workers, root); }
-    if !t.failed { rows_same(t, &t.program, &other); }
-    operation_program_dispose(&other);
+// Writes the rows with 1, 2, 4 and 8 threads, and lets the checker of rows look at them.
+fn rows_every_number(t: RowTrial*, root: void*): void {
+    rows_build(t, &t.program, &t.budget, 0, root);
+    for (var which: usize = 1; which < countof(t.pools) && !t.failed; which++) {
+        var other: OpProgram = default; defer operation_program_dispose(&other);
+        rows_build(t, &other, &t.budget, which, root);
+        if !t.failed { rows_same(t, &t.program, &other); }
+    }
     if !t.failed { foreach (var &function in &t.program.functions) { rows_look(t, function); } }
 }
 // The functions of library/atomics.tower are rows, and the model runs them. Both interpreters run these
 // functions from host/atomics_portable.tower instead, so there is no bytecode for the rows.
 export fn check_atomic_rows(root: void*, width: usize, output: u8*, message: u8*): void {
     var p: RowTrial = {width: width, ..default};
-    rows_build(&p, &p.program, null, 1, root);
+    rows_build(&p, &p.program, null, 0, root);
     if p.failed { exit(1); }
     foreach (var &function in &p.program.functions) { rows_look(&p, function); }
     var body = p.program.functions.data[0].body;
@@ -272,7 +274,7 @@ export fn check_atomic_rows(root: void*, width: usize, output: u8*, message: u8*
         rows_failed(&p, null, "The model computes something else", 0);
     }
     var code: ByteProgram = {kind: CompilerKernelKind.CompileUnit, ..default}; defer bytecode_program_dispose(&code);
-    if bytecode_program(&code, rows_pool(&p, 1), &p.program) || code.problem == null { rows_failed(&p, null, "An atomic operation has bytecode", 0); }
+    if bytecode_program(&code, rows_pool(&p, 0), &p.program) || code.problem == null { rows_failed(&p, null, "An atomic operation has bytecode", 0); }
     rows_close(&p);
     if p.failed { exit(1); }
 }
@@ -281,7 +283,7 @@ export fn check_atomic_rows(root: void*, width: usize, output: u8*, message: u8*
 // hold the places in the source too, so they count only for the same source. Returns how many bytes the comment takes.
 export fn check_rows_of_workers(root: void*, width: usize, source: u8*, text: vector(u8)*, length: usize): usize {
     var p: RowTrial = {width: width, ..default};
-    rows_build(&p, &p.program, null, 1, root);
+    rows_build(&p, &p.program, null, 0, root);
     var now: ByteBuffer = default; defer bytes_dispose(&now);
     var beginning = "\n// Rows of ";
     var kept = bytes_append(&now, beginning, strlen(beginning)) && rows_digest(&now, xxhash64(0, source, strlen(source)));

@@ -3,3 +3,9 @@ import tower;
 export fn i8_add(a: i8, b: i8): i8 { return a + b; }
 export fn i16_add(a: i16, b: i16): i16 { return a + b; }
 export fn u16_add(a: u16, b: u16): u16 { return a + b; }
+
+// Functions are values for another object, too: they are passed there, called there and come back.
+export fn foreign_invoke(callback: function(i32, i32), value: i32): i32 { return callback(value); }
+export fn foreign_invoke_small(callback: function(i8, i8), value: i8): i8 { return callback(value); }
+fn successor(value: i32): i32 { return value + 1; }
+export fn foreign_successor(): function(i32, i32) { return successor; }

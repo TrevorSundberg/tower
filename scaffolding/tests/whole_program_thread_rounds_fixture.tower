@@ -14,12 +14,13 @@ extern fn work_gate_enter(gate: void*): void;
 extern fn work_gate_leave(gate: void*): void;
 
 // Each input byte starts a worker that logs its byte once per round; the
-// byte modulo three plus one is its round count. The main thread releases
-// one round at a time and waits for it, so the workers take turns in the
-// order they queue on the signal and the log shows the schedule. A
-// finisher that the main thread joins while it still waits appends a
-// period. Changing a byte to one with the same round count keeps the
-// schedule; changing a round count or the number of bytes changes it.
+// byte modulo three plus one is its round count, and x, y and z take nine
+// rounds. The main thread releases one round at a time and waits for it, so
+// the workers take turns in the order they queue on the signal and the log
+// shows the schedule. A finisher that the main thread joins while it still
+// waits appends a period. Changing a byte to one with the same round count
+// keeps the schedule; changing a round count or the number of bytes changes
+// it.
 struct Shared { log: u8[48]; count: usize; go: void*; back: void*; done: void*; gate: void*; }
 struct Job { shared: Shared*; mark: u8; rounds: u8; }
 
@@ -58,6 +59,7 @@ fn run(): void {
     var total: usize = 0;
     for (var i: i64 = 0; i < n; ++i) {
         jobs[i] = {shared: &shared, mark: input[i], rounds: input[i] % 3 + 1};
+        if input[i] >= 120 { jobs[i].rounds = 9; }
         total += convert(usize, jobs[i].rounds);
         threads[i] = work_thread_start(bits(void*, &jobs[i]), work);
         if threads[i] == null { trap("Cannot start a worker", 1); }

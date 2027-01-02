@@ -471,14 +471,15 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       const format = mapped && exports.tw_exec_mapped_foundation || exports.tw_exec_foundation;
       return {...JSON.parse(string(format(handle))),sourceMap:sourceMaps.get(handle)};
     },
-    cSource(handle, {comments=true}={}) {
-      const pointer = exports.tw_exec_c(handle, comments ? 0 : 1);
+    // Level 0 leaves Tower's instructions as they are. 1 and 2 optimize them.
+    cSource(handle, {comments=true,level=0}={}) {
+      const pointer = exports.tw_exec_c(handle, (comments ? 0 : 1) | level << 1);
       if (!pointer) throw new Error(string(exports.tw_last_error()));
       return string(pointer);
     },
     stripComments: handle => exports.tw_exec_strip_comments(handle),
-    rokuSource(handle, {comments=true}={}) {
-      const pointer = exports.tw_exec_roku(handle, comments ? 0 : 1);
+    rokuSource(handle, {comments=true,level=0}={}) {
+      const pointer = exports.tw_exec_roku(handle, (comments ? 0 : 1) | level << 1);
       if (!pointer) throw new Error(string(exports.tw_last_error()));
       return string(pointer);
     },

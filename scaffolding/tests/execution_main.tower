@@ -29,7 +29,9 @@ import execution_fast_storage;
 import execution_guest_threads;
 import execution_refused_memory;
 import execution_output_storage;
+import execution_random_texts;
 import execution_rejection;
+import execution_source_texts;
 import execution_source_case;
 import execution_type_construction;
 import named_initialization_checks;
@@ -51,6 +53,7 @@ import backend_pointer_order_checks;
 import backend_signed_pointer_checks;
 import program_agreement;
 
+extern fn atoi(text: u8*): i32;
 extern fn syntax_attribute_tests(): void;
 extern fn execution_temporal_tests(request: DriverRequest*, argc: i32, argv: u8**, prediction: bool, heap: bool, opcodes: bool, graph: bool): i32;
 
@@ -132,7 +135,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var prediction = argc >= 3 && strcmp(argv[2], "intgine-prediction") == 0;
     var agreement = argc >= 3 && strcmp(argv[2], "agreement") == 0;
-    execution_check(prediction || agreement || argc == 2 || argc == 3
+    var random_texts = argc == 4 && strcmp(argv[2], "random-texts") == 0;
+    execution_check(prediction || agreement || random_texts || argc == 2 || argc == 3
         || argc == 5 && strcmp(argv[2], "test-declarations") == 0, "resource root and optional focused suite argument");
     var suite: u8* = argc >= 3 ? argv[2] : "all";
     execution_check(one_pointer_size(suite), "TOWER_POINTER_BYTES chooses a half of a long suite");
@@ -161,7 +165,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var capture_policy = strcmp(suite, "capture-policy") == 0;
     var editor = strcmp(suite, "editor") == 0;
     var rejection = strcmp(suite, "rejection") == 0;
-    var source_rejection = strcmp(suite, "source-rejection") == 0;
+    var source_texts = strcmp(suite, "source-texts") == 0;
     var encoder_rejection = strcmp(suite, "encoder-rejection") == 0;
     var type_construction = strcmp(suite, "type-construction") == 0;
     var type_staging = strcmp(suite, "type-staging") == 0;
@@ -176,7 +180,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var opcodes = strcmp(suite, "temporal-opcodes") == 0;
     var heap = strcmp(suite, "heap-opcodes") == 0 || strcmp(suite, "heap-retirement") == 0
         || strcmp(suite, "heap-fast") == 0 || strcmp(suite, "heap-fast-retirement") == 0;
-    execution_check(random_rows || host_calls || refused_memory || guest_threads || lifetimes || prediction || agreement || all || heap || opcodes || graph_temporal || forward || declarations || retained || known || initialization || structs || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || operators || narrow || functions || value_blocks || semantics || core || core_static || attributes || aggregates || captures || type_bindings, "known execution suite");
+    execution_check(random_rows || random_texts || host_calls || refused_memory || guest_threads || lifetimes || prediction || agreement || all || heap || opcodes || graph_temporal || forward || declarations || retained || known || initialization || structs || bodies || type_smoke || capture_policy || editor || rejection || source_texts || encoder_rejection || type_construction || type_staging || floating || oracle || operators || narrow || functions || value_blocks || semantics || core || core_static || attributes || aggregates || captures || type_bindings, "known execution suite");
     if all || editor { editor_observation_tests(argv[1]); }
     if editor { return 0; }
     if bodies || type_smoke || capture_policy {
@@ -220,6 +224,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     execution_fixture_input(&request, "named_initialization_input.tower");
     if all || random_rows { execution_random_rows(request.modules, argv[1]); }
     if random_rows { return 0; }
+    if random_texts { execution_random_texts(request.modules, argv[1], convert(u32, atoi(argv[3]))); return 0; }
     if all || host_calls { execution_host_calls(request.modules, argv[1]); }
     if host_calls { return 0; }
     if all || guest_threads { execution_guest_threads_tests(request.modules, argv[1]); }
@@ -234,12 +239,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     if all || rejection { execution_rejection_tests(request.modules); }
     if rejection { return 0; }
-    if all || source_rejection {
-        execution_source_rejection_tests(request.modules);
-        execution_source_reachability_tests(request.modules, argv[1]);
+    if all || source_texts {
+        execution_source_texts_tests(request.modules, argv[1]);
         type_object_reachability_tests(request.modules);
     }
-    if source_rejection { return 0; }
+    if source_texts { return 0; }
     if all || encoder_rejection { execution_encoder_rejection_tests(); }
     if encoder_rejection { return 0; }
     if all || type_construction || type_staging { execution_type_construction_tests(request.modules); }

@@ -111,6 +111,20 @@ test() {
         }
     }
 }
+// A library has no code of its own beside its functions. Nobody has to look for it, so the file doesn't name it.
+test() {
+    for (var i: u32 = 0 .. 6) {
+        var c: MachineCalls = default; defer machine_calls_dispose(&c);
+        var pool: WorkPool = default; defer work_pool_close(&pool);
+        assert(work_pool_open_kernel(&pool, 1, machine_calls_kernel), "no pool");
+        machine_calls(&c, target(i).system, target(i).arm64, 1);
+        for (var library = 0 .. 2) {
+            if library == 1 { c.functions.data[0].code = null; c.symbols.references.data[0].symbol = 2; }
+            assert(machine_object(&c.object, &pool), c.object.problem);
+            assert(span_contains({data: c.object.file.data, length: c.object.file.length}, "three_calls") == (library == 0), "the file names code that isn't there");
+        }
+    }
+}
 // What a file can't say is refused, and the answer names the symbol.
 test() {
     for (var weak = 0 .. 2) {

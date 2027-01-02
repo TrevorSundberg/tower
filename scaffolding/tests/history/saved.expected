@@ -1,0 +1,100 @@
+moves
+    nothing
+
+adds
+    4 bytes  *to = *from * 3 + 5                       what is written follows from it
+
+sums
+    4 bytes  *to = from[0] + from[1]                   what is written follows from it
+
+larger
+    4 bytes  *to = from.x > from.y ? from.x : from.y   what is written follows from it
+
+marks
+    4 bytes  *to = *from == 3 ? 7 : 9                  what is written follows from it
+
+prices
+    1 byte   *to = *kind == 0 ? *each * 3 : *all * 5   it says where the record goes on
+    4 bytes  *to = *kind == 0 ? *each * 3 : *all * 5   what is written follows from it
+    4 bytes  *to = *kind == 0 ? *each * 3 : *all * 5   what is written follows from it
+
+targets
+    1 byte   var to = *first ? *one : *other           it says where the record goes on
+    8 bytes  var to = *first ? *one : *other           a place follows from it
+    8 bytes  var to = *first ? *one : *other           a place follows from it
+
+answers
+    1 byte   return *kind == 0 ? *each * 3 : *all * 5   it says where the record goes on
+    4 bytes  return *kind == 0 ? *each * 3 : *all * 5   another record needs it
+    4 bytes  return *kind == 0 ? *each * 3 : *all * 5   another record needs it
+
+notes
+    8 bytes  seen[*letter] = true                      a place follows from it
+
+copies
+    8 bytes  copy(to, from, *length)                   a number of bytes follows from it
+
+digest
+    4 bytes  h = h * 31 + text[i]                      which goes behind the loop
+    4 bytes  h = h * 31 + text[i]                      which the next round gets
+
+doubles
+    nothing
+
+powers
+    4 bytes  x = x * x                                 which goes behind the loop
+    4 bytes  x = x * x                                 which the next round gets
+
+thirds
+    4 bytes  x = x / 3                                 which goes behind the loop
+    4 bytes  x = x / 3                                 which the next round gets
+
+clears
+    nothing
+
+lengths
+    1 byte   while text[length] != 0                   it says where the record goes on
+    8 bytes  while text[length] != 0 { length++; }     how often it goes on, and how the last round went
+
+packs
+    4 bytes  if from[i] != 0                           what is written follows from it
+
+pairs
+    1 byte   the way                                   in each round of the loop
+
+ends
+    1 byte   return last == b'.'                       which is given back
+
+quotes
+    1 byte   before = text[i]                          which the next round gets
+
+shifts
+    1 byte   if before == limits[i]                    it says where the record goes on
+    1 byte   before = text[i]                          what is written follows from it
+
+chains
+    8 bytes  while at != 0 { at = next[at]; count++; }   how often it goes on, and how the last round went
+    4 bytes  at = next[at]                             which the next round gets
+
+kinds
+    1 byte   if *letter == b' '                        it says where the record goes on
+    4 bytes  counts[0] += 1                            what is written follows from it
+    4 bytes  counts[1] += 1                            what is written follows from it
+    4 bytes  counts[2] += 1                            what is written follows from it
+
+either
+    1 byte   the way                                   from the start of the function on
+    4 bytes  counts[0] += 1                            what is written follows from it
+    4 bytes  counts[1] += 1                            what is written follows from it
+
+signs
+    1 byte   the way                                   from the start of the function on
+    4 bytes  counts[0] += 1                            what is written follows from it
+    4 bytes  counts[1] += 1                            what is written follows from it
+
+calls
+    4 bytes  return squares(*x, *depth) + 1            another record needs it
+    4 bytes  return squares(*x, *depth) + 1            it says where the record goes on
+    4 bytes  return depth == 0 ? x * x : squares(x + 1, depth - ...   another record needs it
+    4 bytes  return depth == 0 ? x * x : squares(x + 1, depth - ...   another record needs it
+

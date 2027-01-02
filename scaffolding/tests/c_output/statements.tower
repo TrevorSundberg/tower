@@ -64,3 +64,6 @@ print(choose(false)); print(always()); print(forever()); print(dead()); print(ba
 export fn signed32(value: i32): i32 { return value; }
 export fn signed64(value: i64): i64 { return value; }
 print(signed32(-2147483648)); print(signed64(-9223372036854775808));
+
+// Compilers warn about a value that is compared with itself, and about one that is stored where it is.
+{ var x = next(); var kept = x; var same = x == x; if same { x = x; } var sum = x + kept; print(sum); }

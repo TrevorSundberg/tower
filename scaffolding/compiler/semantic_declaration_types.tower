@@ -8,7 +8,9 @@ import semantic_constructor_types;
 import .library.vector;
 import .library.work_graph;
 
-enum SemanticExpressionMode: u32 { Value, Operand, Initializer, Discard, AssignmentTarget, Inspect }
+// The last two check nothing. They only prepare the calls and types of an expression, or of the type that
+// a node writes, for a statement that checks them itself.
+enum SemanticExpressionMode: u32 { Value, Operand, Initializer, Discard, AssignmentTarget, Inspect, Prepare, PrepareType }
 enum SemanticDeclarationAdmission: u32 { None, Pending, Ready, InferencePending, InferenceReady }
 
 struct SemanticDeclaration {

@@ -227,3 +227,31 @@ test() {
         driver_dispose(&options);
     }
 }
+
+// How much memory the units of one build may keep, and how many may be compiled at once.
+test() {
+    var options: DriverOptions;
+    var words: u8*[6] = {"tower", "main.tower", "--unit", "other.tower", "--unit-retained-bytes", "65536"};
+    assert(driver_parse(&options, 2, &words[0], "target") && options.unit_retained_bytes == DriverUnitRetainedByteLimit
+        && !options.unit_retained_policy, "the usual limit");
+    driver_dispose(&options);
+    assert(driver_parse(&options, countof(words), &words[0], "target") && options.unit_count == 1
+        && options.unit_retained_bytes == 65536 && options.unit_retained_policy, "a limit of their own");
+    driver_dispose(&options);
+    assert(!driver_parse(&options, countof(words) - 1, &words[0], "target")
+        && options.error == convert(u32, DriverOptionError.MissingValue), "no number");
+    driver_dispose(&options);
+    var wrong: u8*[6] = {"0", "-1", "", "1MiB", "18446744073709551615", "184467440737095516160"};
+    foreach (var number in &wrong) {
+        words[5] = number;
+        assert(!driver_parse(&options, countof(words), &words[0], "target")
+            && options.error == convert(u32, DriverOptionError.UnitRetainedBytes), number);
+        driver_dispose(&options);
+    }
+    words[4] = "--jobs"; words[5] = "4";
+    assert(driver_parse(&options, countof(words), &words[0], "target") && options.jobs == 4, "four jobs");
+    driver_dispose(&options);
+    words[5] = "0";
+    assert(!driver_parse(&options, countof(words), &words[0], "target") && options.error == convert(u32, DriverOptionError.Jobs), "no jobs");
+    driver_dispose(&options);
+}

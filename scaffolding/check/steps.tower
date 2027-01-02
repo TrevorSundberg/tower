@@ -122,6 +122,7 @@ enum CheckSystem: u8 { Windows, Linux, MacOS }
 struct Check {
     system: CheckSystem;
     arm64: bool;                // otherwise x64
+    translated: bool;           // it is an arm64 all the same, and Windows translates programs for x64
     no_cards: bool;             // check --no-cards: every row that uses a graphics card finds none, and has
                                 // another name, because it takes less time and memory
     values: vector(CheckValue);

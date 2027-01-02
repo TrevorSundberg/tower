@@ -119,6 +119,66 @@ fn left_out(a: u32, b: u32): u64 {
     return steps * 4 + (both ? 1 : 0) + (either ? 2 : 0) + chosen;
 }
 
+// Conditions of several parts that nobody else asks for, and ways on which nothing happens. Whoever counts the questions has
+// to jump over those that nobody asks.
+var questions: u32 = 0;
+fn ask(what: bool): bool { questions = questions * 3 + 1; return what; }
+fn decided(a: u32, b: u32): u64 {
+    var total: u64 = 1;
+    for (var i: u32 = 0 .. 9) {
+        if i < a || b > 3 && i != 5 { total = total * 3 + i; }
+        if !(i < a && (b == i || a == 4)) { total = total * 3 ^ 7; }
+        if !(b == i || !(a < i || b == 4)) { total = total * 11 + b; } else { total += 100; }
+        if a > i {} else { total = total * 5 + 1; }
+        if b > i { total++; } else {}
+        if !(a == i) {} else { total ^= 9; }
+        if (a > i || b > i) && !(a > i && b > i) { total += 1000; }
+        if !(ask(i < a) && (ask(b == i) || ask(a == 4))) { total = total * 3 + questions; }
+        if ask(b < i) && !(ask(a == i) || !(ask(a < i) || ask(b == 4))) { total ^= questions; }
+        if a % 2 == 0 || i == b { if i == 7 { break; } continue; }
+        total = total * 7 + (a > i && b > i ? 1 : 2);
+    }
+    return total;
+}
+// What a round makes of a variable on one way only. Whoever gives the new value the place of the old one has to know that
+// nobody needs that any more: not on this way, not behind the `if`, and not in the next round.
+fn kept(a: u32, b: u32): u64 {
+    var least = a + 100; var most: u32 = 0; var sum: u64 = 0; var changes: u32 = 0; var usual = b + 3;
+    for (var i: u32 = 0 .. a + b) {
+        var next = (i * 7 + b * 5 + a) % 23;
+        var before = least; var twice = next; var step = usual;
+        if next < least { least = next; }
+        if next > 11 { twice = next * 2; }
+        if next % 3 == 0 { step = next + 1; }
+        most = next > most ? next : most;
+        if before != least { changes++; sum += before; }
+        sum = next % 2 == 0 ? sum + next : sum * 3;
+        if most > 20 { if changes == 2 { most = 1; continue; } sum ^= 1; }
+        sum += convert(u64, next + twice * 3) * step;
+    }
+    return sum << 16 | convert(u64, least * 1000 + most * 10 + changes);
+}
+// The next round needs `usual` again, although the only row behind this one that reads it is on another way. And `mode` is
+// asked for, and is new by then.
+fn again(a: u32, b: u32): u64 {
+    var sum: u64 = a; var mode: u32 = 4; var turns: u32 = 0; var changes: u32 = 1;
+    for (var i: u32 = 0 .. b) {
+        var usual = a + i * 3; var other = b * 5 + i;
+        mode = mode == 4 ? 9 : 4;
+        if i % 3 != 1 {
+            for (var round: u32 = 0 .. a % 4 + 2) {
+                sum = sum * 5 + usual + mode;
+                var step = usual;
+                if sum % 4 != 0 { step = other; turns += round; changes = changes * 3 + step; }
+                sum ^= step;
+            }
+            continue;
+        }
+        sum = sum * 3 + usual + other;
+    }
+    return sum + (convert(u64, changes) << 32 | turns);
+}
+
 enum Shape: u8 { Dot, Line = 4, Box, Ball = 200 }
 fn matched(a: u32, b: u32): u64 {
     var shape = a % 4 == 0 ? Shape.Dot : a % 4 == 1 ? Shape.Line : a % 4 == 2 ? Shape.Box : Shape.Ball;
@@ -152,7 +212,103 @@ fn counted(a: u32, b: u32): u64 {
     while i < b && sum % 2 == 0 { i++; sum /= 2; }
     return sum + i;
 }
+// The first `if` of these loops has a name. Some leave the loop in it, and others only the `if`. For those the round goes on,
+// and what the `if` has asked for is true.
+fn past_limit(a: u32, b: u32): u64 {
+    var total: u64 = 0; var i: u32 = 0;
+    loop {
+        past: if i >= a { total += 10; if i < b { break past; } break; }
+        if i >= a { total += 100; } else { total += 1; }
+        total += i; i++;
+    }
+    return total;
+}
+fn past_return(a: u32, b: u32): u64 {
+    var total: u64 = 1; var i: u32 = 0;
+    loop {
+        past: if i >= a { if i < b { break past; } return total; }
+        total = total * 3 + (i >= a ? 7 : i);
+        i++;
+    }
+    return 0;
+}
+fn past_answer(a: u32, b: u32): u64 {
+    var total: u64 = 0;
+    for (var i: u32 = 0;; i++) {
+        var end = i >= a;
+        past: if end { if i < b { break past; } break; }
+        total = total * 3 + (end ? 7 : 1);
+    }
+    return total;
+}
+
+// Ways out in the middle of a loop, with a call behind them. The rounds before have called already, so a number for
+// later can't be in a register that a call may use. The heads are too long to stand at the end of the loop as well.
+var seen: u32[8];
+// It needs all registers, and it calls itself, so that it stays a function.
+fn spread(n: u32): u32 {
+    var a = n; var b = n + 1; var c = n + 2; var d = n + 3; var e = n + 4; var f = n + 5; var g = n + 6; var h = n + 7; var k = n + 8; var l = n + 9; var m = n + 10;
+    for (var i: u32 = 0; i < 5; i++) { var first = a; a = b ^ seen[i]; b = c; c = d; d = e; e = f; f = g; g = h; h = k; k = l; l = m; m = first + i; seen[i] = a; }
+    var all = a + b + c + d + e + f + g + h + k + l + m;
+    return n < 2 ? all : spread(n - 2) + all;
+}
+fn way_out(a: u32, b: u32): u64 {
+    let y: u32 = a * 3 + b;
+    let r: u32 = part: { loop (i: u32 = 0) {
+        seen[0] += i; seen[7] += seen[0]; seen[0] ^= seen[6]; seen[5] += seen[0]; seen[1] ^= seen[4]; seen[6] += seen[1]; seen[2] ^= seen[5]; seen[3] += seen[2];
+        if i * i >= a { break part(i); }
+        seen[4] += spread(i & 1); continue(i + 1);
+    } }
+    return convert(u64, y) * 1000 + y + r * 7;
+}
+fn ways_out(a: u32, b: u32): u64 {
+    let y: u32 = a * 5 + b; let factor: u32 = b * 2 + 1;
+    let sum: u64 = all: { rounds: loop (k: u32 = 0, sum: u64 = 1) {
+        let z: u32 = y + k * 11;
+        loop (i: u32 = 0, sum: u64 = sum) {
+            seen[0] += i; seen[7] += seen[0]; seen[0] ^= seen[6]; seen[5] += seen[0]; seen[1] ^= seen[4]; seen[6] += seen[1]; seen[2] ^= seen[5]; seen[3] += seen[2];
+            if i > k + 1 { continue rounds(k + 1, sum * 3 + z); }
+            if k == 3 { break all(sum + z); }
+            seen[4] += spread(i & 1); continue(i + 1, sum * 2 + z);
+        }
+    } }
+    return sum * factor + y;
+}
+// The same as functions that are copied into their caller.
+fn leaves_early(n: u32): u32 {
+    for (var i: u32 = 0;; i++) {
+        seen[0] += i; seen[i & 7] = seen[0]; seen[0] ^= seen[(i * 7) & 7]; seen[i & 7] += n; seen[1] += seen[i & 3] & 1;
+        if i * i >= n { return i; }
+        spread(i & 1);
+    }
+}
+fn early_call(a: u32, b: u32): u64 { var y = a * 3 + b; var r = leaves_early(a * b); return y * r + y; }
+fn early_calls(a: u32, b: u32): u64 {
+    var y = a * 3 + 1; var sum: u32 = 0;
+    for (var k: u32 = 0; k < 3; k++) { sum = sum * 5 + y + leaves_early(a + k) + b; }
+    return sum + y;
+}
+// Both parts compute the same value, so the `if` goes away and most of its rows with it. What is left is shorter than the place where
+// the source had its last name. Exported, so each of them stays a function of its own.
+export fn fewer_rows(a: i32, b: i32, c: i32): i32 {
+    var x = a * b; x ^= c; x *= b; x ^= c; x *= b;
+    var r = 0;
+    if a < b { let one = x * 3; r = one; } else { let three = x * 3; r = three; }
+    return r;
+}
+export fn fewer_rows_again(a: i32, b: i32, c: i32): i32 {
+    var x = a * b; x ^= c; x *= b; x ^= c; x *= b; x ^= c; x *= b; x ^= c;
+    for (var i = 0 .. c) { x = x * b + i; }
+    var r = 0;
+    if a < b { let one = x * 3; r = one; } else { let three = x * 3; r = three; }
+    return r;
+}
 
 sums("swapped", swapped); sums("turned", turned); sums("turned inside", turned_inside); sums("fibonacci", fibonacci);
 sums("nested", nested); sums("guarded", guarded); sums("early", early); sums("put off", put_off); sums("left out", left_out);
+sums("decided", decided); sums("kept", kept); sums("again", again);
 sums("matched", matched); sums("tabled", tabled); sums("recursive", recursive); sums("counted", counted);
+sums("past limit", past_limit); sums("past return", past_return); sums("past answer", past_answer);
+sums("way out", way_out); sums("ways out", ways_out); sums("early call", early_call); sums("early calls", early_calls);
+show("past numbers", past_limit(3, 6) << 40 | past_return(2, 5) << 20 | past_answer(4, 9));
+show("fewer rows", convert(u64, fewer_rows(4, 5, 7)) << 32 | convert(u64, fewer_rows_again(4, 5, 7)));

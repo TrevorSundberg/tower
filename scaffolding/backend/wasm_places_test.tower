@@ -29,6 +29,7 @@ struct Machine {
     wanted: u32[8];         // The values that the code of a row needs from the stack.
     handed: u64[8];
     steps: u32; taken: u32; waited: u32; early: u32;
+    same: u32; stayed: u32;
 }
 // What the instructions of WebAssembly want, in their order. The others are only read from locals.
 fn want(m: Machine*, row: u32): u32 {
@@ -58,7 +59,7 @@ fn want(m: Machine*, row: u32): u32 {
 fn inside(m: Machine*, op: Op*): bool {
     if op.b < OpConstantBit { return false; }
     var class = class_at(m, op.a);
-    return op.code == OpCode.Index || op.code == OpCode.Back || op.code == OpCode.Eq && class != OpClass.F32 && class != OpClass.F64 && known(m, op.b, 0);
+    return op.code == OpCode.Index || op.code == OpCode.Back || (op.code == OpCode.Eq || op.code == OpCode.Ne) && class != OpClass.F32 && class != OpClass.F64 && known(m, op.b, 0);
 }
 fn known(m: Machine*, value: u32, bits: u64): bool {
     if value < OpConstantBit { return false; }
@@ -107,10 +108,25 @@ fn meant(m: Machine*, value: u32): u64 {
 }
 // The variable or text that an address leads into.
 fn start_of(m: Machine*, value: u32): u32 { while value < OpConstantBit { value = m.body.ops[value].a; } return value; }
+// Whether the row gives the number that it takes, as WebAssembly keeps both.
+fn same(m: Machine*, op: Op*): bool {
+    if op.code == OpCode.Field { return op.c == 0; }
+    if op.code == OpCode.Index || op.code == OpCode.Back { return known(m, op.b, 0); }
+    var from = class_at(m, op.a); var to = operation_class(m.body.types, op.type);
+    if wasm_type(from, 4) != wasm_type(to, 4) || from == OpClass.F32 || from == OpClass.F64 { return false; }
+    // All numbers but 0 are true.
+    if op.code == OpCode.Convert { return to != OpClass.Bool || from == OpClass.Bool; }
+    // 200 has other bits above it as an i8.
+    return op.code == OpCode.Bits && (operation_bytes(to, 4) >= 4 || operation_signed(from) == operation_signed(to));
+}
 // What the code finds if it reads the value from its place.
 fn read(m: Machine*, value: u32): u64 {
     if value >= OpConstantBit { return meant(m, value); }
     var place = m.p.places.data[value];
+    if place.where == WasmSame {
+        assert(place.ready >= OpConstantBit || m.p.places.data[place.ready].where != WasmSame, "one step leads to the value");
+        return read(m, place.ready);
+    }
     if place.where == WasmInFrame { return m.locals[m.p.frame] + place.ready; }
     if place.where == WasmInModule { return meant(m, start_of(m, value)) + place.ready; }
     assert(place.where >= WasmLocal, "what is not on the stack has a local");
@@ -134,6 +150,7 @@ fn give(m: Machine*, row: u32, value: u64): void {
 fn address(m: Machine*, op: Op*): u64 {
     if op.code == OpCode.Local { return FrameStart + op.a; }
     var start = meant(m, op.a);
+    if op.code == OpCode.Bits || op.code == OpCode.Convert { return start; }
     var distance: u64 = op.code == OpCode.Field ? op.c : widened(m, op.b) * m.body.types[op.type - OpTypeFirst].bytes;
     return start >> 32 << 32 | (start + distance) & 4294967295;
 }
@@ -145,22 +162,26 @@ fn widened(m: Machine*, value: u32): u64 {
 }
 fn fresh(m: Machine*): u64 { return convert(u64, m.random.next()) << 32 | m.random.next(); }
 
+// Whether the value is already where the jump has to bring it, so that its code leaves it alone.
+fn stays(m: Machine*, row: u32, operand: u32): bool {
+    return wasm_in_place(m.p, m.wanted[operand], wasm_getter(m.p, row, &m.body.ops[row], operand));
+}
 // Pushes what the row still needs, and takes it all from the stack.
 fn arrive(m: Machine*, row: u32): u32 {
     var place = m.p.places.data[row];
     for (var i = place.early; i != 0; i = m.p.early.data[i].next) {
         var entry = m.p.early.data[i];
         assert(entry.operand < want(m, entry.row), "an operand of that row");
-        push(m, read(m, m.wanted[entry.operand]));
+        if !stays(m, entry.row, entry.operand) { push(m, read(m, m.wanted[entry.operand])); }
         m.early++;
     }
     var count = want(m, row);
     var ready = place.ready & ~WasmSwapped;
     assert(ready <= count, "not more than it takes");
-    for (var i = ready .. count) { push(m, read(m, m.wanted[i])); }
+    for (var i = ready .. count) { if !stays(m, row, i) { push(m, read(m, m.wanted[i])); } }
     for (var i = count; i > 0;) {
         i--;
-        assert(pop(m) == meant(m, m.wanted[i]), "the value that the row names");
+        assert(stays(m, row, i) || pop(m) == meant(m, m.wanted[i]), "the value that the row names");
         m.handed[i] = meant(m, m.wanted[i]);
     }
     m.taken += ready;
@@ -173,9 +194,15 @@ fn arrive(m: Machine*, row: u32): u32 {
     }
     return count;
 }
-// Hands values to the parameters or results behind a row.
-fn hand(m: Machine*, first: u32, count: u32): void {
-    for (var i: u32 = 0 .. count) { give(m, first + i, m.handed[i]); }
+// Hands values to the parameters or results from `first` on.
+fn hand(m: Machine*, row: u32, first: u32, count: u32): void {
+    for (var i: u32 = 0 .. count) {
+        if !stays(m, row, i) { give(m, first + i, m.handed[i]); continue; }
+        var where = m.p.places.data[first + i].where;
+        assert(where == WasmNowhere || m.locals[where - WasmLocal] == m.handed[i], "it is there already");
+        m.values[first + i] = m.handed[i];
+        m.stayed++;
+    }
 }
 fn region_of(m: Machine*, row: u32): u32 {
     // The start of the { } around a row, for the height of the stack there. 0 for the function.
@@ -214,6 +241,14 @@ fn run(m: Machine*): void {
             row++;
             continue;
         }
+        if where == WasmSame {
+            // Its users read the other value. If it is tested first, that is not on the stack.
+            assert(same(m, &op) && m.p.places.data[row].early == 0, "only what changes nothing");
+            if again(m, &op, 0) { assert(read(m, op.a) == meant(m, op.a), "the number that is tested"); }
+            m.values[row] = meant(m, op.a);
+            m.same++; row++;
+            continue;
+        }
         var falls = op.code == OpCode.Else || op.code == OpCode.Case || op.code == OpCode.End;
         if falls {
             // The rows before it ran into the end.
@@ -227,16 +262,16 @@ fn run(m: Machine*): void {
         if op.code == OpCode.Return || op.code == OpCode.Trap { return; }
         if op.code == OpCode.Leave || op.code == OpCode.Next {
             m.height = m.bases[op.c];
-            if op.code == OpCode.Next { hand(m, op.c + 1, count); row = op.c + count + 1; continue; }
+            if op.code == OpCode.Next { hand(m, row, op.c + 1, count); row = op.c + count + 1; continue; }
             var end = ops[op.c].c;
             var around = region_of(m, op.c);
             m.base = around == 0 ? 0 : m.bases[around];
-            if count == 1 { give(m, end, m.handed[0]); } else { hand(m, end + 1, count); }
+            hand(m, row, count == 1 ? end : end + 1, count);
             row = end + 1 + (count > 1 ? count : 0);
             continue;
         }
         if op.code == OpCode.Block || op.code == OpCode.Loop || op.code == OpCode.If || op.code == OpCode.Switch { m.bases[row] = m.height; }
-        if op.code == OpCode.Loop { hand(m, row + 1, count); row += count + 1; continue; }
+        if op.code == OpCode.Loop { hand(m, row, row + 1, count); row += count + 1; continue; }
         if op.code == OpCode.If && m.random.below(2) == 0 { row = op.b == 0 ? op.c + 1 : op.b + 1; continue; }
         if op.code == OpCode.Switch {
             row++;
@@ -253,7 +288,8 @@ fn run(m: Machine*): void {
     }
 }
 
-// As many locals of each type as values that are needed at the same time, and not one more.
+// As many locals of each type as are needed at the same time, and not one more. Values that become each other need theirs from
+// the first of them to the last.
 fn count_locals(m: Machine*): void {
     var p = m.p; var body = m.body;
     for (var type = convert(u32, WasmValueType.F64) .. convert(u32, WasmValueType.I32) + 1) {
@@ -264,12 +300,12 @@ fn count_locals(m: Machine*): void {
         }
         assert(changes <= 3, "one type after the other");
         for (var at: u32 = 0 .. body.op_count) {
-            var needed: u32 = 0; var loop_end: u32 = 0;
+            var needed: u32 = 0;
             for (var row: u32 = 1 .. body.op_count) {
-                if body.ops[row].code == OpCode.Loop { loop_end = body.ops[row].c; }
                 if row <= body.parameter_count && p.uses.data[row].count == 0 || p.places.data[row].where < WasmLocal { continue; }
+                if wasm_first(p, row) != row { continue; }
                 if convert(u32, wasm_type(class_at(m, row), 4)) != type { continue; }
-                var last = body.ops[row].code == OpCode.Param && row > body.parameter_count ? loop_end : p.uses.data[row].last;
+                var last = wasm_until(p, row);
                 if (row <= at || row <= body.parameter_count) && at < last { needed++; }
             }
             if needed > least { least = needed; }
@@ -303,7 +339,7 @@ fn trial_run(t: Trial*): void {
 test() {
     var t: Trial = default; defer trial_dispose(&t); trial_begin(&t);
     var p = &t.places;
-    var single: u32 = 0; var stays: u32 = 0; var swapped: u32 = 0; var frame: u32 = 0; var module: u32 = 0;
+    var single: u32 = 0; var on_stack: u32 = 0; var swapped: u32 = 0; var frame: u32 = 0; var module: u32 = 0; var ways: u32 = 0;
     for (var round: u32 = 0 .. 3000) {
         trial_random(&t);
         trial_run(&t);
@@ -312,18 +348,23 @@ test() {
             var place = p.places.data[row];
             if place.where == WasmInFrame { frame++; continue; }
             if place.where == WasmInModule { module++; continue; }
-            if p.uses.data[row].count == 1 { single++; if place.where == WasmOnStack { stays++; } }
+            if place.where == WasmSame { continue; }
+            if p.uses.data[row].count == 1 { single++; if place.where == WasmOnStack { on_stack++; } }
             if (place.ready & WasmSwapped) != 0 { swapped++; }
+            if t.body.ops[row].code == OpCode.End && place.ready != 0 { ways++; }
         }
     }
     // They reach every case.
-    assert(single > 20000 && stays > single / 3 && swapped > 50 && frame > 1000 && module > 100 && t.machine.early > 10000 && t.machine.taken > 100000, "enough of everything");
+    assert(single > 20000 && on_stack > single / 3 && swapped > 50 && frame > 1000 && module > 100 && t.machine.early > 10000 && t.machine.taken > 100000, "enough of everything");
+    if t.machine.same < 1000 || t.machine.stayed < 1000 || ways < 50 { print(t.machine.same); print(t.machine.stayed); print(ways); }
+    assert(t.machine.same > 1000 && t.machine.stayed > 1000 && ways > 30, "enough values that become each other");
 }
 
 // A function as WebAssembly would have it, in words. In front of the name of a row stands what is
 // pushed for it: `l` with a number for a local, `c` for a constant, `f` for an address in the
 // frame, `m` for one in a variable of the module. Behind it, `=l` says which local gets its value, and `drop` that nobody needs it.
-// Otherwise the value stays on the stack. With `~`, a and b have changed places.
+// Otherwise the value stays on the stack. With `~`, a and b have changed places. A row whose users read another value is missing, or
+// only its `test` is there.
 struct Words { text: u8[1024]; length: usize; }
 fn say(out: Words*, word: u8*): void {
     assert(out.length + 32 < sizeof(u8[1024]), "the words fit");
@@ -337,6 +378,7 @@ fn say_number(out: Words*, word: u8*, number: u32): void {
     out.text[out.length] = 0;
 }
 fn say_value(m: Machine*, out: Words*, value: u32): void {
+    value = wasm_meant(m.p, value);
     if value >= OpConstantBit { say_number(out, "c", value & ~OpConstantBit); return; }
     var place = m.p.places.data[value];
     if place.where == WasmInFrame { say_number(out, "f", place.ready); return; }
@@ -349,15 +391,20 @@ fn say_function(m: Machine*, out: Words*): void {
         var place = m.p.places.data[row];
         var op = m.body.ops[row];
         if place.where == WasmInFrame || place.where == WasmInModule { continue; }
+        if place.where == WasmSame { if again(m, &op, 0) { say(out, "test"); } continue; }
         for (var i = place.early; i != 0; i = m.p.early.data[i].next) {
-            want(m, m.p.early.data[i].row);
-            say_value(m, out, m.wanted[m.p.early.data[i].operand]);
+            var entry = m.p.early.data[i];
+            want(m, entry.row);
+            if !stays(m, entry.row, entry.operand) { say_value(m, out, m.wanted[entry.operand]); }
         }
         var count = want(m, row);
-        for (var i = place.ready & ~WasmSwapped .. count) { say_value(m, out, m.wanted[i]); }
+        for (var i = place.ready & ~WasmSwapped .. count) { if !stays(m, row, i) { say_value(m, out, m.wanted[i]); } }
         if op.code != OpCode.Param && op.code != OpCode.Result { say(out, operation_facts(op.code).name); }
         if (place.ready & WasmSwapped) != 0 { out.text[out.length++] = 126; out.text[out.length] = 0; }
-        if op.type == 0 { continue; }
+        // Each way to the end stores the result itself.
+        var end = op.code == OpCode.Leave && op.b == 1 ? m.body.ops[op.c].c : 0;
+        if end != 0 && m.p.places.data[end].ready != 0 && !stays(m, row, 0) { say_number(out, "=l", m.p.places.data[end].where - WasmLocal); }
+        if op.type == 0 || op.code == OpCode.End && place.ready != 0 { continue; }
         if place.where >= WasmLocal { say_number(out, "=l", place.where - WasmLocal); }
         else if place.where == WasmNowhere { say(out, "drop"); }
     }
@@ -491,8 +538,10 @@ test() {
     expect(&t, add(w, OpCode.Div, int, add(w, OpCode.Sub, int, 1, 2, 0), number(w, OpClass.I32, 10), 0), "l0 l1 sub c0 div return");
     example(w, int, int);
     expect(&t, add(w, OpCode.Div, int, add(w, OpCode.Sub, int, 1, 2, 0), number(w, OpClass.I32, 4294967295), 0), "l0 l1 sub =l0 div return");
+    example(w, type_of(OpClass.U64), type_of(OpClass.U64));
+    expect(&t, add(w, OpCode.Convert, word, add(w, OpCode.Sub, type_of(OpClass.U64), 1, 2, 0), 0, 0), "l0 l1 sub =l0 convert return");
     example(w, word, word);
-    expect(&t, add(w, OpCode.Convert, type_of(OpClass.U8), add(w, OpCode.Sub, word, 1, 2, 0), 0, 0), "l0 l1 sub =l0 convert return");
+    expect(&t, add(w, OpCode.Convert, type_of(OpClass.U8), add(w, OpCode.Sub, word, 1, 2, 0), 0, 0), "l0 l1 sub =l0 test l0 return");
     example(w, pointer, pointer);
     expect(&t, add(w, OpCode.Convert, word, load(w, OpClass.U8, 1), 0, 0), "l0 load convert return");
 
@@ -561,7 +610,57 @@ test() {
     add(w, OpCode.End, 0, 0, 0, 0);
     add(w, OpCode.Next, 0, two(w, right, left), 2, round);
     add(w, OpCode.End, 0, 0, 0, 0);
-    expect(&t, 0, "l0 l1 loop =l0 =l1 l0 l1 eq if leave end l1 l0 next end return");
+    expect(&t, 0, "loop =l0 =l1 l0 l1 eq if leave end l1 l0 next end return");
+
+    // What a round makes of a variable gets its local, and so nothing moves at the end, although a comparison reads it, too.
+    for (var late: u32 = 0 .. 2) {
+        example(w, int, int);
+        one = number(w, OpClass.I32, 1);
+        leave_with(w, OpCode.Loop, 1, 0);
+        round = 3; i = add(w, OpCode.Param, int, 0, 0, 0);
+        var more = add(w, OpCode.Add, int, i, one, 0);
+        // If the old value is read behind that, both are needed, and the new one has to be copied.
+        add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, more, late != 0 ? i : 2, 0), 0, 0);
+        leave_with(w, OpCode.Next, more, round);
+        add(w, OpCode.End, 0, 0, 0, 0);
+        add(w, OpCode.Leave, 0, 0, 0, round);
+        add(w, OpCode.End, 0, 0, 0, 0);
+        expect(&t, 0, late == 0 ? "loop =l0 l0 c0 add =l0 l0 l1 lt if next end leave end return" : "loop =l0 l0 c0 add =l1 l1 l0 lt if l1 next end leave end return");
+    }
+    // A variable that only one way changes. The other one has nothing to do.
+    example(w, int, int);
+    one = number(w, OpClass.I32, 1);
+    which = add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, 1, 2, 0), 0, 0);
+    leave_with(w, OpCode.Leave, add(w, OpCode.Add, int, 1, one, 0), which);
+    add(w, OpCode.Else, 0, 0, 0, 0);
+    leave_with(w, OpCode.Leave, 1, which);
+    left = add(w, OpCode.End, int, 0, 1, 0);
+    expect(&t, add(w, OpCode.Mul, int, left, left, 0), "l0 l1 lt if l0 c0 add leave =l0 else leave end l0 l0 mul return");
+    // If each way makes a new value, one instruction behind both stores it.
+    example(w, int, int);
+    one = number(w, OpClass.I32, 1);
+    which = add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, 1, 2, 0), 0, 0);
+    leave_with(w, OpCode.Leave, add(w, OpCode.Add, int, 1, one, 0), which);
+    add(w, OpCode.Else, 0, 0, 0, 0);
+    leave_with(w, OpCode.Leave, add(w, OpCode.Sub, int, 2, one, 0), which);
+    left = add(w, OpCode.End, int, 0, 1, 0);
+    expect(&t, add(w, OpCode.Mul, int, left, left, 0), "l0 l1 lt if l0 c0 add leave else l1 c0 sub leave end =l1 l1 l1 mul return");
+
+    // The start of an area, and a number whose bits stay as they are, have no place of their own.
+    example(w, pointer, int);
+    element = add(w, OpCode.Index, pointer, 1, number(w, OpClass.USize, 0), 0);
+    add(w, OpCode.Store, 0, element, 2, 0);
+    left = add(w, OpCode.Bits, word, 2, 0, 0);
+    add(w, OpCode.Store, 0, add(w, OpCode.Index, pointer, element, left, 0), left, 0);
+    expect(&t, 0, "l0 l1 store l0 l1 index l1 store return");
+    // Of a conversion, the test is left. Nobody needs the number of the second one.
+    example(w, pointer, int);
+    left = add(w, OpCode.Convert, word, 2, 0, 0);
+    add(w, OpCode.Convert, type_of(OpClass.U8), 2, 0, 0);
+    expect(&t, add(w, OpCode.Mul, word, left, left, 0), "test convert drop l1 l1 mul return");
+    // On the stack, such a row costs nothing, and the value stays there.
+    example(w, pointer, int);
+    expect(&t, add(w, OpCode.Bits, word, load(w, OpClass.I32, 1), 0, 0), "l0 load bits return");
 }
 
 // Rows that no function of WebAssembly has.

@@ -1,0 +1,36 @@
+import tower;
+
+// Like random_rows.tower, for programs that become C or BrightScript: without floats and without functions
+// from outside.
+var fuel: u32 = 0;
+var bools: bool[8];
+var i8s: i8[8]; var u8s: u8[8]; var i16s: i16[8]; var u16s: u16[8]; var i32s: i32[8]; var u32s: u32[8];
+var i64s: i64[8]; var u64s: u64[8]; var usizes: usize[8]; var f32s: f32[8]; var f64s: f64[8];
+fn stops(): void { fuel = 0; trap("A random program stops here", 7); }
+fn mixes(a: u32, b: i64): u64 { return 0; }
+fn mixes_too(a: u32, b: i64): u64 { return 1; }
+fn scales(a: i64, b: i32, c: bool): i64 { return 0; }
+fn narrows(a: u8, b: i8, c: u16): i16 { return 0; }
+fn reads(a: i32*, b: usize): i32 { return 0; }
+fn writes(a: u64*, b: u32*, c: u8*): void {}
+fn asks(): bool { return false; }
+fn rounds(a: i16): i8 { return 0; }
+fn increments(p: i32*): i32 { return 0; }
+fn several_two(a: u64, b: bool): void {}
+fn several_three(a: i32, b: i64, c: u8): void {}
+var calls_mixes: function(u64, u32, i64) = mixes;
+var calls_scales: function(i64, i64, i32, bool) = scales;
+var calls_writes: function(void, u64*, u32*, u8*) = writes;
+var calls_asks: function(bool) = asks;
+if fuel != 0 { calls_mixes = mixes_too; calls_scales = scales; calls_writes = writes; calls_asks = asks; }
+print(calls_mixes(1, 2));
+print(calls_scales(1, 2, true));
+calls_writes(&u64s[0], &u32s[0], &u8s[0]);
+print(calls_asks());
+print(narrows(1, 2, 3));
+print(reads(&i32s[0], 1));
+print(rounds(1));
+print(increments(&i32s[0]));
+several_two(1, true);
+several_three(1, 2, 3);
+stops();

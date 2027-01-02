@@ -26,11 +26,15 @@ function(tower_execution_tests)
   get_target_property(sources tower SOURCES)
   list(REMOVE_ITEM sources "${CMAKE_CURRENT_BINARY_DIR}/tower-driver.o")
   get_target_property(libraries tower LINK_LIBRARIES)
-  add_executable(tower-execution-tests ${sources} "${tower-execution-tests_OBJECT}" ${meaning} "${tower-execution-random_OBJECT}"
+  # These tests include library/bytes, so of tower-compiler-utilities only utf8 is linked.
+  set(test_libraries ${libraries})
+  list(REMOVE_ITEM test_libraries tower-compiler-utilities)
+  add_executable(tower-execution-tests ${sources} "${CMAKE_CURRENT_BINARY_DIR}/tower-compiler-utf8.o"
+    "${tower-execution-tests_OBJECT}" ${meaning} "${tower-execution-random_OBJECT}"
     "${tower-execution-filter_OBJECT}" "${tower-execution-attributes_OBJECT}" "${tower-execution-temporal_OBJECT}")
   set_target_properties(tower-execution-tests PROPERTIES LINKER_LANGUAGE CXX)
   target_compile_options(tower-execution-tests PRIVATE -fno-exceptions)
-  target_link_libraries(tower-execution-tests PRIVATE ${libraries})
+  target_link_libraries(tower-execution-tests PRIVATE ${test_libraries})
   tower_language_worlds(tower-execution-tests)
   enable_testing()
   if(NOT CMAKE_CROSSCOMPILING)

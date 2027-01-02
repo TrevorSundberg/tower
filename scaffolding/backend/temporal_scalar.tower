@@ -620,7 +620,8 @@ fn temporal_scalar_lower(b: Backend*): bool {
         // because a weak symbol is only a second name there. Its programs have no room for a
         // section name of more than 8 bytes, so the marker lies with the other constants.
         LLVMSetComdat(marker, LLVMGetOrInsertComdat(b.module, marker_name));
-    } else {
+    } else if !backend_contains(LLVMGetTarget(b.module), "apple") {
+        // A Mac's section names have another form. There the marker lies with the other constants, too.
         LLVMSetSection(marker, ".tower.execution");
     }
     return true;

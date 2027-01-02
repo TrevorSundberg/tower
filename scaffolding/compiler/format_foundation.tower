@@ -562,7 +562,7 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
     if format_is_Binary(n) {
         var left = format_foundation(f, n.left);
         var right = format_foundation(f, n.right);
-        if foundation_compares(n.op) && right.kind == KOperand && right.constant && right.type.record == null {
+        if foundation_compares(n.op) && right.kind == KOperand && right.constant && (right.type.record == null || format_handle(&right.type)) {
             format_integer_argument(f, n.left, SI32);
         } else {
             format_expression(f, n.left);
@@ -630,6 +630,8 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
     f.result.failed = true;
 }
 
+// The old form of what a cut says stands behind it, so the cut itself has no text.
+fn format_is_cut(n: FoundationNode*): bool { return n.kind == KBlock && n.op >= CutRegion; }
 fn format_block(f: FormatEngine*, entity: void*): void {
     var begin = f.result.text.length;
     format_block_body(f, entity);
@@ -648,7 +650,9 @@ fn format_block_body(f: FormatEngine*, entity: void*): void {
             f.type_prefix = 0; break;
         }
     }
-    if n.items.length == 0 {
+    var empty = true;
+    foreach (var item in &n.items) { empty &&= format_is_cut(format_foundation(f, item)); }
+    if empty {
         format_text(f, "{}");
         return;
     }
@@ -1007,8 +1011,7 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
 
 export fn format_statement(f: FormatEngine*, entity: void*): void {
     var n = format_foundation(f, entity);
-    // The old form of what it says stands behind it.
-    if n.kind == KBlock && n.op >= CutRegion { return; }
+    if format_is_cut(n) { return; }
     format_node_comments(f, n);
     foreach(var attribute in &n.attributes) {
         format_indent(f);

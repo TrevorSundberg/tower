@@ -7,12 +7,12 @@ import steps;
 // Tower's instructions, which docs/tower-instructions.md describes. Every part of them is a module
 // with tests of its own, and each of these files needs a line here.
 fn area_operations(check: Check*): void {
-    module_tests(check, "operations/operation_types", "compiler/operation_types_test.tower", "4 tests passed");
+    module_tests(check, "operations/operation_types", "compiler/operation_types_test.tower", "5 tests passed");
     tool(check, "operations/page", "tests/operation_page.tower");
     step(check, {name: "operations/page has every operation", run: "{build}/operations/page{exe} {repo}/docs/tower-instructions.md", shows: "operations stand in the page as in the table", ..default});
     // These need memory from the system, so they run as machine code.
     joined_tests(check, {name: "operations/tests of its modules", ..default},
-        "compiler.operation_body_test compiler.operation_uses_test compiler.operation_check_test compiler.operation_blocks_test compiler.operation_ranges_test", "", "{texts}");
+        "compiler.operation_body_test compiler.operation_uses_test compiler.operation_check_test compiler.operation_blocks_test compiler.operation_ranges_test compiler.operation_places_test", "", "{texts}");
     // Makes a function of a shader one that a graphics card can run.
     native_test_rows(check, {name: "operations/device_fit", ..default}, "backend/device_fit_test.tower", "--no-optimize", 13, "core/utf8");
     // Whatever stands in the columns of a function, the checker of rows must not look beside them.
@@ -23,25 +23,61 @@ fn area_operations(check: Check*): void {
     // No module of its own stands beside this test. With the other suffix, the compiler looks for none.
     native_test_rows(check, {name: "operations/rows of an entity", ..default}, "tests/operation_rows_test.tower", "--no-optimize --test-suffix _ci_test.tower", 3, "core/threads core/frontend core/evaluation");
     native_tests(check, "operations/operation_rules", "compiler/operation_rules_test.tower", 4, "core/utf8");
+    native_tests(check, "operations/operation_intervals", "compiler/operation_intervals_test.tower", 6, "{texts}");
     // The walks of the optimizer, and what they note about each row if somebody asks.
-    native_tests(check, "operations/operation_simplify", "compiler/operation_simplify_test.tower", 2, "{texts} core/threads");
-    native_tests(check, "operations/operation_optimize", "compiler/operation_optimize_test.tower", 7, "{texts} core/threads");
-    native_tests(check, "operations/operation_relation", "compiler/operation_relation_test.tower", 7, "{texts} core/threads");
-    native_tests(check, "operations/operation_loops", "compiler/operation_loops_test.tower", 37, "{texts} core/threads");
+    native_tests(check, "operations/operation_simplify", "compiler/operation_simplify_test.tower", 3, "{texts} core/threads");
+    native_tests(check, "operations/operation_optimize", "compiler/operation_optimize_test.tower", 10, "{texts} core/threads");
+    native_tests(check, "operations/operation_relation", "compiler/operation_relation_test.tower", 8, "{texts} core/threads");
+    native_tests(check, "operations/operation_loops", "compiler/operation_loops_test.tower", 38, "{texts} core/threads");
+    native_tests(check, "operations/operation_rounds", "compiler/operation_rounds_test.tower", 7, "{texts} core/threads");
+    native_tests(check, "operations/operation_chains", "compiler/operation_chains_test.tower", 4, "{texts} core/threads");
     memory_rows(check);
+    history_rows(check);
     // Threads that share the functions of a program.
     native_tests(check, "operations/function_lanes", "compiler/function_lanes_test.tower", 1, "{texts} core/threads");
     // Rows as Foundation, and the rows that this text makes.
     bound_unit(check, "operations/foundation", "tests/operation_foundation.tower", "--entry-only main");
     program(check, "operations/foundation", "operations/foundation core/frontend core/evaluation core/memory core/threads");
     step(check, {name: "operations/rows as Foundation", depfile: "{build}/operations/rows.d", shows: " 0 programs failed",
-        run: "{build}/operations/foundation{exe} {scaffolding} {build}/operations/rows.d --forms --random 10 examples/checked_capacity.tower tests/atomic_rows.tower --with sqrt --with floor --with trunc_sat tests/engines/floats.tower", ..default});
+        run: "{build}/operations/foundation{exe} {scaffolding} {build}/operations/rows.d --forms --random 10 examples/checked_capacity.tower tests/atomic_rows.tower --with sqrt --with floor --with trunc_sat tests/engines/floats.tower --with leading_zeros --with trailing_zeros --with count_ones tests/engines/idioms.tower", ..default});
     // The driver writes such a text, too. It runs like the program.
-    set(check, "shown", "{build}/operations/value-blocks-instructions");
-    step(check, {name: "operations/--emit instructions", makes: "operations/value-blocks-instructions.tower", depfile: "{shown}.d",
-        run: "{tower} {scaffolding}/tests/value_blocks.tower --jobs 1 --foundation {scaffolding}/foundation.tower --emit instructions --no-optimize -o {shown}.tower --depfile {shown}.d", ..default});
-    step(check, {name: "operations/a program from its instructions", reads: "{scaffolding}/library", prints_file: "{scaffolding}/tests/value_blocks.expected",
-        run: "{tower} {shown}.tower --jobs 1 --foundation {scaffolding}/foundation.tower --interpret", ..default});
+    var levels: u8*[3] = {"0", "1", "2"};
+    foreach (var level in &levels) {
+        set(check, "level", level);
+        set(check, "shown", "operations/value-blocks-{level}");
+        step(check, {name: "operations/--emit instructions --level {level}", makes: "{shown}.tower", depfile: "{build}/{shown}.d",
+            run: "{tower} {scaffolding}/tests/value_blocks.tower --jobs 1 --foundation {scaffolding}/foundation.tower --emit instructions --level {level} -o {build}/{shown}.tower --depfile {build}/{shown}.d", ..default});
+        step(check, {name: "operations/a program from its instructions, level {level}", reads: "{scaffolding}/library", prints_file: "{scaffolding}/tests/value_blocks.expected",
+            run: "{tower} {build}/{shown}.tower --jobs 1 --foundation {scaffolding}/foundation.tower --interpret", ..default});
+    }
+    step(check, {name: "operations/names.tower", makes: "operations/names.tower", depfile: "{build}/operations/names.d",
+        run: "{tower} {scaffolding}/tests/names_of_values.tower --jobs 1 --foundation {scaffolding}/foundation.tower --emit instructions --level 1 -o {build}/operations/names.tower --depfile {build}/operations/names.d", ..default});
+    step(check, {name: "operations/names of values", silent: true,
+        run: "{check} do lines {build}/operations/names.tower '1let step: i32 = b * 3;$' '1let other: i32 = c * 5;$' '1let last: i32 = ' '1let one: i32 = b * 3;$' '1let two: i32 = c * 5;$' '1let three: i32 = c * 7;$' '1let four: i32 = a * 11;$'", ..default});
+}
+
+// What a recorded run saves: compiler/operation_records.tower and the modules behind it. Random programs are recorded, and
+// somebody goes through their histories. Then a few small ones are shown record by record, as a person gets to see them.
+fn history_rows(check: Check*): void {
+    native_tests(check, "operations/operation_records", "compiler/operation_records_test.tower", 1, "{texts} core/threads");
+    bound_unit(check, "operations/print_history", "tools/print_history.tower", "--entry-only main");
+    program(check, "operations/print_history", "operations/print_history core/frontend core/evaluation core/memory core/threads");
+    history_text(check, "double_it", "--set player.health=21");
+    // The history has 48 bytes. The library temporal_history takes 3,488 for the same run: 928 for the input, and 320 for each tick.
+    history_text(check, "play", "--set game.moves=10 --edit game.moves[5]=3 --edit game.moves[0]=90 --edit game.moves[0]=95");
+    history_text(check, "saved", "--saves");
+    // A letter that one round reads and the next one compares isn't saved, although a star may stand there by then.
+    history_text(check, "stars", "--text text=aabbb --set length=5 --edit text[1]=99");
+    // An `if` in front of a loop that both of its sides come to. If a pass wrote that loop twice, an edit of the `if` would
+    // run all of its rounds again. See "Where a repair stops" in docs/temporal-shared-optimizer.md.
+    step(check, {name: "operations/history of an edit in front of a loop", shows: "instructions, and 516 of its records are gone", depfile: "{build}/operations/history-signals.d",
+        run: "{build}/operations/print_history{exe} {scaffolding} {build}/operations/history-signals.d {scaffolding}/tests/whole_program_generic_multiple_signals_fixture.tower --short --set read[0]=1 --set read[1]=128 --edit read[0]=0 --most 40 --edit read[0]=1 --most 1000", ..default});
+}
+fn history_text(check: Check*, name: u8*, options: u8*): void {
+    set(check, "history", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/operations/print_history{exe} {scaffolding} {build}/operations/history-{history}.d {scaffolding}/tests/history/{history}.tower ").text(options);
+    step(check, {name: "operations/history of {history}", run: line_text(&line), depfile: "{build}/operations/history-{history}.d", prints_file: "{scaffolding}/tests/history/{history}.expected", ..default});
 }
 
 // What a call does with memory: compiler/operation_scratch.tower. That is compared with what random programs, the

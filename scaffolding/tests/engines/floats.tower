@@ -55,6 +55,12 @@ fn floats(F: type, T: type, name: u8*, raw: T*, put: function(void, Sum*, F)): v
     show_kind(name, "compared", order.value); show_kind(name, "branches", branches.value);
     show_kind(name, "with constants", alone.value); show_kind(name, "mixed", mixed.value);
 }
+// The ends of this program by a conversion. The standard input chooses one of them.
+var which = number(); var zero = convert(f64, hidden(0));
+if which == 1 { print(convert(i32, (zero + 1.0) * 2147483648.0)); }
+if which == 2 { print(convert(u32, convert(f32, zero - 1.0))); }
+if which == 3 { print(convert(u64, (zero + 1.0) * 18446744073709551616.0)); }
+if which == 4 { print(convert(i64, zero / zero)); }
 floats(f64, u64, "f64", &wide[0], add_wide);
 floats(f32, u32, "f32", &narrow[0], add_narrow);
 

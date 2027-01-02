@@ -1,0 +1,810 @@
+import tower;
+import .library.random;
+import .library.testing;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .tests.operation_runs;
+import .tests.operation_walks;
+import foundation_memory;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_callees;
+import operation_loop_copy;
+import operation_loop_steps;
+import operation_loops;
+import operation_meaning;
+import operation_memory;
+import operation_program;
+import operation_ranges;
+import operation_rounds;
+import operation_strides;
+import operation_types;
+import scalar_arithmetic;
+
+// The model is the referee. It runs a program and writes down what each row had in each round. All that is
+// known about a loop has to be true for these numbers: each sum, each distance between two accesses, the
+// number of rounds, and that nobody could notice if as many rounds as it says were done at once.
+var walks: Walks; var loops: Loops; var copier: LoopCopy; var rounds: Rounds;
+var known: vector(Range)[RunFunctionsMost]; var hidden: vector(u32)[RunFunctionsMost];     // What the last walk knew about each row.
+var trace: vector(OpTraced);
+var now: vector(u64); var stamps: vector(u32);      // What each row had last, and in which round. These count on through all runs of a loop.
+// An access in a round. Its address is there even if the access never happened.
+struct Touched { access: u32; round: u32; address: u64; sure: bool; }
+var touched: vector(Touched);
+var same: u32[4096]; var later: u32[4096];          // For two accesses what is known about one round, and about several.
+var fault: u8*; var fault_row: u32;
+// How often something was there to look at.
+struct Counts { sums: u32; exact: u32; claimed: u32; broken: u32; apart: u32; met: u32; counted: u32; together: u32; refused: u32; early: u32; reasons: u32[10]; checks: u32[13]; }
+var counts: Counts;
+
+fn begin(t: Walks*): void {
+    walks_prepare(t);
+    t.target.limits.loop_header = 16; t.target.limits.grow_rows = 1000;
+    rounds.strides.target = &t.target;
+    counts = default; fault = null;
+    t.random.random.seed(1, 1);
+}
+fn end(t: Walks*): void {
+    walks_dispose(t); loops_dispose(&loops); loop_copy_dispose(&copier); rounds_dispose(&rounds);
+    foreach (var &column in &known) { column.dispose(); }
+    foreach (var &column in &hidden) { column.dispose(); }
+    trace.dispose(); now.dispose(); stamps.dispose(); touched.dispose();
+}
+fn wrong(text: u8*, row: u32): bool { if fault == null { fault = text; fault_row = row; } return false; }
+fn right(run: function(u8*, Walks*)): void {
+    var t = &walks; begin(t); defer end(t);
+    var text = run(t);
+    if text != null { print(fault_row); print(t.fault_in); print(t.fault_at); }
+    assert(text == null, text);
+}
+fn zero(T: type, column: vector(T)*, count: usize): void {
+    assert_done(column.reserve(count));
+    column.length = count;
+    fill(column.data, 0, count * sizeof(T));
+}
+
+// A number with its own sign in all bits above it. Of an address in a variable or a text it is the beginning.
+fn value_of(body: Body*, value: u32): u64 {
+    var number = now.length == 0 || (value & OpConstantBit) != 0 ? 0 : now.data[value]; var type: u16;
+    if (value & OpConstantBit) != 0 {
+        var constant = &body.constants[value & ~OpConstantBit];
+        type = constant.type; number = model_value(&walks.model, body, null, value, 0);
+        if constant.kind == OpConstantKind.Variable || constant.kind == OpConstantKind.Text { return number - constant.bits; }
+    } else { type = body.ops[value].type; }
+    return scalar_widen(operation_class(body.types, type), number);
+}
+fn address_of(body: Body*, value: u32): u64 {
+    return (value & OpConstantBit) != 0 ? model_value(&walks.model, body, null, value, 0) : now.data[value];
+}
+// With so many steps.
+fn sum_of(body: Body*, sum: Stride*, steps: u64): u64 {
+    var total = sum.offset + sum.step * steps;
+    for (var i: u32 = 0 .. sum.count) { total += sum.parts[i].times * value_of(body, sum.parts[i].value); }
+    return total;
+}
+// The number of a value in the order of its type, from the end where the way to the limit begins.
+fn way_of(body: Body*, value: u32): u64 {
+    var s = &rounds.strides; var order = stride_order(s, value);
+    var number = (address_of(body, value) & order.mask) ^ order.sign;
+    return loop_step_down(&s.steps.data[s.counts - s.first], order.mask) ? order.mask - number : number;
+}
+fn first_value(body: Body*): u32 { var s = &rounds.strides; return body.list[body.ops[s.around].a + s.counts - s.first]; }
+fn room_holds(body: Body*): bool {
+    var s = &rounds.strides; var step = &s.steps.data[s.counts - s.first];
+    var room = loop_step_room(step, stride_order(s, s.counts).mask);
+    return way_of(body, first_value(body)) <= room.from && way_of(body, step.limit) <= room.limit;
+}
+fn claims_hold(body: Body*, needs: u64, round: u64): bool {
+    var s = &rounds.strides;
+    if (needs & StrideRoom) != 0 && (s.counts == 0 || !room_holds(body)) { return false; }
+    for (var i: u32 = 1 .. convert(u32, s.claims.length)) {
+        if (needs >> convert(u64, i) & 1) == 0 { continue; }
+        var claim = &s.claims.data[i]; var number = sum_of(body, &s.sums.data[claim.row - s.first], round);
+        if number - bits(u64, claim.low) > bits(u64, claim.high - claim.low) { return false; }
+    }
+    return true;
+}
+// Whether all checks say yes, with this as the number of the last round. Without it only those that don't ask for it.
+fn passes(body: Body*, last: u64, all: bool): bool {
+    foreach (var &check in &rounds.checks) {
+        if !all && (check.low.step | check.high.step) != 0 { continue; }
+        var mask = maxof(u64) >> convert(u64, 64 - check.width);
+        if (sum_of(body, &check.low, last) & mask) > (sum_of(body, &check.high, last) & mask) { return false; }
+    }
+    return true;
+}
+
+// Compares the sum of a row with its value in this round.
+fn row_right(body: Body*, row: u32, round: u32): bool {
+    var s = &rounds.strides;
+    if stride_width(s, row) == 0 { return true; }
+    var sum = &s.sums.data[row - s.first];
+    for (var i: u32 = 0 .. sum.count) {
+        var value = sum.parts[i].value;
+        if (value & OpConstantBit) == 0 && value >= s.first && stamps.data[value] != stamps.data[row] { return wrong("a sum has a value that this round has not made yet", row); }
+    }
+    if sum.count == 1 && sum.parts[0].value == row { return true; }
+    if !claims_hold(body, sum.needs, round) { counts.broken++; return true; }
+    counts.sums++;
+    if sum.exact { counts.exact++; if sum.needs != 0 { counts.claimed++; } }
+    var far = sum_of(body, sum, round) - value_of(body, row);
+    if !sum.exact { far &= stride_order(s, row).mask; }
+    return far == 0 || wrong("the sum of a row is another number", row);
+}
+fn operand_of(body: Body*, access: u32): u32 {
+    var s = &rounds.strides; var it = &s.accesses.data[access]; var op = &body.ops[it.row];
+    return op.code == OpCode.Copy && !it.writes ? op.b : op.a;
+}
+// The accesses of this row, and of the one behind it if this is an If.
+fn touch(body: Body*, row: u32, round: u32): void {
+    var s = &rounds.strides;
+    var asks = body.ops[row].code == OpCode.If; var behind = body.ops[row - 1].code == OpCode.If;
+    for (var i: u32 = 0 .. convert(u32, s.accesses.length)) {
+        var it = &s.accesses.data[i];
+        if it.row != (asks ? row + 1 : row) || !asks && behind { continue; }
+        var address = operand_of(body, i);
+        if (address & OpConstantBit) == 0 && address >= s.first && stamps.data[address] != stamps.data[row] { continue; }
+        assert_done(touched.push({access: i, round: round, address: address_of(body, address), sure: claims_hold(body, it.sum.needs, round)}));
+    }
+}
+fn meet(one: u64, bytes: u64, other: u64, more: u64): bool {
+    var mask = scalar_mask(walks.target.pointer_bytes);
+    return ((other - one) & mask) < bytes || ((one - other) & mask) < more;
+}
+// Compares every two accesses. If the checks of the loop said yes, those up to round `last` may be done at once.
+fn pairs_right(together: bool, last: u64): bool {
+    var s = &rounds.strides; var count = convert(u32, s.accesses.length);
+    foreach (var &one in &touched) {
+        foreach (var &other in &touched) {
+            if one.round < other.round || one.round == other.round && one.access >= other.access { continue; }
+            var a = &s.accesses.data[one.access]; var b = &s.accesses.data[other.access]; var apart = one.round - other.round;
+            if a.bytes == 0 || b.bytes == 0 { continue; }
+            var meets = meet(one.address, a.bytes, other.address, b.bytes);
+            if together && meets && apart != 0 && apart < rounds.at_once && convert(u64, one.round) <= last && a.row < b.row && (a.writes || b.writes) { return wrong("two rounds can't be done at once", a.row); }
+            if !one.sure || !other.sure { continue; }
+            var said = apart == 0 ? same[one.access * count + other.access] : later[one.access * count + other.access];
+            if said == StrideUnknown || apart > said || apart == 0 && said != 0 && !meets { continue; }
+            if apart == said { counts.met++; if !meets { return wrong("two accesses never met", a.row); } }
+            else { counts.apart++; if meets { return wrong("two accesses met too early", a.row); } }
+        }
+    }
+    return true;
+}
+// A run of the loop has ended after so many Next. `trapped` is the row where the program has ended in it.
+fn run_right(body: Body*, nexts: u32, by_test: bool, trapped: u32): bool {
+    var s = &rounds.strides;
+    if s.counts == 0 { return pairs_right(false, 0); }
+    var step = &s.steps.data[s.counts - s.first]; var room = room_holds(body);
+    var ends = loop_step_count(step, stride_order(s, s.counts).mask, way_of(body, first_value(body)), way_of(body, step.limit));
+    if room && by_test { counts.counted++; if ends != convert(u64, nexts) { return wrong("the loop has another number of rounds", step.test); } }
+    if rounds.at_once == 1 { return pairs_right(false, 0); }
+    if !room { return !passes(body, 0, false) && pairs_right(false, 0) || wrong("no check says that the number of the round wraps around", step.test); }
+    var total = ends + (rounds.whole ? 1 : 0);
+    if rounds.total != 0 && rounds.total != total { return wrong("another number of rounds is known", step.test); }
+    if total < 2 { return pairs_right(false, 0); }
+    if !passes(body, total - 1, true) { counts.refused++; if trapped != 0 { counts.early++; } return pairs_right(false, 0); }
+    counts.together++;
+    for (var round: u64 = 0; round < total && round < 100; round++) { if !claims_hold(body, rounds.needs, round) { return wrong("a claim is wrong in a later round", s.around); } }
+    if trapped != 0 && convert(u64, nexts) < total { return wrong("the program ends in a round that was done at once with others", trapped); }
+    return pairs_right(true, total - 1);
+}
+
+// Finds out all about a loop, and goes through what the program did.
+fn watch(t: Walks*, number: u32, around: u32, most: u32): bool {
+    var body = &t.bodies[number]; var place = number + 1 == t.random.count ? 0 : number + 1;
+    var rows: MemoryRows = {body: *body, callees: &t.callees, hidden: hidden[number].data, pointer_bytes: t.target.pointer_bytes};
+    rounds_find(&rounds, &rows, known[number].length == 0 ? null : known[number].data, around, most);
+    var s = &rounds.strides;
+    if s.error != WorkBudgetError.None { return wrong("there is not enough memory", around); }
+    counts.reasons[convert(u32, rounds.why)]++;
+    if (rounds.at_once == 1) != (rounds.why != RoundsWhy.None) { return wrong("a loop needs a reason, or none", around); }
+    if rounds.why == RoundsWhy.Inner { return true; }
+    if rounds.at_once != 1 { counts.checks[rounds.checks.length]++; }
+    foreach (var &check in &rounds.checks) { if rounds.at_once != 1 && (stride_varies(s, &check.low) || stride_varies(s, &check.high)) { return wrong("a check in front of the loop needs a number of the loop", around); } }
+    var count = convert(u32, s.accesses.length);
+    for (var i: u32 = 0; i < count && count <= 64; i++) {
+        for (var j: u32 = 0 .. count) {
+            same[i * count + j] = stride_meets(s, &s.accesses.data[i], &s.accesses.data[j], 0, 1);
+            later[i * count + j] = stride_meets(s, &s.accesses.data[i], &s.accesses.data[j], 1, 64);
+        }
+    }
+    zero(&now, body.op_count); zero(&stamps, body.op_count); touched.length = 0;
+    var active = false; var round: u32 = 0; var nexts: u32 = 0; var stamp: u32 = 1; var by_test = false;
+    var test = s.counts == 0 ? 0 : s.steps.data[s.counts - s.first].test;
+    foreach (var &it in &trace) {
+        if it.function != place { continue; }
+        var row = it.row; var inside = row > around && row < s.end;
+        if active && !inside { active = false; if !run_right(body, nexts, by_test, 0) { return false; } }
+        if row == around { active = true; round = maxof(u32); nexts = 0; touched.length = 0; by_test = false; }
+        if active && row == around + 1 { round++; stamp++; }
+        if !it.done { return !active || run_right(body, nexts, false, row); }
+        now.data[row] = it.value; stamps.data[row] = stamp;
+        if !active || !inside { continue; }
+        by_test = test != 0 && row >= test && row < body.ops[test].c;
+        if body.ops[row].code == OpCode.Next && body.ops[row].c == around { nexts++; }
+        if count <= 64 { touch(body, row, round); }
+        if !row_right(body, row, round) { return false; }
+    }
+    return true;
+}
+// The smallest ranges that are right for what the program did.
+fn ranges_seen(t: Walks*): void {
+    for (var i: u32 = 0 .. t.random.count) {
+        zero(&known[i], t.bodies[i].op_count);
+        foreach (var &range in &known[i]) { *range = {low: maxof(u64), high: 0}; }
+    }
+    foreach (var &it in &trace) {
+        if !it.done { continue; }
+        var i = it.function == 0 ? t.random.count - 1 : it.function - 1; var body = &t.bodies[i]; var range = &known[i].data[it.row];
+        var order = range_order_of(body.types, body.ops[it.row].type, t.target.pointer_bytes); var number = (it.value & order.mask) ^ order.sign;
+        if number < range.low { range.low = number; }
+        if number > range.high { range.high = number; }
+    }
+    for (var i: u32 = 0 .. t.random.count) { foreach (var &range in &known[i]) { if range.low > range.high { *range = {low: 0, high: maxof(u64)}; } } }
+}
+// Runs the program as it is now, and watches all its loops. Nobody knows what a program does that reads what was never written.
+fn watch_all(t: Walks*, fuel: usize, most: u32, seen_ranges: bool): bool {
+    var seen: Seen = default; defer seen.output.dispose();
+    trace.length = 0; t.model.trace = &trace; t.model.addresses = true; t.model.caller = 0;
+    walks_run(t, true, fuel, &seen);
+    t.model.trace = null;
+    if seen.outcome == MeaningOutcome.Unsupported { return wrong("the model can't run the program", 0); }
+    if seen.undefined { return true; }
+    if seen_ranges { ranges_seen(t); }
+    for (var i: u32 = 0 .. t.random.count) {
+        for (var row: u32 = 1 .. t.bodies[i].op_count) { if t.bodies[i].ops[row].code == OpCode.Loop && !watch(t, i, row, most) { return false; } }
+    }
+    return true;
+}
+// Sends all functions through a walk, and keeps what it knew about each row.
+fn walk_all(t: Walks*, again: bool, how: u32): bool {
+    for (var i: u32 = 0 .. t.random.count) {
+        if !walks_function(t, again ? &t.bodies[i] : &t.random.functions[i].body, how, i) { return false; }
+        known[i].length = 0; zero(&hidden[i], t.bodies[i].op_count);
+        if (how & WalksSimplify) == 0 { continue; }
+        for (var row: u32 = 0 .. t.bodies[i].op_count) { if t.bodies[i].ops[row].code == OpCode.Local { hidden[i].data[row] = t.memory.before.data[row]; } }
+        if (how & WalksRanges) != 0 { zero(&known[i], t.bodies[i].op_count); copy(known[i].data, t.ranges.rows.data, known[i].length * sizeof(Range)); }
+    }
+    return true;
+}
+
+// Numbers near the ends of their types, in a function that gets all of them from its caller. Its addresses lead
+// nowhere. So each access stands in an If that never happens, and only its address is computed.
+struct Strange { asks: u32; traps: bool; class: OpClass; step: LoopStep; takes: RunTake[12]; count: u32; from: u32; limit: u32; }
+var strange: Strange;
+var sizes: RunShape[6] = {RunShape.Small, RunShape.Number, RunShape.Signed, RunShape.Long, RunShape.Pair, RunShape.Mixed};
+fn below(count: u32): u32 { return walks.random.random.below(count); }
+fn add(code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return run_add(&walks.random, {code: code, type: type, a: a, b: b, c: c}); }
+fn edge(mask: u64): u64 {
+    var half = (mask >> 1) + 1; var small = convert(u64, below(12));
+    match below(6) { 0 | 1 => { return small; } 2 => { return (0 - small) & mask; } 3 => { return half + small; } 4 => { return half - small; } _ => {} }
+    return (convert(u64, walks.random.random.next()) << 32 | convert(u64, walks.random.random.next())) & mask;
+}
+fn take(class: OpClass, shape: RunShape): u32 {
+    var type = class == OpClass.Pointer ? run_pointer(&walks.random, shape) : convert(u16, class);
+    strange.takes[strange.count] = {class: class, shape: shape};
+    strange.count++;
+    return add(OpCode.Param, type, strange.count - 1, 0, 0);
+}
+fn number(class: OpClass, value: u64): u32 { return run_number(&walks.random, class, value & run_mask(&walks.random, class)); }
+fn any_number(): u32 { var r = &walks.random; var count = convert(u32, r.values.length); return r.values.data[below(2) == 0 && count > 5 ? count - 1 - below(5) : below(count)]; }
+fn any_place(): RunPlace { var r = &walks.random; return r.places.data[below(convert(u32, r.places.length))]; }
+fn like(class: OpClass): u32 {
+    for (var tries: u32 = 0 .. 12) { var value = any_number(); if run_class_of(&walks.random, value) == class { return value; } }
+    return number(class, edge(run_mask(&walks.random, class)));
+}
+fn strange_row(): void {
+    var r = &walks.random; var a = any_number(); var class = run_class_of(r, a); var type = convert(u16, class); var mask = run_mask(r, class);
+    match below(13) {
+        0 | 1 => { r.values.push(add(below(3) == 0 ? OpCode.Sub : OpCode.Add, type, a, like(class), 0)); }
+        2 | 3 => { r.values.push(add(below(3) == 0 ? OpCode.Sub : OpCode.Add, type, a, number(class, below(3) == 0 ? edge(mask) : convert(u64, below(5))), 0)); }
+        4 => { r.values.push(add(OpCode.Mul, type, a, number(class, below(3) == 0 ? edge(mask) : convert(u64, below(7))), 0)); }
+        5 => { r.values.push(add(OpCode.ShiftLeft, type, a, number(class, convert(u64, below(4) == 0 ? operation_bytes(class, r.pointer_bytes) * 8 - 1 : below(below(3) == 0 ? 70 : 4))), 0)); }
+        6 | 7 => {
+            var to = run_whole(r); var bytes = operation_bytes(class, r.pointer_bytes); var more = operation_bytes(to, r.pointer_bytes);
+            if more > bytes && (!operation_signed(class) || operation_signed(to)) || strange.traps && below(3) == 0 { r.values.push(add(OpCode.Convert, convert(u16, to), a, 0, 0)); }
+        }
+        8 => {
+            var to = run_whole(r);
+            if operation_bytes(class, r.pointer_bytes) == operation_bytes(to, r.pointer_bytes) { r.values.push(add(OpCode.Bits, convert(u16, to), a, 0, 0)); }
+        }
+        9 => { r.values.push(add(OpCode.Xor, type, a, number(class, 1 + convert(u64, below(6))), 0)); }
+        10 => {
+            // An address as a number, and back.
+            var place = any_place(); var value = add(OpCode.Bits, convert(u16, OpClass.USize), place.address, 0, 0);
+            r.values.push(value);
+            r.places.push({address: add(OpCode.Bits, run_pointer(r, place.shape), add(OpCode.Add, convert(u16, OpClass.USize), value, like(OpClass.USize), 0), 0, 0), shape: place.shape, fixed: false});
+        }
+        _ => {
+            var place = any_place(); var back = below(4) == 0;
+            r.places.push({address: add(back ? OpCode.Back : OpCode.Index, run_pointer(r, place.shape), place.address, a, !back && strange.traps && below(3) == 0 ? 1 + below(20) : 0), shape: place.shape, fixed: false});
+        }
+    }
+}
+fn strange_access(): void {
+    var r = &walks.random; var place = any_place(); var i = below(run_cells(place.shape));
+    var kind = below(8); var address = kind < 2 ? place.address : run_address(r, place, i); var class = run_cell(place.shape, i).class;
+    add(OpCode.If, 0, strange.asks, 0, 0);
+    if kind == 0 { add(OpCode.Fill, 0, address, number(OpClass.U8, 0), number(OpClass.USize, convert(u64, 1 + below(20)))); }
+    else if kind == 1 { add(OpCode.Copy, 0, address, any_place().address, number(OpClass.USize, convert(u64, 1 + below(20)))); }
+    else if kind < 5 { add(OpCode.Load, convert(u16, class), address, 0, 0); }
+    else { add(OpCode.Store, 0, address, number(class, 1), 0); }
+    add(OpCode.End, 0, 0, 0, 0);
+}
+// A first number and a limit with which the loop has at most 20 rounds.
+fn strange_limits(from: u64*, limit: u64*): void {
+    var s = &strange; var mask = run_mask(&walks.random, s.class); var signed = operation_signed(s.class);
+    for (var tries: u32 = 0 .. 60) {
+        *from = edge(mask);
+        *limit = (*from + convert(u64, below(20)) * s.step.by + convert(u64, below(3)) - convert(u64, below(3))) & mask;
+        if loop_step_rounds(&s.step, mask, signed, *from, *limit, 20) != LoopStepMany { return; }
+    }
+    // It ends at once, whatever it asks, or after one or two rounds.
+    *limit = s.step.next ? (*from + s.step.by) & mask : *from;
+    if s.step.goes == OpCode.Le || s.step.goes == OpCode.Ge { *from = s.step.next ? (1 - s.step.by) & mask : 1; *limit = 0; if s.step.goes == OpCode.Ge { *limit = 2; } }
+}
+fn strange_loop(): void {
+    var r = &walks.random; var s = &strange; var mask = run_mask(r, s.class); var type = convert(u16, s.class);
+    var first: u32[5]; var next: u32[5]; var shapes: RunShape[5]; var classes: OpClass[5];
+    first[0] = s.from; classes[0] = s.class;
+    var count: u32 = 1 + below(4); var counter = below(count);
+    for (var i: u32 = 0 .. count) {
+        if i == counter { first[i] = s.from; classes[i] = s.class; continue; }
+        if below(3) == 0 { var place = any_place(); first[i] = place.address; shapes[i] = place.shape; classes[i] = OpClass.Pointer; continue; }
+        first[i] = any_number(); classes[i] = run_class_of(r, first[i]);
+    }
+    var around = add(OpCode.Loop, 0, body_list(&r.writer, &first[0], count), count, 0); var params: u32[5];
+    for (var i: u32 = 0 .. count) {
+        params[i] = add(OpCode.Param, classes[i] == OpClass.Pointer ? run_pointer(r, shapes[i]) : convert(u16, classes[i]), i, 0, 0);
+        if classes[i] == OpClass.Pointer { r.places.push({address: params[i], shape: shapes[i], fixed: false}); } else { r.values.push(params[i]); }
+    }
+    var place = below(3); var rows = 3 + below(12);
+    for (var i: u32 = 0 .. rows + 1) {
+        if i == (place == 0 ? 0 : place == 1 ? rows / 2 : rows) {
+            if place == 2 || s.step.next {
+                for (var k: u32 = 0 .. count) { next[k] = strange_next(params[k], k == counter, classes[k], shapes[k]); }
+            }
+            var value = s.step.next ? next[counter] : params[counter]; var code = range_inverse(s.step.goes);
+            var ends = below(2) == 0 ? add(code, 1, value, s.limit, 0) : add(range_mirror(code), 1, s.limit, value, 0);
+            add(OpCode.If, 0, ends, 0, 0); add(OpCode.Leave, 0, 0, 0, around); add(OpCode.End, 0, 0, 0, 0);
+            if place != 2 && !s.step.next { for (var k: u32 = 0 .. count) { next[k] = strange_next(params[k], k == counter, classes[k], shapes[k]); } }
+        }
+        if i == rows { break; }
+        if below(3) == 0 { strange_access(); } else { strange_row(); }
+    }
+    add(OpCode.Next, 0, body_list(&r.writer, &next[0], count), count, around); add(OpCode.End, 0, 0, 0, 0);
+}
+fn strange_next(param: u32, counts: bool, class: OpClass, shape: RunShape): u32 {
+    var r = &walks.random; var type = convert(u16, class);
+    if counts {
+        // In one or two rows.
+        if below(4) == 0 { return add(OpCode.Sub, type, param, number(class, 0 - strange.step.by), 0); }
+        if below(4) == 0 { return add(OpCode.Add, type, add(OpCode.Add, type, param, number(class, 3), 0), number(class, strange.step.by - 3), 0); }
+        return add(OpCode.Add, type, param, number(class, strange.step.by), 0);
+    }
+    if class == OpClass.Pointer {
+        var unit = run_whole(r); var step = number(unit, below(4) == 0 ? edge(run_mask(r, unit)) : below(3) == 0 ? maxof(u64) : convert(u64, below(4)));
+        var next = add(below(4) == 0 ? OpCode.Back : OpCode.Index, run_pointer(r, shape), param, step, 0);
+        // And by a field of what stands there.
+        return shape == RunShape.Pair && below(3) == 0 ? add(OpCode.Bits, run_pointer(r, shape), run_address(r, {address: next, shape: shape, fixed: false}, 1 + below(2)), 0, 0) : next;
+    }
+    match below(7) {
+        0 => { return add(OpCode.Mul, type, param, number(class, 3), 0); }
+        1 => { return param; }
+        2 => { return number(class, 5); }
+        3 => { return add(OpCode.Sub, type, param, number(class, edge(run_mask(r, class))), 0); }
+        _ => { return add(OpCode.Add, type, param, number(class, below(3) == 0 ? maxof(u64) : convert(u64, below(9))), 0); }
+    }
+}
+fn strange_program(traps: bool): void {
+    var t = &walks; var r = &t.random; var s = &strange;
+    run_clear(r);
+    r.rows = 200; r.place = 1; r.globals = {global: true, ..default};
+    if r.message.name.length == 0 { assert_done(r.message.name.push(33)); }
+    *s = {traps: traps, class: run_whole(r), ..default};
+    var mask = run_mask(r, s.class); var codes: OpCode[5] = {OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge};
+    var steps: u64[10] = {1, 1, 1, 2, 3, 4, 8, (mask >> 1) + 1, mask >> 2, mask >> 1};
+    s.step = {by: steps[below(10)], goes: codes[below(5)], next: below(2) == 0, ..default};
+    var down = s.step.goes == OpCode.Gt || s.step.goes == OpCode.Ge;
+    if s.step.goes == OpCode.Ne { if below(4) != 0 { s.step.by = 1; } down = below(2) == 0; }
+    // Some go away from the limit, and reach it from the other side.
+    if down != (below(10) == 0) { s.step.by = (0 - s.step.by) & mask; }
+    run_begin(r, false);
+    s.asks = take(OpClass.Bool, RunShape.Number);
+    for (var i: u32 = 0 .. 2) { var shape = sizes[below(6)]; r.places.push({address: take(OpClass.Pointer, shape), shape: shape, fixed: false}); }
+    if below(3) == 0 {
+        for (var i: u32 = 0 .. 2) {
+            var shape = sizes[below(6)];
+            r.places.push({address: body_constant(&r.writer, {bits: convert(u64, below(40)), symbol: body_symbol(&r.writer, run_entity(&r.globals)), type: run_pointer(r, shape), kind: OpConstantKind.Variable}), shape: shape, fixed: false});
+        }
+    }
+    for (var i: u32 = 0 .. 4) { r.values.push(take(run_whole(r), RunShape.Number)); }
+    // Each of the two is a number that the function knows, or one from its caller.
+    var fixed = below(3); var from: u64; var limit: u64;
+    strange_limits(&from, &limit);
+    s.from = fixed == 2 ? number(s.class, from) : take(s.class, RunShape.Number);
+    s.limit = fixed == 2 || fixed == 1 && below(2) == 0 ? number(s.class, limit) : take(s.class, RunShape.Number);
+    for (var i: u32 = 0 .. below(5)) { strange_row(); }
+    strange_loop();
+    add(OpCode.Return, 0, 0, 0, 0);
+    run_finish(r);
+    run_begin(r, true);
+    for (var call: u32 = 0 .. 4) {
+        var values: u32[12];
+        var base = below(3) == 0 ? edge(scalar_mask(r.pointer_bytes)) : convert(u64, 1048576 + 8 * below(64));
+        var one: u64 = from; var other: u64 = limit;
+        if fixed == 0 { strange_limits(&one, &other); }
+        else if fixed == 1 && call != 0 && (s.limit & OpConstantBit) != 0 {
+            // Only the first number can change.
+            one = (from + convert(u64, call)) & mask;
+            if loop_step_rounds(&s.step, mask, operation_signed(s.class), one, other, 40) == LoopStepMany { one = from; }
+        }
+        for (var i: u32 = 0 .. s.count) {
+            var it = s.takes[i];
+            if i == 0 { values[i] = number(OpClass.Bool, 0); }
+            else if it.class == OpClass.Pointer {
+                var near = below(4) == 0 ? edge(scalar_mask(r.pointer_bytes)) : base + convert(u64, below(200)) - 100;
+                values[i] = body_constant(&r.writer, {bits: near & scalar_mask(r.pointer_bytes), type: run_pointer(r, it.shape), kind: OpConstantKind.Number, ..default});
+            } else if i < 7 { values[i] = number(it.class, edge(run_mask(r, it.class))); }
+            else { values[i] = number(it.class, i == 7 ? one : other); }
+        }
+        var target = run_callee(r, 0);
+        add(OpCode.Call, 0, target, body_list(&r.writer, &values[0], s.count), s.count);
+    }
+    add(OpCode.Return, 0, body_list_number(r), 1, 0);
+    run_finish(r);
+}
+fn body_list_number(r: RunRandom*): u32 { var zero = number(OpClass.U32, 0); return body_list(&r.writer, &zero, 1); }
+
+fn strange_programs(t: Walks*): u8* {
+    for (var seed: u64 = 1 .. 6000) {
+        t.random.random.seed(seed, 7);
+        t.target.pointer_bytes = seed % 3 == 0 ? 4 : 8; t.random.pointer_bytes = t.target.pointer_bytes;
+        strange_program(seed % 4 == 0);
+        var how: u32[4] = {0, WalksSimplify, WalksSimplify | WalksRanges, 0};
+        if !walk_all(t, false, how[seed / 2 % 4]) { return t.fault; }
+        if !watch_all(t, 30000, convert(u32, 2) << convert(u32, seed % 5), seed / 2 % 4 == 3) { print(seed); return fault; }
+    }
+    var c = &counts;
+    return c.sums > 1000000 && c.exact > 500000 && c.claimed > 100000 && c.broken > 20000 && c.apart > 500000 && c.met > 500000 && c.counted > 10000 && c.together > 4000 && c.refused > 600 && c.early > 50
+        && c.reasons[convert(u32, RoundsWhy.Near)] > 1000 && c.checks[3] > 150 && c.checks[6] > 30 ? null : "the strange programs have too few cases";
+}
+test() { right(strange_programs); }
+
+// Programs that run, with the loops as the optimizer leaves them.
+fn real_programs(t: Walks*): u8* {
+    for (var seed: u64 = 1 .. 1500) {
+        t.random.random.seed(seed, 8);
+        t.target.pointer_bytes = seed % 3 == 0 ? 4 : 8; t.random.pointer_bytes = t.target.pointer_bytes;
+        run_program(&t.random, 1 + t.random.random.below(5), 20 + t.random.random.below(100));
+        if seed % 2 == 0 {
+            if !walk_all(t, false, 0) { return t.fault; }
+            if !watch_all(t, 20000, 16, seed % 4 == 0) { print(seed); return fault; }
+            continue;
+        }
+        var first = WalksSimplify | WalksUnused | WalksSummaries;
+        if !walk_all(t, false, first) || !loops_all(t) || !walk_all(t, true, WalksSimplify | WalksSummaries | WalksRanges | WalksSelects) { return t.fault; }
+        if !watch_all(t, 20000, 16, false) { print(seed); return fault; }
+    }
+    var c = &counts;
+    return c.sums > 10000 && c.apart > 15000 && c.met > 5000 && c.counted > 700 && c.together > 250 && c.reasons[0] > 400 && c.reasons[convert(u32, RoundsWhy.Seen)] > 250 ? null : "the real programs have too few cases";
+}
+fn loops_all(t: Walks*): bool {
+    t.values.ranges = null; t.memory.callees = &t.callees;
+    for (var i: u32 = 0 .. t.random.count) {
+        if !loops_find(&loops, &t.bodies[i], &t.callees, &t.target) { continue; }
+        loops_write(&copier, &loops, &t.memory);
+        if !walks_right(t, &t.writers[0], i) { return false; }
+        var result: Body = default;
+        if body_finish(&t.writers[0], &result) != WorkBudgetError.None { return false; }
+        body_dispose(&t.bodies[i]);
+        t.bodies[i] = result;
+    }
+    return true;
+}
+test() { right(real_programs); }
+
+// What is found out about some usual loops, and why others stay as they are. Each has three arrays and a
+// number, and the test stands at the end of a round, where the optimizer puts it.
+struct Usual { at_once: u32; why: RoundsWhy; checks: u32; last: u64; total: u64; }
+fn could(checks: u32, last: u64): Usual { return {at_once: 16, checks: checks, last: last, ..default}; }
+fn stays(why: RoundsWhy): Usual { return {at_once: 1, why: why, ..default}; }
+fn plain(code: OpCode, a: u32, b: u32): u32 { return add(code, convert(u16, OpClass.U32), a, b, 0); }
+fn at(array: u32, i: u32): u32 { return place_with(array, i, 0); }
+fn place_with(array: u32, i: u32, limit: u32): u32 { return add(OpCode.Index, run_pointer(&walks.random, RunShape.Number), array, i, limit); }
+fn load(address: u32): u32 { return add(OpCode.Load, convert(u16, OpClass.U32), address, 0, 0); }
+fn store(address: u32, value: u32): void { add(OpCode.Store, 0, address, value, 0); }
+fn change(class: OpClass, value: u32): u32 { return add(OpCode.Convert, convert(u16, class), value, 0, 0); }
+fn leave(code: OpCode, a: u32, b: u32, around: u32): void { add(OpCode.If, 0, add(code, 1, a, b, 0), 0, 0); add(OpCode.Leave, 0, 0, 0, around); add(OpCode.End, 0, 0, 0, 0); }
+fn usual_report(kind: u32): Usual {
+    match kind {
+        0 => { return could(2, 0); } 1 | 14 | 20 | 21 | 25 | 28 | 31 => { return could(0, 0); }
+        2 => { return {at_once: 2, checks: 1, last: 4294967292, ..default}; } 3 => { return could(1, 4294967294); }
+        4 => { return stays(RoundsWhy.Near); } 5 | 23 | 27 | 29 | 36 => { return stays(RoundsWhy.Address); }
+        6 => { return could(3, 4294967295); } 7 | 19 => { return stays(RoundsWhy.Seen); }
+        8 | 18 => { return stays(RoundsWhy.Ways); } 9 | 35 => { return stays(RoundsWhy.Ends); }
+        10 => { return could(1, 19); } 11 | 17 | 32 => { return stays(RoundsWhy.Count); }
+        12 => { return stays(RoundsWhy.Few); } 13 => { return stays(RoundsWhy.Inner); }
+        15 | 22 => { return stays(RoundsWhy.Many); } 16 => { return could(1, 0); }
+        24 => { return could(0, 4294967295); } 26 => { return could(2, 255); } 30 => { return could(2, 536870910); }
+        33 | 34 => { return {at_once: 16, total: 10, ..default}; } 37 => { return could(1, 42); }
+        _ => { return could(1, 100); }
+    }
+}
+fn usual(t: Walks*): u8* {
+    var r = &t.random; var s = &rounds.strides;
+    defer { t.target.traps = true; }
+    for (var kind: u32 = 0 .. 39) {
+        t.target.traps = kind != 27;
+        run_clear(r);
+        r.rows = 1000; r.place = 1;
+        run_begin(r, false);
+        strange.count = 0;
+        var a = take(OpClass.Pointer, RunShape.Number); var b = take(OpClass.Pointer, RunShape.Number); var c = take(OpClass.Pointer, RunShape.Number); var most = take(OpClass.U32, RunShape.Number);
+        var one = number(OpClass.U32, 1); var first = number(OpClass.U32, 0); var ten = number(OpClass.U32, 10); var limit = kind == 12 ? one : kind == 33 ? ten : most;
+        // Two variables, and four numbers that nobody knows.
+        var mine: u32[2]; var open: u32[4];
+        if kind == 25 || kind == 28 { foreach (var &place in &mine) { *place = run_variable(r, RunShape.Words).address; } foreach (var &value in &open) { *value = load(b); } }
+        var around = add(OpCode.Loop, 0, body_list(&r.writer, &first, 1), 1, 0);
+        var i = add(OpCode.Param, convert(u16, OpClass.U32), 0, 0, 0); var goes = OpCode.Ge;
+        match kind {
+            0 => { store(at(c, i), plain(OpCode.Add, load(at(a, i)), load(at(b, i)))); }
+            1 => { store(at(a, i), plain(OpCode.Add, load(at(a, i)), one)); }
+            2 => { store(at(a, plain(OpCode.Add, i, number(OpClass.U32, 3))), load(at(a, i))); }
+            3 => { store(at(a, i), load(at(a, plain(OpCode.Add, i, one)))); }
+            4 => { store(at(a, plain(OpCode.Add, i, one)), load(at(a, i))); }
+            // A number from the memory tells where to write.
+            5 => { var place = at(a, load(at(b, i))); store(place, plain(OpCode.Add, load(place), one)); }
+            // One goes up, and one goes down.
+            6 => { store(at(c, i), load(at(a, plain(OpCode.Sub, plain(OpCode.Sub, most, one), i)))); }
+            7 => { add(OpCode.Print, 0, i, 0, 0); }
+            8 => { leave(OpCode.Eq, load(at(a, i)), one, around); }
+            9 => { store(at(a, i), plain(OpCode.Div, one, load(at(a, i)))); }
+            10 => { store(place_with(a, i, 20), i); }
+            11 => { limit = load(b); }
+            13 => { var inner = add(OpCode.Loop, 0, 0, 0, 0); add(OpCode.Leave, 0, 0, 0, inner); add(OpCode.End, 0, 0, 0, 0); }
+            // Two fields of one element.
+            14 => { var place: RunPlace = {address: add(OpCode.Index, run_pointer(r, RunShape.Mixed), add(OpCode.Bits, run_pointer(r, RunShape.Mixed), a, 0, 0), i, 0), shape: RunShape.Mixed, fixed: false}; add(OpCode.Store, 0, run_address(r, place, 1), add(OpCode.Load, convert(u16, OpClass.U8), add(OpCode.Bits, run_pointer(r, RunShape.Small), run_address(r, place, 0), 0, 0), 0, 0), 0); }
+            15 => { for (var k: u32 = 0 .. 70) { store(at(a, i), one); } }
+            // Nobody gets to the largest number.
+            16 => { store(at(a, i), one); goes = OpCode.Gt; }
+            17 => { store(at(a, i), one); goes = OpCode.Lt; }
+            18 => { add(OpCode.If, 0, add(OpCode.Eq, 1, load(at(a, i)), one, 0), 0, 0); add(OpCode.Return, 0, 0, 0, 0); add(OpCode.End, 0, 0, 0, 0); }
+            // Nobody knows this function.
+            19 => { add(OpCode.Call, 0, run_callee(r, 0), 0, 0); }
+            // It only reads, and it always writes the same place.
+            20 => { plain(OpCode.Add, load(at(a, i)), load(b)); }
+            21 => { store(b, i); }
+            22 => { for (var k: u32 = 0 .. 14) { store(at(k % 2 == 0 ? a : b, plain(OpCode.Mul, i, number(OpClass.U32, convert(u64, k)))), one); } }
+            23 => { add(OpCode.Fill, 0, at(a, i), number(OpClass.U8, 0), change(OpClass.USize, most)); store(at(b, i), one); }
+            // What is added goes away again.
+            24 => { store(at(a, plain(OpCode.Sub, plain(OpCode.Add, i, most), most)), load(at(a, i))); }
+            25 => { store(at(mine[0], i), load(at(mine[1], i))); }
+            // The program ends if the number doesn't fit. Without that the number is another one.
+            26 | 27 => { store(at(a, change(OpClass.U8, i)), load(at(b, i))); }
+            // Whatever is added, the address stays in its variable.
+            28 => { var far = i; foreach (var value in &open) { far = plain(OpCode.Add, far, value); } store(at(mine[0], far), load(at(mine[1], i))); }
+            29 => { for (var k: u32 = 2 .. 70) { at(a, plain(OpCode.Mul, i, number(OpClass.U32, convert(u64, k)))); } store(at(a, plain(OpCode.Mul, i, number(OpClass.U32, 71))), load(at(b, i))); }
+            30 => { store(at(a, plain(OpCode.Mul, i, number(OpClass.U32, maxof(u64)))), load(at(b, i))); }
+            // Two places in one variable of a module.
+            31 => {
+                var places: u32[2];
+                for (var k: u32 = 0 .. 2) { places[k] = body_constant(&r.writer, {bits: convert(u64, k) * 4, symbol: body_symbol(&r.writer, run_entity(&r.globals)), type: run_pointer(r, RunShape.Number), kind: OpConstantKind.Variable}); }
+                store(at(places[0], i), load(at(places[1], i)));
+            }
+            32 => { var two = plain(OpCode.Add, i, number(OpClass.U32, 2)); add(OpCode.If, 0, add(OpCode.Eq, 1, load(at(a, i)), one, 0), 0, 0); add(OpCode.Next, 0, body_list(&r.writer, &two, 1), 1, around); add(OpCode.End, 0, 0, 0, 0); }
+            33 => { store(at(a, i), one); }
+            34 => { leave(OpCode.Ge, i, ten, around); store(at(a, i), one); }
+            35 => { change(OpClass.U32, add(OpCode.Load, convert(u16, OpClass.F32), add(OpCode.Bits, run_pointer(r, RunShape.Real), at(a, i), 0, 0), 0, 0)); }
+            36 => { store(at(a, i), one); add(OpCode.Fill, 0, at(b, i), number(OpClass.U8, 0), change(OpClass.USize, most)); }
+            // Three times a number of 8 bits is below 0 before it is too large for the array.
+            37 => { place_with(a, change(OpClass.I32, add(OpCode.Mul, convert(u16, OpClass.I8), change(OpClass.I8, i), number(OpClass.I8, 3), 0)), 300); }
+            38 => { store(at(a, plain(OpCode.Sub, number(OpClass.U32, 100), i)), one); }
+            _ => {}
+        }
+        var next = plain(OpCode.Add, i, one);
+        if kind != 34 { leave(goes, next, limit, around); }
+        add(OpCode.Next, 0, body_list(&r.writer, &next, 1), 1, around); add(OpCode.End, 0, 0, 0, 0);
+        add(OpCode.Return, 0, 0, 0, 0);
+        run_finish(r);
+        var body = &r.functions[0].body;
+        zero(&hidden[0], body.op_count);
+        var rows: MemoryRows = {body: *body, callees: &t.callees, hidden: hidden[0].data, pointer_bytes: kind == 30 ? 4 : 8};
+        rounds_find(&rounds, &rows, null, around, 16);
+        var want = usual_report(kind); var checks = convert(u32, rounds.checks.length); var last = rounds.last == maxof(u64) ? 0 : rounds.last;
+        if rounds.at_once != want.at_once || rounds.why != want.why || want.at_once != 1 && (checks != want.checks || last != want.last || rounds.total != want.total) {
+            print(kind); print(rounds.at_once); print(convert(u32, rounds.why)); print(checks); print(last); print(rounds.total);
+            return "a usual loop has another report";
+        }
+        if rounds_text(rounds.why)[0] == 0 && rounds.why != RoundsWhy.None { return "a reason has no text"; }
+    }
+    return null;
+}
+test() { right(usual); }
+
+// The same by counting, for small numbers.
+fn counted(t: Walks*): u8* {
+    var mask: u64 = 31; var open: u32 = 0;
+    for (var i: u32 = 0 .. 5 * 31 * 4) {
+        var codes: OpCode[5] = {OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge};
+        var step: LoopStep = {by: 1 + convert(u64, i / 4 % 31), goes: codes[i / 124], next: i % 2 == 1, ..default}; var signed = i / 2 % 2 == 1;
+        if !loop_step_counts(&step, mask) { open++; continue; }
+        var room = loop_step_room(&step, mask); var down = loop_step_down(&step, mask); var size = loop_step_size(&step, mask);
+        for (var limit: u64 = 0 .. 32) {
+            var around: u32 = 0;
+            for (var from: u64 = 0 .. 32) {
+                // On the way down 0 is the largest number. Nothing has an end here.
+                var sign: u64 = signed ? 16 : 0; var one = down ? 31 - (from ^ sign) : from ^ sign; var other = down ? 31 - (limit ^ sign) : limit ^ sign;
+                var number = step.next ? one + size : one;
+                while step.goes == OpCode.Ne ? number != other && number <= mask : number < other || number == other && (step.goes == OpCode.Le || step.goes == OpCode.Ge) { number += size; }
+                if number > mask { around++; }
+                if one > room.from || other > room.limit { if one > room.from && number <= mask { return "the first number has more room"; } continue; }
+                if step.goes != OpCode.Ne && number > mask { return "a number wraps around"; }
+                if loop_step_count(&step, mask, one, other) != convert(u64, loop_step_rounds(&step, mask, signed, from, limit, 40)) { return "another number of rounds"; }
+            }
+            // Without any room the limit must be one that somebody misses.
+            var end = limit ^ (signed ? 16 : 0);
+            if around == 0 && (down ? 31 - end : end) > room.limit { return "the limit has more room"; }
+        }
+    }
+    return open == 4 * (29 + 2 * 15 + 2 * 16) ? null : "other steps go away from the limit";
+}
+test() { right(counted); }
+
+// The first round in which two accesses meet, and the checks for two groups of them.
+var bytes: u32[3] = {1, 2, 5};
+fn access(row: u32, at: i64, size: u32, step: i64, base: u32, writes: bool): StrideAccess {
+    var it: StrideAccess = {row: row, bytes: convert(u64, size), writes: writes, ..default};
+    it.sum.offset = bits(u64, at); it.sum.step = bits(u64, step);
+    if base != 0 { it.sum.count = 1; it.sum.parts[0] = {value: base, times: 1}; }
+    return it;
+}
+fn over(one: i64, size: u32, other: i64, more: u32): bool { return one < other + convert(i64, more) && other < one + convert(i64, size); }
+fn distances(t: Walks*): u8* {
+    var s = &rounds.strides;
+    for (var step: i64 = -6 .. 7) {
+        for (var at: i64 = -20 .. 21) {
+            // The second one is behind the end of all addresses of 4 bytes, and the first one in front of it.
+            var start: i64 = at % 2 == 0 ? 2147483640 : 0;
+            s.rows.pointer_bytes = at % 2 == 0 ? 4 : 8;
+            for (var i: u32 = 0 .. 9 * 2 * 7) {
+                var size = bytes[i % 3]; var more = bytes[i / 3 % 3]; var first = i / 9 % 2; var most = 1 + first + i / 18;
+                var a = access(1, start, size, step, 0, true); var b = access(2, bits(i64, stride_short(bits(u64, start + at), s.rows.pointer_bytes * 8)), more, step, 0, false);
+                var round = first;
+                while round < most && !over(step * convert(i64, round), size, at, more) { round++; }
+                if stride_meets(s, &a, &b, first, most) != round { return "two accesses meet in another round"; }
+            }
+        }
+    }
+    return null;
+}
+test() { right(distances); }
+
+// Two groups of accesses, and how far the second one is behind the first one.
+struct Groups { accesses: StrideAccess[4]; first: u32; count: u32; at_once: u32; }
+fn groups_find(g: Groups*): void {
+    var r = &rounds; var s = &r.strides;
+    s.accesses.length = 0; r.links.length = 0; r.checks.length = 0;
+    r.at_once = g.at_once; r.why = RoundsWhy.None; r.last = maxof(u64);
+    for (var i: u32 = 0 .. g.count) {
+        s.accesses.push_result(null, g.accesses[i]);
+        var next = i + 1; if next == g.first || next == g.count { next = 0; }
+        r.links.push_result(null, {first: i < g.first ? 0 : g.first, next: next});
+    }
+    rounds_between(r, 0, g.first);
+}
+// Whether doing so many rounds at once would be noticed.
+fn groups_collide(g: Groups*, distance: i64, last: i64): bool {
+    for (var i: u32 = 0 .. g.first) {
+        for (var j = g.first .. g.count) {
+            var a = &g.accesses[i]; var b = &g.accesses[j];
+            if !a.writes && !b.writes { continue; }
+            var early = a.row < b.row;
+            for (var round: i64 = 0 .. last + 1) {
+                for (var before: i64 = 0 .. last + 1) {
+                    if round <= before || round - before >= convert(i64, g.at_once) { continue; }
+                    var one = bits(i64, a.sum.offset) + bits(i64, a.sum.step) * (early ? round : before);
+                    var other = distance + bits(i64, b.sum.offset) + bits(i64, b.sum.step) * (early ? before : round);
+                    if over(one, convert(u32, a.bytes), other, convert(u32, b.bytes)) { return true; }
+                }
+            }
+        }
+    }
+    return false;
+}
+// Whether all bytes of one group are behind those of the other one.
+fn groups_mixed(g: Groups*, distance: i64, last: i64): bool {
+    var low: i64[2] = {1000, 1000}; var high: i64[2] = {-1000, -1000};
+    for (var i: u32 = 0 .. g.count) {
+        var it = &g.accesses[i]; var side: u32 = i < g.first ? 0 : 1;
+        for (var round: i64 = 0 .. last + 1) {
+            var at = bits(i64, it.sum.offset) + bits(i64, it.sum.step) * round + (side == 1 ? distance : 0);
+            if at < low[side] { low[side] = at; } if at + convert(i64, it.bytes) > high[side] { high[side] = at + convert(i64, it.bytes); }
+        }
+    }
+    return low[0] < high[1] && low[1] < high[0];
+}
+fn r_last_wrong(bound: Stride*, mask: u64): bool {
+    var bytes = 0 - bound.offset; var more = 0 - bound.step; var last = rounds.last;
+    return last > RoundsLast || bytes + more * last > mask || last != RoundsLast && bytes + more * (last + 1) <= mask;
+}
+fn groups(t: Walks*): u8* {
+    var ops: Op[3]; foreach (var &op in &ops) { *op = {type: convert(u16, OpClass.Pointer), ..default}; }
+    var body: Body = {ops: &ops[0], op_count: 3, ..default}; var s = &rounds.strides; var random = &t.random.random;
+    var yes: u32 = 0; var no: u32 = 0; var more: u32 = 0;
+    random.seed(3, 3); zero(&now, 3);
+    for (var i: u32 = 0 .. 12000) {
+        s.rows.pointer_bytes = i % 2 == 0 ? 4 : 8;
+        var equal = i % 4 < 2; var step = convert(i64, below(9)) - 4; var other = equal ? step : convert(i64, below(9)) - 4;
+        var g: Groups = {first: 1 + below(2), at_once: below(2) == 0 ? 2 : 4, ..default}; g.count = g.first + 1 + below(2);
+        for (var k: u32 = 0 .. g.count) {
+            var second = k >= g.first; var start = k == 0 || k == g.first;
+            g.accesses[k] = access(1 + below(9) * 4 + k, start ? 0 : convert(i64, below(9)) - 4, bytes[below(3)], second ? other : step, second ? 2 : 1, below(2) == 0);
+        }
+        var writes = false;
+        for (var k: u32 = 0 .. g.first) { for (var j = g.first .. g.count) { writes = writes || g.accesses[k].writes || g.accesses[j].writes; } }
+        groups_find(&g);
+        if rounds.at_once == 1 || rounds.checks.length != (writes ? 1 : 0) { return "two groups need one check"; }
+        if writes && step != other {
+            // In the last round that may count both groups still have fewer bytes than there are addresses.
+            var bound = &rounds.checks.data[0].high; var mask = scalar_mask(s.rows.pointer_bytes);
+            if r_last_wrong(bound, mask) { return "there may be too many rounds, or too few"; }
+        }
+        // The first address stands near the end of all addresses, or anywhere.
+        var base = below(2) == 0 ? 0 - convert(u64, below(40)) : convert(u64, 1000000); var last = 1 + below(6);
+        var first: i64 = 41; var final: i64 = -41;     // The distances that somebody would notice.
+        for (var distance: i64 = -40 .. 41) { if groups_collide(&g, distance, convert(i64, last)) { final = distance; if first == 41 { first = distance; } } }
+        for (var distance: i64 = -40 .. 41) {
+            now.data[1] = base & scalar_mask(s.rows.pointer_bytes); now.data[2] = (base + bits(u64, distance)) & scalar_mask(s.rows.pointer_bytes);
+            var passed = passes(&body, convert(u64, last), true); var collide = groups_collide(&g, distance, convert(i64, last));
+            if passed && collide { return "the check says yes, and somebody would notice"; }
+            if passed { yes++; } else { no++; }
+            if passed || collide { continue; }
+            more++;
+            // All between them is refused, and nothing else, if there are so many rounds.
+            if step == other && last + 1 >= g.at_once && (distance < first || distance > final) { return "the check says no for nothing"; }
+            if step != other && !groups_mixed(&g, distance, convert(i64, last)) { return "the check says no although all bytes are apart"; }
+        }
+    }
+    return yes > 500000 && no > 100000 && more > 20000 ? null : "the groups have too few cases";
+}
+test() { right(groups); }
+
+// The sums of all numbers of 8 bits with one constant, if only some of them can come.
+fn narrow(t: Walks*): u8* {
+    var r = &t.random; var s = &rounds.strides; var exact: u32 = 0; var open: u32 = 0;
+    var codes: OpCode[4] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.ShiftLeft}; var ends: u64[10] = {0, 1, 2, 5, 126, 127, 128, 129, 254, 255}; var ranges: Range[3];
+    for (var i: u32 = 0 .. 4 * 2 * 2 * 10) {
+        var code = codes[i % 4]; var class = i / 4 % 2 == 0 ? OpClass.I8 : OpClass.U8; var turned = i / 8 % 2 == 1; var times = ends[i / 16];
+        run_clear(r);
+        r.rows = 100; r.place = 1;
+        run_begin(r, false);
+        strange.count = 0;
+        var value = take(class, RunShape.Number); var fixed = number(class, times);
+        var row = add(code, convert(u16, class), turned ? fixed : value, turned ? value : fixed, 0);
+        add(OpCode.Return, 0, 0, 0, 0);
+        run_finish(r);
+        var body = &r.functions[0].body; var rows: MemoryRows = {body: *body, callees: &t.callees, pointer_bytes: 8, ..default}; var sign: u64 = class == OpClass.I8 ? 128 : 0;
+        for (var low: u32 = 0 .. 10) {
+            for (var high = low .. 10) {
+                ranges[value] = {low: ends[low], high: ends[high]}; ranges[row] = {low: 0, high: 255};
+                strides_find(s, &rows, &ranges[0], 0, 1, row + 1);
+                var sum = &s.sums.data[row - s.first]; var fits = true;
+                if sum.exact { exact++; } else { open++; }
+                zero(&now, 3);
+                for (var number = ends[low] .. ends[high] + 1) {
+                    var one = number ^ sign; var a = turned ? times : one; var b = turned ? one : times; var result: u64;
+                    scalar_integer(code, 255, class == OpClass.I8, a, b, &result);
+                    now.data[value] = one; now.data[row] = result;
+                    var far = sum_of(body, sum, 0) - value_of(body, row);
+                    if (sum.exact ? far : far & 255) != 0 { return "a sum of 8 bits is another number"; }
+                }
+            }
+        }
+    }
+    return exact > 4000 && open > 3000 ? null : "the numbers of 8 bits have too few cases";
+}
+test() { right(narrow); }

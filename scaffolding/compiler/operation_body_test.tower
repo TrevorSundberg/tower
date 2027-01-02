@@ -370,6 +370,7 @@ test() {
         var symbol = body_symbol(&writer, &entities[which]);
         assert(writer.symbols.data[symbol] == &entities[which], "symbols");
         // Names that are parts of each other must not be mixed up.
+        row(&writer, OpCode.Param, OpClass.I32, i, 0, 0);
         var from = random.below(70); var length = 1 + random.below(5);
         body_name(&writer, i, {data: letters + from, length: length});
         var text = writer.text.data + writer.names.data[i].text;
@@ -392,6 +393,7 @@ test() {
     body_begin(&writer, 0);
     number(&writer, 1, OpClass.I32); number(&writer, 2, OpClass.I32);
     body_type(&writer, {class: OpClass.I32, scalar: OpClass.I32, lanes: 4, ..default});
+    for (var i: u32 = 0 .. 2) { row(&writer, OpCode.Param, OpClass.I32, i, 0, 0); }
     body_name(&writer, 1, "abc");
     var seven: OpConstant = {bits: 7, type: type_of(OpClass.I32), kind: OpConstantKind.Number, ..default};
     body_same_hash(&writer, body_hash(BodyEntry.Constant, &seven), BodyEntry.Type, 3);
@@ -790,6 +792,9 @@ test() {
     row(&writer, OpCode.Return, OpClass.None, 0, 0, 0);
     body_cut(&writer, 1);
     assert(writer.error == WorkBudgetError.None && writer.ops.length == 1 && !writer.left, "but the first one can");
+    // Only a row that is there can have a name.
+    body_name(&writer, 1, "late");
+    assert(writer.error == WorkBudgetError.Invalid && writer.names.length == 0, "a name for nothing");
     // Rows get names in any order, and every row keeps its own.
     body_begin(&writer, 4);
     var order: u32[4] = {3, 1, 4, 2}; var letters = "abcd";

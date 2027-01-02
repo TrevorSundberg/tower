@@ -1,0 +1,341 @@
+import tower;
+import .library.random;
+import .library.testing;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import operation_body;
+import operation_intervals;
+import operation_ranges;
+import operation_rule_list;
+import operation_rules;
+import operation_target;
+import operation_types;
+import operation_values;
+import scalar_arithmetic;
+
+// Sets of numbers as the bits of one. All of them have 4 bits, or 6 where a shorter type has 4.
+fn numbers_of(a: Interval, mask: u64): u64 {
+    var set: u64 = 0;
+    for (var i: u64 = 0 .. a.more + 1) { set |= convert(u64, 1) << ((a.first + i) & mask); }
+    return set;
+}
+fn all_of(mask: u64): u64 { return maxof(u64) >> (63 - mask); }
+// How many stretches of numbers stand in the circle. 0 if it has none or all.
+fn stretches(set: u64, mask: u64): u32 {
+    var count: u32 = 0;
+    for (var i: u64 = 0 .. mask + 1) { if ((set >> i) & 1) != 0 && ((set >> ((i - 1) & mask)) & 1) == 0 { count++; } }
+    return count;
+}
+// What the answer says, as a set. An interval has one number or more, and never all.
+fn said(found: Truth, a: Interval, mask: u64): u64 {
+    assert(found != Truth.Open || a.more < mask, "There are none or all, and it doesn't say so");
+    return found == Truth.No ? 0 : found == Truth.Yes ? all_of(mask) : numbers_of(a, mask);
+}
+fn compares(i: u32): OpCode { return convert(OpCode, convert(u32, OpCode.Eq) + i); }
+fn holds(code: OpCode, mask: u64, signed: bool, x: u64, y: u64): bool {
+    var result: u64 = 0;
+    assert(scalar_integer(code, mask, signed, x, y, &result) == ScalarFault.None, "A comparison has an answer");
+    return result != 0;
+}
+
+test() {
+    var mask: u64 = 15; var all = all_of(mask);
+    for (var signs: u32 = 0 .. 2) {
+        var sign: u64 = signs == 1 ? 8 : 0;
+        var answers: u64[96]; var count: usize = 0;
+        for (var i: u32 = 0 .. 6) {
+            for (var number: u64 = 0 .. mask + 1) {
+                var set: u64 = 0; var inside: Interval = default;
+                for (var x: u64 = 0 .. mask + 1) { if holds(compares(i), mask, signs == 1, x, number) { set |= convert(u64, 1) << x; } }
+                var found = interval_compare(compares(i), mask, sign, number, &inside);
+                assert(said(found, inside, mask) == set, "These are the numbers for which the comparison is true");
+                answers[count++] = set;
+            }
+        }
+        // One comparison for an interval, if there is any.
+        for (var first: u64 = 0 .. mask + 1) {
+            for (var more: u64 = 0 .. mask) {
+                var a: Interval = {first: first, more: more}; var set = numbers_of(a, mask);
+                var code: OpCode; var number: u64;
+                var exists = false; foreach (var answer in &answers) { if answer == set { exists = true; } }
+                var ends = interval_ends(a, mask, sign, &code, &number);
+                assert(ends == exists, "One comparison is enough for these, or not");
+                if !ends { continue; }
+                var inside: Interval = default;
+                assert(said(interval_compare(code, mask, sign, number, &inside), inside, mask) == set, "It is another comparison");
+            }
+        }
+    }
+    var joined: u32 = 0; var bits_found: u32 = 0;
+    for (var i: u64 = 0 .. (mask + 1) * mask) {
+        var a: Interval = {first: i % (mask + 1), more: i / (mask + 1)}; var one = numbers_of(a, mask);
+        assert(numbers_of(interval_outside(a, mask), mask) == (all ^ one), "All others are outside");
+        for (var k: u64 = 0 .. (mask + 1) * mask) {
+            var b: Interval = {first: k % (mask + 1), more: k / (mask + 1)}; var other = numbers_of(b, mask);
+            var both: Interval = default;
+            var found = interval_join(a, b, mask, &both);
+            var set = one | other;
+            assert((found != Truth.No) == (stretches(set, mask) <= 1), "Two intervals are one, or not");
+            if found != Truth.No { joined++; assert(said(found, both, mask) == set, "It has the numbers of both"); }
+            // The bit in which all numbers of one differ from those of the other.
+            var wanted: u64 = 0;
+            for (var bit: u64 = 1; bit <= mask; bit *= 2) {
+                var moved: u64 = 0; var alike = true;
+                for (var x: u64 = 0 .. mask + 1) { if ((one >> x) & 1) != 0 { moved |= convert(u64, 1) << (x ^ bit); if (x & bit) != (a.first & bit) { alike = false; } } }
+                if alike && moved == other { wanted = bit; }
+            }
+            assert(interval_bit(a, b) == wanted, "They differ in this bit");
+            if wanted != 0 { bits_found++; }
+        }
+    }
+    assert(joined > 10000 && bits_found > 100, "Both come up");
+}
+
+// Numbers of 4 bits that are converted to 6.
+test() {
+    var wide: u64 = 63; var mask: u64 = 15; var some: u32 = 0;
+    for (var sign: u64 = 0; sign <= 8; sign += 8) {
+        for (var first: u64 = 0 .. wide + 1) {
+            for (var more: u64 = 0 .. wide) {
+                var a: Interval = {first: first, more: more}; var all = numbers_of(a, wide); var set: u64 = 0;
+                for (var x: u64 = 0 .. mask + 1) { if ((all >> (((x ^ sign) - sign) & wide)) & 1) != 0 { set |= convert(u64, 1) << x; } }
+                var inside: Interval = default;
+                var found = interval_narrow(a, wide, mask, sign, &inside);
+                assert(said(found, inside, mask) == set, "These are the numbers that are in it after the conversion");
+                assert((found == Truth.Open) == (stretches(set, mask) == 1), "It says so if there are none or all");
+                if found == Truth.Open { some++; }
+            }
+        }
+    }
+    assert(some > 2000, "Most are neither");
+}
+
+// Tests of one value with numbers, as the optimizer writes them. Each is also computed here, step by step.
+struct Step { to: OpClass; add: u64; }          // The sum with a number, or the same number as another class.
+struct Trial { steps: Step[3]; count: u32; class: OpClass; code: OpCode; number: u64; turned: bool; }
+struct Trials {
+    random: Random;
+    target: OpTarget; table: RuleTable*; writer: BodyWriter; values: Values; ranges: Ranges;
+    class: OpClass;
+    tests: Trial[4]; count: u32; codes: OpCode[3]; left: bool;
+    shorter: bool;      // Some conversion has no room for every number. The program ends there with the others.
+    now: vector(u64);
+}
+fn Trials_mask(t: Trials*, class: OpClass): u64 { return scalar_mask(operation_bytes(class, t.target.pointer_bytes)); }
+fn Trials_whole(t: Trials*): OpClass { return convert(OpClass, convert(u32, OpClass.I8) + t.random.below(9)); }
+// A small number, or one near an end of the type.
+fn Trials_number(t: Trials*, class: OpClass): u64 {
+    var mask = t.mask(class); var near = convert(u64, t.random.below(12)) - 4;
+    match t.random.below(8) { 0 => { near += mask / 2; } 1 => { near += convert(u64, 1) << convert(u64, t.random.below(64)); } _ => {} }
+    return near & mask;
+}
+fn Trials_begin(t: Trials*): void {
+    t.class = t.random.below(2) == 0 ? t.whole() : t.random.below(2) == 0 ? OpClass.I8 : OpClass.U8;
+    t.count = t.random.below(2) == 0 ? 2 : 3 + t.random.below(2); t.left = t.random.below(3) != 0; t.shorter = false;
+    for (var i: u32 = 0 .. 3) { t.codes[i] = i != 0 && t.random.below(3) != 0 ? t.codes[i - 1] : t.random.below(2) == 0 ? OpCode.And : OpCode.Or; }
+    for (var i: u32 = 0 .. t.count) {
+        var test = &t.tests[i]; var class = t.class;
+        test.count = t.random.below(2) * t.random.below(4);
+        for (var k: u32 = 0 .. test.count) {
+            var step: Step = {to: class, add: 0};
+            if t.random.below(2) == 0 { step.add = t.number(class); }
+            else {
+                // The same bits with another sign, or mostly a longer type that has all numbers of this one.
+                var to = t.whole(); var fits = operation_bytes(to, t.target.pointer_bytes) == operation_bytes(class, t.target.pointer_bytes) || operation_fits(class, to, t.target.pointer_bytes);
+                if fits || t.random.below(8) == 0 { step.to = to; t.shorter ||= !fits; }
+            }
+            test.steps[k] = step; class = step.to;
+        }
+        test.class = class; test.code = compares(t.random.below(6)); test.number = t.number(class); test.turned = t.random.below(4) == 0;
+    }
+}
+fn Trials_step(t: Trials*, from: OpClass, step: Step, x: u64): u64 {
+    var result = (x + step.add) & t.mask(from);
+    if step.to == from { return result; }
+    return scalar_widen(from, result) & t.mask(step.to);
+}
+fn Trials_truth(t: Trials*, test: Trial*, x: u64): bool {
+    var class = t.class;
+    for (var i: u32 = 0 .. test.count) { x = t.step(class, test.steps[i], x); class = test.steps[i].to; }
+    return test.turned ? holds(test.code, t.mask(class), operation_signed(class), test.number, x) : holds(test.code, t.mask(class), operation_signed(class), x, test.number);
+}
+fn Trials_wanted(t: Trials*, x: u64): bool {
+    var at = t.left ? 0 : t.count - 1;
+    var result = t.truth(&t.tests[at], x);
+    for (var i: u32 = 1 .. t.count) {
+        var next = t.truth(&t.tests[t.left ? i : t.count - 1 - i], x);
+        result = t.codes[i - 1] == OpCode.And ? result && next : result || next;
+    }
+    return result;
+}
+fn Trials_add(t: Trials*, code: OpCode, class: OpClass, a: u32, b: u32): u32 { return value_add(&t.values, {code: code, type: convert(u16, class), a: a, b: b, c: 0}, 0); }
+fn Trials_write(t: Trials*, test: Trial*, value: u32): u32 {
+    var class = t.class;
+    for (var i: u32 = 0 .. test.count) {
+        var step = test.steps[i];
+        if step.to == class { value = t.add(OpCode.Add, class, value, value_number(&t.values, convert(u16, class), step.add)); continue; }
+        value = t.add(operation_bytes(step.to, t.target.pointer_bytes) == operation_bytes(class, t.target.pointer_bytes) ? OpCode.Bits : OpCode.Convert, step.to, value, 0);
+        class = step.to;
+    }
+    var number = value_number(&t.values, convert(u16, class), test.number);
+    return test.turned ? t.add(test.code, OpClass.Bool, number, value) : t.add(test.code, OpClass.Bool, value, number);
+}
+// The value of a row for this x. Rows stand in the order in which they are computed.
+fn Trials_read(t: Trials*, value: u32): u64 { return (value & OpConstantBit) != 0 ? t.writer.constants.data[value & ~OpConstantBit].bits : t.now.data[value]; }
+fn Trials_run(t: Trials*, x: u64): bool {
+    while t.now.length < t.writer.ops.length { assert(t.now.push(0), "memory"); }
+    for (var row: u32 = 1 .. convert(u32, t.writer.ops.length)) {
+        var op = &t.writer.ops.data[row]; var result: u64 = 0; var fault = ScalarFault.None;
+        var class = op.code == OpCode.Param ? t.class : rule_class_of(&t.values.rules, op.a);
+        if op.code == OpCode.Param { result = x; }
+        else if op.code == OpCode.Bits { result = t.read(op.a); }
+        else if op.code == OpCode.Convert { fault = scalar_convert(class, operation_class(t.writer.types.data, op.type), t.target.pointer_bytes, t.read(op.a), &result); }
+        else if class == OpClass.Bool { fault = scalar_integer(op.code, 1, false, t.read(op.a), t.read(op.b), &result); }
+        else { fault = scalar_binary(op.code, class, t.target.pointer_bytes, t.read(op.a), t.read(op.b), &result); }
+        if fault != ScalarFault.None { assert(t.shorter, "Nothing can trap"); return false; }
+        t.now.data[row] = result;
+    }
+    return true;
+}
+
+var trials: Trials;
+test() {
+    var t = &trials; defer { body_writer_dispose(&t.writer); value_dispose(&t.values); range_dispose(&t.ranges); t.now.dispose(); free(t.table); }
+    t.table = alloc(RuleTable, 1); rules_build(t.table);
+    t.target = {traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default};
+    t.values.writer = &t.writer; t.values.target = &t.target; t.values.table = t.table;
+    t.random.seed(11, 2);
+    var single: u32 = 0; var decided: u32 = 0; var apart: u32 = 0; var longer: u32 = 0; var masked: u32 = 0;
+    for (var round: u32 = 0 .. 60000) {
+        t.target.pointer_bytes = (round & 1) == 0 ? 8 : 4;
+        // Ranges find out if the answer of a single test is always the same.
+        t.values.ranges = (round & 2) == 0 ? null : &t.ranges;
+        t.begin();
+        value_begin(&t.values, 32);
+        var x = t.add(OpCode.Param, t.class, 0, 0);
+        var tests: u32[4];
+        for (var i: u32 = 0 .. t.count) { tests[i] = t.write(&t.tests[i], x); }
+        var before = t.writer.ops.length;
+        var result = tests[t.left ? 0 : t.count - 1];
+        for (var i: u32 = 1 .. t.count) {
+            var next = tests[t.left ? i : t.count - 1 - i];
+            result = t.left ? t.add(t.codes[i - 1], OpClass.Bool, result, next) : t.add(t.codes[i - 1], OpClass.Bool, next, result);
+        }
+        assert(t.writer.error == WorkBudgetError.None, "There is no memory");
+        // All numbers of a byte, and of the others those near to all the numbers in the program.
+        var set: u64[4] = default; var mask = t.mask(t.class); var trues: u32[4] = default;
+        for (var i: u64 = 0 .. 256) {
+            var number = i;
+            if mask != 255 {
+                number = i < 64 ? i - 32 : (i % 16) - 8;
+                if i >= 64 && i < 192 { var test = &t.tests[convert(u32, i / 16) % t.count]; number += test.number; for (var k: u32 = 0 .. test.count) { number -= test.steps[k].add; } }
+                if i >= 192 { number += (i / 16) % 2 == 0 ? mask / 2 : convert(u64, t.random.next()) << convert(u64, t.random.below(33)); }
+                number &= mask;
+            }
+            if !t.run(number) { continue; }
+            var wanted = t.wanted(number);
+            assert((t.read(result) != 0) == wanted, "The joined tests have another answer");
+            if wanted { set[i / 64] |= convert(u64, 1) << (i % 64); }
+            for (var k: u32 = 0 .. t.count) { trues[k] += convert(u32, t.read(tests[k]) != 0); }
+        }
+        if t.count != 2 || mask != 255 || t.values.ranges == null || t.shorter { continue; }
+        // A single test that always says the same is another matter.
+        if (tests[0] & OpConstantBit) == 0 && trues[0] % 256 == 0 || (tests[1] & OpConstantBit) == 0 && trues[1] % 256 == 0 { continue; }
+        // Two tests of a byte are one where all numbers stand together, and it takes three more rows at most.
+        var runs: u32 = 0;
+        for (var i: u64 = 0 .. 256) { var k = (i + 255) % 256; if ((set[i / 64] >> (i % 64)) & 1) != 0 && ((set[k / 64] >> (k % 64)) & 1) == 0 { runs++; } }
+        if (result & OpConstantBit) != 0 { assert(runs == 0, "It isn't always the same"); decided++; continue; }
+        var code = t.writer.ops.data[result].code;
+        if runs == 1 { assert(term_compares(code), "This is one comparison"); single++; }
+        else if term_compares(code) { masked++; } else { assert(code == OpCode.And || code == OpCode.Or, "Nothing else can be left"); apart++; }
+        var more = t.writer.ops.length - before;
+        assert(more <= 5, "It may take no more rows");
+        if more > 1 { longer++; }
+    }
+    assert(single > 3000 && decided > 1500 && apart > 500 && longer > 500 && masked > 10, "Everything comes up");
+}
+
+// Floats stand in another order than their bits, and some are no number.
+test() {
+    var t = &trials; defer { body_writer_dispose(&t.writer); value_dispose(&t.values); free(t.table); }
+    *t = default;
+    t.table = alloc(RuleTable, 1); rules_build(t.table);
+    t.target = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default};
+    t.values = {writer: &t.writer, target: &t.target, table: t.table, ..default};
+    value_begin(&t.values, 32);
+    var type = convert(u16, OpClass.F32);
+    var x = t.add(OpCode.Param, OpClass.F32, 0, 0);
+    // Less than 1 or more than 2.
+    var less = t.add(OpCode.Lt, OpClass.Bool, x, value_number(&t.values, type, 1065353216)); var more = t.add(OpCode.Gt, OpClass.Bool, x, value_number(&t.values, type, 1073741824));
+    var both = t.add(OpCode.Or, OpClass.Bool, less, more);
+    assert(t.writer.ops.data[both].code == OpCode.Or && t.writer.ops.length == 5, "Both comparisons stay");
+}
+// A source can have as many tests in a row as it likes, and the last one can cover all in front of it. No step may go deeper
+// for each of them, because then a long row ends the compiler.
+test() {
+    var t = &trials; defer { body_writer_dispose(&t.writer); value_dispose(&t.values); t.now.dispose(); free(t.table); }
+    *t = default;
+    t.table = alloc(RuleTable, 1); rules_build(t.table);
+    t.target = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default};
+    t.values = {writer: &t.writer, target: &t.target, table: t.table, ..default};
+    t.class = OpClass.U32;
+    var type = convert(u16, t.class); var count: u64 = 200000; var far: u64 = 5;
+    for (var both: u32 = 0 .. 2) {
+        var joins = both == 0 ? OpCode.Or : OpCode.And; var asks = both == 0 ? OpCode.Eq : OpCode.Ne;
+        value_begin(&t.values, 32);
+        var x = t.add(OpCode.Param, t.class, 0, 0);
+        var row = t.add(asks, OpClass.Bool, x, value_number(&t.values, type, 0));
+        for (var i: u64 = 1 .. count) { row = t.add(joins, OpClass.Bool, row, t.add(asks, OpClass.Bool, x, value_number(&t.values, type, far * i))); }
+        var all = t.add(joins, OpClass.Bool, row, t.add(both == 0 ? OpCode.Lt : OpCode.Ge, OpClass.Bool, x, value_number(&t.values, type, far * count)));
+        assert(t.writer.error == WorkBudgetError.None, "There is no memory");
+        var numbers: u64[6] = {0, 1, far, far * count - 1, far * count, maxof(u32)};
+        foreach (var number in &numbers) {
+            assert(t.run(number), "Nothing can trap");
+            assert((t.read(row) != 0) == ((number % far == 0 && number < far * count) == (both == 0)) && (t.read(all) != 0) == ((number < far * count) == (both == 0)), "The long row has another answer");
+        }
+    }
+}
+// Whether x is below 0 or not less than another number, which perhaps can't be below 0.
+test() {
+    var t = &trials; defer { body_writer_dispose(&t.writer); value_dispose(&t.values); range_dispose(&t.ranges); t.now.dispose(); free(t.table); }
+    *t = default;
+    t.table = alloc(RuleTable, 1); rules_build(t.table);
+    t.target = {traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default};
+    t.values = {writer: &t.writer, target: &t.target, table: t.table, ranges: &t.ranges, ..default};
+    t.random.seed(12, 2);
+    var joined: u32 = 0; var apart: u32 = 0;
+    for (var round: u32 = 0 .. 20000) {
+        t.target.pointer_bytes = (round & 1) == 0 ? 8 : 4;
+        t.class = t.random.below(2) == 0 ? OpClass.I8 : convert(OpClass, convert(u32, OpClass.I8) + 2 * t.random.below(4)); t.shorter = false;
+        var type = convert(u16, t.class); var mask = t.mask(t.class);
+        value_begin(&t.values, 32);
+        var x = t.add(OpCode.Param, t.class, 0, 0);
+        var known = t.random.below(4) != 0;
+        var limit = t.add(OpCode.Mul, t.class, x, value_number(&t.values, type, convert(u64, 1 + 2 * t.random.below(4))));
+        limit = t.add(OpCode.Add, t.class, limit, value_number(&t.values, type, t.number(t.class)));
+        if known { limit = t.add(OpCode.And, t.class, limit, value_number(&t.values, type, mask >> convert(u64, 1 + t.random.below(3)))); }
+        // All four ways to ask for the sign.
+        var negative = t.random.below(2) == 0; var equal = t.random.below(2) == 0;
+        var code = negative ? (equal ? OpCode.Le : OpCode.Lt) : equal ? OpCode.Ge : OpCode.Gt;
+        var asks = t.random.below(8) != 0;
+        var zero = value_number(&t.values, type, !asks ? t.number(t.class) : negative == equal ? mask : 0);
+        var sign = t.random.below(4) == 0 ? t.add(range_mirror(code), OpClass.Bool, zero, x) : t.add(code, OpClass.Bool, x, zero);
+        var bound_code = compares(t.random.below(6));
+        var bound = t.random.below(2) == 0 ? t.add(bound_code, OpClass.Bool, x, limit) : t.add(range_mirror(bound_code), OpClass.Bool, limit, x);
+        var join = t.random.below(2) == 0 ? OpCode.And : OpCode.Or; var before = t.writer.ops.length;
+        var result = t.random.below(2) == 0 ? t.add(join, OpClass.Bool, sign, bound) : t.add(join, OpClass.Bool, bound, sign);
+        assert(t.writer.error == WorkBudgetError.None, "There is no memory");
+        for (var i: u64 = 0 .. 256) {
+            t.run(mask == 255 ? i : i < 64 ? (i - 32) & mask : t.number(t.class));
+            var one = t.read(sign) != 0; var other = t.read(bound) != 0;
+            assert(!asks || (t.read(sign) != 0) == (((t.now.data[x] >> 7) >> convert(u64, 8 * operation_bytes(t.class, t.target.pointer_bytes) - 8) != 0) == negative), "That is the sign");
+            assert((t.read(result) != 0) == (join == OpCode.And ? one && other : one || other), "The joined tests have another answer");
+        }
+        if ((result | sign | bound) & OpConstantBit) != 0 { continue; }
+        var fits = asks && negative == (join == OpCode.Or) && (negative ? bound_code == OpCode.Ge || bound_code == OpCode.Gt : bound_code == OpCode.Lt || bound_code == OpCode.Le);
+        var one = term_compares(t.writer.ops.data[result].code);
+        if known && fits { assert(one && t.writer.ops.length - before <= 3, "This is one comparison"); joined++; } else if !one { apart++; }
+    }
+    assert(joined > 1000 && apart > 5000, "Both come up");
+}

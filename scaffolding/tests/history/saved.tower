@@ -1,0 +1,92 @@
+import tower;
+
+// What a recorded run has to save of each function stands in saved.expected.
+struct Point { x: i32; y: i32; }
+
+// It only moves. The bytes are where they came from.
+export fn moves(to: u32*, from: u32*): void { *to = *from; }
+// What is written follows from one number in memory. That one is saved.
+export fn adds(to: u32*, from: u32*): void { *to = *from * 3 + 5; }
+// What is written follows from two numbers in memory. Only their sum is saved.
+export fn sums(to: u32*, from: u32*): void { *to = from[0] + from[1]; }
+export fn larger(to: i32*, from: Point*): void { *to = from.x > from.y ? from.x : from.y; }
+// One of two numbers that are known goes there. Which one is known only with the value itself.
+export fn marks(to: u32*, from: u32*): void { *to = *from == 3 ? 7 : 9; }
+// What is written, where it goes and what is given back can come from a choice. Then each side saves its own.
+export fn prices(to: u32*, kind: u8*, each: u32*, all: u32*): void { *to = *kind == 0 ? *each * 3 : *all * 5; }
+export fn targets(first: bool*, one: u32**, other: u32**): void { var to = *first ? *one : *other; *to = 1; }
+export fn answers(kind: u8*, each: u32*, all: u32*): u32 { return *kind == 0 ? *each * 3 : *all * 5; }
+// The place follows from a number in memory.
+export fn notes(seen: bool*, letter: u8*): void { seen[*letter] = true; }
+// So does the length.
+export fn copies(to: u8*, from: u8*, length: usize*): void { copy(to, from, *length); }
+// Each round hands a number to the next one that follows from memory.
+export fn digest(text: u8*, length: usize): u32 {
+    var h: u32 = 7;
+    for (var i: usize = 0 .. length) { h = h * 31 + text[i]; }
+    return h;
+}
+// Here it is only the last one times a number and plus another one. Whoever knows how often that was knows it.
+export fn doubles(x: u32, rounds: usize): u32 { for (var i: usize = 0 .. rounds) { x = x * 2 + 1; } return x; }
+// This is no such number, and nobody should have to run every round in front of it again.
+export fn powers(x: u32, rounds: usize): u32 { for (var i: usize = 0 .. rounds) { x = x * x; } return x; }
+export fn thirds(x: u32, rounds: usize): u32 { for (var i: usize = 0 .. rounds) { x = x / 3; } return x; }
+// The number of rounds follows from `length`, so nobody has to count them.
+export fn clears(to: u32*, length: usize): void { for (var i: usize = 0 .. length) { to[i] = 0; } }
+// Here it follows from memory. All rounds go the same way, so they are only counted.
+export fn lengths(text: u8*): usize {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    return length;
+}
+// Each round can go on in two ways.
+export fn packs(to: u32*, from: u32*, length: usize): usize {
+    var count: usize = 0;
+    for (var i: usize = 0 .. length) { if from[i] != 0 { to[count] = from[i]; count++; } }
+    return count;
+}
+// A round reads a letter for the next one, and that only compares it. So it isn't saved, and only the way tells how the two
+// were.
+export fn pairs(text: u8*, length: usize, found: bool*): void {
+    var before: u8 = 0;
+    for (var i: usize = 0 .. length) { if text[i] == before { *found = true; } before = text[i]; }
+}
+// Behind the loop it is the same.
+export fn ends(text: u8*, length: usize): bool {
+    var last: u8 = 0;
+    for (var i: usize = 0 .. length) { last = text[i]; }
+    return last == b'.';
+}
+// Here the letter alone decides which way the next round goes. So it is saved, and not the way.
+export fn quotes(text: u8*, length: usize, to: bool*): void {
+    var before: u8 = 0;
+    for (var i: usize = 0 .. length) { if before == b'"' { to[0] = true; } else if before == b'x' { to[1] = true; } before = text[i]; }
+}
+// Here it is saved anyway, because what is written follows from it. So the next round knows it.
+export fn shifts(text: u8*, limits: u8*, length: usize): void {
+    var before: u8 = 0;
+    for (var i: usize = 0 .. length) { if before == limits[i] { limits[i] = 0; } before = text[i]; text[i] = before + 1; }
+}
+// The place where the next round reads follows from the number. The number is shorter.
+export fn chains(next: u32*, at: u32): u32 {
+    var count: u32 = 0;
+    while at != 0 { at = next[at]; count++; }
+    return count;
+}
+// One byte decides which way it goes. So that is saved, and not the way.
+export fn kinds(letter: u8*, counts: u32*): void {
+    if *letter == b' ' { counts[0] += 1; }
+    else if *letter >= b'0' && *letter <= b'9' { counts[1] += 1; }
+    else { counts[2] += 1; }
+}
+// Here two bytes do. So it is the way.
+export fn either(one: u8*, other: u8*, counts: u32*): void {
+    if *one == b'x' { counts[0] += 1; } else if *other == b'x' { counts[1] += 1; }
+}
+// Eight bytes would be more than the way.
+export fn signs(number: i64*, counts: u32*): void {
+    if *number < 0 { counts[0] += 1; } else if *number > 0 { counts[1] += 1; }
+}
+// What a function gets and gives back is saved, unless it follows from what is known. Here `depth - 1` does.
+fn squares(x: u32, depth: u32): u32 { return depth == 0 ? x * x : squares(x + 1, depth - 1) + x; }
+export fn calls(x: u32*, depth: u32*): u32 { return squares(*x, *depth) + 1; }

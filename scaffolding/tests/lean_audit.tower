@@ -1,0 +1,174 @@
+import tower;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.child_process;
+import .library.file_system;
+import .library.libc;
+import .library.process_environment;
+import .library.program;
+import .library.text_builder;
+import .library.vector;
+
+// What Lean itself says about a text with theorems, and whether our checker of its exports agrees.
+//
+//     lean_audit LEAN KERNEL TEXT.lean [--imported] [--axioms 'propext, Quot.sound'] [--refused FROM TO]
+//
+// LEAN is the folder of Lean 4.37.0, and KERNEL is tools/check_lean.tower. First Lean compiles the text. What that
+// imports has to be compiled already, in the same folder: --imported leaves it there. For each theorem that the text
+// asks about with `#print axioms`, Lean has to say that it uses no axioms, or all of these. Then Lean exports those
+// theorems with everything they use, and Lean's own kernel and ours, with one thread and with four, have to accept
+// that. With --refused, both have to refuse it once the bytes FROM, which it has only once, are the bytes TO.
+
+// Windows takes 32,767 characters as one command, so many theorems go in several exports.
+var NamesAtOnce: usize = 30000;
+var LongestText: usize = 1 << 30;
+
+struct Audit {
+    lean: u8*; kernel: u8*; folder: u8*; module: u8*;
+    imported: bool; axioms: u8*; from: u8*; to: u8*;
+    names: vector(u8*);
+    environment: Environment;
+    said: ByteBuffer;       // what the last program printed
+}
+
+fn audit_stops(a: Audit*, text: u8*): bool { program_print(text); if a.said.length != 0 { program_print(a.said.data); } return false; }
+fn audit_path(a: Audit*, ending: u8*): u8* { var path: TextBuilder = default; return path.text(a.folder).text("/").text(a.module).text(ending).c_text(); }
+// The exit status of a program of Lean, or ours. What it prints goes into `output`, or where its errors go.
+fn audit_runs(a: Audit*, words: u8**, output: u8*): i32 {
+    var said = audit_path(a, ".said"); defer free(said);
+    var options: ProcessOptions = {environment: a.environment.list(), output: output ?? said, errors: output == null ? null : said, ..default};
+    var process: ChildProcess = default;
+    a.said.length = 0;
+    if !process_open(&process, words, &options) || !process_wait(&process) || file_read_all(said, LongestText, &a.said) != 0 { return -1; }
+    file_remove(said);
+    var kept: usize = 0;
+    for (var i: usize = 0 .. a.said.length) { if a.said.data[i] != b'\r' { a.said.data[kept++] = a.said.data[i]; } }
+    a.said.length = kept; a.said.data[kept] = 0;
+    return process.status;
+}
+fn audit_program(a: Audit*, name: u8*): u8* { var path: TextBuilder = default; return path.text(a.lean).text("/bin/").text(name).c_text(); }
+// FOLDER/MODULE.lean
+fn audit_text(a: Audit*, path: u8*): bool {
+    var ending = ".lean"; var length = strlen(path); var start = length;
+    while start != 0 && path[start - 1] != b'/' && path[start - 1] != b'\\' { start--; }
+    if start == 0 || !span_ends_with(path, ending) { return false; }
+    var folder: TextBuilder = default; var module: TextBuilder = default;
+    a.folder = folder.text(span_slice(path, 0, start - 1)).c_text();
+    a.module = module.text(span_slice(path, start, length - strlen(ending))).c_text();
+    return true;
+}
+
+// Lean answers every question of the text with one line, in the same order. Inside of a namespace the text has only the
+// end of a theorem's name, and the answer has all of it.
+fn audit_answers(a: Audit*, text: u8*): bool {
+    var asks = "#print axioms "; var said: ByteSpan = {data: a.said.data, length: a.said.length};
+    var ending: TextBuilder = default; defer ending.dispose();
+    if a.axioms == null { ending.text("' does not depend on any axioms"); } else { ending.text("' depends on axioms: [").text(a.axioms).text("]"); }
+    var answers: vector(ByteSpan) = default; defer vector_dispose(&answers);
+    var lines = span_lines(said);
+    foreach (var &line in &lines) { if !vector_push(&answers, *line) { return false; } }
+    lines = span_lines(text);
+    foreach (var &line in &lines) {
+        if !span_starts_with(*line, asks) { continue; }
+        var asked = span_slice(*line, strlen(asks), line.length);
+        var answer: ByteSpan = a.names.length < answers.length ? answers.data[a.names.length] : "nothing";
+        var right = span_starts_with(answer, "'") && span_ends_with(answer, ending.span());
+        var name = right ? span_slice(answer, 1, answer.length - ending.buffer.length) : answer;
+        right &&= span_ends_with(name, asked) && (name.length == asked.length || name.data[name.length - asked.length - 1] == b'.');
+        if !right {
+            var problem: TextBuilder = default; defer problem.dispose();
+            program_print(problem.text("About ").text(asked).text(" Lean says: ").text(answer).c_text());
+            return false;
+        }
+        var kept: TextBuilder = default;
+        if !vector_push(&a.names, kept.text(name).c_text()) { return false; }
+    }
+    return a.names.length != 0 && a.names.length == answers.length || audit_stops(a, a.names.length == 0 ? "The text asks about no theorem." : "Lean says more.");
+}
+
+fn audit_lean(a: Audit*): bool {
+    var text = audit_path(a, ".lean"); defer free(text);
+    var compiled = audit_path(a, ".olean"); defer free(compiled);
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    if file_read_all(text, LongestText, &source) != 0 { return audit_stops(a, "There is no such text."); }
+    var lean = audit_program(a, "lean"); defer free(lean);
+    var words: u8*[8] = {lean, "-j1", "-R", a.folder, "-o", compiled, text, null};
+    return audit_runs(a, &words[0], null) == 0 ? audit_answers(a, source.data) : audit_stops(a, "Lean does not accept the text.");
+}
+
+// Both checkers read an export and have to say the same.
+fn audit_kernels(a: Audit*, file: u8*, names: u8**, count: usize, accepted: bool): bool {
+    var checker = audit_program(a, "leanchecker"); defer free(checker);
+    var words: u8*[4] = {checker, "--from-export", file, null};
+    if audit_runs(a, &words[0], null) != (accepted ? 0 : 1) { return audit_stops(a, accepted ? "Lean's kernel refuses the export." : "Lean's kernel accepts a wrong export."); }
+    var ours: vector(u8*) = default; defer vector_dispose(&ours);
+    if !vector_push(&ours, a.kernel) || !vector_push(&ours, "--require-theorems") { return false; }
+    for (var i: usize = 0 .. count) { if !vector_push(&ours, names[i]) { return false; } }
+    if !vector_push(&ours, null) { return false; }
+    var input: TextBuilder = default; defer input.dispose();
+    var first: TextBuilder = default; defer first.dispose();
+    if !a.environment.change(input.text("IN=").text(file).span()) { return false; }
+    for (var threads = 1; threads <= 4; threads += 3) {
+        if !a.environment.change(threads == 1 ? "TOWER_LEAN_JOBS=1" : "TOWER_LEAN_JOBS=4") { return false; }
+        var status = audit_runs(a, ours.data, null);
+        if status != (accepted ? 0 : 1) { return audit_stops(a, accepted ? "Our checker refuses the export." : "Our checker accepts a wrong export."); }
+        if threads == 1 { first.text(a.said.data); }
+        else if !span_equal(first.span(), {data: a.said.data, length: a.said.length}) { return audit_stops(a, "Our checker says something else with four threads."); }
+    }
+    return true;
+}
+fn audit_change(a: Audit*, file: u8*): bool {
+    var export_text: ByteBuffer = default; defer bytes_dispose(&export_text);
+    if file_read_all(file, LongestText, &export_text) != 0 { return false; }
+    var place = strstr(export_text.data, a.from);
+    if place == null || strstr(place + 1, a.from) != null || strlen(a.from) != strlen(a.to) { return audit_stops(a, "The export does not have these bytes exactly once."); }
+    copy(place, a.to, strlen(a.to));
+    return file_write_atomic(file, export_text.data, export_text.length) == 0;
+}
+fn audit_exports(a: Audit*): bool {
+    var file = audit_path(a, ".ndjson"); defer { file_remove(file); free(file); }
+    var exporter = audit_program(a, "leanexport"); defer free(exporter);
+    for (var i: usize = 0; i < a.names.length;) {
+        var words: vector(u8*) = default; defer vector_dispose(&words);
+        var start = i; var length: usize = 0;
+        if !vector_push(&words, exporter) || !vector_push(&words, a.module) || !vector_push(&words, "--") { return false; }
+        while i < a.names.length && length + strlen(a.names.data[i]) < NamesAtOnce {
+            length += strlen(a.names.data[i]) + 1;
+            if !vector_push(&words, a.names.data[i++]) { return false; }
+        }
+        if !vector_push(&words, null) || audit_runs(a, words.data, file) != 0 { return audit_stops(a, "Lean cannot export the theorems."); }
+        if !audit_kernels(a, file, a.names.data + start, i - start, true) { return false; }
+    }
+    return a.from == null || audit_change(a, file) && audit_kernels(a, file, a.names.data, a.names.length, false);
+}
+
+fn lean_audit(): i32 {
+    var words: vector(u8*) = default;
+    var word: ByteBuffer = default;
+    for (var i: usize = 0; program_argument(i, &word); i++) { if !vector_push(&words, word.data) { return 1; } word = default; }
+    var a: Audit = default;
+    var usage = words.length < 3 || !audit_text(&a, words.data[2]);
+    if !usage { a.lean = words.data[0]; a.kernel = words.data[1]; }
+    for (var i: usize = 3; i < words.length;) {
+        if words.data[i] == "--imported" { a.imported = true; i++; }
+        else if words.data[i] == "--axioms" && i + 1 < words.length { a.axioms = words.data[i + 1]; i += 2; }
+        else if words.data[i] == "--refused" && i + 2 < words.length { a.from = words.data[i + 1]; a.to = words.data[i + 2]; i += 3; }
+        else { usage = true; break; }
+    }
+    if usage { program_print("usage: lean_audit LEAN KERNEL TEXT.lean [--imported] [--axioms LIST] [--refused FROM TO]"); return 2; }
+    var folders: TextBuilder = default; defer folders.dispose();
+    if !a.environment.inherit() || !a.environment.change("LEAN_*") || !a.environment.change(folders.text("LEAN_PATH=").text(a.folder).span()) { return 1; }
+    folders.clear(); // leanexport starts lean by its name
+    if !a.environment.change(folders.text("PATH=").text(a.lean).text("/bin").span()) { return 1; }
+    var compiled = audit_path(&a, ".olean"); defer free(compiled);
+    var right = audit_lean(&a) && audit_exports(&a);
+    // It has up to fifty times the size of the text.
+    if !a.imported { file_remove(compiled); }
+    if !right { return 1; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("Lean and our checker accept ").value(a.names.length).text(a.names.length == 1 ? " theorem of " : " theorems of ").text(a.module);
+    program_print(line.text(a.from == null ? "." : ", and both refuse the changed export.").c_text());
+    return 0;
+}
+program_exit(lean_audit());

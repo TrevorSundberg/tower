@@ -246,9 +246,8 @@ fn run_call(r: WasmRun*, number: u32, at: usize): void {
     var m = r.model.m;
     var function = &r.model.program.functions.data[number];
     var signature = r.signatures.list.data[WasmRuntimeCount + number];
-    var c: WasmRunCall = {function: &r.functions.data[number], body: function.body, start: sem_get(function.entity).start,
-        size: meaning_align(convert(usize, function.body.frame_bytes)), ..default};
-    if m.depth >= 128 || c.size > meaning_stack_top() - m.stack {
+    var c: WasmRunCall = {function: &r.functions.data[number], body: function.body, start: sem_get(function.entity).start, ..default};
+    if !meaning_frame_size(m.depth, m.stack, function.body.frame_bytes, &c.size) {
         meaning_fail(m, MeaningOutcome.Trap, m.depth == 0 ? "Tower interpreter stack exhausted" : "Tower call stack limit exceeded", at);
         return;
     }

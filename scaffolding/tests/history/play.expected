@@ -1,0 +1,107 @@
+    struct Game { moves: u32[8]; x: u32; }
+    export fn play(game: Game*): void {
+        for (var i: usize = 0 .. 8) {
+            var x = game.x + game.moves[i];
+            if x > 100 { x = 100; }
+            game.x = x;
+        }
+    }
+
+The compiler makes these instructions of it:
+
+       2  let v2: u32* = &game.x;
+       3  let v3: array_type(u32, 8)* = &game.moves;
+       4  loop (v5: usize = 0) {
+       6      let v6: u32 = *v2;
+              let v7a: u32* = bits(u32*, v3);
+       7      let v7: u32* = &v7a[v5];
+       8      let v8: u32 = *v7;
+       9      let v9: u32 = v6 + v8;
+      10      let v10: bool = v9 > 100;
+      11      let v11: u32 = instructions.select(v10, 100, v9);
+      12      *v2 = v11;
+      13      let v13: usize = v5 + 1;
+      14      let v14: bool = v13 > 7;
+      15      if v14 {
+      16          break;
+      17      }
+      18      continue(v13);
+      19  }
+
+play is called once, with game.moves = 10 and everything else 0. The history has 48 bytes. In front stands how the run went:
+
+    at 0      0a 00 00 00 00 00 00 00        10   so many records are whole
+    at 8      00 00 00 00                     0   no other one was left in the middle
+    at 12     01 00 00 00                     1   how it ended: the program has returned
+
+Record 1, 0 bytes: play, from its start to instruction 4.
+
+       1  game        &game.moves[0]   what the run begins with
+       2  v2                 &game.x   computed again
+       3  v3          &game.moves[0]   computed again
+
+Record 2, 4 bytes: play, from instruction 5 to instruction 18.
+
+    at 16     0a 00 00 00                    10   v11
+
+       5  v5                       0   from instruction 4 of the record in front
+       6  v6                       0   read from game.x, where it stood before the run
+       7  v7          &game.moves[0]   computed again
+       8  v8                      10   read from game.moves[0], where it stood before the run
+       9  v9                      10   computed again
+      10  v10                  false   computed again
+      11  v11                     10   SAVED
+      12                          10   written to game.x
+      13  v13                      1   computed again
+      14  v14                  false   computed again
+
+Records 3 to 9 have run the same instructions. Behind the line stands what isn't saved.
+
+    record  at  bytes        v11  |  v5  v6  v8  v9    v10  v13    v14
+         3  20  14 00 00 00   20  |   1  10  10  20  false    2  false
+         4  24  1e 00 00 00   30  |   2  20  10  30  false    3  false
+         5  28  28 00 00 00   40  |   3  30  10  40  false    4  false
+         6  32  32 00 00 00   50  |   4  40  10  50  false    5  false
+         7  36  3c 00 00 00   60  |   5  50  10  60  false    6  false
+         8  40  46 00 00 00   70  |   6  60  10  70  false    7  false
+         9  44  50 00 00 00   80  |   7  70  10  80  false    8   true
+
+Record 10, 0 bytes: play, its end.
+
+game.moves[5] becomes 3. It was 10.
+
+    record  at  bytes        now  was  why it runs again
+         1 to 6 stay as they are. Nobody looks at them.
+         7  36  35 00 00 00   53   60  game.moves[5] is 3 and was 10.
+         8  40  3f 00 00 00   63   70  game.x is 53 and was 60.
+         9  44  49 00 00 00   73   80  game.x is 63 and was 70.
+        10 stays as it is.
+
+    3 of 10 records have run again, with 35 of 99 instructions, and 12 of 48 bytes are new.
+
+game.moves[0] becomes 90. It was 10.
+
+    record  at  bytes        now  was  why it runs again
+         1 stays as it is.
+         2  16  5a 00 00 00   90   10  game.moves[0] is 90 and was 10.
+         3  20  64 00 00 00  100   20  game.x is 90 and was 10.
+         4  24  64 00 00 00  100   30  game.x is 100 and was 20.
+         5  28  64 00 00 00  100   40  game.x is 100 and was 30.
+         6  32  64 00 00 00  100   50  game.x is 100 and was 40.
+         7  36  64 00 00 00  100   53  game.x is 100 and was 50.
+         8  40  64 00 00 00  100   63  game.x is 100 and was 53.
+         9  44  64 00 00 00  100   73  game.x is 100 and was 63.
+        10 stays as it is.
+
+    8 of 10 records have run again, with 95 of 99 instructions, and 32 of 48 bytes are new.
+
+game.moves[0] becomes 95. It was 90.
+
+    record  at  bytes        now  was  why it runs again
+         1 stays as it is.
+         2  16  5f 00 00 00   95   90  game.moves[0] is 95 and was 90.
+         3  20  64 00 00 00  100  100  game.x is 95 and was 90. It comes to the same, so this ends here.
+         4 to 10 stay as they are. Nobody looks at them.
+
+    2 of 10 records have run again, with 24 of 99 instructions, and 4 of 48 bytes are new.
+

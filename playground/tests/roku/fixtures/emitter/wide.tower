@@ -1,2 +1,0 @@
-import tower;
-print(sizeof(usize));

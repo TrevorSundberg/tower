@@ -1,0 +1,654 @@
+import tower;
+import source_random_types;
+import .library.vector;
+
+// What a program of source_random_types.tower has to do, by docs/tower.md and the documents that it names:
+//
+// - Operands and arguments run from left to right, each once. What is called is known before its arguments run.
+// - An assignment finds its target first, then the right side runs. A compound one reads the old value in between.
+// - `&&`, `||`, `??` and `? :` run only what they need.
+// - Structs and arrays are copied. Named and positional entries are written into the target one after the
+//   other, and what stands behind `..` comes first.
+// - `defer` runs when its block ends, the last one first, with the values of that moment. What a `return`,
+//   `yield`, `break` or `continue` takes along is known before that.
+// - Numbers wrap at their width, a shift takes its left side's type and only the low bits of the count, and
+//   division goes toward zero.
+//
+// Each object gets new places, so nobody can use one after its end without being caught. If a program does
+// what these documents leave open, or would stop, `fault` says so, and source_random.tower takes it away.
+struct SrcMachine {
+    program: SrcProgram*;
+    values: vector(u64);            // One for each number, pointer and so on. Place 0 is null.
+    states: vector(SrcState);
+    owners: vector(u32);            // To which object each place belongs.
+    objects: vector(SrcObject);
+    module: vector(u32);            // For variables of the module, where they are.
+    places: vector(u32);            // The same for those of the functions that are running,
+    frame: usize;                   // and where the innermost one has its own.
+    cleanups: vector(u32);          // What defer has noted and what has not run yet.
+    generics: u32[2];               // The types that the running function has got.
+    answer: u32;                    // Where its result goes.
+    label: u32;                     // Which loop or block is left. 0 is the innermost loop.
+    handed: u64[4];                 // What goes along: the results of a block or the next round's values of a loop.
+    texts: u32[8];                  // Where they are, as soon as somebody has used one.
+    depth: u32; steps: u32; limit: u32;
+    fault: u8*;
+}
+enum SrcState: u8 { Gone, Empty, Written }
+enum SrcHold: u8 { Block, Heap, Text }  // How long it stays.
+struct SrcObject { first: u32; type: u32; hold: SrcHold; }
+enum SrcFlow: u8 { Next, Break, Continue, Return, Yield }
+// Not a fault. The function ends in the middle of an expression.
+var SrcLeaves: u8* = "leaves the function";
+var SrcPlaces: usize = 60000;
+
+fn machine_dispose(m: SrcMachine*): void {
+    m.values.dispose(); m.states.dispose(); m.owners.dispose(); m.objects.dispose();
+    m.module.dispose(); m.places.dispose(); m.cleanups.dispose();
+}
+// Before the first statement of a program.
+fn machine_start(m: SrcMachine*, p: SrcProgram*): void {
+    m.program = p;
+    m.values.length = 0; m.states.length = 0; m.owners.length = 0; m.objects.length = 0;
+    m.module.length = 0; m.places.length = 0; m.cleanups.length = 0;
+    m.frame = 0; m.depth = 0; m.steps = 0; m.fault = null; m.label = 0; m.texts = default;
+    machine_new(m, src_plain(SrcPlain.Void));
+}
+fn machine_fault(m: SrcMachine*, text: u8*): u64 { m.fault ??= text; return 0; }
+
+// The type with the running function's types in place of its parameters.
+fn machine_type(m: SrcMachine*, type: u32): u32 { return m.program.types.data[type].generic ? src_filled(m.program, type, &m.generics[0]) : type; }
+fn src_filled(p: SrcProgram*, type: u32, with: u32*): u32 {
+    var t = p.types.data[type];
+    if !t.generic { return type; }
+    if t.kind == SrcKind.Parameter { return with[t.element]; }
+    if t.kind == SrcKind.Pointer { return src_pointer(p, src_filled(p, t.element, with)); }
+    if t.kind == SrcKind.Array { return src_array(p, src_filled(p, t.element, with), t.count); }
+    return src_instance(p, t.made, src_filled(p, t.element, with));
+}
+// The struct that a template makes for this type. The template itself is the one for its own parameter.
+fn src_instance(p: SrcProgram*, template: u32, argument: u32): u32 {
+    for (var i: u32 = 0; i < p.types.length; i++) {
+        if p.types.data[i].kind == SrcKind.Struct && p.types.data[i].made == template && p.types.data[i].element == argument { return i; }
+    }
+    var fields: vector(u32) = default; defer fields.dispose();
+    var from = p.types.data[template];
+    for (var i: u32 = 0; i < from.count; i++) { fields.push(src_filled(p, p.parts.data[from.first + i].type, &argument)); }
+    var made = src_struct(p, from.name, &fields);
+    p.types.data[made].made = template; p.types.data[made].element = argument; p.types.data[made].generic = p.types.data[argument].generic;
+    return made;
+}
+
+// ---- memory ----
+
+// Behind each object is a place that belongs to nobody.
+fn machine_new(m: SrcMachine*, type: u32): u32 {
+    var first = convert(u32, m.values.length); var count = m.program.types.data[type].slots;
+    if m.values.length + count >= SrcPlaces { machine_fault(m, "needs too much memory"); return first - 1; }
+    for (var i: u32 = 0; i <= count; i++) {
+        m.values.push(0); m.states.push(i < count ? SrcState.Empty : SrcState.Gone); m.owners.push(convert(u32, m.objects.length));
+    }
+    m.objects.push({first: first, type: type, hold: SrcHold.Block});
+    return first;
+}
+fn machine_object_of(m: SrcMachine*, place: u32): SrcObject* { return &m.objects.data[m.owners.data[place]]; }
+// Everything from this place on is over, but not what somebody has allocated.
+fn machine_end(m: SrcMachine*, from: usize): void {
+    for (var i = from .. m.values.length) { if machine_object_of(m, convert(u32, i)).hold == SrcHold.Block { m.states.data[i] = SrcState.Gone; } }
+}
+fn machine_text(m: SrcMachine*, number: u32): u32 {
+    if m.texts[number] == 0 {
+        var length = src_text_length(number); var text = src_text(number);
+        var place = machine_new(m, src_array(m.program, src_plain(SrcPlain.U8), length + 1));
+        for (var i: u32 = 0; i <= length; i++) { machine_write(m, place + i, text[i]); }
+        machine_object_of(m, place).hold = SrcHold.Text; m.texts[number] = place;
+    }
+    return m.texts[number];
+}
+// Whether the bytes from here on are this text with its 0.
+fn machine_same_text(m: SrcMachine*, pointer: u64, number: u32): bool {
+    if pointer == 0 { return false; }
+    var text = src_text(number); var place = machine_object(m, pointer);
+    for (var i: u32 = 0; m.fault == null; i++) {
+        if machine_read(m, place) != text[i] { return false; }
+        if text[i] == 0 { return m.fault == null; }
+        place = machine_step(m, place, 1, src_plain(SrcPlain.U8));
+    }
+    return false;
+}
+fn machine_read(m: SrcMachine*, place: u32): u64 {
+    if m.states.data[place] != SrcState.Written { return machine_fault(m, "reads what nobody has written"); }
+    return m.values.data[place];
+}
+fn machine_write(m: SrcMachine*, place: u32, value: u64): void {
+    if m.states.data[place] == SrcState.Gone || machine_object_of(m, place).hold == SrcHold.Text { machine_fault(m, "writes where nothing is"); return; }
+    m.values.data[place] = value; m.states.data[place] = SrcState.Written;
+}
+// Two places for the same type are the same one or have nothing in common.
+fn machine_copy(m: SrcMachine*, to: u32, from: u32, count: u32): void { for (var i: u32 = 0; i < count && m.fault == null; i++) { machine_write(m, to + i, machine_read(m, from + i)); } }
+
+// The array in which an element of this type lies here. A variable alone is like an array with one.
+fn machine_around(m: SrcMachine*, place: u32, element: u32, count: u32*): u32 {
+    if m.states.data[place] == SrcState.Gone { machine_fault(m, "uses what is over"); return place; }
+    var object = m.objects.data[m.owners.data[place]];
+    var type = object.type; var base = object.first;
+    loop {
+        var t = m.program.types.data[type];
+        if t.kind == SrcKind.Array {
+            var stride = m.program.types.data[t.element].slots;
+            if t.element == element { *count = t.count; return base; }
+            base += (place - base) / stride * stride; type = t.element;
+        } else if t.kind == SrcKind.Struct && type != element {
+            var i: u32 = 0;
+            while i + 1 < t.count && base + m.program.parts.data[t.first + i + 1].slot <= place { i++; }
+            base += m.program.parts.data[t.first + i].slot; type = m.program.parts.data[t.first + i].type;
+        } else { *count = 1; return place; }
+    }
+}
+// So many elements behind this one.
+fn machine_step(m: SrcMachine*, pointer: u64, by: i64, element: u32): u32 {
+    if pointer == 0 { machine_fault(m, "computes with null"); return 0; }
+    var place = convert(u32, pointer); var count: u32 = 0;
+    var first = machine_around(m, place, element, &count);
+    var stride = m.program.types.data[element].slots;
+    var index = convert(i64, (place - first) / stride);
+    if by < -1000 || by > 1000 || index + by < 0 || index + by >= count { machine_fault(m, "leaves an array"); return 0; }
+    return first + convert(u32, index + by) * stride;
+}
+fn machine_number(m: SrcMachine*, n: u32): i64 {
+    var type = machine_type(m, m.program.nodes.data[n].type); var value = machine_value(m, n);
+    var t = m.program.types.data[type];
+    if t.kind == SrcKind.Enum { t = m.program.types.data[t.element]; }
+    if !t.signed { if value >> 63 != 0 { machine_fault(m, "leaves an array"); return 0; } return bits(i64, value); }
+    return src_signed(value, t.bits);
+}
+
+// ---- places ----
+
+fn machine_variable(m: SrcMachine*, number: u32): u32* {
+    var v = &m.program.variables.data[number];
+    if v.function == 0 {
+        while m.module.length <= number { m.module.push(0); }
+        return &m.module.data[number];
+    }
+    var at = m.frame + (number - m.program.functions.data[v.function].first);
+    while m.places.length <= at { m.places.push(0); }   // The outermost function is still being written.
+    return &m.places.data[at];
+}
+fn machine_place(m: SrcMachine*, n: u32): u32 {
+    var node = m.program.nodes.data[n];
+    if node.code == SrcCode.Variable {
+        var place = *machine_variable(m, node.a);
+        if place == 0 { machine_fault(m, "uses a variable before its declaration"); }
+        return place;
+    }
+    if node.code == SrcCode.Through { return machine_object(m, machine_value(m, node.a)); }
+    if node.code != SrcCode.Field && node.code != SrcCode.Element { return convert(u32, machine_value(m, n)); }   // What a call gives.
+    var of = machine_type(m, m.program.nodes.data[node.a].type); var base = m.program.types.data[of];
+    var pointer = base.kind == SrcKind.Pointer;
+    var place = pointer ? convert(u32, machine_value(m, node.a)) : machine_place(m, node.a);
+    if node.code == SrcCode.Element {
+        var by = machine_number(m, node.b);
+        if m.fault != null { return 0; }
+        if pointer { return machine_step(m, place, by, base.element); }
+        if by < 0 || by >= base.count { machine_fault(m, "leaves an array"); return 0; }
+        return place + convert(u32, by) * m.program.types.data[base.element].slots;
+    }
+    if pointer { place = machine_object(m, place); base = m.program.types.data[base.element]; }
+    return place + m.program.parts.data[base.first + node.b].slot;
+}
+fn machine_object(m: SrcMachine*, pointer: u64): u32 {
+    if pointer == 0 { machine_fault(m, "follows null"); return 0; }
+    var place = convert(u32, pointer);
+    if m.states.data[place] == SrcState.Gone { machine_fault(m, "uses what is over"); }
+    return place;
+}
+
+// ---- values ----
+
+// A number, or for a struct and an array the place where it is.
+fn machine_value(m: SrcMachine*, n: u32): u64 {
+    m.steps++;
+    if m.steps > m.limit { machine_fault(m, "takes too long"); }
+    if m.fault != null { return 0; }
+    var node = m.program.nodes.data[n]; var type = machine_type(m, node.type);
+    var many = src_many(m.program, type);
+    match node.code {
+        SrcCode.Literal => { return node.value; }
+        SrcCode.Null => { return 0; }
+        SrcCode.Text => { return machine_text(m, convert(u32, node.value)); }
+        SrcCode.Function => { return node.a; }
+        SrcCode.Default | SrcCode.Fields | SrcCode.Elements => {
+            if !many { return 0; }
+            var place = machine_new(m, type); machine_fill(m, n, place); return place;
+        }
+        SrcCode.Variable | SrcCode.Field | SrcCode.Element | SrcCode.Through => { return machine_there(m, machine_place(m, n), many); }
+        SrcCode.Address => { return machine_object(m, machine_place(m, node.a)); }
+        SrcCode.Not => { return machine_value(m, node.a) ^ 1; }
+        SrcCode.Invert => { return ~machine_value(m, node.a) & src_mask(m.program.types.data[type].bits); }
+        SrcCode.Negative => {
+            var t = m.program.types.data[type]; var value = machine_value(m, node.a);
+            return t.kind == SrcKind.Float ? value ^ convert(u64, 1) << (t.bits - 1) : (0 - value) & src_mask(t.bits);
+        }
+        SrcCode.Widen | SrcCode.Narrow | SrcCode.Convert => { var from = machine_type(m, m.program.nodes.data[node.a].type); return machine_convert(m, type, from, machine_value(m, node.a)); }
+        SrcCode.Bits | SrcCode.Known => { return machine_value(m, node.a); }
+        SrcCode.Both => { return machine_value(m, node.a) == 0 ? 0 : machine_value(m, node.b); }
+        SrcCode.Either => { return machine_value(m, node.a) != 0 ? 1 : machine_value(m, node.b); }
+        SrcCode.Coalesce => { var first = machine_value(m, node.a); return first != 0 ? first : machine_value(m, node.b); }
+        SrcCode.OrReturn => {
+            var first = machine_value(m, node.a);
+            if first != 0 || m.fault != null { return first; }
+            machine_fill(m, node.b, m.answer);
+            return machine_fault(m, SrcLeaves);
+        }
+        SrcCode.Guarded | SrcCode.GuardedElement => {
+            var first = machine_value(m, node.a); var t = m.program.types.data[m.program.types.data[machine_type(m, m.program.nodes.data[node.a].type)].element];
+            if first != 0 && m.fault == null {
+                var place = node.code == SrcCode.Guarded ? machine_object(m, first) + m.program.parts.data[t.first + node.b].slot : machine_step(m, first, machine_number(m, node.b), m.program.types.data[machine_type(m, m.program.nodes.data[node.a].type)].element);
+                if m.fault != null { return 0; }
+                var value = machine_read(m, place);
+                if value != 0 || !src_is(m.program, type, SrcKind.Pointer) || node.c == 0 { return value; }
+            }
+            return node.c == 0 ? 0 : machine_value(m, node.c);
+        }
+        SrcCode.Pick => {
+            var subject = machine_value(m, node.a);
+            for (var i: u32 = 0; i < node.count && m.fault == null; i++) {
+                var arm = m.program.nodes.data[m.program.lists.data[node.first + i]]; var hit = arm.count == 0;
+                for (var j: u32 = 0; j < arm.count; j++) { if m.program.nodes.data[m.program.lists.data[arm.first + j]].value == subject { hit = true; } }
+                if hit && (arm.b == 0 || machine_value(m, arm.b) != 0) { return machine_value(m, arm.a); }
+            }
+            return machine_value(m, node.b);
+        }
+        SrcCode.Within => {
+            var of = machine_type(m, m.program.nodes.data[node.a].type);
+            var item = machine_value(m, node.a); var low = machine_value(m, node.b); var high = machine_value(m, node.c);
+            return machine_binary(m, SrcCode.GreaterEqual, of, item, low) & machine_binary(m, node.style == 1 ? SrcCode.LessEqual : SrcCode.Less, of, item, high);
+        }
+        SrcCode.SameText => { return machine_same_text(m, machine_value(m, node.a), convert(u32, node.value)) == (node.how == SrcCode.Equal) ? 1 : 0; }
+        SrcCode.Measure => { return machine_measure(m, &node); }
+        SrcCode.Allocate => {
+            var count = convert(u32, machine_value(m, node.b));
+            var place = machine_new(m, src_array(m.program, m.program.types.data[type].element, count));
+            machine_object_of(m, place).hold = SrcHold.Heap;
+            return place;
+        }
+        SrcCode.Free => {
+            var place = machine_object(m, machine_value(m, node.a));
+            if m.fault != null { return 0; }
+            var object = machine_object_of(m, place);
+            if object.hold != SrcHold.Heap || object.first != place { return machine_fault(m, "frees what nobody has allocated"); }
+            for (var i: u32 = 0; i < m.program.types.data[object.type].slots; i++) { m.states.data[place + i] = SrcState.Gone; }
+            return 0;
+        }
+        SrcCode.Choice => { return machine_value(m, machine_value(m, node.a) != 0 ? node.b : node.c); }
+        SrcCode.Comma => { machine_value(m, node.a); return machine_value(m, node.b); }
+        SrcCode.Assign => {
+            var place = machine_place(m, node.a);
+            if m.fault == null { machine_fill(m, node.b, place); }
+            return machine_there(m, place, many);
+        }
+        SrcCode.Update => { return machine_update(m, &node, type); }
+        SrcCode.AddBefore | SrcCode.TakeBefore | SrcCode.AddAfter | SrcCode.TakeAfter => {
+            var place = machine_place(m, node.a); var old = machine_read(m, place);
+            if m.fault != null { return 0; }
+            var more = node.code == SrcCode.AddBefore || node.code == SrcCode.AddAfter;
+            var t = m.program.types.data[type]; var now: u64 = 0;
+            if t.kind == SrcKind.Pointer { now = machine_step(m, old, more ? 1 : -1, t.element); }
+            else {
+                var one: u64 = t.kind == SrcKind.Int ? 1 : t.bits == 32 ? convert(u64, bits(u32, convert(f32, 1.0))) : bits(u64, convert(f64, 1.0));
+                now = machine_binary(m, more ? SrcCode.Add : SrcCode.Subtract, type, old, one);
+            }
+            machine_write(m, place, now);
+            return node.code == SrcCode.AddBefore || node.code == SrcCode.TakeBefore ? now : old;
+        }
+        SrcCode.Call => {
+            var generics: u32[2] = {machine_type(m, node.b), machine_type(m, node.c)};
+            return machine_call(m, node.a, node.first, node.count, &generics[0]);
+        }
+        SrcCode.Invoke => {
+            var function = machine_value(m, node.a); var none: u32[2] = default;
+            if function == 0 { return machine_fault(m, "calls null"); }
+            return machine_call(m, convert(u32, function), node.first, node.count, &none[0]);
+        }
+        _ => {}
+    }
+    var left = machine_value(m, node.a); var operand = machine_type(m, m.program.nodes.data[node.a].type);
+    if m.program.types.data[operand].kind == SrcKind.Pointer && (node.code == SrcCode.Add || node.code == SrcCode.Subtract) {
+        var by = machine_number(m, node.b);
+        if m.fault != null { return 0; }
+        return machine_step(m, left, node.code == SrcCode.Add ? by : -by, m.program.types.data[operand].element);
+    }
+    return machine_binary(m, node.code, operand, left, machine_value(m, node.b));
+}
+
+// What the compiler knows about a type. An operand doesn't run.
+fn machine_measure(m: SrcMachine*, node: SrcNode*): u64 {
+    var type = machine_type(m, node.b); var t = m.program.types.data[type]; var alignment: u32 = 1;
+    match convert(SrcMeasure, node.style) {
+        SrcMeasure.Size | SrcMeasure.SizeOfValue => { return src_size(m.program, type); }
+        SrcMeasure.Alignment => { src_layout(m.program, type, ~convert(u32, 0), &alignment); return alignment; }
+        SrcMeasure.Offset => { return src_layout(m.program, type, node.c, &alignment); }
+        SrcMeasure.Count => { return t.count; }
+        SrcMeasure.Largest => { return src_mask(t.bits) >> (t.signed ? 1 : 0); }
+        _ => { return t.signed ? convert(u64, 1) << (t.bits - 1) : 0; }
+    }
+}
+
+fn machine_there(m: SrcMachine*, place: u32, many: bool): u64 {
+    if many || m.fault != null { return place; }
+    return machine_read(m, place);
+}
+
+// `a += b` and its kind. For a struct, a function does it.
+fn machine_update(m: SrcMachine*, node: SrcNode*, type: u32): u64 {
+    var place = machine_place(m, node.a);
+    if m.fault != null { return 0; }
+    if src_many(m.program, type) {
+        var none: u32[2] = default; var count = m.program.types.data[type].slots;
+        var old = machine_new(m, type); machine_copy(m, old, place, count);
+        var sum = convert(u32, machine_enter(m, node.c, old, node.b, &none[0]));
+        machine_copy(m, place, sum, count);
+        return place;
+    }
+    var old = machine_read(m, place);
+    if node.how == SrcCode.Both && old == 0 || node.how == SrcCode.Either && old != 0 || node.how == SrcCode.Coalesce && old != 0 || m.fault != null { return old; }
+    var now: u64;
+    if node.how == SrcCode.Both || node.how == SrcCode.Either || node.how == SrcCode.Coalesce { now = machine_value(m, node.b); }
+    else if m.program.types.data[type].kind == SrcKind.Pointer {
+        var by = machine_number(m, node.b);
+        if m.fault != null { return 0; }
+        now = machine_step(m, old, node.how == SrcCode.Add ? by : -by, m.program.types.data[type].element);
+    } else { now = machine_binary(m, node.how, type, old, machine_value(m, node.b)); }
+    machine_write(m, place, now);
+    return now;
+}
+
+// Writes the value to this place.
+fn machine_fill(m: SrcMachine*, n: u32, place: u32): void {
+    var node = m.program.nodes.data[n]; var type = machine_type(m, node.type); var t = m.program.types.data[type];
+    if m.fault != null { return; }
+    if node.code == SrcCode.Default { for (var i: u32 = 0; i < t.slots; i++) { machine_write(m, place + i, 0); } return; }
+    if node.code == SrcCode.Fields || node.code == SrcCode.Elements {
+        if node.a != 0 { machine_fill(m, node.a, place); }
+        for (var i: u32 = 0; i < node.count && m.fault == null; i++) {
+            var item = m.program.lists.data[node.first + i];
+            if node.code == SrcCode.Fields { var entry = m.program.nodes.data[item]; machine_fill(m, entry.b, place + m.program.parts.data[t.first + entry.a].slot); }
+            else if t.kind == SrcKind.Struct { machine_fill(m, item, place + m.program.parts.data[t.first + i].slot); }
+            else { machine_fill(m, item, place + i * m.program.types.data[t.element].slots); }
+        }
+        return;
+    }
+    var value = machine_value(m, n);
+    if m.fault != null { return; }
+    if src_many(m.program, type) { machine_copy(m, place, convert(u32, value), t.slots); } else { machine_write(m, place, value); }
+}
+
+fn machine_call(m: SrcMachine*, function: u32, first: u32, count: u32, generics: u32*): u64 {
+    var f = m.program.functions.data[function];
+    var answer = machine_new(m, src_filled(m.program, f.result, generics)); var start = m.values.length;
+    var places: u32[8];
+    for (var i: u32 = 0; i < count; i++) {
+        var item = m.program.lists.data[first + i];
+        places[i] = machine_new(m, machine_type(m, m.program.nodes.data[item].type));
+        machine_fill(m, item, places[i]);
+    }
+    return machine_run(m, &f, &places[0], count, generics, answer, start);
+}
+// For an update of a struct, whose left side is already known.
+fn machine_enter(m: SrcMachine*, function: u32, left: u32, right: u32, generics: u32*): u64 {
+    var f = m.program.functions.data[function];
+    var answer = machine_new(m, f.result); var start = m.values.length;
+    var places: u32[2] = {left, machine_new(m, machine_type(m, m.program.nodes.data[right].type))};
+    machine_fill(m, right, places[1]);
+    return machine_run(m, &f, &places[0], 2, generics, answer, start);
+}
+fn machine_run(m: SrcMachine*, f: SrcFunction*, places: u32*, count: u32, generics: u32*, answer: u32, start: usize): u64 {
+    if m.depth == 30 { machine_fault(m, "calls too deep"); }
+    if m.fault != null { return 0; }
+    var frame = m.frame; var before = m.generics; var above = m.answer;
+    m.frame = m.places.length; m.answer = answer; m.depth++;
+    m.generics[0] = generics[0]; m.generics[1] = generics[1];
+    for (var i: u32 = 0; i < f.count; i++) { m.places.push(i < count ? places[i] : 0); }
+    var flow = machine_statement(m, f.body);
+    m.places.length = m.frame; m.frame = frame; m.generics = before; m.answer = above; m.depth--;
+    machine_end(m, start);
+    var type = m.objects.data[m.owners.data[answer]].type;
+    if type == src_plain(SrcPlain.Void) || m.fault != null { return 0; }
+    if flow != SrcFlow.Return { return machine_fault(m, "ends without a result"); }
+    return machine_there(m, answer, src_many(m.program, type));
+}
+
+// ---- numbers ----
+
+fn machine_binary(m: SrcMachine*, code: SrcCode, type: u32, a: u64, b: u64): u64 {
+    var t = m.program.types.data[type];
+    if m.fault != null { return 0; }
+    if t.kind == SrcKind.Pointer {
+        if a != 0 { machine_object(m, a); } if b != 0 { machine_object(m, b); }
+        // The same text twice can be at one address or at two.
+        if a != 0 && b != 0 && machine_object_of(m, convert(u32, a)).hold == SrcHold.Text && machine_object_of(m, convert(u32, b)).hold == SrcHold.Text { return machine_fault(m, "compares where two texts are"); }
+    }
+    if t.kind == SrcKind.Float {
+        return t.bits == 64 ? machine_f64(m, code, bits(f64, a), bits(f64, b)) : machine_f32(m, code, bits(f32, convert(u32, a)), bits(f32, convert(u32, b)));
+    }
+    if t.kind == SrcKind.Enum { t = m.program.types.data[t.element]; }
+    var mask = src_mask(t.bits); var count = convert(u32, b & 63) & (t.bits - 1);
+    var x = src_signed(a, t.bits); var y = src_signed(b, t.bits);
+    match code {
+        SrcCode.Add => { return (a + b) & mask; }
+        SrcCode.Subtract => { return (a - b) & mask; }
+        SrcCode.Multiply => { return (a * b) & mask; }
+        SrcCode.Divide | SrcCode.Remainder => {
+            if b == 0 { return machine_fault(m, "divides by zero"); }
+            if t.signed && b == mask { return machine_fault(m, "divides by -1"); }   // The smallest number stops there.
+            var divide = code == SrcCode.Divide;
+            if !t.signed { return divide ? a / b : a % b; }
+            return bits(u64, divide ? x / y : x % y) & mask;
+        }
+        SrcCode.And => { return a & b; }
+        SrcCode.Or => { return a | b; }
+        SrcCode.Xor => { return a ^ b; }
+        SrcCode.ShiftLeft => { return (a << count) & mask; }
+        SrcCode.ShiftRight => { return t.signed ? bits(u64, x >> count) & mask : a >> count; }
+        SrcCode.ShiftLogical => { return a >> count; }
+        SrcCode.Equal => { return a == b ? 1 : 0; }
+        SrcCode.Unequal => { return a != b ? 1 : 0; }
+        SrcCode.Less => { return (t.signed ? x < y : a < b) ? 1 : 0; }
+        SrcCode.LessEqual => { return (t.signed ? x <= y : a <= b) ? 1 : 0; }
+        SrcCode.Greater => { return (t.signed ? x > y : a > b) ? 1 : 0; }
+        SrcCode.GreaterEqual => { return (t.signed ? x >= y : a >= b) ? 1 : 0; }
+        _ => { return machine_fault(m, "has no such operation"); }
+    }
+}
+// The bits of a NaN differ from processor to processor, so no program makes one.
+fn machine_f64(m: SrcMachine*, code: SrcCode, a: f64, b: f64): u64 {
+    var x = a;
+    match code {
+        SrcCode.Add => { x = a + b; } SrcCode.Subtract => { x = a - b; } SrcCode.Multiply => { x = a * b; } SrcCode.Divide => { x = a / b; }
+        SrcCode.Equal => { return a == b ? 1 : 0; } SrcCode.Unequal => { return a != b ? 1 : 0; }
+        SrcCode.Less => { return a < b ? 1 : 0; } SrcCode.LessEqual => { return a <= b ? 1 : 0; }
+        SrcCode.Greater => { return a > b ? 1 : 0; } SrcCode.GreaterEqual => { return a >= b ? 1 : 0; }
+        _ => { return machine_fault(m, "has no such operation"); }
+    }
+    return x != x ? machine_fault(m, "makes a NaN") : bits(u64, x);
+}
+fn machine_f32(m: SrcMachine*, code: SrcCode, a: f32, b: f32): u64 {
+    var x = a;
+    match code {
+        SrcCode.Add => { x = a + b; } SrcCode.Subtract => { x = a - b; } SrcCode.Multiply => { x = a * b; } SrcCode.Divide => { x = a / b; }
+        SrcCode.Equal => { return a == b ? 1 : 0; } SrcCode.Unequal => { return a != b ? 1 : 0; }
+        SrcCode.Less => { return a < b ? 1 : 0; } SrcCode.LessEqual => { return a <= b ? 1 : 0; }
+        SrcCode.Greater => { return a > b ? 1 : 0; } SrcCode.GreaterEqual => { return a >= b ? 1 : 0; }
+        _ => { return machine_fault(m, "has no such operation"); }
+    }
+    return x != x ? machine_fault(m, "makes a NaN") : convert(u64, bits(u32, x));
+}
+fn machine_convert(m: SrcMachine*, to: u32, from: u32, value: u64): u64 {
+    var a = m.program.types.data[from]; var b = m.program.types.data[to];
+    if a.kind == SrcKind.Enum { a = m.program.types.data[a.element]; }
+    if b.kind == SrcKind.Enum { b = m.program.types.data[b.element]; }
+    if m.fault != null { return 0; }
+    if b.kind == SrcKind.Bool && a.kind == SrcKind.Int { return value != 0 ? 1 : 0; }
+    if a.kind == SrcKind.Bool { a.bits = 8; }
+    if b.kind == SrcKind.Float {
+        if a.kind == SrcKind.Float {
+            if a.bits == b.bits { return value; }
+            if a.bits == 32 { return bits(u64, convert(f64, bits(f32, convert(u32, value)))); }
+            return convert(u64, bits(u32, convert(f32, bits(f64, value))));
+        }
+        var number = src_signed(value, a.bits);
+        if b.bits == 64 { return bits(u64, a.signed ? convert(f64, number) : convert(f64, value)); }
+        return convert(u64, bits(u32, a.signed ? convert(f32, number) : convert(f32, value)));
+    }
+    if a.kind == SrcKind.Float {
+        // Any float that has room in an i64 is enough here.
+        var x = a.bits == 64 ? bits(f64, value) : convert(f64, bits(f32, convert(u32, value)));
+        if x != x || x > 1000000000000000.0 || x < -1000000000000000.0 { return machine_fault(m, "has no such number"); }
+        value = bits(u64, convert(i64, x)); a.signed = true; a.bits = 64;
+    }
+    var negative = a.signed && src_signed(value, a.bits) < 0;
+    var number = a.signed ? bits(u64, src_signed(value, a.bits)) : value;
+    var fits = negative ? b.signed && src_signed(number, 64) >= src_signed(convert(u64, 1) << (b.bits - 1), b.bits) : number <= src_mask(b.bits) >> (b.signed ? 1 : 0);
+    return fits ? number & src_mask(b.bits) : machine_fault(m, "has no such number");
+}
+
+// ---- statements ----
+
+fn machine_statement(m: SrcMachine*, n: u32): SrcFlow {
+    m.steps++;
+    if m.steps > m.limit { machine_fault(m, "takes too long"); }
+    if n == 0 || m.fault != null { return SrcFlow.Next; }
+    var node = m.program.nodes.data[n]; var flow = SrcFlow.Next;
+    match node.code {
+        SrcCode.Do => { machine_value(m, node.a); }
+        SrcCode.Declare => { machine_declare(m, node.a, machine_type(m, node.type), node.b); }
+        SrcCode.If => { flow = machine_statement(m, machine_value(m, node.a) != 0 ? node.b : node.c); }
+        SrcCode.Match => { var subject = machine_value(m, node.a); flow = machine_statement(m, machine_arm(m, &node, subject)); }
+        SrcCode.Defer => { m.cleanups.push(node.a); }
+        SrcCode.Break => { m.label = node.label; return SrcFlow.Break; }
+        SrcCode.Continue => { m.label = node.label; return SrcFlow.Continue; }
+        SrcCode.Return => { if node.a != 0 { machine_fill(m, node.a, m.answer); } return SrcFlow.Return; }
+        SrcCode.Try => {
+            var t = m.program.types.data[machine_type(m, node.type)]; var value = machine_value(m, node.a);
+            // A zero with a sign is zero, too.
+            if m.fault != null || value == 0 || t.kind == SrcKind.Float && value == convert(u64, 1) << (t.bits - 1) { return SrcFlow.Next; }
+            machine_write(m, m.answer, value);
+            return SrcFlow.Return;
+        }
+        SrcCode.Yield => {
+            var values: u64[4];
+            for (var i: u32 = 0; i < node.count; i++) { values[i] = machine_value(m, m.program.lists.data[node.first + i]); }
+            m.handed = values; m.label = node.label;
+            return node.how == SrcCode.Break ? SrcFlow.Break : node.how == SrcCode.Continue ? SrcFlow.Continue : SrcFlow.Yield;
+        }
+        SrcCode.Take => {
+            var inner = machine_statement(m, node.a);
+            // What goes on behind the results was for something around it.
+            if inner != SrcFlow.Next && inner != SrcFlow.Yield || m.fault != null { return inner; }
+            for (var i: u32 = 0; i < node.count; i++) {
+                var name = m.program.nodes.data[m.program.lists.data[node.first + i]]; var value = m.handed[i];
+                machine_declare(m, name.a, machine_type(m, name.type), 0); machine_write(m, *machine_variable(m, name.a), value);
+            }
+        }
+        _ => { flow = machine_scope(m, &node); }
+    }
+    if flow == SrcFlow.Break && node.label != 0 && m.label == node.label { m.label = 0; return SrcFlow.Next; }
+    return flow;
+}
+fn machine_arm(m: SrcMachine*, node: SrcNode*, subject: u64): u32 {
+    for (var i: u32 = 0; i < node.count; i++) {
+        var arm = m.program.nodes.data[m.program.lists.data[node.first + i]];
+        for (var j: u32 = 0; j < arm.count; j++) { if m.program.nodes.data[m.program.lists.data[arm.first + j]].value == subject { return arm.a; } }
+    }
+    return node.b;
+}
+fn machine_declare(m: SrcMachine*, variable: u32, type: u32, value: u32): void {
+    var place = machine_new(m, type);
+    if value != 0 { machine_fill(m, value, place); }
+    *machine_variable(m, variable) = place;
+}
+// A statement that can have variables of its own.
+fn machine_scope(m: SrcMachine*, node: SrcNode*): SrcFlow {
+    var start = m.values.length; var waiting = m.cleanups.length; var flow = SrcFlow.Next;
+    if node.code == SrcCode.Block {
+        for (var i: u32 = 0; i < node.count && flow == SrcFlow.Next && m.fault == null; i++) { flow = machine_statement(m, m.program.lists.data[node.first + i]); }
+    } else { flow = machine_loop(m, node); }
+    if m.fault == SrcLeaves { m.fault = null; flow = SrcFlow.Return; }
+    var label = m.label; var handed = m.handed;
+    machine_clean(m, waiting);
+    m.label = label; m.handed = handed;
+    machine_end(m, start);
+    return flow;
+}
+fn machine_clean(m: SrcMachine*, waiting: usize): void {
+    while m.cleanups.length > waiting && m.fault == null {
+        m.cleanups.length--;
+        machine_statement(m, m.cleanups.data[m.cleanups.length]);
+    }
+}
+// Whether the loop is over after a round that has ended like this. If that was for something around it, `flow` still says so.
+fn machine_over(m: SrcMachine*, node: SrcNode*, flow: SrcFlow*): bool {
+    if m.fault != null { return true; }
+    if (*flow == SrcFlow.Break || *flow == SrcFlow.Continue) && (m.label == 0 || m.label == node.label) {
+        var over = *flow == SrcFlow.Break;
+        m.label = 0; *flow = SrcFlow.Next;
+        return over;
+    }
+    return *flow != SrcFlow.Next;
+}
+fn machine_loop(m: SrcMachine*, node: SrcNode*): SrcFlow {
+    var type = machine_type(m, node.type); var flow = SrcFlow.Next;
+    if node.code == SrcCode.Each {
+        var array = machine_value(m, node.b);
+        var source = machine_type(m, m.program.nodes.data[node.b].type); var t = m.program.types.data[m.program.types.data[source].element];
+        for (var i: u32 = 0; i < t.count && m.fault == null; i++) {
+            var place = machine_object(m, array) + i * m.program.types.data[t.element].slots; var item = machine_new(m, type);
+            if node.spelled { machine_write(m, item, place); } else { machine_copy(m, item, place, m.program.types.data[t.element].slots); }
+            *machine_variable(m, node.a) = item;
+            flow = machine_statement(m, node.d);
+            if machine_over(m, node, &flow) { return flow; }
+        }
+        return SrcFlow.Next;
+    }
+    if node.code == SrcCode.For { machine_statement(m, node.a); }
+    if node.code == SrcCode.Count { machine_declare(m, node.a, type, node.b); }
+    if node.code == SrcCode.Carry { for (var i: u32 = 0; i < node.count; i++) { machine_statement(m, m.program.lists.data[node.first + i]); } }
+    var rounds: u64 = 0;
+    while m.fault == null {
+        if node.code == SrcCode.While && machine_value(m, node.a) == 0 { break; }
+        if node.code == SrcCode.For && node.b != 0 && machine_value(m, node.b) == 0 { break; }
+        if node.code == SrcCode.Repeat && rounds == node.value { break; }
+        if node.code == SrcCode.Count {
+            var now = machine_read(m, *machine_variable(m, node.a));
+            if machine_binary(m, SrcCode.Less, type, now, machine_value(m, node.c)) == 0 { break; }
+        }
+        flow = machine_statement(m, node.d); rounds++;
+        var next = flow == SrcFlow.Continue && node.code == SrcCode.Carry;
+        if machine_over(m, node, &flow) { return flow; }
+        if next { for (var i: u32 = 0; i < node.count; i++) { machine_write(m, *machine_variable(m, m.program.nodes.data[m.program.lists.data[node.first + i]].a), m.handed[i]); } }
+        if node.code == SrcCode.For && node.c != 0 { machine_value(m, node.c); }
+        if node.code == SrcCode.Count { var at = *machine_variable(m, node.a); machine_write(m, at, machine_binary(m, SrcCode.Add, type, machine_read(m, at), 1)); }
+    }
+    return SrcFlow.Next;
+}
+
+// ---- going back ----
+
+// A program grows by one statement after the other. One that can't stay must leave nothing behind.
+struct SrcBefore { values: vector(u64); states: vector(SrcState); objects: usize; module: usize; places: usize; cleanups: usize; steps: u32; }
+fn before_dispose(b: SrcBefore*): void { b.values.dispose(); b.states.dispose(); }
+fn machine_keep(m: SrcMachine*, b: SrcBefore*): void {
+    b.values.length = 0; b.states.length = 0;
+    b.values.reserve(m.values.length); b.states.reserve(m.states.length);
+    copy(b.values.data, m.values.data, m.values.length * sizeof(u64)); copy(b.states.data, m.states.data, m.states.length);
+    b.values.length = m.values.length; b.states.length = m.states.length;
+    b.objects = m.objects.length; b.module = m.module.length; b.places = m.places.length; b.cleanups = m.cleanups.length; b.steps = m.steps;
+}
+fn machine_back(m: SrcMachine*, b: SrcBefore*): void {
+    copy(m.values.data, b.values.data, b.values.length * sizeof(u64)); copy(m.states.data, b.states.data, b.states.length);
+    m.values.length = b.values.length; m.states.length = b.states.length; m.owners.length = b.values.length;
+    foreach (var &text in &m.texts) { if *text >= m.values.length { *text = 0; } }
+    m.objects.length = b.objects; m.module.length = b.module; m.places.length = b.places; m.cleanups.length = b.cleanups; m.steps = b.steps;
+    m.fault = null;
+}

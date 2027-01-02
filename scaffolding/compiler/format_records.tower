@@ -1,0 +1,506 @@
+import tower;
+import foundation_memory;
+import foundation_tags;
+import foundation_types;
+import format_operations;
+import format_storage;
+import operation_body;
+import operation_meaning;
+import operation_program;
+import operation_record_layout;
+import operation_record_meaning;
+import operation_record_view;
+import operation_records;
+import operation_types;
+import .library.byte_span;
+import .library.text_builder;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn frontend_modules_source_location(modules: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
+
+// Writes for people how a recorded run is saved: the instructions of a function, then each record with its bytes, what
+// each of them means, and what follows from them. All numbers come from a RecordView, and the text of an instruction is
+// the compiler's own (format_operations.tower).
+//
+//     var text: RecordText = {view: &view, budget: budget, modules: modules, path: path, source: source, ..default};
+//     record_text_named(&text, name, start, bytes, type);
+//     record_text_rows(&text, function);
+//     record_text_history(&text);
+//     ... text.out ...
+struct RecordText {
+    // Set before. `source` is the text of the file `path`. What comes from another one is shown without its text.
+    view: RecordView*; budget: WorkBudget*; modules: void*; path: u8*; source: ByteSpan;
+    names: vector(RecordTextName);     // What stands in memory where.
+    rows: OpText; lines: vector(ByteSpan);
+    function: u32;                     // Whose instructions stand in `lines`, or the number of functions.
+    record: usize;                     // The one that is written now. The variables of its call have no names of their own.
+    ready: bool;
+    out: TextBuilder; cell: TextBuilder;
+    widths: vector(usize);
+}
+struct RecordTextName { name: ByteSpan; start: u64; bytes: u64; type: FoundationType; }
+
+fn record_text_dispose(t: RecordText*): void {
+    t.names.dispose(); operation_text_dispose(&t.rows); t.lines.dispose(); t.out.dispose(); t.cell.dispose(); t.widths.dispose();
+}
+fn record_text_body(t: RecordText*, function: u32): Body* { return t.view.tables.program.functions.data[function].body; }
+fn record_text_node(t: RecordText*, function: u32): FoundationNode* { return sem_get(t.view.tables.program.functions.data[function].entity); }
+fn record_text_name(t: RecordText*, out: TextBuilder*, function: u32): void {
+    var name = &record_text_node(t, function).name;
+    if name.length == 0 { out.text("the program's own code"); } else { out.text({data: name.data, length: name.length}); }
+}
+// Gives a name to some bytes of memory, which hold one value of a type, or several behind each other.
+fn record_text_named(t: RecordText*, name: ByteSpan, start: u64, bytes: u64, type: FoundationType): bool {
+    return t.names.push(init(RecordTextName) {name: name, start: start, bytes: bytes, type: type});
+}
+
+// The text of the instructions of a function, each as far as its last line.
+fn record_text_uses(t: RecordText*, function: u32): bool {
+    var rows = &t.rows; var program = t.view.tables.program; var root = program.functions.data[0].entity; var items = &sem_get(root).items;
+    if !t.ready {
+        rows.program = program;
+        format_storage_begin(&rows.result, t.budget);
+        rows.format = {result: &rows.result, type_scope: root, type_prefix: items.length, ..default};
+        text_prepare(rows, items);
+        t.ready = true; t.function = convert(u32, program.functions.length);
+    }
+    if t.function == function { return !text_failed(rows); }
+    var body = record_text_body(t, function);
+    t.function = function; t.lines.length = 0;
+    rows.function = program.functions.data[function].entity; rows.node = sem_get(rows.function); rows.body = body;
+    text_find_names(rows); text_find_regions(rows);
+    var begins: vector(usize) = default; defer begins.dispose();
+    rows.result.depth = 0;
+    for (var row: u32 = 0; row < body.op_count && !text_failed(rows); row++) {
+        if !begins.push(rows.result.text.length) { return false; }
+        if row > body.parameter_count { text_row(rows, row); }
+    }
+    if text_failed(rows) || !begins.push(rows.result.text.length) { return false; }
+    // Only now the text stays where it is.
+    for (var row: usize = 0 .. begins.length - 1) { if !t.lines.push(init(ByteSpan) {data: rows.result.text.data + begins.data[row], length: begins.data[row + 1] - begins.data[row]}) { return false; } }
+    return true;
+}
+// All instructions of a function, with their numbers.
+fn record_text_rows(t: RecordText*, function: u32): bool {
+    if !record_text_uses(t, function) { return false; }
+    for (var row: usize = 0 .. t.lines.length) {
+        var text = t.lines.data[row];
+        while text.length != 0 {
+            var end: usize = 0;
+            while text.data[end] != b'\n' { end++; }
+            // Lines in front of the last one belong to an operand.
+            if end + 1 == text.length { t.out.text("    ").padded(convert(u64, row), 4, b' ').text("  "); } else { t.out.text("          "); }
+            t.out.text({data: text.data, length: end + 1});
+            text = {data: text.data + end + 1, length: text.length - end - 1};
+        }
+    }
+    return t.out.ok();
+}
+
+// A place in memory by the names of what stands there.
+fn record_text_place(t: RecordText*, out: TextBuilder*, at: u64): void {
+    var type: FoundationType; var rest: u64;
+    if !record_text_finds(t, out, at, &type, &rest) { record_text_local(t, out, at); } else if rest != 0 { out.text(" + ").value(rest); }
+}
+// Writes the name of the smallest value that has this byte. `type` is what it is, and `rest` how far the byte is from its
+// start. False if no name leads there.
+fn record_text_finds(t: RecordText*, out: TextBuilder*, at: u64, to: FoundationType*, rest_: u64*): bool {
+    foreach (var &name in &t.names) {
+        if at < name.start || at - name.start >= name.bytes { continue; }
+        var type = name.type; var rest = at - name.start; var size = convert(u64, semantic_size(&type));
+        out.text(name.name);
+        if name.bytes > size { out.text("[").value(rest / size).text("]"); rest %= size; }
+        while type.pointers == 0 && (type.scalar == SStruct || type.scalar == SArray) {
+            var record = sem_get(type.record);
+            if type.scalar == SArray {
+                var each = convert(u64, semantic_size(&record.element));
+                out.text("[").value(rest / each).text("]");
+                rest %= each; type = record.element;
+                continue;
+            }
+            var found: FoundationNode* = null;
+            foreach (var item in &record.items) {
+                var field = sem_get(item); var start = convert(u64, field.byte_offset);
+                if rest >= start && rest - start < convert(u64, semantic_size(&field.type)) { found = field; }
+            }
+            if found == null { break; }
+            out.text(".").text({data: found.name.data, length: found.name.length});
+            rest -= convert(u64, found.byte_offset); type = found.type;
+        }
+        *to = type; *rest_ = rest;
+        return true;
+    }
+    return false;
+}
+// A variable of the call is called by the instruction that has its address.
+fn record_text_local(t: RecordText*, out: TextBuilder*, at: u64): void {
+    var record = &t.view.records.data[t.record]; var frame = convert(u64, record.frame); var local: u32 = 0;
+    if t.record != 0 && t.function == record.function {
+        var body = record_text_body(t, t.function);
+        for (var row: u32 = 1 .. body.op_count) {
+            if body.ops[row].code == OpCode.Local && at >= frame && at - frame < body.frame_bytes && convert(u64, body.ops[row].a) <= at - frame && (local == 0 || body.ops[row].a > body.ops[local].a) { local = row; }
+        }
+        if local != 0 {
+            record_text_value(t, out, local); var rest = at - frame - convert(u64, body.ops[local].a);
+            if rest != 0 { out.text(" + ").value(rest); }
+            return;
+        }
+    }
+    out.text("address ").value(at);
+}
+fn record_text_number(t: RecordText*, out: TextBuilder*, class: OpClass, value: u64): void {
+    if class == OpClass.Bool { out.text(value != 0 ? "true" : "false"); return; }
+    if class == OpClass.Pointer { if value == 0 { out.text("null"); } else { out.text("&"); record_text_place(t, out, value); } return; }
+    if class == OpClass.F32 { out.value(bits(f32, convert(u32, value))); return; }
+    if class == OpClass.F64 { out.value(bits(f64, value)); return; }
+    if operation_signed(class) {
+        var unused = 64 - operation_bytes(class, t.view.tables.shape.pointer_bytes) * 8;
+        out.value(bits(i64, value << unused) >> unused);
+        return;
+    }
+    out.value(value);
+}
+fn record_text_bytes(t: RecordText*, out: TextBuilder*, value: u64, bytes: u32): void {
+    for (var i: u32 = 0 .. bytes) {
+        if i != 0 { out.text(" "); }
+        out.hex(i < 8 ? value >> (i * 8) & 255 : 0, 2);
+    }
+}
+// What a row is called in the text of the instructions.
+fn record_text_value(t: RecordText*, out: TextBuilder*, row: u32): void {
+    var rows = &t.rows; var begin = rows.result.text.length;
+    text_name(rows, row);
+    if rows.result.text.length > begin { out.text({data: rows.result.text.data + begin, length: rows.result.text.length - begin}); }
+}
+// What stands in the source where the row comes from, on one line. Most rows only know where they begin. Then it is the rest
+// of the statement.
+fn record_text_source(t: RecordText*, out: TextBuilder*, row: u32, most: usize): void {
+    var body = record_text_body(t, t.function); var source = &body.sources[body.origins[row]];
+    var start = sem_get(source.function != 0 ? bits(void*, body.symbols[source.function]) : t.view.tables.program.functions.data[t.function].entity).start;
+    var at: usize; var line: usize; var column: usize;
+    var file = frontend_modules_source_location(t.modules, convert(usize, convert(u64, start + source.start) & 4294967295), &at, &line, &column);
+    if file == null || strcmp(file, t.path) != 0 { return; }
+    var end = at + source.end - source.start; var whole = source.end > source.start; var space = false; var written: usize = 0;
+    for (; at < t.source.length && (!whole || at < end); at++) {
+        var byte = t.source.data[at];
+        if !whole && (byte == b';' || byte == b'{' || byte == b'}') { return; }
+        if byte == b' ' || byte == b'\n' || byte == b'\r' || byte == b'\t' { space = true; continue; }
+        if written >= most { out.text(" ..."); return; }
+        if space { out.text(" "); written++; }
+        out.byte(byte); written++; space = false;
+    }
+}
+fn record_text_plural(out: TextBuilder*, count: u64, one: u8*, many: u8*): void { out.value(count).text(" ").text(count == 1 ? one : many); }
+
+// The whole history.
+fn record_text_history(t: RecordText*): bool {
+    var view = t.view; var out = &t.out; var size: usize = 0;
+    foreach (var &record in &view.records) { size += record.bytes; }
+    out.text("The history has "); record_text_plural(out, convert(u64, size), "byte", "bytes"); out.text(". In front stands how the run went:\n\n");
+    record_text_fields(t, 0);
+    for (var number: usize = 1; number < view.records.length;) {
+        if !record_text_uses(t, view.records.data[number].function) { return false; }
+        out.text("\n");
+        record_text_record(t, number);
+        var end = number + 1;
+        while end < view.records.length && record_text_alike(t, number, end) { end++; }
+        // Those behind it that have run the same instructions.
+        if end - number == 2 { out.text("\n"); record_text_record(t, number + 1); }
+        if end - number > 2 { record_text_table(t, number + 1, end); }
+        number = end;
+    }
+    return out.ok() && t.cell.ok() && !text_failed(&t.rows);
+}
+// Whether two records have the same values and accesses. What only leads on counts for nothing.
+fn record_text_alike(t: RecordText*, one: usize, other: usize): bool {
+    var a = &t.view.records.data[one]; var b = &t.view.records.data[other];
+    if a.function != b.function || a.whole != b.whole || a.field_count != b.field_count { return false; }
+    for (var i: usize = 0 .. a.field_count) { if t.view.fields.data[a.fields + i].form != t.view.fields.data[b.fields + i].form || t.view.fields.data[a.fields + i].value != t.view.fields.data[b.fields + i].value { return false; } }
+    var i: usize = 0; var k: usize = 0;
+    loop {
+        while i < a.row_count && !record_text_shows(t, a, i) { i++; }
+        while k < b.row_count && !record_text_shows(t, b, k) { k++; }
+        if i == a.row_count || k == b.row_count { return i == a.row_count && k == b.row_count; }
+        if t.view.rows.data[a.rows + i].row != t.view.rows.data[b.rows + k].row { return false; }
+        i++; k++;
+    }
+}
+fn record_text_shows(t: RecordText*, record: ViewRecord*, i: usize): bool {
+    var row = &t.view.rows.data[record.rows + i];
+    // What the host gave back stands in front already. If nobody needs it, it isn't known here any more.
+    if row.given && row.by == row.row && (t.view.tables.plans.data[record.function].rows.data[row.row] & RecordSaves) == 0 { return false; }
+    return record_text_body(t, record.function).ops[row.row].type != 0 || row.writes.bytes != 0 || record_text_chooses(t, record, row);
+}
+// Whether the way of the record tells how it went on from here.
+fn record_text_chooses(t: RecordText*, record: ViewRecord*, row: ViewRow*): bool {
+    return (t.view.tables.plans.data[record.function].rows.data[row.row] & (RecordChooses | RecordSaves)) == RecordChooses;
+}
+
+// The bytes of a record, each with what it means.
+fn record_text_fields(t: RecordText*, number: usize): void {
+    var view = t.view; var record = &view.records.data[number]; var out = &t.out;
+    for (var i: usize = record.fields .. record.fields + record.field_count) {
+        var field = &view.fields.data[i]; var value = view.numbers.data[i];
+        var cell = &t.cell; cell.clear(); record_text_bytes(t, cell, value, field.bytes);
+        out.text("    at ").value(record.place + convert(usize, field.place));
+        record_text_fill(out, 7 - record_text_digits(convert(u64, record.place + convert(usize, field.place))));
+        out.text(cell.span()); record_text_fill(out, cell.buffer.length < 25 ? 25 - cell.buffer.length : 1);
+        cell.clear(); record_text_field_number(t, cell, number, i);
+        record_text_fill(out, cell.buffer.length < 8 ? 8 - cell.buffer.length : 0); out.text(cell.span()).text("   ");
+        record_text_field_about(t, number, i);
+        out.text("\n");
+    }
+}
+fn record_text_digits(value: u64): usize { var count: usize = 1; while value >= 10 { value /= 10; count++; } return count; }
+fn record_text_fill(out: TextBuilder*, count: usize): void { for (var i: usize = 0 .. count) { out.text(" "); } }
+fn record_text_field_number(t: RecordText*, out: TextBuilder*, number: usize, i: usize): void {
+    var view = t.view; var field = &view.fields.data[i]; var value = view.numbers.data[i];
+    if field.form == RecordForm.Unused { out.text("-"); return; }
+    record_text_number(t, out, record_has_value(field.form) ? model_class(record_text_body(t, view.records.data[number].function), field.value) : OpClass.U64, value);
+}
+fn record_text_field_about(t: RecordText*, number: usize, i: usize): void {
+    var view = t.view; var field = &view.fields.data[i]; var value = view.numbers.data[i]; var out = &t.out;
+    match field.form {
+        RecordForm.Complete => { out.text("so many records are whole"); }
+        RecordForm.Stopped => { out.text(value == 0 ? "no other one was left in the middle" : "in front of this instruction the program stopped, inside of the next one"); }
+        RecordForm.Reason => { out.text("how it ended: ").text(record_text_reason(convert(u32, value))); }
+        RecordForm.Way => { out.text("the way that it took"); }
+        RecordForm.Value => { record_text_value(t, out, field.value); }
+        RecordForm.Choice => { record_text_value(t, out, field.value); out.text(", by which instruction ").value(field.row).text(" chose"); }
+        RecordForm.Handed => { record_text_value(t, out, field.value); out.text(", ").text(record_text_receiver(record_text_body(t, view.records.data[number].function).ops[field.row].code)); }
+        RecordForm.Rounds => { out.text("so often the loop goes on. Its rounds all go the same way, so they don't say it themselves"); }
+        RecordForm.LastWay => { out.text("the way on which the loop is left"); }
+        RecordForm.Unused => { out.text("another way has something here"); }
+        _ => {}
+    }
+}
+// Who gets what the last instruction of a record hands on.
+fn record_text_receiver(code: OpCode): u8* {
+    if code == OpCode.Call { return "which goes to the function that is called"; }
+    if code == OpCode.Return { return "which is given back"; }
+    return code == OpCode.Next ? "which the next round gets" : code == OpCode.Loop ? "which the first round gets" : "which goes behind the loop";
+}
+fn record_text_reason(outcome: u32): u8* {
+    if outcome == convert(u32, MeaningOutcome.Running) { return "the limit for its steps"; }
+    if outcome == convert(u32, MeaningOutcome.Returned) { return "the program has returned"; }
+    if outcome == convert(u32, MeaningOutcome.Trap) { return "a trap"; }
+    return outcome == convert(u32, MeaningOutcome.Undefined) ? "it has used bytes that nobody had written" : "the computer could not go on";
+}
+
+// One record with everything in it.
+fn record_text_record(t: RecordText*, number: usize): void {
+    var view = t.view; var record = &view.records.data[number]; var out = &t.out;
+    t.record = number;
+    out.text("Record ").value(number).text(", "); record_text_plural(out, convert(u64, record.bytes), "byte", "bytes"); out.text(": "); record_text_name(t, out, record.function); out.text(", ");
+    record_text_part(t, record);
+    if !record.whole { out.text(". The program has ended inside of it"); }
+    out.text(".\n");
+    if record.field_count != 0 { out.text("\n"); record_text_fields(t, number); }
+    var any = false;
+    for (var i: usize = 0 .. record.row_count) {
+        if !record_text_shows(t, record, i) { continue; }
+        if !any { out.text("\n"); any = true; }
+        record_text_ran(t, number, record, i);
+    }
+}
+// Which part of its function it is. Its parameters and the end have no instruction that one could see.
+fn record_text_part(t: RecordText*, record: ViewRecord*): void {
+    var out = &t.out; var body = record_text_body(t, record.function); var last = record.last;
+    var starts = record.first == 1; var ends = body.ops[last].code == OpCode.Return && body.ops[last].b == 0;
+    if starts && ends { out.text("from its start to its end"); return; }
+    if ends && record.first == last { out.text("its end"); return; }
+    if record.first == last { out.text("instruction ").value(last); return; }
+    if starts { out.text("from its start"); } else { out.text("from instruction ").value(record.first); }
+    out.text(" to "); if ends { out.text("its end"); } else { out.text("instruction ").value(last); }
+}
+fn record_text_ran(t: RecordText*, number: usize, record: ViewRecord*, i: usize): void {
+    var view = t.view; var body = record_text_body(t, record.function); var out = &t.out; var cell = &t.cell;
+    var row = &view.rows.data[record.rows + i]; var op = &body.ops[row.row];
+    out.text("    ").padded(convert(u64, row.row), 4, b' ').text("  ");
+    cell.clear();
+    if op.type != 0 { record_text_value(t, cell, row.row); }
+    out.text(cell.span()); record_text_fill(out, cell.buffer.length < 8 ? 8 - cell.buffer.length : 1);
+    cell.clear(); record_text_row_number(t, cell, body, row);
+    record_text_fill(out, cell.buffer.length < 18 ? 18 - cell.buffer.length : 0); out.text(cell.span()).text("   ");
+    record_text_known(t, record, row, body, op);
+    out.text("\n");
+}
+// The value of a row, or what it writes or goes by.
+fn record_text_row_number(t: RecordText*, out: TextBuilder*, body: Body*, row: ViewRow*): void {
+    var op = &body.ops[row.row];
+    if op.code == OpCode.If || op.code == OpCode.Switch { record_text_number(t, out, model_class(body, op.a), row.step.a); return; }
+    if op.type != 0 { record_text_number(t, out, operation_class(body.types, op.type), row.step.value); return; }
+    if op.code == OpCode.Store { record_text_number(t, out, model_class(body, op.b), row.step.b); return; }
+    record_text_plural(out, row.writes.bytes, "byte", "bytes");
+}
+// How somebody knows a number who has the history.
+fn record_text_known(t: RecordText*, record: ViewRecord*, row: ViewRow*, body: Body*, op: Op*): void {
+    var out = &t.out; var plan = &t.view.tables.plans.data[record.function];
+    if row.given { record_text_giver(t, record, row); return; }
+    if op.code == OpCode.If || op.code == OpCode.Switch { out.text(layout_counted(&t.view.tables.layouts.data[record.function], record.first) ? "the number of rounds tells it, and how the last one went" : "the way tells it"); return; }
+    var saved = record_text_saved(t, record, row.row); var dropped = !saved && op.type != 0 && (plan.rows.data[row.row] & RecordAlone) != 0;
+    if saved { out.text("SAVED"); if row.reads.bytes == 0 { return; } out.text(", and "); }
+    if dropped { out.text("not known any more, because it came from outside and nobody needs it"); if row.writes.bytes == 0 { return; } out.text(", and "); }
+    if row.reads.bytes != 0 && !dropped {
+        record_text_read(t, out, &row.reads);
+        if row.writes.bytes == 0 { return; }
+        out.text(", and ");
+    }
+    if row.writes.bytes != 0 { out.text("written to "); record_text_place(t, out, row.writes.at); return; }
+    out.text("computed again");
+}
+// Who has handed on a value, and which one that was.
+fn record_text_giver(t: RecordText*, record: ViewRecord*, row: ViewRow*): void {
+    var out = &t.out; var view = t.view;
+    if row.by == 0 { out.text("what the run begins with"); return; }
+    if (row.from & OpConstantBit) != 0 || !row.inside && view.records.data[t.record - 1].function != record.function {
+        out.text("from instruction ").value(row.by);
+        if !row.inside { out.text(" of the record in front"); }
+        return;
+    }
+    record_text_value(t, out, row.from); out.text(row.inside ? " on this way" : " of the record in front");
+    if row.reads.bytes != 0 { out.text(", "); record_text_read(t, out, &row.reads); }
+}
+fn record_text_read(t: RecordText*, out: TextBuilder*, reads: ViewAccess*): void {
+    out.text("read from "); record_text_place(t, out, reads.at);
+    if reads.by == 0 { out.text(t.view.outside ? ", and no record has written it" : ", where it stood before the run"); } else { out.text(", where record ").value(reads.by).text(" has written it"); }
+}
+fn record_text_saved(t: RecordText*, record: ViewRecord*, row: u32): bool {
+    for (var i: usize = record.fields .. record.fields + record.field_count) { if record_has_value(t.view.fields.data[i].form) && t.view.fields.data[i].value == row { return true; } }
+    return false;
+}
+
+// Records that have run the same instructions, a line for each. Addresses and what is written are left out: the record
+// in front of them shows how they come about.
+fn record_text_table(t: RecordText*, first: usize, end: usize): void {
+    var out = &t.out; var line: usize = 4; var columns: usize = 0;
+    t.widths.length = 0;
+    loop {
+        var wide = record_text_cell_width(t, first, 0, columns);
+        if wide == 0 { break; }
+        for (var number = first .. end) { var own = record_text_cell_width(t, first, number, columns); if own > wide { wide = own; } }
+        if !t.widths.push(wide) { out.failed = true; return; }
+        columns++; line += wide + 2;
+    }
+    if line > RecordTextWide { for (var number = first .. end) { out.text("\n"); record_text_record(t, number); } return; }
+    out.text("\nRecords ").value(first).text(" to ").value(end - 1).text(" have run the same instructions. Behind the line stands what isn't saved.\n\n");
+    for (var number = first - 1 .. end) {
+        out.text("    ");
+        for (var column: usize = 0 .. columns) {
+            t.cell.clear();
+            record_text_cell(t, &t.cell, first, number < first ? 0 : number, column);
+            var gap = t.widths.data[column] - t.cell.buffer.length;
+            // Bytes begin at the left, and numbers end at the right.
+            if column != 2 { record_text_fill(out, gap); }
+            out.text(t.cell.span());
+            if column + 1 != columns { record_text_fill(out, column == 2 ? gap + 2 : 2); }
+        }
+        out.text("\n");
+    }
+}
+// As many signs fit into a line.
+var RecordTextWide: usize = 130;
+// 0 behind the last column.
+fn record_text_cell_width(t: RecordText*, first: usize, number: usize, column: usize): usize {
+    t.cell.clear();
+    return record_text_cell(t, &t.cell, first, number, column) ? t.cell.buffer.length : 0;
+}
+// What stands in a column for a record. `number` 0 is the head of the table.
+fn record_text_cell(t: RecordText*, out: TextBuilder*, first: usize, number: usize, column: usize): bool {
+    var head = number == 0; var view = t.view; var record = &view.records.data[head ? first : number]; var body = record_text_body(t, record.function);
+    if column == 0 { if head { out.text("record"); } else { out.value(number); } return true; }
+    if column == 1 { if head { out.text("at"); } else { out.value(record.place); } return true; }
+    if column == 2 {
+        if head { out.text("bytes"); return true; }
+        for (var i: usize = 0 .. record.field_count) { if i != 0 { out.text(" "); } record_text_bytes(t, out, view.numbers.data[record.fields + i], view.fields.data[record.fields + i].bytes); }
+        return record.field_count != 0 || record_text_dash(out);
+    }
+    var left = column - 3;
+    for (var i: usize = record.fields .. record.fields + record.field_count) {
+        if view.fields.data[i].form == RecordForm.Unused { continue; }
+        if left == 0 {
+            if !head { record_text_field_number(t, out, number, i); }
+            else if view.fields.data[i].form == RecordForm.Way { out.text("way"); } else { record_text_value(t, out, view.fields.data[i].value); }
+            return true;
+        }
+        left--;
+    }
+    if left == 0 { out.text("|"); return true; }
+    left--;
+    for (var i: usize = 0 .. record.row_count) {
+        var row = &view.rows.data[record.rows + i]; var type = body.ops[row.row].type;
+        if type == 0 || operation_class(body.types, type) == OpClass.Pointer || !row.given && record_text_saved(t, record, row.row) { continue; }
+        if left == 0 { if head { record_text_value(t, out, row.row); } else { record_text_row_number(t, out, body, row); } return true; }
+        left--;
+    }
+    return false;
+}
+fn record_text_dash(out: TextBuilder*): bool { out.text("-"); return true; }
+
+// What the records of a function save, without a run: a line for each number, with the number of bytes, and why.
+fn record_text_saves(t: RecordText*, function: u32): bool {
+    if !record_text_uses(t, function) { return false; }
+    var out = &t.out; var body = record_text_body(t, function); var plan = &t.view.tables.plans.data[function]; var layout = &t.view.tables.layouts.data[function];
+    record_text_name(t, out, function); out.text("\n");
+    var any = false; var places = layout.rows.data;
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &body.ops[row]; var facts = &plan.facts[convert(u32, op.code)]; var means = plan.rows.data[row];
+        // The first row of a record.
+        if places[row].group == row && layout_way(layout, body, row) != 0 { any = true; record_text_save(t, 0, convert(u32, places[row].wide), record_text_begins(body, row)); }
+        if (means & RecordSaves) != 0 {
+            any = true;
+            record_text_save(t, layout_saved(body, row, means), layout_width(layout, body, layout_saved(body, row, means)), (means & RecordChooses) != 0 ? "the record would have too many ways without it"
+                : (means & RecordNeeded) != 0 ? "another record needs it" : record_text_told(plan, body, row) ?? "it says where the record goes on");
+        }
+        if (means & RecordEnds) == 0 { continue; }
+        for (var i: u32 = 0 .. record_hands_on(facts, op)) {
+            var value = body.list[record_list(facts, op) + i];
+            if record_late(plan, body, row, i, value) { any = true; record_text_save(t, value, layout_width(layout, body, value), record_text_receiver(op.code)); }
+        }
+        if places[row].rounds != 0 { any = true; record_text_save(t, row, convert(u32, places[row].rounds), "how often it goes on, and how the last round went"); }
+    }
+    if !any { out.text("    nothing\n"); }
+    return out.ok() && t.cell.ok() && !text_failed(&t.rows);
+}
+// Without a row it is the number of a way.
+fn record_text_save(t: RecordText*, row: u32, bytes: u32, why: u8*): void {
+    var out = &t.out;
+    t.cell.clear();
+    if row == 0 { t.cell.text("the way"); } else { record_text_source(t, &t.cell, row, 50); }
+    if t.cell.buffer.length == 0 { record_text_value(t, &t.cell, row); }
+    out.text("    ").value(bytes).text(bytes == 1 ? " byte   " : " bytes  ").text(t.cell.span()); record_text_fill(out, t.cell.buffer.length < 40 ? 40 - t.cell.buffer.length : 1);
+    out.text("  ").text(why).text("\n");
+}
+fn record_text_begins(body: Body*, row: u32): u8* {
+    if row == 1 { return "from the start of the function on"; }
+    var code = body.ops[row - 1].code;
+    return code == OpCode.Loop ? "in each round of the loop" : code == OpCode.Call ? "behind the call" : "behind the loop";
+}
+// Why the number of a row has to be known in its own record. null if nothing in memory follows from it.
+fn record_text_told(plan: RecordPlan*, body: Body*, value: u32): u8* {
+    var why: u8* = null;
+    for (var row = value + 1 .. body.op_count) {
+        var op = &body.ops[row];
+        match op.code {
+            OpCode.Load | OpCode.Store | OpCode.Copy | OpCode.Fill => {
+                if record_root_of(plan, op.a) == value || op.code == OpCode.Copy && record_root_of(plan, op.b) == value { return "a place follows from it"; }
+                if (op.code == OpCode.Copy || op.code == OpCode.Fill) && record_root_of(plan, op.c) == value { return "a number of bytes follows from it"; }
+                if (op.code == OpCode.Store || op.code == OpCode.Fill) && record_root_of(plan, op.b) == value { why = "what is written follows from it"; }
+            }
+            OpCode.Call => { if record_root_of(plan, op.a) == value { return "it says which function is called"; } }
+            // Inside of the record, whoever gets it says why.
+            OpCode.Leave => {
+                for (var i: u32 = 0 .. (plan.rows.data[row] & RecordEnds) != 0 ? 0 : op.b) {
+                    if record_root_of(plan, body.list[op.a + i]) == value { why = why ?? record_text_told(plan, body, record_receiver(body, op, row, i)); }
+                }
+            }
+            _ => {}
+        }
+    }
+    return why;
+}

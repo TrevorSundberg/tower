@@ -1,0 +1,351 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_loop_steps;
+import operation_memory;
+import operation_ranges;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// Where the rows of a loop read and write memory, in each of its rounds. Whoever does several rounds at
+// once, or several neighbors within one, has to know how far apart they are. Rows outside of a loop have
+// one round.
+//
+// A number or an address is taken apart into a sum: some values, each a fixed number of times, a number,
+// and a step that is added once for every round that has passed. Two addresses with the same values and the
+// same step stay equally far apart. A value that is made in the round itself can be in such a sum, too.
+// Then a distance only holds within one round.
+//
+// A sum is right in the bits of its row. A number that has fewer bits than an address can have wrapped
+// around where its sum has not. So before it becomes a part of something longer, somebody has to know that
+// this never happens. If its range doesn't tell, that is a claim. Whoever uses the sum checks it before the
+// loop begins.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/LoopAccessAnalysis.cpp MemoryDepChecker::isDependent, llvm::getPtrStride idea
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/ScalarEvolution.cpp PredicatedScalarEvolution::getAsAddRec idea
+//   Differs: one walk forward instead of expressions that are made when somebody asks, and no promise of the
+//   source that a number never wraps around
+struct Strides {
+    budget: WorkBudget*; target: OpTarget*;     // Set before the first loop.
+    error: WorkBudgetError;
+    rows: MemoryRows;                   // The function.
+    ranges: Range*;                     // What the value of each row can be. null if nobody knows.
+    around: u32;                        // The loop, or 0.
+    first: u32; end: u32;               // Its rows, up to the one before the end.
+    sums: work_vector(Stride);          // One for each of them.
+    accesses: work_vector(StrideAccess);
+    claims: work_vector(StrideClaim);   // Entry 0 is not here: that the test has the room which loop_step_room wants.
+    steps: work_vector(LoopStep);       // Of the parameters.
+    counts: u32;                        // This parameter tells how many rounds there are. 0 if none does.
+    tested: u32;                        // The row with its next value, if the test looks at that. Otherwise 0.
+    looks: u32;                         // So many rows in front of the loop may still be taken apart for this one.
+}
+struct Stride {
+    parts: StridePart[4]; count: u32;   // In the order of their values, constants last.
+    offset: u64; step: u64;
+    origin: u32;                        // Of an address: the one that it was computed from. Otherwise 0.
+    exact: bool;                        // It is right in all 64 bits, if the number has its own sign in those above it.
+    needs: u64;                         // One bit for each claim that it needs for that.
+}
+struct StridePart { value: u32; times: u64; }
+// In every round the sum of this row, as a number of 64 bits with a sign, is one of these.
+struct StrideClaim { row: u32; low: i64; high: i64; }
+struct StrideAccess {
+    row: u32;
+    bytes: u64;                         // 0 if nobody knows.
+    sum: Stride;                        // Of its address.
+    group: u16;                         // Of its OpAccess.
+    writes: bool;
+}
+var StridePartsMost: u32 = 4;
+var StrideClaimsMost: u32 = 64;
+var StrideLooks: u32 = 16;
+var StrideRoom: u64 = 1;                // The bit of entry 0.
+// No access has more bytes, and no two accesses that are compared lie further apart. So nothing leaves 64
+// bits, and no address of 4 bytes goes around all of them.
+var StrideFar: u64 = 1073741824;
+var StrideUnknown: u32 = maxof(u32);
+
+fn strides_dispose(s: Strides*): void {
+    work_vector_dispose(&s.sums); work_vector_dispose(&s.accesses); work_vector_dispose(&s.claims); work_vector_dispose(&s.steps);
+}
+// For a loop that has no other one in it, `around` is its row. Otherwise it is 0, and the rows are those from
+// `first` to the one before `end`. They have no loop in them, either.
+fn strides_find(s: Strides*, rows: MemoryRows*, ranges: Range*, around: u32, first: u32, end: u32): void {
+    var body = &rows.body;
+    if around != 0 { first = around + 1; end = body.ops[around].c; }
+    s.rows = *rows; s.ranges = ranges; s.around = around; s.first = first; s.end = end;
+    s.sums.length = 0; s.accesses.length = 0; s.claims.length = 0; s.steps.length = 0;
+    s.counts = 0; s.tested = 0;
+    s.error = s.claims.push_result(s.budget, default);
+    if s.error == WorkBudgetError.None { s.error = s.sums.reserve_result(s.budget, end - first); }
+    if around != 0 { strides_steps(s); }
+    for (var row = first; row < end && s.error == WorkBudgetError.None; row++) {
+        s.looks = StrideLooks;
+        s.sums.data[row - first] = stride_made(s, row);
+        s.sums.length++;
+        // Who leaves the loop has no other round.
+        if s.counts != 0 && row > s.steps.data[s.counts - first].test && row < body.ops[s.steps.data[s.counts - first].test].c { continue; }
+        var op = &body.ops[row];
+        match op.code {
+            OpCode.Load => { stride_access(s, row, op.a, stride_bytes(s, row), op.c, false); }
+            OpCode.Store => { stride_access(s, row, op.a, stride_bytes(s, op.b), op.c, true); }
+            OpCode.Copy => {
+                stride_access(s, row, op.b, memory_length(body, op.c), 0, false);
+                stride_access(s, row, op.a, memory_length(body, op.c), 0, true);
+            }
+            OpCode.Fill => { stride_access(s, row, op.a, memory_length(body, op.c), 0, true); }
+            _ => {}
+        }
+    }
+}
+fn stride_access(s: Strides*, row: u32, address: u32, bytes: u64, access: u32, writes: bool): void {
+    if s.error == WorkBudgetError.None {
+        s.error = s.accesses.push_result(s.budget, {row: row, bytes: bytes, sum: stride_of(s, address), group: s.rows.body.accesses[access].group, writes: writes});
+    }
+}
+// The steps of the parameters, if only the last row leads to another round, and the first one of them that
+// tells how many there are.
+fn strides_steps(s: Strides*): void {
+    var body = &s.rows.body; var ops = body.ops; var count = ops[s.around].b;
+    if s.error == WorkBudgetError.None { s.error = s.steps.reserve_result(s.budget, count); }
+    if s.error != WorkBudgetError.None { return; }
+    s.steps.length = count;
+    fill(s.steps.data, 0, count * sizeof(LoopStep));
+    for (var row = s.first .. s.end - 1) { if ops[row].code == OpCode.Next && ops[row].c == s.around { return; } }
+    if ops[s.end - 1].code != OpCode.Next || ops[s.end - 1].c != s.around { return; }
+    loop_steps(body, s.around, s.rows.pointer_bytes, s.steps.data);
+    for (var i: u32 = 0 .. count) {
+        var step = &s.steps.data[i];
+        if step.goes == OpCode.None || !loop_step_counts(step, stride_order(s, s.first + i).mask) { continue; }
+        s.counts = s.first + i;
+        if step.next { s.tested = body.list[ops[s.end - 1].a + i]; }
+        return;
+    }
+}
+
+// The bits of a whole number or an address. 0 for everything else.
+fn stride_width(s: Strides*, value: u32): u32 { return loop_step_width(&s.rows.body, stride_type(s, value), s.rows.pointer_bytes); }
+fn stride_type(s: Strides*, value: u32): u16 {
+    return (value & OpConstantBit) != 0 ? s.rows.body.constants[value & ~OpConstantBit].type : s.rows.body.ops[value].type;
+}
+fn stride_class(s: Strides*, value: u32): OpClass { return operation_class(s.rows.body.types, stride_type(s, value)); }
+fn stride_bytes(s: Strides*, value: u32): u64 {
+    var type = stride_type(s, value); var types = s.rows.body.types;
+    return type >= OpTypeFirst && types[type - OpTypeFirst].lanes != 0 ? types[type - OpTypeFirst].bytes : memory_bytes(&s.rows, type);
+}
+// The low bits of a number, with the highest of them in all bits above it.
+fn stride_short(number: u64, width: u32): u64 {
+    var sign = convert(u64, 1) << (width - 1);
+    return ((number & scalar_mask(width / 8)) ^ sign) - sign;
+}
+
+// The sum of a value.
+fn stride_of(s: Strides*, value: u32): Stride {
+    if (value & OpConstantBit) != 0 {
+        var constant = &s.rows.body.constants[value & ~OpConstantBit];
+        if constant.kind == OpConstantKind.Number || constant.kind == OpConstantKind.Size || constant.kind == OpConstantKind.Alignment {
+            return {offset: scalar_widen(stride_class(s, value), constant.bits), exact: true, ..default};
+        }
+        var sum = stride_alone(s, value);
+        sum.offset = constant.bits;
+        return sum;
+    }
+    if value >= s.first { return s.sums.data[value - s.first]; }
+    if s.looks == 0 { return stride_alone(s, value); }
+    s.looks--;
+    return stride_made(s, value);
+}
+// Nobody takes this value apart.
+fn stride_alone(s: Strides*, value: u32): Stride {
+    var sum: Stride = {count: 1, origin: stride_class(s, value) == OpClass.Pointer ? value : 0, exact: true, ..default};
+    sum.parts[0] = {value: value, times: 1};
+    return sum;
+}
+// Whether one of its values can be another one in each round.
+fn stride_varies(s: Strides*, sum: Stride*): bool {
+    for (var i: u32 = 0 .. sum.count) { if (sum.parts[i].value & OpConstantBit) == 0 && sum.parts[i].value >= s.first { return true; } }
+    return false;
+}
+// Adds another sum so many times. False if there are too many values.
+fn stride_add(to: Stride*, other: Stride*, times: u64): bool {
+    to.offset += other.offset * times;
+    to.step += other.step * times;
+    to.needs |= other.needs;
+    for (var i: u32 = 0 .. other.count) {
+        var value = other.parts[i].value; var at: u32 = 0;
+        while at < to.count && to.parts[at].value < value { at++; }
+        if at == to.count || to.parts[at].value != value {
+            if to.count == StridePartsMost { return false; }
+            for (var k = to.count; k > at; k--) { to.parts[k] = to.parts[k - 1]; }
+            to.parts[at] = {value: value, times: 0};
+            to.count++;
+        }
+        to.parts[at].times += other.parts[i].times * times;
+        if to.parts[at].times != 0 { continue; }
+        to.count--;
+        for (var k = at .. to.count) { to.parts[k] = to.parts[k + 1]; }
+    }
+    return true;
+}
+
+fn stride_made(s: Strides*, row: u32): Stride {
+    var body = &s.rows.body; var op = &body.ops[row];
+    var alone = stride_alone(s, row);
+    var width = stride_width(s, row);
+    if width == 0 { return alone; }
+    var sum: Stride = {exact: true, ..default};
+    match op.code {
+        OpCode.Param => {
+            if s.around == 0 || row < s.first || row - s.first >= s.steps.length || !s.steps.data[row - s.first].even { return alone; }
+            sum = stride_of(s, body.list[body.ops[s.around].a + row - s.first]);
+            sum.exact = sum.exact && stride_goes_on(s, row, &sum);
+            sum.step += stride_step(s, row);
+        }
+        OpCode.Add | OpCode.Sub => {
+            var other = stride_of(s, op.b); var adds = op.code == OpCode.Add;
+            sum = stride_of(s, op.a);
+            var exact = stride_fits(s, op.code, op.a, stride_range(s, op.b));
+            if !exact && other.count == 0 && other.step == 0 {
+                // In a number of 32 bits, i + 4294967295 is i - 1.
+                var order = stride_order(s, row); var turned = (0 - other.offset) & order.mask;
+                exact = stride_fits(s, adds ? OpCode.Sub : OpCode.Add, op.a, range_one(turned ^ order.sign));
+                if exact { adds = !adds; other.offset = scalar_widen(stride_class(s, row), turned); }
+            }
+            exact = exact && sum.exact && other.exact;
+            if !stride_add(&sum, &other, adds ? 1 : maxof(u64)) { return alone; }
+            sum.exact = exact;
+        }
+        OpCode.Mul | OpCode.ShiftLeft => {
+            var one = stride_of(s, op.a); var times = stride_of(s, op.b);
+            if times.count != 0 || times.step != 0 { return alone; }
+            var order = stride_order(s, row); var number = times.offset;
+            if op.code == OpCode.ShiftLeft { number = convert(u64, 1) << scalar_shift(order.mask, number); }
+            stride_add(&sum, &one, number);
+            // A shift to the sign makes a number below 0, and this one stands above it.
+            sum.exact = one.exact && scalar_widen(stride_class(s, row), number & order.mask) == number && stride_fits(s, OpCode.Mul, op.a, range_one((number & order.mask) ^ order.sign));
+        }
+        OpCode.Convert | OpCode.Bits => {
+            var from = stride_width(s, op.a);
+            if from == 0 { return alone; }
+            sum = stride_of(s, op.a);
+            if from < width { stride_whole(s, op.a, &sum); }
+            var input = stride_order(s, op.a); var output = stride_order(s, row);
+            if !range_inside(stride_range(s, op.a), range_shared(&input, &output)) {
+                // These are other numbers with the same bits. A conversion ends the program if the number doesn't fit.
+                if op.code == OpCode.Bits { sum.exact = false; } else if !s.target.traps { return alone; }
+            }
+        }
+        OpCode.Field => { sum = stride_of(s, op.a); sum.offset += op.c; }
+        OpCode.Index | OpCode.Back => {
+            var index = stride_of(s, op.b); var bytes = op.type < OpTypeFirst ? 0 : body.types[op.type - OpTypeFirst].bytes;
+            sum = stride_of(s, op.a);
+            if stride_width(s, op.b) < width { stride_whole(s, op.b, &index); }
+            var origin = sum.origin;
+            if !stride_add(&sum, &index, op.code == OpCode.Index ? bytes : 0 - bytes) { sum = alone; }
+            sum.origin = origin;
+        }
+        _ => { return alone; }
+    }
+    if stride_class(s, row) != OpClass.Pointer { sum.origin = 0; } else { sum.exact = false; if sum.origin == 0 { sum.origin = row; } }
+    if !sum.exact && row == s.tested && sum.origin == 0 {
+        // The test looks at this number. So if this round's has never wrapped around, it has not, either.
+        sum = s.sums.data[s.counts - s.first];
+        sum.offset += stride_step(s, s.counts);
+    }
+    // More bits than these don't count, or don't exist.
+    if width == 64 { sum.exact = true; }
+    if !sum.exact {
+        sum.offset = stride_short(sum.offset, width); sum.step = stride_short(sum.step, width);
+        for (var i: u32 = 0 .. sum.count) { sum.parts[i].times = stride_short(sum.parts[i].times, width); }
+    }
+    return sum;
+}
+// What each round adds to a parameter, up or down in the order of its type.
+fn stride_step(s: Strides*, param: u32): u64 {
+    var step = &s.steps.data[param - s.first]; var mask = stride_order(s, param).mask;
+    return loop_step_down(step, mask) ? 0 - loop_step_size(step, mask) : step.by;
+}
+// Whether a parameter never wraps around on its way from round to round.
+fn stride_goes_on(s: Strides*, param: u32, sum: Stride*): bool {
+    var step = stride_step(s, param); var order = stride_order(s, param); var range = stride_range(s, param);
+    if step == 0 || (step >> 63 == 0 ? range.high <= order.mask - step : range.low >= 0 - step) { return true; }
+    if param != s.counts || s.steps.data[param - s.first].goes == OpCode.Ne { return false; }
+    sum.needs |= StrideRoom;
+    return true;
+}
+
+// Makes a sum the number itself, for something with more bits. If that isn't known, and if nobody can find it
+// out before the loop begins, the value stays as it is.
+fn stride_whole(s: Strides*, value: u32, sum: Stride*): void {
+    if sum.exact { return; }
+    var number: u32 = 1;
+    while number < s.claims.length && s.claims.data[number].row != value { number++; }
+    if value < s.first || s.around == 0 || stride_varies(s, sum) || number == StrideClaimsMost { *sum = stride_alone(s, value); return; }
+    if number == s.claims.length && s.error == WorkBudgetError.None {
+        var high = bits(i64, stride_order(s, value).mask); var signed = operation_signed(stride_class(s, value));
+        s.error = s.claims.push_result(s.budget, {row: value, low: signed ? 0 - (high >> 1) - 1 : 0, high: signed ? high >> 1 : high});
+    }
+    sum.needs |= convert(u64, 1) << convert(u64, number);
+    sum.exact = true;
+}
+
+// What is known about a number.
+fn stride_order(s: Strides*, value: u32): RangeOrder { return range_order_of(s.rows.body.types, stride_type(s, value), s.rows.pointer_bytes); }
+fn stride_range(s: Strides*, value: u32): Range {
+    var order = stride_order(s, value);
+    if (value & OpConstantBit) != 0 {
+        var constant = &s.rows.body.constants[value & ~OpConstantBit];
+        if constant.kind == OpConstantKind.Number && order.exists { return range_one((constant.bits & order.mask) ^ order.sign); }
+    } else if s.ranges != null { return s.ranges[value]; }
+    return {low: 0, high: order.mask};
+}
+// Whether this operation with a value and such a number never leaves their type.
+fn stride_fits(s: Strides*, code: OpCode, value: u32, other: Range): bool {
+    var order = stride_order(s, value);
+    return order.exists && range_fits(code, order.mask, order.sign, stride_range(s, value), other);
+}
+
+// Whether two addresses have the same values and the same step.
+fn stride_alike(s: Strides*, a: Stride*, b: Stride*): bool {
+    if a.count != b.count || a.step != b.step { return false; }
+    for (var i: u32 = 0 .. a.count) { if a.parts[i].times != b.parts[i].times || !stride_same(s, a.parts[i].value, b.parts[i].value) { return false; } }
+    return true;
+}
+// Two addresses in one variable of a module are two constants.
+fn stride_same(s: Strides*, a: u32, b: u32): bool {
+    if a == b { return true; }
+    if (a & b & OpConstantBit) == 0 { return false; }
+    var one = &s.rows.body.constants[a & ~OpConstantBit]; var other = &s.rows.body.constants[b & ~OpConstantBit];
+    return one.kind == other.kind && one.symbol == other.symbol && one.kind != OpConstantKind.Number;
+}
+// How many bytes the second address is behind the first one in the same round. Only for two that are alike.
+fn stride_distance(s: Strides*, a: Stride*, b: Stride*): i64 { return bits(i64, stride_short(b.offset - a.offset, s.rows.pointer_bytes * 8)); }
+
+// Whether two accesses never touch the same byte, in whichever rounds.
+fn stride_apart(s: Strides*, a: StrideAccess*, b: StrideAccess*): bool {
+    if a.group != 0 && b.group != 0 && a.group != b.group { return true; }
+    return a.sum.origin != 0 && b.sum.origin != 0 && !stride_same(s, a.sum.origin, b.sum.origin)
+        && (memory_different(&s.rows, a.sum.origin, b.sum.origin) || memory_different(&s.rows, b.sum.origin, a.sum.origin));
+}
+// How many rounds later the first access touches a byte that the second one touches now: the smallest number from
+// `first` on that is less than `most`. `most` if there is none, and StrideUnknown if nobody knows.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/LoopAccessAnalysis.cpp MemoryDepChecker::isDependent idea
+//   Differs: the distance, the step and both lengths can be any numbers
+fn stride_meets(s: Strides*, a: StrideAccess*, b: StrideAccess*, first: u32, most: u32): u32 {
+    if stride_apart(s, a, b) { return most; }
+    if !stride_alike(s, &a.sum, &b.sum) || a.bytes == 0 || b.bytes == 0 || most > 1 && stride_varies(s, &a.sum) { return StrideUnknown; }
+    var distance = stride_distance(s, &a.sum, &b.sum); var step = bits(i64, a.sum.step);
+    var before = a.bytes; var behind = b.bytes; var far = bits(i64, StrideFar);
+    // Down is up with the places of the two exchanged.
+    if step < 0 { step = 0 - step; distance = 0 - distance; before = b.bytes; behind = a.bytes; }
+    if before > StrideFar || behind > StrideFar || step < 0 || step > far / convert(i64, most) || distance > far || distance < 0 - far { return StrideUnknown; }
+    // After k rounds the first one is k steps further. They meet if what is left is more than -behind and less than before.
+    var least = distance - bits(i64, before) + 1; var round = convert(i64, first);
+    if round * step < least && step != 0 { round = (least + step - 1) / step; }
+    return round < convert(i64, most) && round * step >= least && round * step < distance + bits(i64, behind) ? convert(u32, round) : most;
+}

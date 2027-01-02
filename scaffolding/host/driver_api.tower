@@ -37,10 +37,6 @@ extern fn format_entity(out: FormatResult*, root: void*, syntax: void*, foundati
 
 extern fn format_dispose(out: FormatResult*): void;
 
-extern fn c_emit(out: ByteBuffer*, error: ByteBuffer*, root: void*, width: u32, comments: bool): void;
-
-extern fn roku_emit(out: ByteBuffer*, error: ByteBuffer*, root: void*, width: u32, comments: bool): void;
-
 extern fn interpreter_init(machine: IMState*): void;
 
 extern fn interpreter_storage_dispose(machine: IMState*): void;

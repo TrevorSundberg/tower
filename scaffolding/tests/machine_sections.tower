@@ -1,0 +1,36 @@
+import tower;
+import .backend.machine_parts;
+import .backend.machine_types;
+import .library.byte_span;
+import .library.libc;
+
+// Finds the sections in object files of Clang and of our own.
+
+fn section_named(file: u8*, at: u64, name: u8*, most: usize): bool { return strncmp(file + at, name, most) == 0; }
+// What a section of an object file has in it. Empty if the file has none of this name.
+fn section_of(file: u8*, system: MachineSystem, name: u8*): ByteSpan {
+    if system == MachineSystem.Linux {
+        var table = machine_load(file + 40, 8); var texts = machine_load(file + table + machine_load(file + 62, 2) * 64 + 24, 8);
+        for (var i: u64 = 0 .. machine_load(file + 60, 2)) {
+            var at = table + i * 64;
+            if section_named(file, texts + machine_load(file + at, 4), name, 64) { return {data: file + machine_load(file + at + 24, 8), length: convert(usize, machine_load(file + at + 32, 8))}; }
+        }
+    } else if system == MachineSystem.Windows {
+        for (var i: u64 = 0 .. machine_load(file + 2, 2)) {
+            var at = 20 + i * 40;
+            if section_named(file, at, name, 8) { return {data: file + machine_load(file + at + 20, 4), length: convert(usize, machine_load(file + at + 16, 4))}; }
+        }
+    } else {
+        var at: u64 = 32;
+        for (var i: u64 = 0 .. machine_load(file + 16, 4)) {
+            if machine_load(file + at, 4) == 25 {
+                for (var k: u64 = 0 .. machine_load(file + at + 64, 4)) {
+                    var part = at + 72 + k * 80;
+                    if section_named(file, part, name, 16) { return {data: file + machine_load(file + part + 48, 4), length: convert(usize, machine_load(file + part + 40, 8))}; }
+                }
+            }
+            at += machine_load(file + at + 4, 4);
+        }
+    }
+    return {data: null, length: 0};
+}

@@ -5,7 +5,7 @@ import {outputText} from './output-text.mjs';
 test('Roku downloads optimized BrightScript, preserves comments and clears stale results', {tag:'@mobile-only'}, async({page})=>{
   await page.addInitScript(()=>{
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true,c:true,roku:true}));
-    localStorage.setItem('tower-playground-source-v1','import tower;\n// Roku download note\nvar value:u64=18446744073709551615; print(value); print(sizeof(usize));');
+    localStorage.setItem('tower-playground-source-v1','import tower;\n// Roku download note\nfn next(x:u64):u64 { return x+1; }\nvar value:u64=18446744073709551614; print(next(value)); print(sizeof(usize));');
   });
   await page.goto('/playground/');
   await expect(page.locator('#roku-download')).toHaveAttribute('href',/^blob:/);

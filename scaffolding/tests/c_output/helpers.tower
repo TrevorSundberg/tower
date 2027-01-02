@@ -73,11 +73,13 @@ fn read_directive(reader: HelperReader*, at: usize): usize {
     } else { helpers_used_in(reader, line); }
     return end;
 }
-// A name outside of all functions. Behind the name of a new function, array or struct comes a bracket.
+// A name outside of all functions. Behind the name of a new function, array or struct comes a bracket, and the name of a
+// type for the addresses of functions stands in some: `typedef void (*tc_function)(void);`.
 fn read_outside(reader: HelperReader*, name: ByteSpan, end: usize): void {
     var text = reader.text;
     var next = after_spaces(text, end);
-    if next < text.length && (text.data[next] == b'[' || text.data[next] == b'{') {
+    var address = span_ends_with(span_slice(text, 0, end - name.length), "(*") && next < text.length && text.data[next] == b')';
+    if address || next < text.length && (text.data[next] == b'[' || text.data[next] == b'{') {
         helper_defined(reader, name, HelperKind.Other, default);
         return;
     }

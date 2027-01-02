@@ -68,6 +68,22 @@ fn back(seed: u64): u64 {
     return sum.value;
 }
 
+// Several sizes at one place, which is computed once. An engine can have an instruction for an element of an array, but not
+// for what stands in the same place and has another size.
+fn sizes_at(words: u32*, at: u32, seed: u64): u64 {
+    var first = bits(u8*, &words[at]); *bits(u32*, first) = convert(u32, seed & 0xFFFFFFF); *first = 5;
+    var second = bits(u8*, &words[at + 2]); *second = 6; *bits(u32*, second) ^= 0x10000;
+    var third = bits(u8*, &words[at * 3 + 1]);
+    return convert(u64, *third) + *bits(u16*, third) + *bits(u32*, third) + convert(u64, *bits(u8*, &words[at + 1]));
+}
+fn sizes(seed: u64): u64 {
+    var words: u32[10]; var sum: Sum = default;
+    for (var i: u32 = 0 .. 10) { words[i] = convert(u32, seed >> 7 & 0xFFFFFFF) + i * 0x01020304; }
+    for (var at: u32 = 0 .. 3) { sum.add(sizes_at(&words[0], at, seed)); }
+    foreach (var word in &words) { sum.any(word); }
+    return sum.value;
+}
+
 // Loops over two parts of one array, which overlap in some calls. Nobody may do several steps at once then.
 fn move_up(p: i32*, q: i32*, count: usize): void { for (var i: usize = 0 .. count) { q[i] = p[i] + 1; } }
 fn overlapping(seed: u64): u64 {
@@ -151,4 +167,4 @@ fn run(name: u8*, what: function(u64, u64)): void {
     show(name, sum.value);
 }
 run("widths", widths); run("beside", beside); run("pointers that meet", meet); run("overlapping", overlapping); run("copies", copies);
-run("structs", structs); run("globals", globals); run("allocated", allocated); run("back", back);
+run("structs", structs); run("globals", globals); run("allocated", allocated); run("back", back); run("sizes", sizes);

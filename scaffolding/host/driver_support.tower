@@ -27,6 +27,9 @@ fn driver_text(out: ByteBuffer*, text: u8*): bool {
     return bytes_append(out, text, strlen(text));
 }
 
+// Whether this output is a text that comes from Tower's own instructions, whichever backend is named.
+fn driver_instructed(emit: u8*): bool { return driver_same(emit, "c") || driver_same(emit, "brightscript") || driver_same(emit, "instructions"); }
+
 fn driver_same(left: u8*, right: u8*): bool {
     var equal = strcmp(left, right) == 0;
     return equal;

@@ -139,6 +139,7 @@ fn build(edit_status: i32*): bool {
         {"compiler/units/interpreter.tower", "tower-compiler-interpreter.o", CompilerUnitRole.Frontend, 0},
         {"compiler/units/bytecode.tower", "tower-compiler-bytecode.o", CompilerUnitRole.Frontend, 0},
         {"compiler/units/optimizer.tower", "tower-compiler-optimizer.o", CompilerUnitRole.Frontend, 0},
+        {"compiler/units/text_output.tower", "tower-compiler-text-output.o", CompilerUnitRole.Frontend, 0},
         {"./backend_linux_registry.tower", "tower-backend-native.o", CompilerUnitRole.Backend, 0},
         {null, "backend_registry_runtime.o", CompilerUnitRole.Backend, 0},
         {"backend/linker_tower_wasm.tower", "tower-backend-linker.o", CompilerUnitRole.Backend, 0},

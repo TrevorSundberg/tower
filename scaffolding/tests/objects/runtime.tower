@@ -1,0 +1,11 @@
+import tower;
+import library.link_name;
+
+// A part of Tower's runtime defines functions that only the runtime can have, and the module's own calls
+// reach them. A function without a link name stays inside. runtime.expected of each output has the list.
+[link_name("tower_print")] extern fn own_print(low: i32, high: i64, kind: i32): void;
+[link_name("tower_trap")] export fn own_trap(message: u8*, offset: usize): void { own_print(1, 2, 3); print(offset); while true { } }
+[link_name("tower_allocate")] export fn own_allocate(count: usize, size: usize): void* { return bits(void*, helper(count) + size); }
+[link_name("tower_deallocate")] export fn own_free(data: void*): void { }
+[link_name("other_name")] export fn room(count: usize): u8* { var made = alloc(u8, count); free(made); return realloc(u8, made, count); }
+export fn helper(size: usize): usize { if size > 99 { trap("too much", 0); } return size * 8; }

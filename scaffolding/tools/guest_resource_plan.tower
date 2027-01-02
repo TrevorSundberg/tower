@@ -54,9 +54,10 @@ fn guest_resource_command(resource: GuestResource*, binder: u8*, output: u8*, co
     if resource.abi == GuestAbi.Posix { return guest_resource_words(command, &hosted[0]) && vector_push(command, null); }
     if browser || resource.abi == GuestAbi.Wasi {
         var declare_main: u8* = browser ? null : "--declare";
-        var wasm: u8*[22] = {"guest_host_allocate", "malloc", "guest_host_reallocate", "realloc", "guest_host_free", "free",
+        // LLVM calls __multi3 for a check like a > maxof(u64) / b. The page links one of its own.
+        var wasm: u8*[24] = {"guest_host_allocate", "malloc", "guest_host_reallocate", "realloc", "guest_host_free", "free",
             "guest_runtime_copy", "memcpy", "guest_runtime_move", "memmove", "guest_runtime_fill", "memset",
-            "--platform", browser ? "wasm32" : "wasip1", "--exports", "private",
+            "--weak", "__multi3", "--platform", browser ? "wasm32" : "wasip1", "--exports", "private",
             declare_main, "guest_program_main", "tower_main", "guest_wasi_start", "_start", null};
         return guest_resource_words(command, &wasm[0]) && vector_push(command, null);
     }

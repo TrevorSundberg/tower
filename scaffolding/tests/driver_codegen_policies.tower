@@ -413,11 +413,17 @@ fn driver_policies_array_bounds(compiler: u8*): void {
         "var end = &a[4]; var n = bits(usize, end) - bits(usize, &a[0]); print(convert(i32, n));",
         "for (var i: usize = 0; i < 4; i++) { print(convert(i32, a[i])); }" };
     driver_policies_fixture("driver bounds inside.tower", &inside[0], countof(inside));
+    // The place of an assignment comes before its value, also when both are wrong.
+    var both: u8*[4] = { "import tower;", "var a: u32[4] = default; fn seed(x: u32): u32 { return x; }",
+        "var index = convert(usize, seed(5)); var zero = seed(0);", "a[index] = 7 / zero;" };
+    driver_policies_fixture("driver bounds both.tower", &both[0], countof(both));
     for (var i: u32 = 0 .. convert(u32, BoundsRun.Count)) {
         var way = convert(BoundsRun, i);
         driver_check(driver_policies_bounds_run(compiler, "driver bounds outside.tower", way, "unchecked") == 0, "unchecked index");
         driver_test_read("driver stdout.txt", "1\n7\n", true);
         driver_check(driver_policies_bounds_run(compiler, "driver bounds outside.tower", way, "checked") != 0, "checked index traps");
+        driver_test_read("driver stderr.txt", "Array index is out of bounds", false);
+        driver_check(driver_policies_bounds_run(compiler, "driver bounds both.tower", way, "checked") != 0, "checked index and division trap");
         driver_test_read("driver stderr.txt", "Array index is out of bounds", false);
         driver_check(driver_policies_bounds_run(compiler, "driver bounds inside.tower", way, "checked") == 0, "checked in-bounds program");
         driver_test_read("driver stdout.txt", "4\n1\n2\n3\n4\n", true);
@@ -850,6 +856,18 @@ fn driver_policies_runtime(compiler: u8*): void {
     var other: u8*[3] = { "import tower;", "import library.link_name;",
         "[link_name(\"tower_allocate\")] export fn one(size: usize): void* { return null; }" };
     driver_policies_failure(compiler, source, &other[0], countof(other), &flags[0], 2, "The compiler calls this function with other types: tower_allocate");
+    // Object files from rows refuse the same programs.
+    var rows: u8*[4] = { "--backend", "tower", "--library", "--runtime" };
+    foreach (var target in &targets) {
+        driver_policies_refused(compiler, source, target, &lines[0], countof(lines), &rows[0], 3, "Function symbol conflicts with Tower runtime: tower_allocate");
+        driver_policies_refused(compiler, source, target, &twice[0], countof(twice), &rows[0], 4, "Duplicate or reserved foreign symbol: tower_allocate");
+        driver_policies_refused(compiler, source, target, &other[0], countof(other), &rows[0], 4, "The compiler calls this function with other types: tower_allocate");
+    }
+}
+fn driver_policies_refused(compiler: u8*, source: u8*, target: u8*, lines: u8**, count: usize, options: u8**, option_count: usize, message: u8*): void {
+    driver_policies_fixture(source, lines, count);
+    driver_check(driver_policies_target(compiler, source, target, "object", "driver policies failed.o", options, option_count) == 1, message);
+    driver_test_read("driver stderr.txt", message, false);
 }
 
 fn driver_policies_sanitizers(compiler: u8*): void {

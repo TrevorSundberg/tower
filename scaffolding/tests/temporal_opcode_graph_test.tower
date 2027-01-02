@@ -3953,9 +3953,11 @@ fn opcode_test_thread_paths(req: DriverRequest*, width: u32, fast: bool): void {
         && driver_read_file(path.data, &gates), "read generic threads fixture");
     // The last image of each list changes one worker's rounds after the
     // others finish, so its schedule region rejoins the retained schedule.
-    // Growing one worker to six replaces most rows. Keep them in place if
-    // trimming spare rows and operands meets the fresh index bound.
-    var grown = "AB#X12aZ9876543210";
+    // Growing one worker to six runs at least nine tenths of a fresh run
+    // again. Then the time for a repair is limited, so its rows stay in place
+    // if trimming spare rows and operands meets the fresh index bound. The
+    // start of the program is kept, so four of the workers take many rounds.
+    var grown = "ABxyzxaZ9876543210";
     var round_images: u8*[12] = {"ab","db","bb","bbc","bb","","abcdef","A",grown,"ab","AA#X12aZ","AB#X12aZ"};
     var gate_images: u8*[7] = {"AB#X12aZ","AB#X13aZ","AB#X1aZ","AB#X13aZ","7","AB#X12aZ","0a A0X"};
     for (var program: usize = 0; program < 2; program++) {
@@ -3998,7 +4000,10 @@ fn opcode_test_thread_paths(req: DriverRequest*, width: u32, fast: bool): void {
             opcode_check_fresh_history(&session, images[i]);
             var run = graph.accepted;
             execution_check(i == 0 || run.had_prior, "every thread edit repairs");
-            if images[i] == grown { execution_check(!run.compacted, "large thread growth fits without rebuilding the history"); }
+            if images[i] == grown {
+                execution_check(run.repair.dispatched.length >= run.history.guest_rows-run.history.guest_rows/10, "the larger input runs nine tenths of the program again");
+                execution_check(!run.compacted, "large thread growth fits without rebuilding the history");
+            }
             if i == 1 {
                 execution_check(graph.schedule_regions == before && run.repair.dispatched.length < run.history.guest_rows,
                     "a changed mark or digit keeps the schedule");
@@ -5370,10 +5375,11 @@ fn opcode_test_heap_rule(req: DriverRequest*, width: u32, fast: bool): void {
     }
 }
 
-// An unchanged prefix keeps retired rows in the live index. A later success
-// needs a new birth even while the previous allocation remains dormant.
+// An unchanged prefix keeps retired rows in the live index: its loop is long
+// enough that they aren't worth a rebuild. A later success needs a new birth
+// even while the previous allocation remains dormant.
 fn opcode_test_dormant_birth(req: DriverRequest*, width: u32, fast: bool): void {
-    var source = "import tower; import library.platform; var sum: u32 = 0; for (var i: usize = 0; i < 64; i++) { sum += convert(u32, i); } var b: u8; platform_read(0, &b, 1); var p = alloc(u64, b == 35 ? ~convert(usize, 0)/4 : 1); if p != null { p[0] = convert(u64, sum); b = convert(u8, p[0]%127); free(p); } else { b = 78; } platform_write(1, &b, 1);";
+    var source = "import tower; import library.platform; var sum: u32 = 0; for (var i: usize = 0; i < 200; i++) { sum += convert(u32, i); } var b: u8; platform_read(0, &b, 1); var p = alloc(u64, b == 35 ? ~convert(usize, 0)/4 : 1); if p != null { p[0] = convert(u64, sum); b = convert(u8, p[0]%127); free(p); } else { b = 78; } platform_write(1, &b, 1);";
     var images: u8*[5] = {"A", "#", "A", "#", "A"};
     execution_fixture_input(req, "dormant_birth.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);

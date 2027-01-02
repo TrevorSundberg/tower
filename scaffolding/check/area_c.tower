@@ -9,9 +9,10 @@ import steps;
 // The C that the compiler writes. Clang and GCC have to accept it without a warning as every
 // kind of C and C++ that it is made for, and the programs have to do what the interpreter does.
 //
-// tests/c_output has two programs. Each becomes C with and without the optimizer. GCC and the
-// programs run on Linux x64, so in an emulator elsewhere, those with 32 bits too. each.tower
-// starts many of them in one step and names each one that does something else.
+// tests/c_output has two programs, all.tower and traps.tower. Each becomes C as it is and optimized.
+// GCC and the programs run on Linux x64, so in an emulator elsewhere, those with 32 bits too. each.tower starts many of them in
+// one step and names each one that does something else. The larger one also becomes BrightScript, which
+// Node runs in a simulator of a Roku.
 
 fn strict(): u8* { return " -pedantic -Wall -Wextra -Werror -fPIC"; }
 
@@ -34,7 +35,9 @@ fn area_c(check: Check*): void {
     set(check, "triple", "{own-triple}");
     set(check, "libc", "{linux-libc}/x64/lib");
     c_texts(check, "all", "64"); c_texts(check, "all", "32"); c_texts(check, "traps", "64");
-    step(check, {name: "c/comments of the source are in the text", run: "{check} do lines {build}/c/text/all-raw-64.c '1carry source notes' '1nested note' '1trailing note'", silent: true, ..default});
+    c_comments(check, "c/comments of the source are in the text", "all-plain-64.c"); c_comments(check, "c/comments are in the optimized text", "all-optimized-64.c");
+    step(check, {name: "c/comments are left out", run: "{check} do lines {build}/c/text/traps-plain-64.c '-message of their own' '1int main(void)'", silent: true, ..default});
+    c_scripts(check);
 
     var dialects: CDialect[8] = {{"c89", "0", "64"}, {"c89", "2", "64"}, {"c99", "2", "64"}, {"c99", "2", "32"},
         {"c++98", "0", "64"}, {"c++98", "2", "64"}, {"c++11", "2", "64"}, {"c++11", "2", "32"}};
@@ -66,6 +69,27 @@ fn area_c(check: Check*): void {
     c_refused(check, "32", "x86_64-unknown-linux-gnu", "tc_pointer_width");
     c_refused(check, "32", "i386-unknown-linux-gnu", "tc_u64_alignment");
 }
+fn c_comments(check: Check*, name: u8*, text: u8*): void {
+    set(check, "c-text", text);
+    step(check, {name: name, run: "{check} do lines {build}/c/text/{c-text} '1carry source notes' '1nested note' '1trailing note'", silent: true, ..default});
+}
+// The same program as BrightScript, which has to print what the C with 32 bits does.
+fn c_scripts(check: Check*): void {
+    var files: TextBuilder = default; defer files.dispose();
+    files.text("{repo}/playground/tests/roku {state}/node_modules {build}/c/text/atomics.brs");
+    for (var level: u32 = 0; level <= 2; level += 2) {
+        set(check, "c-level", level == 0 ? "0" : "2"); files.text(" ").text(filled(check, null, "{{build}/c/text/all-{c-level}.brs"));
+        step(check, {name: "c/text/all-{c-level}.brs", makes: "c/text/all-{c-level}.brs", depfile: "{build}/c/text/all-{c-level}.brs.d",
+            run: "{tower} {scaffolding}/tests/c_output/all.tower --target roku --level {c-level} --jobs 1 -o {build}/c/text/all-{c-level}.brs --depfile {build}/c/text/all-{c-level}.brs.d", ..default});
+    }
+    c_comments(check, "c/comments are in the BrightScript", "all-2.brs");
+    step(check, {name: "c/text/atomics.brs", makes: "c/text/atomics.brs", depfile: "{build}/c/text/atomics.brs.d",
+        run: "{tower} {scaffolding}/tests/c_output/atomics.tower --target roku --jobs 1 -o {build}/c/text/atomics.brs --depfile {build}/c/text/atomics.brs.d", ..default});
+    set(check, "atomics", "true\n81\n-5\n!"); set(check, "atomic-trap", "{atomics} Atomic word requires a non-null aligned address");
+    step(check, {name: "c/text/brightscript.runs", makes: "c/text/brightscript.runs", run: "{check} do write {build}/c/text/brightscript.runs '= all-0.brs\n{c-lines}\n= all-2.brs\n{c-lines}\n= atomics.brs\n< 6\n{atomic-trap}\n< 7\n{atomic-trap}\n< 8\n{atomics} Cannot call a null function\n'", ..default});
+    step(check, {name: "c/as BrightScript", run: "{node} {repo}/playground/tests/roku/programs.mjs {build}/c/text/brightscript.runs",
+        prints_file: "{build}/c/text/brightscript.runs", reads: line_text(&files), ..default});
+}
 // One large text can hide that a helper of the C writer is missing for one operation, so many
 // small ones are only read. This stands behind area_execution, which makes execution/services.
 fn area_c_helpers(check: Check*): void {
@@ -80,7 +104,7 @@ fn c_listed(check: Check*, row: Step, command: u8*, words: TextBuilder*): void {
 }
 fn c_refused(check: Check*, bits: u8*, machine: u8*, shows: u8*): void {
     set(check, "bits", bits); set(check, "c-machine", machine);
-    step(check, {name: "c/a text for {bits} bits is refused for {c-machine}", run: "{clang} --target={c-machine} -nostdlibinc -isystem {gcc}/headers -fsyntax-only {build}/c/text/all-raw-{bits}.c",
+    step(check, {name: "c/a text for {bits} bits is refused for {c-machine}", run: "{clang} --target={c-machine} -nostdlibinc -isystem {gcc}/headers -fsyntax-only {build}/c/text/all-plain-{bits}.c",
         reads: "{gcc}/headers", shows: shows, fails: true, ..default});
 }
 
@@ -113,7 +137,7 @@ fn c_dialect(check: Check*, dialect: CDialect*, lists: CLists*): void {
     set(check, "c-language", cpp ? "c++" : "c");
     var clang: TextBuilder = default; defer clang.dispose();
     clang.text("{clang} --target=x86_64-unknown-linux-gnu -nostdlibinc -isystem {gcc}/headers -c -std={c-name} -O{c-level} -x {c-language}").text(strict());
-    var texts: u8*[4] = {"all-optimized", "all-raw", "traps-optimized", "traps-raw"};
+    var texts: u8*[4] = {"all-optimized", "all-plain", "traps-optimized", "traps-plain"};
     for (var i: usize = 0; i < (wide ? countof(texts) : 2); i++) {
         set(check, "c-text", texts[i]); set(check, "c-text", "{c-text}-{bits}");
         // -malign-double puts numbers with 64 bits where WebAssembly has them.
@@ -147,20 +171,23 @@ fn c_runs(check: Check*, compiler: u8*, traps: bool, wide: bool, lists: CLists*)
     var program = filled(check, null, "\t./{c-compiler}-{dialect}-{c-text}\n");
     var runs = &lists.runs[wide ? 0 : 1];
     if !traps { runs.text(wide ? "0\t@../all-64.txt\t" : "0\t@../all-32.txt\t").text(program); return; }
-    var ends: u8*[6] = {"1\tDivision by zero\t0", "1\tSigned division overflow\t1", "1\tSigned division overflow\t2",
-        "1\tNumeric conversion out of range; use bits for bit reinterpretation\t3", "1\tNumeric conversion out of range; use bits for bit reinterpretation\t4", "0\t53\t5"};
-    foreach (var end in &ends) { runs.text(end).text(program); }
+    var ends: u8*[9] = {"Division by zero", "Signed division overflow", "Signed division overflow",
+        "Numeric conversion out of range; use bits for bit reinterpretation", "Numeric conversion out of range; use bits for bit reinterpretation", "53",
+        "Atomic word requires a non-null aligned address", "Atomic word requires a non-null aligned address", "Cannot call a null function"};
+    for (var i: u64 = 0; i < countof(ends); i++) { runs.text(i == 5 ? "0" : "1").text("\ttrue 81 -5 ").text(ends[i]).text("\t").value(i).text(program); }
 }
 
-// What the C compilers read: {build}/c/text/all-raw-64.c and its like.
+// What the C compilers read: {build}/c/text/all-plain-64.c and its like.
 fn c_texts(check: Check*, program: u8*, bits: u8*): void {
     var wide = span_equal(bits, "64");
     set(check, "c-program", program); set(check, "bits", bits);
     set(check, "c-target", wide ? "x86_64-unknown-linux-gnu" : "wasm32-unknown-unknown");
-    for (var raw = 0; raw < 2; raw++) {
-        set(check, "c-text", raw != 0 ? "{c-program}-raw-{bits}" : "{c-program}-optimized-{bits}");
+    var ways: u8*[2] = {"{c-program}-optimized-{bits}", "{c-program}-plain-{bits}"};
+    var options: u8*[2] = {"", " --no-optimize"};
+    for (var way: usize = 0 .. countof(ways)) {
+        set(check, "c-text", ways[way]);
         var line: TextBuilder = default; defer line.dispose();
-        line.text("{tower} {scaffolding}/tests/c_output/{c-program}.tower --emit c --target {c-target} --jobs 1").text(raw != 0 ? " --no-optimize" : "");
+        line.text("{tower} {scaffolding}/tests/c_output/{c-program}.tower --emit c --target {c-target} --jobs 1").text(options[way]).text(span_equal(program, "all") ? "" : " --strip-comments");
         line.text(" -o {build}/c/text/{c-text}.c --depfile {build}/c/text/{c-text}.d");
         step(check, {name: "c/text/{c-text}.c", run: line_text(&line), makes: "c/text/{c-text}.c", depfile: "{build}/c/text/{c-text}.d", ..default});
     }
@@ -170,14 +197,19 @@ fn c_texts(check: Check*, program: u8*, bits: u8*): void {
 fn c_expected(check: Check*, wide: bool): void {
     set(check, "nothing", wide ? "0x0000000000000000" : "0x00000000");
     set(check, "pointer", wide ? "0x0000000000001234" : "0x00001234");
-    var programs: u8*[14] = {
+    var programs: u8*[20] = {
         "253 247 238 83 1 2 251 249 208 31 5 6 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 120 -3 16 17 false true true true false false 1 65531 65530 21844 2 2 65535 65533 65520 8191 1 2 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 -136 -3 16 17 false true true true false false 1 4294967291 4294967290 1431655764 2 2 4294967295 4294967293 4294967280 536870911 1 2 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 -136 -3 16 17 false true true true false false 1 18446744073709551611 18446744073709551610 6148914691236517204 2 2 18446744073709551615 18446744073709551613 18446744073709551600 2305843009213693951 1 2 false true false false true true -4999999997 -5000000003 -15000000000 -1666666666 -2 0 -4999999997 -4999999997 -40000000000 -625000000 4999999999 5000000000 false true true true false false",
-        "4294967295 -1 -9223372036854775808 true -1 42 42 42 12 7 2 18446744073709551361 16 8 0 32 123456789 123456789 42 43 2 42 17 5 7 110 {nothing} {pointer} 120 5 -2 -5 2 -2147483648 -9223372036854775808",
+        "4294967295 -1 -9223372036854775808 true -1 42 42 42 12 7 2 18446744073709551361 16 8 0 32 123456789 123456789 42 43 2 42 17 5 7 110 {nothing} {pointer} 120 5 -2 -5 2 -2147483648 -9223372036854775808 6",
         "0", "0", "0", "0",             // language_enums and the three of backend_
         "0",                            // shifts
         "15 16", "720 721", "42 22 7",  // examples: execution, functions, structs
         "5 84 42", "42 true 43 42",     // memory, inference
-        "20 10", "30 20 10 10 20 30"    // templates, collections
+        "20 10", "30 20 10 10 20 30",   // templates, collections
+        "10 20 20 30", "0",             // match, narrow_scalar
+        "-128 -32768 65535 32768 -32768 32768 true -1 -1 1 1 -128", // narrow_output
+        "12 2 4 4 -9223372036854775808 18446744073709551615 4294967295 true 0 -5 -2 1 3 65 0 66",   // backend_semantics
+        "39030 5040 18446744073709551615 9223372036854775809 9223372036854775806 Text✓ 8",          // calls
+        "1160 3950 6266 5625 3997 9 1 1 2 2 1 3 3 0 100111 -129269 100 -129549 11100 -129829"   // choices
     };
     var words: TextBuilder = default; defer words.dispose();
     foreach (var program in &programs) { words.text(words.buffer.length == 0 ? "" : " ").text(program); }
@@ -185,6 +217,7 @@ fn c_expected(check: Check*, wide: bool): void {
     step(check, {name: "c/all-{bits}.txt", run: "{check} do write {build}/c/all-{bits}.txt '{c-prints}'", makes: "c/all-{bits}.txt", ..default});
     for (var i: usize = 0 .. words.buffer.length) { if words.buffer.data[i] == b' ' { words.buffer.data[i] = b'\n'; } }
     var lines = line_text(&words);
+    if !wide { set(check, "c-lines", lines); }
     var source = "{scaffolding}/tests/c_output/all.tower";
     interpreted(check, wide ? "c/all.tower is interpreted for 64 bits" : "c/all.tower is interpreted for 32 bits", source, "--interpret --target {c-target}", {prints: lines, ..default});
     if wide { interpreted(check, "c/all.tower is interpreted fast", source, "--interpret-fast", {prints: lines, ..default}); }

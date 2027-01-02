@@ -318,7 +318,8 @@ fn expansion_hole(state: ExpansionState*, rule: SyntaxExpansionRule*, trace: voi
         return expansion_error(state, "Invalid replacement capture use count");
     }
     capture.remaining--;
-    var repeated = state.borrow_captures || rule.check_body != null || capture.remaining != 0;
+    var own = state.own != null && state.own[index];
+    var repeated = !own && (state.borrow_captures || rule.check_body != null || capture.remaining != 0);
     var value: void*;
     if repeated {
         state.origin_hole = index;
@@ -326,7 +327,8 @@ fn expansion_hole(state: ExpansionState*, rule: SyntaxExpansionRule*, trace: voi
     } else {
         value = capture.node;
         entity_retain(value);
-        entity_attach(value, null, null);
+        // A list of its own gives its items away and stays where it is. A handle may still name it.
+        if !own || !rule.captures[index].repeated { entity_attach(value, null, null); }
     }
     if value == null {
         return false;
@@ -357,14 +359,14 @@ fn expansion_hole(state: ExpansionState*, rule: SyntaxExpansionRule*, trace: voi
                 }
                 state.items.length--;
                 var item = state.items.data[state.items.length];
-                ok &&= expansion_splice(state, trace, item, work);
+                ok &&= (!own || expansion_mark(state, item)) && expansion_splice(state, trace, item, work);
                 entity_release(item);
             }
         } else {
             expansion_memory(state);
         }
     } else {
-        ok = expansion_splice(state, trace, value, work);
+        ok = (!own || expansion_mark(state, value)) && expansion_splice(state, trace, value, work);
     }
     entity_release(value);
     return ok;
@@ -702,12 +704,13 @@ export fn syntax_expand(input: SyntaxExpansionInput*, result: SyntaxExpansionRes
 // result root on success; no input's parent, identity or origin is changed.
 export fn syntax_instantiate(input: SyntaxExpansionInput*, rule: SyntaxExpansionRule*, site: void*, trace: void*,
     values: void**, count: usize, result: SyntaxExpansionResult*): bool {
-    return syntax_instantiate_mode(input, rule, site, trace, values, count, false, null, result);
+    return syntax_instantiate_mode(input, rule, site, trace, values, null, count, false, null, result);
 }
 
+// `own` says for each value whether it moves into the result, with its handlers already applied.
 export fn syntax_instantiate_mode(input: SyntaxExpansionInput*, rule: SyntaxExpansionRule*, site: void*, trace: void*,
-    values: void**, count: usize, normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool {
-    var state: ExpansionState = {input: input, result: result, borrow_captures: true, origin_rows: origins, ..default};
+    values: void**, own: bool*, count: usize, normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool {
+    var state: ExpansionState = {input: input, result: result, borrow_captures: true, own: own, origin_rows: origins, ..default};
     defer expansion_state_dispose(&state);
     if result == null { return false; }
     if result.root != null || input == null || input.match_kind == null || rule == null || site == null || trace == null
@@ -725,7 +728,7 @@ export fn syntax_instantiate_mode(input: SyntaxExpansionInput*, rule: SyntaxExpa
     result.root = expansion_render(&state, rule, site, trace);
     if result.root == null { return false; }
     if normalize {
-        // The splice copies are already marked normal. Apply the defining
+        // What the holes got is already marked normal. Apply the defining
         // revision's handlers to fresh template nodes only.
         state.borrow_captures = false;
         if !expansion_run(&state) { entity_release(result.root); result.root = null; return false; }

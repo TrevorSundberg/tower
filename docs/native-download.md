@@ -131,6 +131,13 @@ gh workflow run other_systems.yml -f release=first-70a4c9447 -f system=linux-arm
 gh workflow run other_systems.yml -f release=v0.3.0                                 # only its download, which has to be native
 ```
 
+`fault` shows that the check finds a mistake on that system. It is a command of `sed` and a file, which that run changes
+first. The run passes when the check fails:
+
+```sh
+gh workflow run other_systems.yml -f release=first-70a4c9447 -f system=macos-arm64 -f steps=library/ -f fault='s/FROM/TO/ scaffolding/library/FILE.tower'
+```
+
 It may only read the repository. It has no secrets, and other people's actions are pinned to a commit. What the steps
 printed can be downloaded from the page of the run for a week.
 

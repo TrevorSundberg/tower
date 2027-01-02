@@ -1504,6 +1504,20 @@ fn saved_component(out: ComputeEmission*, pointer: void*): TexelComponent* {
     return null;
 }
 
+// A store can name a field of a local vector itself, or an element in a loop over its lanes.
+fn names_component(out: ComputeEmission*, place: FoundationNode*): bool {
+    if place.kind == KIndex { return out.lane_counter != null && array_scalar(place, SF32); }
+    return place.kind == KField && image_local_width(&out.array, &sem_get(place.left).type) != 0;
+}
+
+fn store_component(out: ComputeEmission*, field: TexelComponent*, value: void*): bool {
+    var dest = *field;
+    var rhs = compute_expression(out, value);
+    if rhs == 0 { return false; }
+    if out.wgsl == null { return write_word_local(out, dest.slot, rhs, false); }
+    return wgsl_component(out, &dest) && shader_text(&out.body, " = ") && wgsl_value(&out.body, rhs) && shader_text(&out.body, ";\n");
+}
+
 fn wgsl_component(out: ComputeEmission*, field: TexelComponent*): bool {
     var body = &out.body;
     return (!out.array.plane || shader_text(body, "(*")) && wgsl_value(body, field.slot) && shader_text(body, out.array.plane ? ")[" : "[")
@@ -1767,6 +1781,12 @@ fn array_compute_module(out: ComputeEmission*, text: ByteBuffer*): u8* {
 }
 
 // The address proof confines the transfer to whole function-local vectors.
+fn image_copied_local(out: ComputeEmission*, value: void*): bool {
+    var node = sem_get(value);
+    if node.kind == KOperand && node.type.pointers == 0 { return sem_get(node.binding).kind == KDeclare; }
+    return image_helper_local(out, value);
+}
+
 // Distinct slots cannot partially overlap. Equal slots copy the same lanes.
 fn image_copy_block(out: ComputeEmission*, entity: void*): bool {
     var block = sem_get(entity);
@@ -1783,7 +1803,7 @@ fn image_copy_block(out: ComputeEmission*, entity: void*): bool {
         var move: ImageCopy;
         if counted && out.returned == 0 && !out.terminated
             && image_copy_run(&out.array, &block.items, i, &uses, &move)
-            && image_helper_local(out, move.source) && image_helper_local(out, move.destination) {
+            && image_copied_local(out, move.source) && image_copied_local(out, move.destination) {
             var source = array_texel_local(out, move.source);
             var dest = array_texel_local(out, move.destination);
             if source == 0 || dest == 0 { return false; }
@@ -1957,7 +1977,7 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             }
         }
         if out.array.record != null && out.lane_counter == null && (out.helpers.length == 0 || out.helper_result == SVoid)
-            && n.locals.length != 0 && n.items.length >= 2 * ImageCopyLaneStatements { return image_copy_block(out, entity); }
+            && n.items.length >= 2 { return image_copy_block(out, entity); }
         foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
         for (var i = out.copy_base; i < out.copies.length; i++) {
             var local = &out.copies.data[i];
@@ -1990,8 +2010,8 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             var index = sem_get(image_value_source(n.value, out.lane_counter));
             if index.kind == KOperand && (index.constant || image_parameter(index, out.lane_counter)) { return true; }
         }
-        var component_store = n.kind == KAssign && sem_get(n.target).kind == KLoad
-            && saved_component(out, sem_get(n.target).value) != null;
+        var target = n.kind == KAssign ? sem_get(n.target) : null;
+        var component_store = target != null && (target.kind == KLoad ? saved_component(out, target.value) != null : names_component(out, target));
         var operation = n.kind == KCall && n.value == null && n.binding != null
             && (!sem_get(n.binding).external || n.binding == out.array.add || n.binding == out.array.scale);
         var local = n.kind == KDeclare && (image_local_width(&out.array, &n.type) != 0
@@ -2125,15 +2145,15 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     if (out.array.record != null || out.indexed != null || out.clip_scalar == SF32) && n.kind == KIf { return local_selection(out, n); }
     if (out.indexed != null || out.array.record != null || out.clip_scalar == SF32 || out.rgba_output) && n.kind == KAssign {
         var target = sem_get(n.target);
+        if out.array.record != null && names_component(out, target) {
+            var member = target.binding;
+            var owner = target.kind == KField ? target.left : image_index_owner(out, target, &member);
+            return owner != null && bind_component(out, entity, owner, member)
+                && store_component(out, &out.components.data[out.components.length - 1], n.value);
+        }
         if out.array.record != null && target.kind == KLoad {
             var field = saved_component(out, target.value);
-            if field != null {
-                var dest = *field;
-                var rhs = compute_expression(out, n.value);
-                if rhs == 0 { return false; }
-                if out.wgsl == null { return write_word_local(out, dest.slot, rhs, false); }
-                return wgsl_component(out, &dest) && shader_text(&out.body, " = ") && wgsl_value(&out.body, rhs) && shader_text(&out.body, ";\n");
-            }
+            if field != null { return store_component(out, field, n.value); }
             var owner = plane_local_owner(target.value);
             if owner != null { target = sem_get(owner); }
         }
@@ -2231,8 +2251,8 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         if n.kind == KAssign {
             var target = sem_get(n.target);
             if out.stage == WordShaderStage.Vertex && out.in_selection { out.error = "conditional clip stores are unsupported"; return false; }
-            if target.kind != KLoad { out.error = "expected a stage output component store"; return false; }
-            var lane = output_place(out, target.value);
+            if target.kind != KLoad && target.kind != KField { out.error = "expected a stage output component store"; return false; }
+            var lane = target.kind == KLoad ? output_place(out, target.value) : output_field(out, target);
             if lane >= out.output_record.items.length { out.error = "expected a stage output component address"; return false; }
             if out.rgba_output && !shader_scalar(sem_get(n.value), SF32) { out.error = "expected f32 color component"; return false; }
             var value = compute_expression(out, n.value);
@@ -2636,6 +2656,7 @@ fn table_alias(aliases: vector(TableAddress)*, operand: FoundationNode*): TableA
     return null;
 }
 
+// Each of these addresses has a variable of its own, or it stands in the statement that uses it.
 fn table_initializer_address(aliases: vector(TableAddress)*, value: FoundationNode*, dest: TableAddress*): bool {
     if value.kind == KAddress {
         var place = sem_get(value.value);
@@ -2643,23 +2664,27 @@ fn table_initializer_address(aliases: vector(TableAddress)*, value: FoundationNo
             && sem_get(place.binding).global {
             dest.table = place.binding; dest.kind = TableAddressKind.Root; return true;
         }
-        if place.kind != KIndex { return false; }
-        var alias = table_alias(aliases, sem_get(place.left));
-        var index = sem_get(place.right);
-        if alias == null || alias.kind != TableAddressKind.Words || index.kind != KOperand || !index.constant
-            || index.bits >= convert(u64, sem_get(sem_get(alias.table).type.record).length) { return false; }
-        dest.table = alias.table; dest.kind = TableAddressKind.Element; dest.index = index.bits; return true;
+        return table_initializer_element(aliases, place, dest);
     }
     if value.kind == KBits && value.type.scalar == SU32 && value.type.pointers == 1 {
-        var alias = table_alias(aliases, sem_get(value.value));
-        if alias == null || alias.kind != TableAddressKind.Root { return false; }
-        var element = &sem_get(sem_get(alias.table).type.record).element;
+        var root: TableAddress = default;
+        if !table_initializer_address(aliases, sem_get(value.value), &root) || root.kind != TableAddressKind.Root { return false; }
+        var element = &sem_get(sem_get(root.table).type.record).element;
         if element.scalar != SU32 || element.pointers != 0 || element.record != null { return false; }
-        dest.table = alias.table; dest.kind = TableAddressKind.Words; return true;
+        dest.table = root.table; dest.kind = TableAddressKind.Words; return true;
     }
     var alias = table_alias(aliases, value);
     if alias == null { return false; }
     dest.table = alias.table; dest.kind = alias.kind; dest.index = alias.index; return true;
+}
+
+fn table_initializer_element(aliases: vector(TableAddress)*, place: FoundationNode*, dest: TableAddress*): bool {
+    if place.kind != KIndex { return false; }
+    var words: TableAddress = default; var index = sem_get(place.right);
+    if !table_initializer_address(aliases, sem_get(place.left), &words) || words.kind != TableAddressKind.Words
+        || index.kind != KOperand || !index.constant
+        || index.bits >= convert(u64, sem_get(sem_get(words.table).type.record).length) { return false; }
+    dest.table = words.table; dest.kind = TableAddressKind.Element; dest.index = index.bits; return true;
 }
 
 fn fragment_table_words(out: ComputeEmission*, table: void*, length: usize, words: vector(usize)*): bool {
@@ -2681,9 +2706,11 @@ fn fragment_table_words(out: ComputeEmission*, table: void*, length: usize, word
         if n.kind == KAssign {
             var target = sem_get(n.target);
             var value = sem_get(n.value);
-            if target.kind == KLoad && shader_scalar(value, SU32) && value.kind == KOperand && value.constant {
-                var element = table_alias(&aliases, sem_get(target.value));
-                if element != null && element.kind == TableAddressKind.Element {
+            var element: TableAddress = default;
+            var known = target.kind == KLoad ? table_initializer_address(&aliases, sem_get(target.value), &element)
+                : table_initializer_element(&aliases, target, &element);
+            if known && shader_scalar(value, SU32) && value.kind == KOperand && value.constant {
+                if element.kind == TableAddressKind.Element {
                     if element.table != table { continue; }
                     if element.index != convert(u64, words.length) || words.length >= length {
                         out.error = "word table requires one ordered literal initializer per element"; return false;
@@ -2771,13 +2798,14 @@ fn output_place(out: ComputeEmission*, entity: void*): usize {
         if n.kind == KOperand && !n.constant {
             foreach (var &place in &out.places) { if n.binding == place.declaration { return place.id; } }
         }
-        if n.kind == KAddress {
-            var field = sem_get(n.value);
-            if field.kind == KField && field.indirect && output_place(out, field.left) == out.output_record.items.length {
-                for (var i: usize = 0; i < out.output_record.items.length; i++) {
-                    if field.binding == out.output_record.items.data[i] { return i; }
-                }
-            }
+        if n.kind == KAddress { return output_field(out, sem_get(n.value)); }
+    }
+    return out.output_record.items.length + 1;
+}
+fn output_field(out: ComputeEmission*, field: FoundationNode*): usize {
+    if field.kind == KField && field.indirect && output_place(out, field.left) == out.output_record.items.length {
+        for (var i: usize = 0; i < out.output_record.items.length; i++) {
+            if field.binding == out.output_record.items.data[i] { return i; }
         }
     }
     return out.output_record.items.length + 1;

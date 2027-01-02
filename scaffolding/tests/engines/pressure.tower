@@ -103,9 +103,21 @@ fn both(seed: u64): u64 {
 fn tree(seed: u64): u64 {
     return (((((((seed >> 12) ^ (seed >> 0)) - ((seed >> 1) - (seed >> 2))) * (((seed >> 3) * (seed >> 4)) * ((seed >> 5) + (seed >> 6)))) + ((((seed >> 7) ^ (seed >> 8)) + ((seed >> 9) - (seed >> 10))) + (((seed >> 11) * (seed >> 12)) ^ ((seed >> 0) + (seed >> 1))))) * (((((seed >> 2) ^ (seed >> 3)) - ((seed >> 4) - (seed >> 5))) ^ (((seed >> 6) * (seed >> 7)) * ((seed >> 8) + (seed >> 9)))) ^ ((((seed >> 10) ^ (seed >> 11)) + ((seed >> 12) - (seed >> 0))) - (((seed >> 1) * (seed >> 2)) ^ ((seed >> 3) + (seed >> 4)))))) * ((((((seed >> 5) ^ (seed >> 6)) - ((seed >> 7) - (seed >> 8))) * (((seed >> 9) * (seed >> 10)) * ((seed >> 11) + (seed >> 12)))) - ((((seed >> 0) ^ (seed >> 1)) + ((seed >> 2) - (seed >> 3))) + (((seed >> 4) * (seed >> 5)) ^ ((seed >> 6) + (seed >> 7))))) + (((((seed >> 8) ^ (seed >> 9)) - ((seed >> 10) - (seed >> 11))) ^ (((seed >> 12) * (seed >> 0)) * ((seed >> 1) + (seed >> 2)))) * ((((seed >> 3) ^ (seed >> 4)) + ((seed >> 5) - (seed >> 6))) - (((seed >> 7) * (seed >> 8)) ^ ((seed >> 9) + (seed >> 10)))))));
 }
+// A number that is needed behind a loop. The way out is in the middle of the loop, past its end, and the call behind it
+// uses all registers in earlier rounds.
+var noted: u64[4];
+fn waiting(seed: u64): u64 {
+    let large: f64 = convert(f64, seed & 255) + 1.0; let single: f32 = convert(f32, seed & 127) + 1.0;
+    let rounds: u64 = part: { loop (i: u64 = 0) {
+        noted[0] += i; noted[3] ^= noted[0]; noted[1] += noted[3]; noted[2] ^= noted[1]; noted[0] += noted[2]; noted[3] += noted[1];
+        if i >= 2 + (seed & 1) { break part(i); }
+        noted[1] += floats(seed + i); continue(i + 1);
+    } }
+    return bits(u64, large * convert(f64, rounds)) + convert(u64, bits(u32, single)) + noted[3];
+}
 fn run(name: u8*, what: function(u64, u64)): void {
     var sum: Sum = default;
     for (var seed: u64 = 0 .. 6) { sum.add(what(hidden(seed * 0x0123456789ABCDEF))); }
     show(name, sum.value);
 }
-run("numbers", numbers); run("floats", floats); run("both", both); run("tree", tree);
+run("numbers", numbers); run("floats", floats); run("both", both); run("tree", tree); run("waiting", waiting);

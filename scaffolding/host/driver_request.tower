@@ -19,6 +19,7 @@ extern fn frontend_modules_destroy(modules: void*): void;
 
 extern fn frontend_modules_configure(modules: void*, source: u8*, library: u8*): void;
 extern fn frontend_modules_allow_large(modules: void*): void;
+extern fn frontend_modules_keep_steps(modules: void*): void;
 extern fn frontend_modules_name_missing(modules: void*): void;
 extern fn frontend_modules_watch_missing(modules: void*, path: u8*): void;
 extern fn frontend_modules_define(modules: void*, values: u8**, count: usize): void;
@@ -265,6 +266,12 @@ fn driver_request_configure(request: DriverRequest*): void {
     driver_request_configure_modules(request, request.modules, request.tests.entry == null ? request.source_path.data : test_file_selection_root(&request.tests));
 }
 
+// Stronghold follows the statements of a program one by one. It can also get them from Foundation's text, whoever wrote that.
+fn driver_request_keeps_steps(request: DriverRequest*): bool {
+    var emit = request.options.emit;
+    return request.options.stronghold || emit != null && driver_same(emit, "foundation");
+}
+
 fn driver_request_configure_modules(request: DriverRequest*, modules: void*, source: u8*): void {
     // The parent view borrows the owned path, with its separator retained. This
     // preserves POSIX roots and Windows drive/UNC roots without host stat layouts.
@@ -276,6 +283,7 @@ fn driver_request_configure_modules(request: DriverRequest*, modules: void*, sou
     path[boundary] = saved;
     driver_project_configure(&request.project, modules);
     frontend_modules_allow_large(modules);
+    if driver_request_keeps_steps(request) { frontend_modules_keep_steps(modules); }
     if request.options.depfile_missing { frontend_modules_name_missing(modules); }
     frontend_modules_define(modules, request.options.defines, request.options.define_count);
     frontend_modules_fallback(modules, request.root);
@@ -318,6 +326,7 @@ export fn driver_request_stage(request: DriverRequest*): void {
     frontend_modules_configure(request.generated, request.source_path.data, request.root);
     driver_project_configure(&request.project, request.generated);
     frontend_modules_allow_large(request.generated);
+    if driver_request_keeps_steps(request) { frontend_modules_keep_steps(request.generated); }
     if request.world is not null {
         if !frontend_modules_bind_world(request.generated, request.world) { abort(); }
     }

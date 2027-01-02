@@ -75,9 +75,12 @@ fn siblings(depth: u8, bytes: u8*, dst: u8*): u8 {
 fn paint(bytes: u8*, src: u8*, cover: bool): void {
     if cover { bytes[0] = *src; }
     // Cross one page per call. The extra addition keeps the result
-    // sensitive to the input after byte wrapping.
-    for (var i: usize = 0; i < 1025; ++i) {
-        bytes[2] += *src;
+    // sensitive to the input after byte wrapping. Five of them stand in
+    // each round, because calls of functions with less than 32
+    // instructions disappear, and LLVM writes rounds out only for some
+    // processors.
+    for (var i: usize = 0; i < 205; ++i) {
+        bytes[2] += *src; bytes[2] += *src; bytes[2] += *src; bytes[2] += *src; bytes[2] += *src;
     }
     if !cover {
         *bits(u16*,bytes) = 23130;

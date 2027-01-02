@@ -15,28 +15,32 @@ They measure times, so they run only when asked, and each time. Let the computer
 ```sh
 sh .githooks/check "compare/counts in bytecode"
 sh .githooks/check "compare/counts in WebAssembly"
+sh .githooks/check "compare/counts in machine code"
+sh .githooks/check "compare/counts in arm64 code"
 ```
 
 The last table has one line for each program: how much of what the last output takes each of the others takes. So LLVM is the measure, and 1.20 is a fifth more. For a few programs, or for other outputs, start the program itself. It is in the `build` folder of your clone below `~/.cache/tower/check`, and on Windows it needs `LLVM-C.dll` in `PATH`.
 
 ```sh
 build/engines/engines benchmarks scaffolding build/compiler/share/tower /tmp/benchmarks \
-    bytecode-0 llvm-bytecode-2 -- scaffolding/benchmarks/programs/json.tower
+    bytecode-0 bytecode-2 llvm-bytecode-2 -- scaffolding/benchmarks/programs/json.tower
 ```
 
 An output is what the compiler makes and the level at which it optimizes. `llvm-` stands before the outputs that LLVM writes or optimizes. They are the measure for our own, and go when LLVM goes.
 
 | Column | Meaning |
 | --- | --- |
-| `instructions` | Counted one by one, so they are the same on every computer, busy or not. Copying or filling memory counts one more for every 8 bytes. Those of a processor can't be counted here, see [Counted instructions](ci/check.md#counted-instructions) |
+| `instructions` | Counted one by one, so they are the same on every computer, busy or not. Copying or filling memory counts one more for every 8 bytes. Those of machine code are counted on every computer in an emulated one for Linux, see [Counted instructions](ci/check.md#counted-instructions) |
 | `run ms` | The fastest of five runs, less what the program takes without work. All outputs take turns |
 | `check ms` | Reading and checking the program. Every output needs that |
-| `make ms` | From the checked program to what can run: bytecode that is ready to start, or a linked program |
+| `make ms` | From the checked program to what can run: bytecode that is ready to start, or a linked program. Bytecode is made anew for each run, so here too the fastest counts |
 | `bytes` | How long the module or the program is. Bytecode has none, because nothing writes it into a file |
+
+Behind the table stand the means over all programs, with the best and the worst one. That is how many instructions and how much time the first output takes beside each of the others, and how much longer a higher level takes to check and to build.
 
 ## In every check
 
-`engines/benchmarks.tsv` counts the instructions of all programs in Tower's own bytecode, and `engines/the benchmarks take what the list says` compares them with [benchmarks.tsv](../scaffolding/check/benchmarks.tsv). When you change the code that the compiler makes, for better or worse, run `sh .githooks/check --renew` and put the new list into the same commit. Its difference shows what each program has gained.
+`engines/benchmarks.tsv` counts the instructions of all programs in Tower's own bytecode at levels 0 and 2, and `engines/the benchmarks take what the list says` compares them with [benchmarks.tsv](../scaffolding/check/benchmarks.tsv). When you change the code that the compiler makes, for better or worse, run `sh .githooks/check --renew` and put the new list into the same commit. Its difference shows what each program has gained.
 
 ## What they have to show
 
@@ -95,36 +99,36 @@ To add a program, write `NAME.tower` and `NAME.expected`. The first run in `NAME
 
 ## Today
 
-Measured on 1 January 2027 with the compiler of `dcec25768` and LLVM 19.1.7, on Windows with a Core Ultra 9 285K. The computer had a lot of other work. That changes nothing about the instructions, but the times are only good for a comparison.
+Measured on Windows with a Core Ultra 9 285K and LLVM 19.1.7. The computer had a lot of other work. That changes nothing about the instructions, but the times are only good for a comparison.
 
-Bytecode, with the work of `<fast`:
+Bytecode on 1 January 2027, with the work of `<fast`. Level 1 and 2 are those of [Tower's own optimizer](optimizer.md):
 
-| Program | Tower, level 0 | LLVM, level 2 | Tower / LLVM | Tower, ms | LLVM, ms |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `deflate` | 278,373,560 | 586,130,397 | 0.47 | 1,506 | 2,807 |
-| `lzma` | 118,637,565 | 409,933,646 | 0.29 | 664 | 1,984 |
-| `json` | 37,394,164 | 164,515,144 | 0.23 | 154 | 605 |
-| `layout` | 22,569,985 | 127,252,579 | 0.18 | 154 | 676 |
-| `entities` | 27,599,559 | 378,249,339 | 0.07 | 216 | 1,593 |
-| `histogram` | 21,406,848 | 45,927,695 | 0.47 | 70 | 171 |
-| `packets` | 20,541,891 | 22,018,743 | 0.93 | 103 | 95 |
-| `mesh_indices` | 20,921,149 | 53,478,391 | 0.39 | 96 | 236 |
-| `springs` | 24,107,695 | 50,862,760 | 0.47 | 119 | 242 |
-| `spring_scene` | 20,114,770 | 6,737,803 | 2.99 | 111 | 35 |
-| `fixed_columns` | 22,991,741 | 11,647,675 | 1.97 | 117 | 66 |
-| `flocking` | 36,556,905 | 127,042,990 | 0.29 | 265 | 609 |
-| `entity_rows` | 20,031,548 | 53,880,584 | 0.37 | 106 | 169 |
-| `entity_clones` | 20,762,010 | 29,886,017 | 0.69 | 120 | 140 |
-| `entity_slots` | 18,238,554 | 105,916,645 | 0.17 | 97 | 446 |
-| `bots` | 21,153,461 | 75,759,580 | 0.28 | 109 | 365 |
-| `circles` | 21,527,161 | - | - | 156 | - |
-| `collisions` | 18,195,864 | - | - | 92 | - |
+| Program | Level 0 | Level 1 | Level 2 | LLVM, level 2 | Level 2 / LLVM | Level 2, ms | LLVM, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deflate` | 273,806,841 | 198,109,151 | 173,625,598 | 586,130,397* | 0.30 | 664 | 2,807* |
+| `lzma` | 118,132,198 | 100,181,584 | 87,924,883 | 409,933,646* | 0.21 | 327 | 1,984* |
+| `json` | 37,060,905 | 27,744,626 | 22,347,305 | 162,975,219 | 0.14 | 97 | 580 |
+| `layout` | 23,043,924 | 14,447,810 | 10,707,839 | 127,252,579* | 0.08 | 49 | 676* |
+| `entities` | 24,845,466 | 20,058,954 | 18,719,111 | 314,350,333 | 0.06 | 87 | 1,136 |
+| `histogram` | 18,124,448 | 16,453,232 | 16,454,032 | 44,286,093 | 0.37 | 51 | 98 |
+| `packets` | 20,541,891 | 9,717,635 | 6,027,635 | 21,280,741 | 0.28 | 34 | 62 |
+| `mesh_indices` | 17,233,849 | 13,539,634 | 13,538,134 | 53,477,489 | 0.25 | 49 | 167 |
+| `springs` | 21,821,785 | 13,921,534 | 12,537,814 | 50,362,064 | 0.25 | 41 | 137 |
+| `spring_scene` | 20,114,770 | 9,312,266 | 4,978,854 | 6,614,822 | 0.75 | 18 | 18 |
+| `fixed_columns` | 22,958,941 | 9,503,214 | 4,295,565 | 8,594,747 | 0.50 | 16 | 26 |
+| `flocking` | 9,995,145 | 4,272,915 | 1,271,162 | 115,689,789 | 0.01 | 6 | 348 |
+| `entity_rows` | 20,031,548 | 16,951,032 | 14,888,532 | 53,878,582 | 0.28 | 58 | 189 |
+| `entity_clones` | 19,811,460 | 16,021,232 | 13,924,748 | 29,220,146 | 0.48 | 48 | 88 |
+| `entity_slots` | 18,198,874 | 14,468,064 | 12,682,364 | 102,385,442 | 0.12 | 62 | 434 |
+| `bots` | 21,153,461 | 11,723,818 | 5,865,076 | 61,145,741 | 0.10 | 17 | 190 |
+| `circles` | 21,522,913 | 12,708,541 | 12,372,548 | - | - | 68 | - |
+| `collisions` | 16,908,867 | 10,575,701 | 8,244,664 | - | - | 42 | - |
 
-- At level 0 Tower's own bytecode takes a fifth of the instructions that LLVM's level 2 takes for the ordinary programs, and about half for the kernels. LLVM keeps each value that a loop carries in memory there. So "no slower than today" is easy to reach. What our optimizer is worth shows only the comparison with `bytecode-0`.
-- LLVM is better with `spring_scene` and `fixed_columns`, which multiply numbers of 64 bits with many small functions.
+- No program takes more instructions at level 1 or 2 than at level 0. Together they take 725 million at level 0, 520 million at level 1 and 440 million at level 2. In the mean a program takes 0.65 of its instructions at level 1 and 0.48 at level 2, from 0.13 for `flocking` to 0.91 for `histogram`.
+- At level 2 the programs take less than a fifth of LLVM's instructions in the mean. Their times are a little older than these counts, and were 0.22 of LLVM's. LLVM does best with `spring_scene` and `fixed_columns`, which multiply numbers of 64 bits with many small functions. A star marks older numbers of LLVM, from the compiler of `dcec25768`.
 - LLVM makes no bytecode of `circles` and `collisions`: "LLVM scalar reconstruction cannot preserve type values".
 
-WebAssembly with the work of `<fast`, and the times with that of `<native`. LLVM makes both:
+WebAssembly with the work of `<fast`, and the times with that of `<native`, measured before with the compiler of `dcec25768`. LLVM makes both:
 
 | Program | WebAssembly, level 0 | Level 2 | Level 2, ms | Machine code, level 0, ms | Level 2, ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -153,51 +157,104 @@ WebAssembly that Tower writes itself, with `--backend tower`, beside that of LLV
 
 | Program | Instructions, level 1 | Level 2 | LLVM | Level 2 / LLVM | Bytes, level 1 | Level 2 | LLVM | Level 2 / LLVM | Time, level 2 / LLVM |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `deflate` | 957,070,408 | 922,556,216 | 809,781,477 | 1.14 | 32,687 | 39,573 | 35,885 | 1.10 | 0.96 |
-| `lzma` | 315,864,195 | 301,166,541 | 285,009,700 | 1.06 | 25,569 | 32,906 | 30,423 | 1.08 | 1.04 |
-| `json` | 91,573,214 | 81,210,077 | 77,028,708 | 1.05 | 24,590 | 27,103 | 30,806 | 0.88 | 1.12 |
-| `layout` | 38,118,968 | 30,407,128 | 32,688,092 | 0.93 | 245,676 | 302,553 | 289,137 | 1.05 | 1.22 |
-| `entities` | 60,413,508 | 58,812,956 | 62,461,279 | 0.94 | 42,399 | 47,662 | 41,222 | 1.16 | 1.18 |
-| `histogram` | 62,400,895 | 60,770,511 | 39,368,899 | 1.54 | 6,108 | 6,217 | 5,778 | 1.08 | 1.20 |
-| `packets` | 43,913,616 | 39,485,622 | 10,396,888 | 3.80 | 6,287 | 6,139 | 5,659 | 1.08 | 4.50 |
-| `mesh_indices` | 63,956,049 | 63,952,907 | 32,746,170 | 1.95 | 6,847 | 6,905 | 7,958 | 0.87 | 0.58 |
-| `springs` | 45,328,274 | 42,114,224 | 25,821,739 | 1.63 | 8,604 | 8,414 | 7,147 | 1.18 | 0.70 |
-| `spring_scene` | 27,995,236 | 14,971,684 | 4,431,840 | 3.38 | 7,791 | 7,376 | 5,925 | 1.24 | 1.45 |
-| `fixed_columns` | 31,141,605 | 17,650,395 | 10,207,451 | 1.73 | 12,567 | 16,179 | 11,036 | 1.47 | 0.69 |
-| `flocking` | 14,407,658 | 4,544,904 | 3,796,557 | 1.20 | 57,761 | 56,717 | 56,174 | 1.01 | 1.06 |
-| `entity_rows` | 49,816,595 | 46,202,601 | 43,620,098 | 1.06 | 42,362 | 47,885 | 40,907 | 1.17 | 0.66 |
-| `entity_clones` | 47,040,056 | 42,704,706 | 27,296,435 | 1.56 | 14,812 | 15,103 | 10,462 | 1.44 | 1.01 |
-| `entity_slots` | 42,735,454 | 38,806,560 | 36,267,871 | 1.07 | 9,647 | 9,558 | 8,340 | 1.15 | 1.02 |
-| `bots` | 34,343,671 | 18,074,119 | 10,065,498 | 1.80 | 16,197 | 15,797 | 13,022 | 1.21 | 2.56 |
-| `circles` | 51,586,133 | 50,634,940 | 38,575,688 | 1.31 | 72,034 | 82,686 | 61,644 | 1.34 | 1.08 |
-| `collisions` | 36,725,843 | 30,437,978 | 26,986,190 | 1.13 | 111,682 | 129,402 | 91,551 | 1.41 | 0.67 |
-| in the mean | | | | 1.44 | | | | 1.15 | 1.09 |
+| `deflate` | 902,925,716 | 860,895,577 | 809,781,477 | 1.06 | 30,052 | 37,486 | 35,885 | 1.04 | 0.96 |
+| `lzma` | 282,654,619 | 271,487,206 | 285,009,700 | 0.95 | 23,707 | 30,546 | 30,423 | 1.00 | 1.04 |
+| `json` | 85,561,206 | 75,099,383 | 77,028,708 | 0.97 | 23,196 | 26,102 | 30,806 | 0.85 | 1.12 |
+| `layout` | 35,111,269 | 27,651,251 | 33,196,686 | 0.83 | 224,883 | 285,476 | 297,150 | 0.96 | 1.22 |
+| `entities` | 57,206,503 | 55,854,516 | 62,461,279 | 0.89 | 38,896 | 43,748 | 41,222 | 1.06 | 1.18 |
+| `histogram` | 57,481,281 | 55,848,095 | 39,368,899 | 1.42 | 6,055 | 6,144 | 5,778 | 1.06 | 1.20 |
+| `packets` | 25,709,363 | 17,960,369 | 10,396,888 | 1.73 | 6,191 | 5,876 | 5,659 | 1.04 | 4.50 |
+| `mesh_indices` | 54,122,635 | 54,119,941 | 32,746,170 | 1.65 | 6,695 | 6,749 | 7,958 | 0.85 | 0.58 |
+| `springs` | 36,979,893 | 34,027,277 | 25,821,739 | 1.32 | 8,284 | 8,015 | 7,147 | 1.12 | 0.70 |
+| `spring_scene` | 26,868,769 | 14,418,657 | 4,431,840 | 3.25 | 7,647 | 7,277 | 5,925 | 1.23 | 1.45 |
+| `fixed_columns` | 25,746,125 | 11,836,715 | 10,207,451 | 1.16 | 11,881 | 12,465 | 11,036 | 1.13 | 0.69 |
+| `flocking` | 13,762,644 | 4,411,398 | 3,796,557 | 1.16 | 57,475 | 56,487 | 56,174 | 1.01 | 1.06 |
+| `entity_rows` | 49,302,581 | 45,688,587 | 43,620,098 | 1.05 | 38,805 | 43,906 | 40,907 | 1.07 | 0.66 |
+| `entity_clones` | 44,684,433 | 40,347,998 | 27,296,435 | 1.48 | 14,340 | 14,628 | 10,462 | 1.40 | 1.01 |
+| `entity_slots` | 41,386,579 | 37,576,583 | 36,267,871 | 1.04 | 9,401 | 9,312 | 8,340 | 1.12 | 1.02 |
+| `bots` | 32,271,419 | 16,063,474 | 10,065,498 | 1.60 | 15,376 | 14,963 | 13,022 | 1.15 | 2.56 |
+| `circles` | 49,524,687 | 48,037,882 | 38,575,688 | 1.25 | 65,712 | 71,818 | 61,644 | 1.17 | 1.08 |
+| `collisions` | 33,649,812 | 27,010,621 | 26,986,190 | 1.00 | 100,974 | 113,812 | 91,551 | 1.24 | 0.67 |
+| in the mean | | | | 1.25 | | | | 1.08 | 1.09 |
 
-- Against LLVM's instructions, level 1 takes 1.81 in the mean and level 2 takes 1.44. The ordinary programs take 1.02 at level 2. The kernels take more, because the optimizer doesn't do everything yet that their loops need.
+- Against LLVM's instructions, level 1 takes 1.62 in the mean and level 2 takes 1.25. The ordinary programs take 0.94 at level 2. The kernels take more, because the optimizer doesn't do everything yet that their loops need.
+- The times are older than the counts. They were measured before values that become each other shared a local. After that the computer was too busy: `layout` took 1.59 and then 0.86 of LLVM's time.
 - To make a module of level 2 takes LLVM 3 to 12 times as long as Tower, 5.9 times in the mean: 20.3 s against 1.7 s for `layout`. Tower's part was built without the optimizer.
 
-What a build takes, in ms. `Check` is the same for all, and the rest comes on top:
+Machine code that Tower writes itself for x64, with `--backend tower`, beside that of LLVM at level 2. The instructions and bytes are those for Linux with the work of `<fast`. The last column compares the processor's cycles for `<native` on Windows, the least of seven runs, because the computer was too busy for times:
 
-| Program | Check | Bytecode by Tower, level 0 | Bytecode by LLVM, level 2 | WebAssembly, level 2 | Machine code, level 2 | Level 0 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `deflate` | 692 | 11 | 3,429 | 7,684 | 3,378 | 405 |
-| `lzma` | 780 | 11 | 2,624 | 6,051 | 3,434 | 508 |
-| `json` | 492 | 4.2 | 2,205 | 1,991 | 2,121 | 237 |
-| `layout` | 1,987 | 132 | 24,938 | 35,484 | 17,783 | 4,139 |
-| `entities` | 553 | 12 | 2,412 | 1,528 | 1,394 | 350 |
-| `histogram` | 215 | 1.2 | 92 | 152 | 106 | 46 |
-| `packets` | 230 | 1.2 | 101 | 119 | 112 | 79 |
-| `mesh_indices` | 240 | 1.7 | 202 | 376 | 297 | 401 |
-| `springs` | 344 | 3.5 | 268 | 338 | 352 | 138 |
-| `spring_scene` | 223 | 2.8 | 138 | 187 | 230 | 174 |
-| `fixed_columns` | 288 | 5.7 | 477 | 533 | 757 | 179 |
-| `flocking` | 314 | 5.3 | 704 | 448 | 524 | 315 |
-| `entity_rows` | 459 | 12 | 3,648 | 1,225 | 2,388 | 449 |
-| `entity_clones` | 320 | 4.3 | 924 | 598 | 510 | 123 |
-| `entity_slots` | 326 | 2.4 | 430 | 372 | 269 | 158 |
-| `bots` | 414 | 6.4 | 1,104 | 1,090 | 638 | 155 |
-| `circles` | 1,253 | 24 | - | 2,317 | 3,968 | 833 |
-| `collisions` | 1,529 | 87 | - | 3,896 | 5,455 | 1,655 |
+| Program | Instructions, level 1 | Level 2 | LLVM | Level 2 / LLVM | Bytes, level 1 | Level 2 | LLVM | Level 2 / LLVM | Cycles, level 2 / LLVM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deflate` | 337,205,000 | 297,381,000 | 253,892,000 | 1.17 | 57,712 | 68,432 | 56,840 | 1.20 | 1.21 |
+| `lzma` | 170,925,000 | 148,074,000 | 135,411,000 | 1.09 | 50,808 | 60,840 | 45,888 | 1.33 | 1.21 |
+| `json` | 55,009,000 | 47,424,000 | 35,683,000 | 1.33 | 48,488 | 55,192 | 44,432 | 1.24 | 1.38 |
+| `layout` | 27,225,000 | 21,695,000 | 14,239,000 | 1.52 | 368,984 | 443,256 | 363,808 | 1.22 | 1.93 |
+| `entities` | 35,669,000 | 33,082,000 | 24,434,000 | 1.35 | 72,824 | 81,976 | 54,240 | 1.51 | 1.38 |
+| `histogram` | 21,388,000 | 21,369,000 | 9,878,000 | 2.16 | 21,752 | 22,088 | 21,200 | 1.04 | 1.64 |
+| `packets` | 20,813,000 | 17,978,000 | 2,095,000 | 8.58 | 22,176 | 22,512 | 21,080 | 1.07 | 8.46 |
+| `mesh_indices` | 21,561,000 | 21,556,000 | 3,350,000 | 6.43 | 22,864 | 23,296 | 24,304 | 0.96 | 7.06 |
+| `springs` | 23,956,000 | 21,795,000 | 11,526,000 | 1.89 | 25,744 | 27,368 | 22,280 | 1.23 | 1.53 |
+| `spring_scene` | 10,780,000 | 6,115,000 | 1,893,000 | 3.23 | 24,576 | 24,704 | 21,808 | 1.13 | 4.21 |
+| `fixed_columns` | 14,445,000 | 8,361,000 | 5,056,000 | 1.65 | 31,904 | 37,520 | 26,568 | 1.41 | 2.12 |
+| `flocking` | 5,482,000 | 2,112,000 | 1,508,000 | 1.40 | 30,712 | 29,336 | 31,392 | 0.93 | 1.35 |
+| `entity_rows` | 18,499,000 | 16,433,000 | 10,288,000 | 1.60 | 72,616 | 81,760 | 54,104 | 1.51 | 1.64 |
+| `entity_clones` | 22,119,000 | 18,942,000 | 11,370,000 | 1.67 | 33,680 | 35,776 | 25,160 | 1.42 | 1.86 |
+| `entity_slots` | 20,368,000 | 18,273,000 | 11,423,000 | 1.60 | 26,592 | 27,864 | 23,976 | 1.16 | 1.37 |
+| `bots` | 18,158,000 | 9,122,000 | 4,856,000 | 1.88 | 35,928 | 38,784 | 27,912 | 1.39 | 2.51 |
+| `circles` | 23,219,000 | 22,611,000 | 10,413,000 | 2.17 | 119,120 | 142,880 | 74,752 | 1.91 | 2.59 |
+| `collisions` | 17,166,000 | 14,451,000 | 9,666,000 | 1.50 | 173,632 | 208,392 | 107,232 | 1.94 | 1.55 |
+| in the mean | | | | 1.94 | | | | 1.29 | 2.05 |
 
-- Level 1 may take 10% of `Check` and of making bytecode at level 0, so 22 to 210 ms, depending on the program. Making the bytecode of level 0 takes 1 to 130 ms.
+- The ordinary programs take 1.29 times LLVM's instructions at level 2 in the mean, and 1.40 times its cycles. The kernels take 2.28 and 2.37. LLVM does several numbers of `packets` and `mesh_indices` at once, and that decides both. `spring_scene` calls a long function with numbers that are known there. In `circles`, structs of 72 bytes move field by field.
+- Level 1 takes 2.47 times LLVM's instructions, and 1.17 times its bytes.
+- To make a program of level 2 takes LLVM 12 times as long in the mean. Tower's part was built without the optimizer.
+
+What a build of bytecode takes, in ms. `Check` is the same for all, and the rest comes on top:
+
+| Program | Check | Level 0 | Level 1 | Level 2 | LLVM, level 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `deflate` | 582 | 6.4 | 11 | 12 | 3,429* |
+| `lzma` | 557 | 6.3 | 10 | 14 | 2,624* |
+| `json` | 403 | 5.2 | 9.2 | 9.6 | 2,105 |
+| `layout` | 1,179 | 71 | 106 | 120 | 24,938* |
+| `entities` | 409 | 7.9 | 13 | 13 | 2,217 |
+| `histogram` | 302 | 1.1 | 1.5 | 1.7 | 57 |
+| `packets` | 280 | 1.0 | 1.6 | 1.6 | 88 |
+| `mesh_indices` | 552 | 1.6 | 3.2 | 2.8 | 141 |
+| `springs` | 358 | 1.4 | 2.5 | 2.6 | 121 |
+| `spring_scene` | 347 | 2.0 | 3.4 | 3.3 | 97 |
+| `fixed_columns` | 367 | 2.9 | 3.8 | 4.1 | 306 |
+| `flocking` | 350 | 4.7 | 6.1 | 6.9 | 459 |
+| `entity_rows` | 415 | 7.3 | 9.9 | 11 | 2,382 |
+| `entity_clones` | 328 | 3.1 | 4.4 | 5.3 | 408 |
+| `entity_slots` | 313 | 1.8 | 2.4 | 2.6 | 371 |
+| `bots` | 599 | 4.6 | 6.4 | 8.0 | 436 |
+| `circles` | 1,301 | 24 | 34 | 35 | - |
+| `collisions` | 1,092 | 32 | 44 | 63 | - |
+
+- Level 1 may take 10% of `Check` and of level 0 together. It takes at most 3% more than level 0, for `layout`, and 0.7% in the mean. Level 2 takes at most 4% more.
+
+The same for WebAssembly and machine code by LLVM. These times are older than those above:
+
+| Program | Check | WebAssembly, level 2 | Machine code, level 2 | Level 0 |
+| --- | ---: | ---: | ---: | ---: |
+| `deflate` | 692 | 7,684 | 3,378 | 405 |
+| `lzma` | 780 | 6,051 | 3,434 | 508 |
+| `json` | 492 | 1,991 | 2,121 | 237 |
+| `layout` | 1,987 | 35,484 | 17,783 | 4,139 |
+| `entities` | 553 | 1,528 | 1,394 | 350 |
+| `histogram` | 215 | 152 | 106 | 46 |
+| `packets` | 230 | 119 | 112 | 79 |
+| `mesh_indices` | 240 | 376 | 297 | 401 |
+| `springs` | 344 | 338 | 352 | 138 |
+| `spring_scene` | 223 | 187 | 230 | 174 |
+| `fixed_columns` | 288 | 533 | 757 | 179 |
+| `flocking` | 314 | 448 | 524 | 315 |
+| `entity_rows` | 459 | 1,225 | 2,388 | 449 |
+| `entity_clones` | 320 | 598 | 510 | 123 |
+| `entity_slots` | 326 | 372 | 269 | 158 |
+| `bots` | 414 | 1,090 | 638 | 155 |
+| `circles` | 1,253 | 2,317 | 3,968 | 833 |
+| `collisions` | 1,529 | 3,896 | 5,455 | 1,655 |
+
 - LLVM needs 18 to 35 s for `layout`.

@@ -1,0 +1,418 @@
+import tower;
+import foundation_memory;
+import foundation_types;
+import operation_body;
+import operation_meaning;
+import operation_program;
+import operation_record_layout;
+import operation_records;
+import operation_types;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector_types;
+
+// Records a run of a program in the model of the rows, or goes through its history again. Like the model it is as
+// simple as possible. The tests compare everything that is faster with it.
+//
+//     record_tables(&tables, &program, record_shape(8));
+//     var run: RecordRun = {tables: &tables, meaning: {foreign: host, ..default}, ..default};
+//     record_start(&run, &history, 0, fuel);
+//     while run.row != 0 { record_next(&run, &history); }
+//
+// That writes the history. With `reads`, a second one goes through it. It runs the same rows, because the memory of the
+// program isn't in the history. But it takes the way and each saved value from there, compares them with what it gets
+// itself, and checks for every number that somebody has to know whether the history alone tells it.
+struct RecordRun {
+    tables: RecordTables*; meaning: Meaning; reads: bool;      // Set before.
+    model: OpModel;
+    frames: vector(RecordFrame);     // The calls that are open, the innermost last.
+    row: u32;                        // Where the next record begins. 0 if the program has ended.
+    front: usize;                    // Where it stands in the history.
+    // The record that has run last. They are counted from 1.
+    number: u64; function: u32; depth: usize; place: usize;
+    ran: vector(u32); steps: vector(RecordStep);      // Its rows, and what each of them had.
+    fields: vector(RecordField); saved: vector(u64);  // What stands in it, and the numbers.
+    way: u64;                        // The number of its way so far. For a reader, what is left of it.
+    // A loop that counts its rounds: where its part stands in the history, and how often it has gone on. For a reader, how
+    // many more times it does.
+    counter: usize; counter_way: u32; rounds: u64; last_way: u64; goes_on: bool;
+    host: OpFunction*; host_at: usize;       // A call through an address has led to the host.
+    // The rows that have got their value from another one: from the record in front, inside of this record, and those of
+    // the next record that get one from this record.
+    given: vector(RecordGiven); inside: vector(RecordGiven); gives: vector(RecordGiven);
+    arguments: vector(u64);
+    complete: u64; stopped: u32; reason: u32;        // The front of the history, see RecordForm.
+    forgets: bool;                   // Spoil each value that nobody should need any more. So a wrong plan gives other results.
+    fault: u8*; fault_row: u32;      // What is wrong with the history.
+}
+struct RecordTables { program: OpProgram*; shape: RecordShape; plans: vector(RecordPlan); layouts: vector(RecordLayout); }
+struct RecordFrame { function: u32; base: usize; call: u32; values: vector(u64); states: vector(u8); }
+// `by` has handed on the value `from` to this row. Both are rows of the record that did it, and 0 if the run has begun so.
+struct RecordGiven { row: u32; from: u32; by: u32; value: u64; state: u8; }
+// What a row had when it ran: its operands, if they are values, and then its own value.
+struct RecordStep { state: u8; value: u64; a: u64; b: u64; c: u64; }
+
+// How a reader knows a value.
+var RecordUnknown: u8 = 0;     // No record in front of this one says that it hands it on.
+var RecordKnown: u8 = 1;       // The history tells it alone.
+var RecordMoved: u8 = 2;       // It came out of memory as it is, and the history tells from where.
+var RecordComputed: u8 = 3;    // It can be computed, but only with a value from memory.
+
+fn record_tables(t: RecordTables*, program: OpProgram*, shape: RecordShape): bool {
+    t.program = program; t.shape = shape;
+    while t.plans.length < program.functions.length { if !t.plans.push(default) || !t.layouts.push(default) { return false; } }
+    for (var i: usize = 0 .. program.functions.length) {
+        var body = program.functions.data[i].body; var plan = &t.plans.data[i]; var layout = &t.layouts.data[i];
+        if body == null { continue; }
+        records_plan(plan, body);
+        if plan.error != WorkBudgetError.None { return false; }
+        records_lay(layout, plan, body, &t.shape);
+        if layout.error != WorkBudgetError.None { return false; }
+    }
+    return true;
+}
+fn record_tables_dispose(t: RecordTables*): void {
+    foreach (var &plan in &t.plans) { records_dispose(plan); }
+    foreach (var &layout in &t.layouts) { layout_dispose(layout); }
+    t.plans.dispose(); t.layouts.dispose();
+}
+fn record_dispose(run: RecordRun*): void {
+    while run.frames.length != 0 { record_pops(run); }
+    run.frames.dispose(); run.ran.dispose(); run.steps.dispose(); run.fields.dispose(); run.saved.dispose(); run.given.dispose(); run.inside.dispose(); run.gives.dispose(); run.arguments.dispose();
+    run.model.results.dispose(); meaning_close(&run.meaning);
+}
+fn record_done(run: RecordRun*, done: bool): void { if !done { meaning_resource(&run.meaning); } }
+fn record_wrong(run: RecordRun*, row: u32, text: u8*): void {
+    if run.fault == null { run.fault = text; run.fault_row = row; }
+    model_broken(&run.meaning, text, 0);
+}
+fn record_body(run: RecordRun*): Body* { return run.tables.program.functions.data[run.function].body; }
+fn record_plan(run: RecordRun*): RecordPlan* { return &run.tables.plans.data[run.function]; }
+fn record_layout(run: RecordRun*): RecordLayout* { return &run.tables.layouts.data[run.function]; }
+fn record_frame(run: RecordRun*): RecordFrame* { return &run.frames.data[run.frames.length - 1]; }
+
+// Begins with this function. 0 is the program's own code. `arguments` has what it gets, and what it finds in memory stands
+// in front of meaning.stack.
+fn record_start(run: RecordRun*, history: vector(u8)*, function: u32, fuel: usize): void {
+    var m = &run.meaning;
+    run.model.m = m; run.model.program = run.tables.program;
+    m.width = convert(usize, run.tables.shape.pointer_bytes); m.fuel = fuel;
+    if m.stack == 0 { m.stack = MeaningBase; }
+    if m.memory.length == 0 && !meaning_extend(m, MeaningStack) { return; }
+    run.front = HistoryFront;
+    if run.reads {
+        run.complete = record_gets(run, history, 0, 8); run.stopped = convert(u32, record_gets(run, history, 8, 4)); run.reason = convert(u32, record_gets(run, history, 12, 4));
+    } else { history.length = 0; record_puts(run, history, 0, 0, 8); record_puts(run, history, 8, 0, 8); }
+    if m.outcome == MeaningOutcome.Running { record_enters(run, function, 0, 0); }
+    if m.outcome != MeaningOutcome.Running { record_stops(run, history); }
+}
+// Begins a call with the values in `arguments`, as the model does.
+fn record_enters(run: RecordRun*, function: u32, call: u32, at: usize): void {
+    var m = &run.meaning; var body = run.tables.program.functions.data[function].body;
+    if body == null { model_broken(m, "This function has no rows", at); return; }
+    if run.arguments.length != body.parameter_count { model_broken(m, "The call has another number of values than the function", at); return; }
+    var size: usize = 0;
+    if !meaning_frame_size(m.depth, m.stack, body.frame_bytes, &size) {
+        meaning_fail(m, MeaningOutcome.Trap, m.depth == 0 ? "Tower interpreter stack exhausted" : "Tower call stack limit exceeded", at);
+        return;
+    }
+    if m.depth == 2 { m.call_site = at; }
+    var frame: RecordFrame = {function: function, base: m.frame, call: call, ..default}; var count = convert(usize, body.op_count);
+    record_done(run, frame.values.reserve(count) && frame.states.reserve(count) && run.frames.push(frame));
+    if m.outcome != MeaningOutcome.Running { return; }
+    meaning_enter(m, size, 0);
+    fill(frame.values.data, 0, count * sizeof(u64)); fill(frame.states.data, 0, count);
+    var caller = call != 0 ? record_body(run) : null;
+    for (var i: u32 = 0 .. convert(u32, run.arguments.length)) {
+        frame.values.data[1 + i] = run.arguments.data[i]; frame.states.data[1 + i] = RecordKnown;
+        record_done(run, run.gives.push(init(RecordGiven) {row: 1 + i, from: caller != null ? caller.list[caller.ops[call].b + i] : 0, by: call, value: run.arguments.data[i], state: RecordKnown}));
+    }
+    run.row = 1;
+}
+fn record_pops(run: RecordRun*): RecordFrame {
+    var m = &run.meaning; var frame = *record_frame(run);
+    m.stack = m.frame; m.frame = frame.base; m.depth--;
+    frame.values.dispose(); frame.states.dispose(); run.frames.length--;
+    return frame;
+}
+
+// The bytes of a history.
+fn record_puts(run: RecordRun*, history: vector(u8)*, at: usize, value: u64, bytes: u32): void {
+    while history.length < at + convert(usize, bytes) { if !history.push(0) { meaning_resource(&run.meaning); return; } }
+    for (var i: u32 = 0 .. bytes) { history.data[at + convert(usize, i)] = i < 8 ? convert(u8, (value >> (i * 8)) & 255) : 0; }
+}
+fn record_gets(run: RecordRun*, history: vector(u8)*, at: usize, bytes: u32): u64 {
+    var value: u64 = 0; var count = bytes < 8 ? bytes : 8;
+    if at + convert(usize, bytes) > history.length { record_wrong(run, run.row, "The history ends too early"); return 0; }
+    for (var i: u32 = 0 .. count) { value |= convert(u64, history.data[at + convert(usize, i)]) << (i * 8); }
+    return value;
+}
+
+// Runs the next record.
+fn record_next(run: RecordRun*, history: vector(u8)*): void {
+    var m = &run.meaning;
+    run.number++; run.place = run.front; run.function = record_frame(run).function; run.depth = run.frames.length;
+    run.ran.length = 0; run.steps.length = 0; run.fields.length = 0; run.saved.length = 0; run.inside.length = 0; run.way = 0; run.goes_on = false;
+    var given = run.given; run.given = run.gives; run.gives = given; run.gives.length = 0;
+    var body = record_body(run); var rows = record_plan(run).rows.data;
+    if run.host != null { record_asks_host(run, history); return; }
+    if run.reads && !record_ends_here(run) { record_opens(run, history); }
+    var ended = false;
+    while !ended && m.outcome == MeaningOutcome.Running {
+        var row = run.row; var means = rows[row];
+        // The row in front of it was the last one.
+        if (means & RecordAlone) != 0 && run.ran.length != 0 { record_collects(run, row, true); record_writes(run, history, false); ended = true; continue; }
+        if record_ends_here(run) { break; }
+        if !run.reads { m.fuel--; }
+        record_begins_row(run, body, row);
+        if (means & RecordEnds) != 0 { record_collects(run, 0, true); }
+        record_runs(run, body, row, means);
+        if m.outcome != MeaningOutcome.Running && run.row != 0 { run.ran.length--; run.steps.length--; break; }
+        if (means & RecordAlone) != 0 { record_collects(run, 0, true); }
+        if (means & (RecordEnds | RecordAlone)) != 0 { record_writes(run, history, record_layout(run).ways.data[row].nexts != 0); ended = true; }
+    }
+    // The frame of the record may be gone already.
+    if run.fault != null { run.row = 0; return; }
+    if !ended { record_breaks_off(run, history); return; }
+    record_forgets(run);
+    if run.fault != null { run.row = 0; return; }
+    if run.row == 0 { record_stops(run, history); }
+}
+// Whether the program ends in front of this row, and not by itself.
+fn record_ends_here(run: RecordRun*): bool { return run.reads ? run.number > run.complete && run.row == run.stopped : run.meaning.fuel == 0; }
+
+// A call through an address has led to the host. What that gives back is a record of its own.
+fn record_asks_host(run: RecordRun*, history: vector(u8)*): void {
+    var m = &run.meaning; var body = record_body(run); var row = run.row;
+    if !(run.reads && record_ends_here(run)) { model_host_call(&run.model, body, &body.ops[row], run.host, &run.arguments, run.host_at); }
+    run.host = null;
+    if m.outcome != MeaningOutcome.Running || run.reads && record_ends_here(run) { record_breaks_off(run, history); return; }
+    record_takes(run, body, row, null, row, run.host_at);
+    record_done(run, run.ran.push(row) && run.steps.push(init(RecordStep) {value: record_frame(run).values.data[row], state: RecordKnown, ..default}) && record_host_fields(record_layout(run), body, row, &run.fields));
+    foreach (var &field in &run.fields) { record_done(run, run.saved.push(record_frame(run).values.data[field.value])); }
+    record_writes(run, history, false);
+    record_forgets(run);
+}
+
+// For a reader: on which way the record goes.
+fn record_opens(run: RecordRun*, history: vector(u8)*): void {
+    var layout = record_layout(run); var row = run.row;
+    if (record_plan(run).rows.data[row] & RecordAlone) != 0 { return; }
+    if !layout_counted(layout, row) { run.way = record_gets(run, history, run.front, layout_way(layout, record_body(run), row)); return; }
+    // In the last round the program may have ended before it was clear whether it goes on.
+    run.goes_on = run.rounds != 0 || run.number > run.complete && layout.ways.data[run.stopped].nexts != 0;
+    if run.rounds != 0 { run.rounds--; } else if !run.goes_on { run.way = run.last_way; }
+}
+// What stands in the record, and the numbers, as long as its values are there.
+fn record_collects(run: RecordRun*, next: u32, whole: bool): void {
+    var body = record_body(run); var frame = &run.frames.data[run.depth - 1];
+    record_done(run, record_fields(record_layout(run), record_plan(run), body, run.ran.data, run.ran.length, next, whole, &run.fields));
+    run.saved.length = 0;
+    foreach (var &field in &run.fields) {
+        record_done(run, run.saved.push(record_has_value(field.form) ? model_value(&run.model, body, frame.values.data, field.value, 0) : field.form == RecordForm.Way ? run.way : 0));
+    }
+}
+// `again`: the loop goes on.
+fn record_writes(run: RecordRun*, history: vector(u8)*, again: bool): void {
+    var end = run.place;
+    for (var i: usize = 0 .. run.fields.length) {
+        var field = &run.fields.data[i]; var at = run.place + convert(usize, field.place);
+        end = at + convert(usize, field.bytes);
+        if field.form == RecordForm.Rounds { run.counter = at; run.rounds = 0; run.counter_way = 0; run.last_way = 0; }
+        if field.form == RecordForm.LastWay { run.counter_way = field.bytes; }
+        if !run.reads { record_puts(run, history, at, run.saved.data[i], field.bytes); continue; }
+        var number = record_gets(run, history, at, field.bytes);
+        if field.form == RecordForm.Rounds { run.rounds = number; } else if field.form == RecordForm.LastWay { run.last_way = number; }
+        // A reader has used up the number of the way.
+        else if run.saved.data[i] != (field.form == RecordForm.Way ? 0 : number) { record_wrong(run, field.row, "The program gives another number than the history"); }
+        run.saved.data[i] = number;
+    }
+    run.front = end;
+    if layout_counted(record_layout(run), run.ran.data[0]) { record_counts(run, history, again); }
+}
+// A round of a loop that counts them is over.
+fn record_counts(run: RecordRun*, history: vector(u8)*, again: bool): void {
+    if run.reads { if run.way != 0 || again != run.goes_on && run.number <= run.complete { record_wrong(run, run.row, "The loop goes on in another way than the history says"); } return; }
+    if again { run.rounds++; return; }
+    record_puts(run, history, run.counter, run.rounds, run.tables.shape.pointer_bytes);
+    record_puts(run, history, run.counter + convert(usize, run.tables.shape.pointer_bytes), run.way, run.counter_way);
+}
+// The program has ended in front of run.row, in the middle of a record or before one has begun.
+fn record_breaks_off(run: RecordRun*, history: vector(u8)*): void {
+    if run.ran.length != 0 { record_collects(run, 0, false); record_writes(run, history, false); }
+    else if layout_counted(record_layout(run), run.row) && !run.reads { record_counts(run, history, false); }
+    run.number--;
+    record_stops(run, history);
+}
+// The front of the history says how it ended.
+fn record_stops(run: RecordRun*, history: vector(u8)*): void {
+    if run.reads {
+        if run.front != history.length { record_wrong(run, run.row, "The history goes on behind the end of the program"); }
+        if run.number != run.complete { record_wrong(run, run.row, "The program has another number of records than the history"); }
+    } else {
+        run.complete = run.number; run.stopped = run.row; run.reason = convert(u32, run.meaning.outcome);
+        record_puts(run, history, 0, run.complete, 8); record_puts(run, history, 8, convert(u64, run.stopped), 4); record_puts(run, history, 12, convert(u64, run.reason), 4);
+    }
+    run.row = 0;
+}
+
+// What is known of a row before it runs.
+fn record_begins_row(run: RecordRun*, body: Body*, row: u32): void {
+    var op = &body.ops[row]; var facts = &record_plan(run).facts[convert(u32, op.code)]; var fields = &facts.a; var operands = &op.a;
+    var step: RecordStep = default; var values = &step.a;
+    for (var i: u32 = 0 .. 3) { if fields[i].takes != 0 { values[i] = model_value(&run.model, body, record_frame(run).values.data, operands[i], 0); } }
+    record_done(run, run.ran.push(row) && run.steps.push(step));
+}
+// The row runs, and says which one comes next.
+fn record_runs(run: RecordRun*, body: Body*, row: u32, means: u16): void {
+    var op = &body.ops[row]; var step = &run.steps.data[run.steps.length - 1]; var depth = run.frames.length;
+    if run.reads { step.state = record_state(run, body, row, means); }
+    var next: u32 = 0;
+    if (means & RecordChooses) != 0 {
+        if (means & RecordSaves) == 0 {
+            if run.reads { next = record_finds_way(run, body, row); }
+            else { run.way += convert(u64, record_layout(run).rows.data[record_side(run, body, row, step.a)].adds); }
+        }
+    }
+    record_steps(run, body, row);
+    if next != 0 && next != run.row { record_wrong(run, row, "The program goes another way than the history"); }
+    if op.type == 0 || run.frames.length != depth || run.meaning.outcome != MeaningOutcome.Running { return; }
+    step.value = record_frame(run).values.data[row];
+    if record_given(record_plan(run), body, row) { step.state = record_frame(run).states.data[row]; } else { record_frame(run).states.data[row] = step.state; }
+}
+// The row that says what the side adds on which the program goes on from an if or a switch.
+fn record_side(run: RecordRun*, body: Body*, row: u32, value: u64): u32 {
+    var op = &body.ops[row];
+    return op.code == OpCode.Switch ? model_choose(&run.model, body, record_frame(run).values.data, row, value, 0) : value != 0 ? row : layout_other_adds(op);
+}
+// For a reader: where the program goes on from an if or a switch.
+fn record_finds_way(run: RecordRun*, body: Body*, row: u32): u32 {
+    var op = &body.ops[row]; var layout = record_layout(run); var ways = layout.ways.data; var places = layout.rows.data;
+    if op.code == OpCode.If {
+        var other = layout_other(op);
+        if run.goes_on { return ways[row + 1].nexts != 0 ? row + 1 : other; }
+        var own = layout_own_first(layout, op, row);
+        var adds = convert(u64, places[own ? layout_other_adds(op) : row].adds);
+        if run.way < adds { return own ? row + 1 : other; }
+        run.way -= adds;
+        return own ? other : row + 1;
+    }
+    var chosen: u32 = 0;
+    for (var part = row + 1; part != op.c; part = body.ops[part].c) {
+        if run.goes_on ? ways[part + 1].nexts != 0
+            : layout_counts(layout, part + 1) != 0 && convert(u64, places[part].adds) <= run.way && (chosen == 0 || places[part].adds > places[chosen].adds) { chosen = part; }
+    }
+    if !run.goes_on { run.way -= convert(u64, places[chosen].adds); }
+    return chosen + 1;
+}
+
+// What the row does, and which one comes next.
+fn record_steps(run: RecordRun*, body: Body*, row: u32): void {
+    var r = &run.model; var m = &run.meaning; var op = &body.ops[row]; var frame = record_frame(run); var values = frame.values.data;
+    var start = sem_get(run.tables.program.functions.data[frame.function].entity).start;
+    if op.code == OpCode.Call {
+        var at = model_place(body, row, start);
+        var function = model_callee(r, body, op, model_value(r, body, values, op.a, at), at);
+        if function == null { return; }
+        run.arguments.length = 0;
+        for (var i: u32 = 0 .. op.c) { record_done(run, run.arguments.push(model_value(r, body, values, body.list[op.b + i], at))); }
+        if !sem_get(function.entity).external {
+            record_enters(run, convert(u32, (bits(usize, function) - bits(usize, run.tables.program.functions.data)) / sizeof(OpFunction)), row, at);
+            return;
+        }
+        if (record_plan(run).rows.data[row] & RecordAlone) == 0 { run.host = function; run.host_at = at; return; }
+        model_host_call(r, body, op, function, &run.arguments, at);
+        if m.outcome == MeaningOutcome.Running { record_takes(run, body, row, null, row, at); }
+        return;
+    }
+    if op.code == OpCode.Return {
+        var at = model_place(body, row, start);
+        r.results.length = 0;
+        for (var i: u32 = 0 .. op.b) { record_done(run, r.results.push(model_value(r, body, values, body.list[op.a + i], at))); }
+        var ended = record_pops(run);
+        if run.frames.length != 0 { record_takes(run, run.tables.program.functions.data[record_frame(run).function].body, ended.call, body, row, at); return; }
+        run.row = 0;
+        m.result = r.results.length == 0 ? 0 : r.results.data[0];
+        m.outcome = m.undefined == null ? MeaningOutcome.Returned : MeaningOutcome.Undefined;
+        return;
+    }
+    var next = model_row(r, body, values, row, start);
+    if m.outcome != MeaningOutcome.Running { return; }
+    run.row = next;
+    if op.code == OpCode.Loop || op.code == OpCode.Next || op.code == OpCode.Leave {
+        var ends = (record_plan(run).rows.data[row] & RecordEnds) != 0;
+        var to = record_receiver(body, op, row, 0);
+        for (var i: u32 = 0 .. op.b) {
+            // At the end of a record the next one gets them. The history tells them, or only where they stood.
+            var given: RecordGiven = {row: to + i, from: body.list[op.a + i], by: row, value: values[to + i], state: RecordKnown};
+            if !ends || record_lends(record_plan(run), body, row, i) { given.state = record_value_state(frame, given.from); }
+            frame.states.data[to + i] = given.state;
+            record_done(run, ends ? run.gives.push(given) : run.inside.push(given));
+        }
+    }
+}
+// What a function gave goes to the row of the call, or to those behind it. `by` is the row in `from` that has returned. For
+// the host there is no such body, and the call itself gives it.
+fn record_takes(run: RecordRun*, body: Body*, call: u32, from: Body*, by: u32, at: usize): void {
+    var frame = record_frame(run); var count: u32 = 0;
+    model_take(&run.model, body, frame.values.data, call, at);
+    if body.ops[call].type == 0 { while body.ops[call + 1 + count].code == OpCode.Result { count++; } }
+    var first = body.ops[call].type != 0 ? call : call + 1;
+    for (var i: u32 = 0 .. body.ops[call].type != 0 ? 1 : count) {
+        frame.states.data[first + i] = RecordKnown;
+        record_done(run, run.gives.push(init(RecordGiven) {row: first + i, from: from != null ? from.list[from.ops[by].a + i] : first + i, by: by, value: frame.values.data[first + i], state: RecordKnown}));
+    }
+    run.row = call + 1;
+}
+
+// For a reader.
+fn record_value_state(frame: RecordFrame*, value: u32): u8 { return (value & OpConstantBit) != 0 ? RecordKnown : frame.states.data[value]; }
+// How the value of a row is known, before it runs. Everything that the plan promises for its operands is checked.
+fn record_state(run: RecordRun*, body: Body*, row: u32, means: u16): u8 {
+    var op = &body.ops[row]; var facts = &record_plan(run).facts[convert(u32, op.code)]; var fields = &facts.a; var operands = &op.a;
+    var frame = record_frame(run); var state = RecordKnown;
+    // Whose number has to be known, and not only where it stood in memory.
+    var told = (facts.effects & (OpReads | OpWrites | OpAllocates | OpOutside)) != 0 || (means & (RecordAlone | RecordEnds)) != 0 || (facts.effects & OpRegion) != 0 && (means & RecordChooses) == 0;
+    for (var i: u32 = 0 .. 3) {
+        if fields[i].takes == 0 { continue; }
+        var operand = record_value_state(frame, operands[i]);
+        if operand == RecordUnknown { record_wrong(run, row, "Another record has this value, and doesn't say that it hands it on"); }
+        var content = (op.code == OpCode.Store || op.code == OpCode.Fill) && i == 1 && (means & RecordAlone) == 0;
+        if told && operand != RecordKnown && !(content && operand == RecordMoved) { record_wrong(run, row, content ? "The history doesn't tell what goes into memory" : "The history doesn't tell what the row works on"); }
+        if operand != RecordKnown { state = op.code == OpCode.Bits ? operand : RecordComputed; }
+    }
+    for (var i: u32 = 0 .. record_hands_on(facts, op)) {
+        var value = body.list[record_list(facts, op) + i]; var operand = record_value_state(frame, value);
+        if operand == RecordUnknown { record_wrong(run, row, "Another record has this value, and doesn't say that it hands it on"); }
+        if (means & (RecordEnds | RecordAlone)) != 0 && operand != RecordKnown && !record_late(record_plan(run), body, row, i, value) && !(operand == RecordMoved && record_lends(record_plan(run), body, row, i)) { record_wrong(run, row, "The history doesn't tell what is handed on"); }
+    }
+    if op.code == OpCode.Load { state = RecordMoved; }
+    return (means & RecordSaves) != 0 || (means & RecordAlone) != 0 ? RecordKnown : state;
+}
+// At the end of a record, all values that no other one may use are forgotten.
+fn record_forgets(run: RecordRun*): void {
+    if run.frames.length >= run.depth {
+        // What a call gives isn't there yet.
+        foreach (var row in &run.ran) { if record_body(run).ops[row].code != OpCode.Call || run.frames.length == run.depth && run.host == null { record_forgets_value(run, row); } }
+        foreach (var &given in &run.given) { record_forgets_value(run, given.row); }
+        foreach (var &given in &run.inside) { record_forgets_value(run, given.row); }
+    }
+}
+fn record_forgets_value(run: RecordRun*, row: u32): void {
+    var body = record_body(run); var frame = &run.frames.data[run.depth - 1];
+    if body.ops[row].type == 0 { return; }
+    // The next record gets it.
+    if run.frames.length == run.depth { foreach (var &gives in &run.gives) { if gives.row == row { return; } } }
+    if (record_plan(run).rows.data[row] & RecordNeeded) != 0 {
+        if run.reads && frame.states.data[row] != RecordKnown { record_wrong(run, row, "The history doesn't tell what another record needs"); }
+        return;
+    }
+    frame.states.data[row] = RecordUnknown;
+    if run.forgets { frame.values.data[row] ^= record_forgotten(run, body, row); }
+}
+// What stands in place of a value that nobody knows. As much of it as the type of the row has room for.
+fn record_forgotten(run: RecordRun*, body: Body*, row: u32): u64 {
+    var class = operation_class(body.types, body.ops[row].type); var bytes = operation_bytes(class, run.tables.shape.pointer_bytes);
+    if class == OpClass.Bool { return 1; }
+    return bytes == 0 || bytes == 8 ? 11936128518282651045 : 11936128518282651045 & ((convert(u64, 1) << (bytes * 8)) - 1);
+}

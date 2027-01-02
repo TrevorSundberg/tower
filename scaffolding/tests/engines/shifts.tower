@@ -16,7 +16,7 @@ fn shifts(T: type, name: u8*): void {
             turned.any(a << by | a >> from_bits(T, width) - by);
         }
         constant.any(a << 1); constant.any(a << 3); constant.any(a << 7); constant.any(a >> 1); constant.any(a >> 3); constant.any(a >> 7);
-        constant.any(a >> -1); constant.any(a << 3 >> 3); constant.any(a >> 2 << 2); constant.any((a >> 2 & 3) << 1);
+        constant.any(a << 0); constant.any(a >> 0); constant.any(a >> -1); constant.any(a << 3 >> 3); constant.any(a >> 2 << 2); constant.any((a >> 2 & 3) << 1);
         left.any(1 << a);
     }
     show_kind(name, "<<", left.value); show_kind(name, ">>", right.value); show_kind(name, "turned", turned.value);

@@ -1,42 +1,48 @@
 # C output
 
-Tower's C emitter is implemented in `scaffolding/compiler/c_emitter.tower` and
-`c_runtime.tower`. It reads the same checked Foundation entities as the formatter,
-interpreter and LLVM backend. C is a platform output, not a Tower storage format.
-
-In the playground, enable **C source** under **Targets**. It is off by default.
-The pane follows **LLVM optimized**, then **Bytecode disassembly**, and has its own
-download link. **Optimize with LLVM (O2)** applies to native/Wasm targets, C and
-the fast interpreter. Without optimization, C comes directly from Foundation;
-the fast interpreter still uses its existing debug LLVM reconstruction profile,
-except with `--backend tower` on the command line.
-With optimization, C and fast execution share the scalar LLVM optimization and
-verified LLVM-to-Foundation reconstruction path. The graph runner remains the
-unoptimized semantic reference. This is an O0/O2 choice, not arbitrary pass editing.
-
-**Preserve source comments** controls C, Tower instructions and bytecode text.
-Lexer-derived comments attach to Foundation entities. Optimized code keeps them
-at module scope because deleted/reordered instructions no longer have a faithful
-one-to-one comment location. Comments have no execution semantics. Formatting may
-move trailing/embedded comments before the next statement, or to module scope.
-C output neutralizes comment preprocessing sequences rather than allowing them
-to change the generated program. Strings are emitted as exact byte escapes.
-
-Source comments use C89-style `/* ... */` spelling. In unoptimized C, program
-comments follow the generated runtime helpers; for example, `increment.tower`'s
-"5: the old value" comment appears inside `main` near the print calls. The viewer
-renders only the visible portion of large outputs, so browser Find may miss text
-farther down. Download the C file to search its full contents. Comment preservation
-is a separate setting from optimization and must remain enabled in either mode.
-
 ```sh
-tower program.tower --emit c --no-optimize -o program.c
-tower program.tower --emit c --strip-comments -o optimized.c
-clang -std=c89 -pedantic -Wall -Wextra -Werror -O2 program.c -o program
-g++ -x c++ -std=c++98 -pedantic -Wall -Wextra -Werror -O2 program.c -o program
-cl /TC /W4 /WX /O2 program.c
-cl /TP /W4 /WX /O2 program.c
+tower program.tower --emit c -o program.c
+cc -std=c89 -pedantic -Wall -Wextra -O2 program.c -o program
 ```
+
+The first line writes a program as one C file, and the second one compiles it. C is an output for other
+compilers. Tower doesn't store programs in it.
+
+The text comes from [Tower's own instructions](tower-instructions.md). `--level` means the same as for every
+output: 0 writes the program as it is, 1 removes what is quick to find, and 2, which is the default, makes the
+fastest code. LLVM has no part in it, so there is nothing to see with `--raw-ir` and `--optimized-ir`.
+[operation_c.tower](../scaffolding/compiler/operation_c.tower) writes the text,
+[operation_c_helpers.tower](../scaffolding/compiler/operation_c_helpers.tower) has the support functions, and
+[operation_source.tower](../scaffolding/compiler/operation_source.tower) is the part that
+[BrightScript](roku-backend.md) shares. It decides what becomes an `if`, a loop or a jump, and which values
+stand inside of others.
+
+- The text has only those functions, variables and support functions that the program uses, and every function
+  that it exports.
+- Values of functions work. A call of a null function ends the program with a message.
+- `platform_write` and `platform_read` are there, so a program can write its output and read its standard input.
+- Blocks, loops and labels that hand on values become variables of C. Nothing is copied twice.
+- `realloc` to 0 bytes frees the memory and gives null. Without that, every C library has an answer of its own.
+
+- Numbers of 4 bytes that several threads use work with GCC, Clang and the compiler of Microsoft. Other
+  compilers stop with a message.
+
+Floats and values that are types are not there yet, and the compiler says so.
+
+In the playground, enable **C source** under **Targets**. It is off by default, and the pane has its own
+download link. Without optimizing it shows level 0, otherwise level 2.
+
+## Comments
+
+A comment of the source stands in front of what its statement became. If the optimizer has put a function into
+those that call it, its comments stay where the function was. `--strip-comments` leaves all of them out, and
+so does **Preserve source comments** in the playground when it is off. The viewer there shows only the visible
+part of a long text, so the browser's search may miss a line farther down. Download the file to search in it.
+
+Comments have the form `/* ... */` of C89. What C would read in one, such as `??/` or a backslash at the end of
+a line, is changed so that it does nothing. Texts are written byte for byte with escapes.
+
+## What the text needs
 
 The output uses C89 declaration/control-flow style and standard headers. Modern
 compilers use `<stdint.h>`; a small fallback supports exact-width types on LP64
@@ -58,7 +64,7 @@ scalar memory uses `memcpy`, avoiding C aliasing/alignment assumptions. Aggregat
 storage uses explicit Tower byte sizes/offsets. Unsigned bit storage implements
 wrapping arithmetic, with explicit signed views, conversion checks and traps.
 For example, `--target wasm32-unknown-unknown --emit c` selects the supported
-32-bit profile. A Linux x86-32 test host needs `-m32 -malign-double` and C99/C++11
+32-bit profile. A Linux x86-32 host needs `-m32 -malign-double` and C99/C++11
 integer headers to satisfy its eight-byte integer alignment; the ordinary i386
 ABI is rejected. The CLI also rejects an incompatible LLVM target description.
 
@@ -72,14 +78,19 @@ claim. External functions require concrete C ABI declarations; `cpp_name` still
 works through the LLVM backend but does not turn a C compiler into a C++ ABI
 lowerer. Generated support names and C/C++ keywords cannot be external link names.
 
-LLVM removed its original C backend in the LLVM 3.1 era. The separate
-[LLVM-CBE project](https://github.com/JuliaHubOSS/llvm-cbe) currently targets LLVM
-22. A direct emitter keeps source metadata and Tower's defined semantics without
-adding another LLVM-version-coupled dependency. The existing Tower backend calls
-the upstream LLVM C API for optimization; no new native optimizer was introduced.
-See the [LLVM release notes](https://releases.llvm.org/3.1/docs/ReleaseNotes.html).
+LLVM removed its original C output around release 3.1, see its
+[release notes](https://releases.llvm.org/3.1/docs/ReleaseNotes.html). The separate
+[LLVM-CBE project](https://github.com/JuliaHubOSS/llvm-cbe) follows the releases of LLVM. Writing C from Tower's own
+instructions keeps the comments and what Tower defines, and needs no release of LLVM.
 
-The existing Tower driver runs the differential and compiler-warning checks.
+## Tests
+
+`sh .githooks/check c/` compiles two programs as C, optimized and not, with Clang and GCC, as C89, C99, C++98 and
+C++11, with pointers of 4 and of 8 bytes, and runs them. `engines/` does the same with every program of
+`tests/engines`, and `execution/source-texts` looks at comments, names and refusals. On other systems than Linux x64
+these programs run in an emulator. [area_c.tower](../scaffolding/check/area_c.tower) has the rows.
+
+The driver of the older build has checks of its own, also for the compiler of Microsoft.
 Configure the native build with `-DTOWER_DRIVER_TESTS=ON -DTOWER_C_OUTPUT_TESTS=ON`,
 build `tower-driver-tests`, then run `ctest --test-dir <native-build>
 -R '^tower-driver-c-' --output-on-failure`. Clang/GCC, their C++ drivers and

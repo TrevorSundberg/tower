@@ -3,6 +3,7 @@ import bytecode_types;
 import foundation_types;
 import interpreter_types;
 import operation_body;
+import operation_places;
 import operation_types;
 import operation_uses;
 import .library.bit_set;
@@ -25,6 +26,7 @@ extern fn sem_get(node: void*): FoundationNode*;
 // The second one goes forward and writes. Each value gets the lowest free register, which is free
 // again behind the last row that needs the value. Since loops have one beginning and one end, and a
 // value from outside of a loop is needed until its end, one look at each row is enough for that.
+// Values that become each other have one register together, if `operation_places` finds that this is right.
 //
 // A variable lies in a register as well, if only loads and stores use its address. All others stay
 // in the memory of the call, at the place that the checker gave them.
@@ -46,12 +48,14 @@ struct ByteWriter {
     shapes: OpShape[OpCodeCount];
     uses: work_vector(OpUse);
     rows: work_vector(ByteRow);
+    places: Places; shares: bool;     // Whether any row hands values over. If not, every value has its register alone.
     known: work_vector(u32);  // For each constant: its number in `constants`, `texts` or `types`, plus 1.
     waiting: work_vector(u32);   // Variables that have no register yet.
     // The registers that hold something. All before `lowest` do, and none from `top` on.
     used: BitSet; lowest: u32; top: u32; registers: u32;
     scratch: u32[8]; scratch_count: u32;   // Those that only this row needs.
     near: u32;
+    deep: u32;                // How many `if`s are being looked at, each because of the one before.
     far: u32;                 // Where the value of this row belongs, if that has no number of 16 bits.
     order: CopyOrder; copies: work_vector(PlaceCopy); ordered: work_vector(PlaceCopy);
     ops: work_vector(ByteOp);
@@ -69,28 +73,30 @@ enum ByteKind: u8 {
     Variable,    // A `local` in a register.
     Memory,      // A `local` in the memory of the call.
     Address,     // `offset` bytes behind `value`. Every load and store with it adds them.
-    Element,     // An `index` that its only load or store computes.
-    Condition,   // A comparison that its `if` does.
+    Element,     // An `index` that every load or store with it computes by itself.
+    Condition,   // A comparison that every `if` with it does by itself, or the only select.
     Stored,      // It is computed in the register of the variable `value`, because it belongs there.
+    Decided,     // What a { } gives to the `if` right behind it. Whoever leaves the { } goes to one side of that `if` at once.
     Nothing      // Another row has done its work.
 }
 struct ByteRow {
     kind: ByteKind;
+    left: bool;       // Of a row that begins a { }: a `leave` names it.
     bytes: u8;        // The size of a variable. Of an address, how much each load or store with it moves, or 0 if they differ.
     register: u32;    // Where the value is now, or ByteNowhere.
-    value: u32; offset: u32;
-    user: u32;        // The only row that uses this value, if that is a store into a variable, a call or an `if`.
+    value: u32; offset: u32;    // As the kind says. Of an `if`: where it goes for yes and for no, as soon as that is known.
+    user: u32;        // The only row that uses this value, if that is a store into a variable or a call.
     argument: u32;    // Which argument of that call it is.
+    decides: u32;     // How many `if`s use this value, or 1 for the only select.
     accesses: u32;    // How many loads and stores use this address.
     written: u32;     // The next row behind this one that writes the variable, and the next one that reads or writes it.
     touched: u32;
-    window: u32;      // The first register for the arguments of a call, plus 1.
+    window: u32;      // The first register for the arguments of a call, plus 1. Of a row without an instruction: how many
+                      // behind it have none either, as far as that is known.
     jumps: u32;       // The last jump that leads here and doesn't know how far, plus 1.
     place: u32;       // Where the instructions of this row begin, plus 1. Only for places that are jumped to.
     ending: u32;      // The values that nobody needs behind this row: the first one, and for each the next one.
     next: u32;
-    wish: u32;        // The row that gets this value where it is needed last, such as the parameter of a loop.
-    guest: u32;       // Until this row, another value stands in the register of this one.
 }
 var ByteNowhere: u32 = maxof(u32);
 // Registers from here on need more than 16 bits, or are kept free for those that do. An instruction
@@ -103,7 +109,7 @@ var ByteOffset: i64 = 2147483647;
 var ByteKeptRows: usize = 65536;
 
 fn bytecode_writer_dispose(w: ByteWriter*): void {
-    w.uses.dispose(); w.rows.dispose(); w.known.dispose(); w.waiting.dispose();
+    w.uses.dispose(); w.rows.dispose(); w.known.dispose(); w.waiting.dispose(); places_dispose(&w.places);
     w.used.dispose(); w.order.dispose(); w.copies.dispose(); w.ordered.dispose();
     w.ops.dispose(); w.constants.dispose(); w.sources.dispose(); w.texts.dispose(); w.types.dispose(); w.signatures.dispose(); w.owners.dispose();
 }
@@ -124,6 +130,7 @@ fn bytecode_write(w: ByteWriter*, body: Body*, output: ByteBody*): bool {
 fn code_write_all(w: ByteWriter*): void {
     code_begin(w);
     if !code_failed(w) { code_look_back(w); }
+    if !code_failed(w) && w.shares { code_share(w); }
     if !code_failed(w) { code_write_rows(w); }
 }
 fn code_failed(w: ByteWriter*): bool { return w.problem != null || w.error != WorkBudgetError.None; }
@@ -144,8 +151,8 @@ fn code_begin(w: ByteWriter*): void {
     var count = body.op_count;
     w.ops.length = 0; w.constants.length = 0; w.sources.length = 0; w.texts.length = 0; w.types.length = 0; w.signatures.length = 0; w.owners.length = 0; w.owner = null;
     w.waiting.length = 0; w.copies.length = 0;
-    w.left = false; w.scratch_count = 0; w.far = 0;
-    w.lowest = 0; w.top = 0; w.registers = 0;
+    w.left = false; w.scratch_count = 0; w.far = 0; w.deep = 0;
+    w.lowest = 0; w.top = 0; w.registers = 0; w.shares = false;
     code_reserve(w, &w.uses, count); code_reserve(w, &w.rows, count); code_reserve(w, &w.known, body.constant_count);
     // No register is higher than this: each row takes one at most, and a call up to three for each argument.
     if w.error == WorkBudgetError.None { w.error = w.used.reset(w.budget, count + 3 * body.list_count + w.crowd + 64); }
@@ -159,6 +166,8 @@ fn code_begin(w: ByteWriter*): void {
         var op = &body.ops[i];
         rows[i] = {register: ByteNowhere, written: count, touched: count, ..default};
         if op.code == OpCode.Jump && op.c < i { back = true; }
+        if op.code == OpCode.Leave { rows[op.c].left = true; }
+        if op.b != 0 && (op.code == OpCode.Leave || op.code == OpCode.Next || op.code == OpCode.Loop || op.code == OpCode.Jump) { w.shares = true; }
         if op.code == OpCode.Local {
             var type = &body.types[op.type - OpTypeFirst];
             var single = type.pointers > 1 || type.scalar != OpClass.Struct && type.scalar != OpClass.Array;
@@ -214,19 +223,14 @@ fn code_signed_number(w: ByteWriter*, value: u32, number: i64*): bool {
 
 // The value is needed until this row, too.
 fn code_keep(w: ByteWriter*, value: u32, last: u32): void {
-    if (value & OpConstantBit) != 0 || w.uses.data[value].last >= last { return; }
-    w.uses.data[value].last = last;
-    w.rows.data[value].wish = 0;
-}
-// In the row `last` the value goes to `to`. If nobody needs it later, it can stand there from the start.
-fn code_wish(w: ByteWriter*, value: u32, last: u32, to: u32): void {
-    if (value & OpConstantBit) == 0 && value != to && w.uses.data[value].last == last && w.rows.data[value].wish == 0 { w.rows.data[value].wish = to; }
+    if (value & OpConstantBit) == 0 && w.uses.data[value].last < last { w.uses.data[value].last = last; }
 }
 fn code_only_user(w: ByteWriter*, value: u32, user: u32, argument: u32): void {
     if (value & OpConstantBit) != 0 || w.uses.data[value].count != 1 { return; }
     w.rows.data[value].user = user;
     w.rows.data[value].argument = argument;
 }
+fn code_decides(w: ByteWriter*, value: u32): void { if (value & OpConstantBit) == 0 { w.rows.data[value].decides++; } }
 // A load or store uses this address, or an address that is `offset` bytes behind it.
 fn code_access(w: ByteWriter*, address: u32, bytes: u8, offset: u32): void {
     if (address & OpConstantBit) != 0 || w.rows.data[address].kind != ByteKind.Value { return; }
@@ -240,9 +244,9 @@ fn code_same(w: ByteWriter*, row: u32, value: u32): void {
     here.kind = ByteKind.Same;
     here.value = value;
     code_keep(w, value, w.uses.data[row].last);
-    if here.wish != 0 { code_wish(w, value, w.uses.data[row].last, here.wish); }
     // What is known about the users of this row counts for the value, if that has no others.
     if here.user != 0 { code_only_user(w, value, here.user, here.argument); }
+    if here.decides != 0 && here.decides == w.uses.data[row].count { code_decides(w, value); }
     if here.accesses == w.uses.data[row].count { code_access(w, value, here.bytes, here.offset); }
 }
 
@@ -271,20 +275,20 @@ fn code_look_at(w: ByteWriter*, i: u32, op: Op*, divided: u32): void {
         }
     } else if code == OpCode.Call {
         for (var k: u32 = 0 .. op.c) { code_only_user(w, w.body.list[op.b + k], i, k); }
-    } else if code == OpCode.If { code_only_user(w, op.a, i, 0); }
-    else if code == OpCode.Next || code == OpCode.Jump || code == OpCode.Leave {
-        var first = code_getters(w, op);
-        for (var k: u32 = 0 .. op.b) { code_wish(w, w.body.list[op.a + k], i, first + k); }
-    } else if code == OpCode.Bits { code_same(w, i, op.a); }
+    } else if code == OpCode.If { code_decides(w, op.a); }
+    else if code == OpCode.Leave && code_decided(w, op) != 0 { code_decides(w, w.body.list[op.a]); }
+    else if code == OpCode.End && row.decides == 1 && use.count == 1 { code_look_at_end(w, i); }
+    else if code == OpCode.Select { if (op.a & OpConstantBit) == 0 && w.uses.data[op.a].count == 1 { code_decides(w, op.a); } }
+    else if code == OpCode.Bits { code_same(w, i, op.a); }
     else if code == OpCode.Convert {
         var change = code_conversion(w, code_class(w, op.a), code_class(w, i)).change;
         if change == ByteChange.Nothing || change == ByteChange.Fits { code_same(w, i, op.a); }
     } else if code == OpCode.Field || code == OpCode.Index || code == OpCode.Back { code_look_at_address(w, i, op); }
-    else if code_between(code, OpCode.Eq, OpCode.Ge) && row.user != 0 && w.body.ops[row.user].code == OpCode.If && !code_is_float(code_class(w, op.a)) {
+    else if code_between(code, OpCode.Eq, OpCode.Ge) && row.decides != 0 && row.decides == use.count && !code_is_float(code_class(w, op.a)) {
         row.kind = ByteKind.Condition;
         code_keep(w, op.a, use.last); code_keep(w, op.b, use.last);
         // `!x` compares x with false.
-        if code_class(w, op.a) == OpClass.Bool && (op.b & OpConstantBit) != 0 { code_only_user(w, op.a, row.user, 0); }
+        if code_class(w, op.a) == OpClass.Bool && (op.b & OpConstantBit) != 0 { code_decides(w, op.a); }
     }
     if row.kind != ByteKind.Value || row.user == 0 || w.body.ops[row.user].code != OpCode.Store { return; }
     if code == OpCode.Param || code == OpCode.Result || code == OpCode.End { return; }
@@ -295,6 +299,28 @@ fn code_look_at(w: ByteWriter*, i: u32, op: Op*, divided: u32): void {
     row.value = target;
     rows[target].written = i;
     rows[target].touched = i;
+}
+// Somebody decides with what this { } gives. If that is the `if` right behind it, or the end of another { } that such
+// an `if` stands behind, nobody has to make a bool first. This is how `if a || b && c` gets one jump for each of the three.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/SimplifyCFG.cpp SimplifyCFGOpt::foldCondBranchOnValueKnownInPredecessor idea
+//   Differs: also if the value isn't known there, because a jump can ask for it at the place where the { } is left
+fn code_look_at_end(w: ByteWriter*, i: u32): void {
+    var rows = w.rows.data; var ops = w.body.ops; var next = i + 1;
+    while next < i + 8 && code_is_empty(w, next) { next++; }
+    var user = &ops[next]; var outer = code_decided(w, user);
+    if user.code != OpCode.If && outer == 0 { return; }
+    var wanted = true; var value = outer == 0 ? user.a : w.body.list[user.a];
+    if code_asked(w, value, &wanted) != i { return; }
+    // A `!` between them may have other users.
+    for (; value != i; value = rows[value].kind == ByteKind.Same ? rows[value].value : ops[value].a) { if w.uses.data[value].count != 1 { return; } }
+    if outer != 0 {
+        rows[next].kind = ByteKind.Nothing;
+        if rows[code_end(w, user)].argument != 0 { wanted = !wanted; }
+    }
+    rows[i].kind = ByteKind.Decided;
+    rows[i].value = outer == 0 ? next : outer;
+    rows[i].argument = wanted ? 0 : 1;
 }
 fn code_look_at_address(w: ByteWriter*, i: u32, op: Op*): void {
     var row = &w.rows.data[i];
@@ -308,11 +334,17 @@ fn code_look_at_address(w: ByteWriter*, i: u32, op: Op*): void {
         row.value = op.a;
         code_access(w, op.a, 0, convert(u32, sum));
         code_keep(w, op.a, use.last);
-    } else if op.code == OpCode.Index && op.c == 0 && use.count == 1 && row.accesses == 1 && row.offset == 0
-        && row.bytes != 0 && convert(u64, row.bytes) == code_element(w, op.type) {
+    } else if op.code == OpCode.Index && op.c == 0 && use.count != 0 && row.accesses == use.count && row.offset == 0
+        && row.bytes != 0 && convert(u64, row.bytes) == code_element(w, op.type) && (use.count == 1 || code_at_hand(w, op)) {
         row.kind = ByteKind.Element;
         code_keep(w, op.a, use.last); code_keep(w, op.b, use.last);
     }
+}
+// Whether an instruction can read both parts of an `index` as they are. If not, each one with it needs another instruction first.
+fn code_at_hand(w: ByteWriter*, op: Op*): bool {
+    if ((op.a | op.b) & OpConstantBit) != 0 || w.rows.data[op.a].kind == ByteKind.Memory { return false; }
+    var class = code_class(w, op.b);
+    return !operation_signed(class) || code_bytes(w, class) == 8;
 }
 // Whether the row is the address in `a` with a number of bytes added to it.
 fn code_fixed(w: ByteWriter*, op: Op*, offset: i64*): bool {
@@ -391,9 +423,9 @@ fn code_scratch(w: ByteWriter*): u32 {
     w.near = (w.near + 1) % (ByteResult - ByteNear);
     return ByteNear + w.near;
 }
-// The register of this value is free again behind the last row that needs it.
+// The register of this value is free again behind the last row that needs it, or another one that has it, too.
 fn code_hold(w: ByteWriter*, value: u32): void {
-    var last = w.uses.data[value].last;
+    var last = code_shared(w, value) == value ? w.places.rows.data[value].last : w.uses.data[value].last;
     var row = &w.rows.data[value];
     if last <= w.row { code_give(w, row.register); return; }
     row.next = w.rows.data[last].ending;
@@ -443,37 +475,36 @@ fn code_result(w: ByteWriter*): u32 {
         if call.window == 0 { call.window = code_take_window(w, code_window(w, row.user)) + 1; }
         row.register = call.window - 1 + row.argument;
         code_hold(w, w.row);
-    } else if !code_take_wish(w, w.row) { row.register = code_take(w); code_hold(w, w.row); }
+    } else { code_place(w, w.row); }
     if row.register < ByteNear { return row.register; }
     w.far = row.register;
     return ByteResult;
 }
-// Lets a value stand where it goes at the end, if that place is free until then. This saves the copy
-// at the end of each round of a loop.
-//
-// Upstream: llvm@23.1.8 llvm/lib/CodeGen/CalcSpillWeights.cpp VirtRegAuxInfo::copyHint idea
-//   Differs: only the copy where the value ends counts, and a place that isn't known yet stands for
-//   the one that its own value goes to
-fn code_take_wish(w: ByteWriter*, value: u32): bool {
-    var rows = w.rows.data;
-    var goal = rows[value].wish;
-    for (var step: u32 = 0; step < 8 && goal != 0; step++) {
-        var to = &rows[goal];
-        if to.register == ByteNowhere { goal = to.wish; continue; }
-        var last = w.uses.data[value].last;
-        if goal > last {
-            // It begins when this one has gone. What stands there already belongs to ways that have left for it.
-            if to.guest > w.row { return false; }
-            to.guest = last;
-        } else {
-            if w.used.has(to.register) { return false; }
-            code_take_at(w, to.register);
-            code_hold(w, value);
-        }
-        rows[value].register = to.register;
-        return true;
+// The first one of the values that have one register together, or 0 if this one has its register alone.
+fn code_shared(w: ByteWriter*, value: u32): u32 { return w.shares ? w.places.rows.data[value].place : 0; }
+// Gives a value its register. Of several that have one together, whoever is written first takes it for all.
+// This can be the result of an `if`, in front of the row with the first value.
+fn code_place(w: ByteWriter*, value: u32): void {
+    var first = code_shared(w, value);
+    if first == 0 { first = value; }
+    var row = &w.rows.data[first];
+    if row.register == ByteNowhere { row.register = code_take(w); code_hold(w, first); }
+    w.rows.data[value].register = row.register;
+}
+// Finds the values that can have one register together.
+fn code_share(w: ByteWriter*): void {
+    var ops = w.body.ops; var count = w.body.op_count; var fixed = false;
+    w.places.budget = w.budget;
+    if !places_begin(&w.places, count) { w.error = w.places.error; return; }
+    for (var i: u32 = 1 .. count) {
+        var row = &w.rows.data[i]; var place = &w.places.rows.data[i]; var op = &ops[i];
+        if row.kind == ByteKind.Same || row.kind == ByteKind.Address { place.kind = PlaceKind.Folded; place.first = row.value; continue; }
+        if row.kind == ByteKind.Element || row.kind == ByteKind.Condition { place.kind = PlaceKind.Folded; place.first = op.a; place.second = op.b; continue; }
+        // The results of a call stand where the function has put them.
+        if op.code != OpCode.Result { fixed = op.code == OpCode.Call; }
+        if row.kind == ByteKind.Value && op.type != 0 && w.uses.data[i].count != 0 && !(fixed && op.code == OpCode.Result) { place.kind = PlaceKind.Free; }
     }
-    return false;
+    if !places_find(&w.places, w.body, &w.shapes[0], w.uses.data) { w.error = w.places.error; }
 }
 
 // Puts a value into a register.
@@ -650,11 +681,12 @@ fn code_read_signed(w: ByteWriter*, value: u32): u32 {
     code_emit(w, class == OpClass.I8 ? ByteCode.Signed8 : ByteCode.Signed16, wide, register, 64);
     return wide;
 }
-// A number of elements with 64 bits.
+// A number of elements. Where an address has 32 bits, its upper half changes nothing, and a negative number of
+// 32 bits is larger than every limit as it is.
 fn code_read_index(w: ByteWriter*, value: u32): u32 {
     var register = code_read_signed(w, value);
     var class = code_class(w, value);
-    if !operation_signed(class) || code_bytes(w, class) != 4 { return register; }
+    if !operation_signed(class) || code_bytes(w, class) != 4 || w.pointer_bytes == 4 { return register; }
     var wide = code_scratch(w);
     code_emit(w, ByteCode.Signed32, wide, register, 64);
     return wide;
@@ -662,31 +694,33 @@ fn code_read_index(w: ByteWriter*, value: u32): u32 {
 
 // Jumps to a row if the value is what is wanted.
 fn code_branch(w: ByteWriter*, value: u32, wanted: bool, row: u32): void {
-    var ops = w.body.ops;
+    value = code_asked(w, value, &wanted);
+    var number: u64;
+    if code_number(w, value, &number) {
+        if (number != 0) == wanted { code_link(w, code_emit(w, ByteCode.Jump, 0, 0, 0), row); }
+        return;
+    }
+    var jump = code_jump_over(w, value, wanted);
+    // A longer way needs a jump of its own, and one around it.
+    if w.far_jumps && w.error == WorkBudgetError.None && !code_reaches_all(w.ops.data[jump].code) { code_emit_wide(w, ByteCode.Jump, 0, 2); jump = code_emit(w, ByteCode.Jump, 0, 0, 0); }
+    code_link(w, jump, row);
+}
+// The value that decides. x == false is !x, and x != false is x. With each `!`, the opposite is wanted.
+fn code_asked(w: ByteWriter*, value: u32, wanted: bool*): u32 {
     loop {
         value = code_resolve(w, value);
-        var number: u64;
-        if code_number(w, value, &number) {
-            if (number != 0) == wanted { code_link(w, code_emit(w, ByteCode.Jump, 0, 0, 0), row); }
-            return;
-        }
-        if w.rows.data[value].kind != ByteKind.Condition {
-            code_link(w, code_emit(w, wanted ? ByteCode.JumpIf : ByteCode.JumpUnless, code_read(w, value), 0, 0), row);
-            return;
-        }
-        var op = &ops[value];
-        if code_class(w, op.a) != OpClass.Bool || !code_number(w, op.b, &number) {
-            var test = code_test(w, op, wanted);
-            var jump = code_emit(w, code_after(test.code, convert(u32, ByteCode.JumpEqual) - convert(u32, ByteCode.Equal)), test.b, test.c, 2);
-            // A longer way needs a jump of its own, and one around it.
-            if w.far_jumps { code_emit_wide(w, ByteCode.Jump, 0, 2); jump = code_emit(w, ByteCode.Jump, 0, 0, 0); }
-            code_link(w, jump, row);
-            return;
-        }
-        // x == false is !x, and x != false is x.
-        if (number != 0) != (op.code == OpCode.Eq) { wanted = !wanted; }
+        if (value & OpConstantBit) != 0 || w.rows.data[value].kind != ByteKind.Condition { return value; }
+        var op = &w.body.ops[value]; var number: u64;
+        if code_class(w, op.a) != OpClass.Bool || !code_number(w, op.b, &number) { return value; }
+        if (number != 0) != (op.code == OpCode.Eq) { *wanted = !*wanted; }
         value = op.a;
     }
+}
+// Jumps over the next instruction if this value from `code_asked` is what is wanted, and returns where the jump stands. It is no constant.
+fn code_jump_over(w: ByteWriter*, value: u32, wanted: bool): u32 {
+    if w.rows.data[value].kind != ByteKind.Condition { return code_emit_wide(w, wanted ? ByteCode.JumpIf : ByteCode.JumpUnless, code_read(w, value), 2); }
+    var test = code_test(w, &w.body.ops[value], wanted);
+    return code_emit(w, code_after(test.code, convert(u32, ByteCode.JumpEqual) - convert(u32, ByteCode.Equal)), test.b, test.c, 2);
 }
 
 // ---- Forward
@@ -704,7 +738,11 @@ fn code_write_rows(w: ByteWriter*): void {
     code_settle(w);
     for (w.row = 1; w.row < body.op_count && !code_failed(w); w.row++) {
         var row = &w.rows.data[w.row];
-        if row.kind == ByteKind.Nothing { code_release(w); continue; }
+        if row.kind == ByteKind.Nothing {
+            if row.jumps != 0 { code_here(w, w.row); }
+            code_release(w);
+            continue;
+        }
         code_write_row(w, &body.ops[w.row], row);
         if w.far != 0 { code_emit_wide(w, ByteCode.Far, ByteResult, w.far); w.far = 0; }
         code_release(w);
@@ -747,9 +785,9 @@ fn code_write_row(w: ByteWriter*, op: Op*, row: ByteRow*): void {
     if code == OpCode.Field || code == OpCode.Index || code == OpCode.Back { code_write_address(w, op); return; }
     if code == OpCode.Convert { code_write_convert(w, op); return; }
     if code == OpCode.Call { code_write_call(w, op); return; }
-    if code == OpCode.If { code_write_if(w, op); return; }
+    if code == OpCode.If { code_write_if(w, op, row); return; }
     if code == OpCode.Else {
-        if !w.left { code_jump(w, op.c); }
+        if !w.left { code_jump(w, code_arrives(w, op.c)); }
         code_here(w, w.row);
         return;
     }
@@ -758,7 +796,7 @@ fn code_write_row(w: ByteWriter*, op: Op*, row: ByteRow*): void {
         code_here(w, w.row);
         w.left = false;
         // Jumps further down may be the first ones that set them.
-        for (var k: u32 = 1 .. op.a + 1) { if w.uses.data[w.row + k].count != 0 && w.rows.data[w.row + k].register == ByteNowhere { w.rows.data[w.row + k].register = code_take(w); code_hold(w, w.row + k); } }
+        for (var k: u32 = 1 .. op.a + 1) { if w.uses.data[w.row + k].count != 0 && w.rows.data[w.row + k].register == ByteNowhere { code_place(w, w.row + k); } }
         return;
     }
     if code == OpCode.Block { return; }
@@ -770,14 +808,15 @@ fn code_write_row(w: ByteWriter*, op: Op*, row: ByteRow*): void {
         return;
     }
     if code == OpCode.Next || code == OpCode.Jump || code == OpCode.Leave {
-        var goal = code_goal(w, w.row);
+        var decided = code_decided(w, op);
+        if decided != 0 { code_sides(w, decided); code_choose(w, w.body.list[op.a], code_side(w, op, true), code_side(w, op, false)); return; }
         code_hand_over(w, op, code_getters(w, op));
-        if goal != w.row + 1 { code_jump(w, goal); }
+        code_go(w, code_goal(w, w.row));
         return;
     }
     if code == OpCode.Switch { code_write_switch(w, op); return; }
     if code == OpCode.Case {
-        if !w.left { code_jump(w, row.value); }
+        if !w.left { code_jump(w, code_arrives(w, row.value)); }
         code_here(w, w.row);
         return;
     }
@@ -795,12 +834,7 @@ fn code_write_row(w: ByteWriter*, op: Op*, row: ByteRow*): void {
     }
     if code == OpCode.Trap { code_mark(w); var text = code_read(w, op.a); code_emit(w, ByteCode.Trap, text, code_read(w, op.b), 0); w.left = true; return; }
     if code == OpCode.Print { code_emit(w, ByteCode.Print, code_read(w, op.a), convert(u32, code_class(w, op.a)), 0); return; }
-    if code == OpCode.Select {
-        var condition = code_read(w, op.a); var yes = code_read(w, op.b); var no = code_read(w, op.c);
-        code_emit(w, ByteCode.Select, code_result(w), condition, yes);
-        code_emit(w, ByteCode.None, no, 0, 0);
-        return;
-    }
+    if code == OpCode.Select { code_write_select(w, op, row); return; }
     if code == OpCode.Copy || code == OpCode.Fill {
         var to = code_read(w, op.a); var from = code_read(w, op.b); var count = code_read(w, op.c);
         code_mark(w);
@@ -1026,7 +1060,7 @@ fn code_write_variable(w: ByteWriter*, variable: u32, value: u32): void {
         if from.kind == ByteKind.Stored { return; }   // It has been computed there.
         // Nobody needs the value any more, so the variable takes its register over. The parameters of
         // loops and labels keep theirs, because every round writes it.
-        var keeps = w.body.ops[value].code == OpCode.Param && value > w.body.parameter_count;
+        var keeps = w.body.ops[value].code == OpCode.Param && value > w.body.parameter_count || code_shared(w, value) != 0;
         if from.kind == ByteKind.Value && !keeps && row.register == ByteNowhere && w.uses.data[value].last == w.row {
             row.register = from.register;
             from.register = ByteNowhere;
@@ -1074,36 +1108,181 @@ fn code_write_call(w: ByteWriter*, op: Op*): void {
 fn code_only_jump(w: ByteWriter*, first: u32, end: u32): bool {
     var op = &w.body.ops[first];
     if first + 1 != end || op.code != OpCode.Leave && op.code != OpCode.Next && op.code != OpCode.Jump { return false; }
+    if code_decided(w, op) != 0 { var number: u64; return code_number(w, w.body.list[op.a], &number) && code_sides(w, code_decided(w, op)); }
     for (var k: u32 = 0 .. op.b) {
         var to = code_getters(w, op) + k;
         var value = code_resolve(w, w.body.list[op.a + k]);
         if w.uses.data[to].count == 0 { continue; }
-        if (value & OpConstantBit) != 0 || w.rows.data[value].register == ByteNowhere || w.rows.data[value].register != w.rows.data[to].register { return false; }
+        if (value & OpConstantBit) != 0 { return false; }
+        if code_shared(w, to) != 0 && code_shared(w, to) == code_shared(w, value) { code_place(w, to); continue; }
+        if w.rows.data[value].register == ByteNowhere || w.rows.data[value].register != w.rows.data[to].register { return false; }
     }
     return true;
 }
+// Where a jump leads. With a number for an `if`, this is one of its sides.
 fn code_goal(w: ByteWriter*, row: u32): u32 {
     var op = &w.body.ops[row];
-    return op.code == OpCode.Leave ? w.body.ops[op.c].c : op.c;
+    if op.code != OpCode.Leave { return op.c; }
+    var decided = code_decided(w, op);
+    if decided == 0 { return code_end(w, op); }
+    var number: u64 = 0;
+    code_number(w, w.body.list[op.a], &number);
+    return code_side(w, op, number != 0);
+}
+// The row with the end of the { } that is left.
+fn code_end(w: ByteWriter*, op: Op*): u32 { return w.body.ops[op.c].c; }
+// The `if` that the value of this `leave` decides, or 0.
+fn code_decided(w: ByteWriter*, op: Op*): u32 {
+    if op.code != OpCode.Leave || op.b != 1 { return 0; }
+    var end = &w.rows.data[code_end(w, op)];
+    return end.kind == ByteKind.Decided ? end.value : 0;
+}
+// Where this `leave` goes for yes or no. The sides of its `if` are known.
+fn code_side(w: ByteWriter*, op: Op*, yes: bool): u32 {
+    var end = &w.rows.data[code_end(w, op)]; var decided = &w.rows.data[end.value];
+    if end.argument != 0 { yes = !yes; }
+    return !yes ? decided.offset : decided.value != 0 ? decided.value : end.value;
 }
 // The first row that gets a value from this jump.
-fn code_getters(w: ByteWriter*, op: Op*): u32 {
-    if op.code != OpCode.Leave { return op.c + 1; }
-    var end = w.body.ops[op.c].c;
-    return op.b == 1 ? end : end + 1;
+fn code_getters(w: ByteWriter*, op: Op*): u32 { return op.code != OpCode.Leave ? op.c + 1 : op.b == 1 ? code_end(w, op) : code_end(w, op) + 1; }
+// Where one arrives who goes to this row, which begins or ends a { } or is a label. If nothing stands there but another
+// jump, one can go straight to where that leads.
+//
+// Upstream: llvm@23.1.8 llvm/lib/CodeGen/BranchFolding.cpp BranchFolder::OptimizeBlock idea
+fn code_arrives(w: ByteWriter*, row: u32): u32 {
+    for (var steps: u32 = 0; steps < 8; steps++) {
+        var next = code_full(w, row);
+        if !code_only_jump(w, next, next + 1) { break; }
+        row = code_goal(w, next);
+    }
+    return row;
 }
-fn code_write_if(w: ByteWriter*, op: Op*): void {
+// Whether no instruction comes from this row, because a { } ends here, or others do its work.
+fn code_is_empty(w: ByteWriter*, row: u32): bool {
+    var kind = w.rows.data[row].kind;
+    return kind == ByteKind.Nothing || kind == ByteKind.Condition || kind == ByteKind.Element || kind == ByteKind.Address || w.body.ops[row].code == OpCode.End;
+}
+// The first row with an instruction, from this one on. Whoever asks again doesn't look at all rows between them. The last row
+// of a function always has one.
+fn code_full(w: ByteWriter*, row: u32): u32 {
+    var rows = w.rows.data; var full = row;
+    while code_is_empty(w, full) { full += 1 + rows[full].window; }
+    while row < full { var next = row + 1 + rows[row].window; rows[row].window = full - row - 1; row = next; }
+    return full;
+}
+// The first row behind this one with an instruction, or `end`.
+fn code_next(w: ByteWriter*, row: u32, end: u32): u32 {
+    if row + 1 >= end { return row + 1; }
+    var next = code_full(w, row + 1);
+    return next < end ? next : end;
+}
+// Whether one comes from this row to another one without a jump. That is never an `else` which still ends the part in front
+// of it, because an empty part is gone.
+fn code_follows(w: ByteWriter*, row: u32, goal: u32): bool { return code_next(w, row, goal) == goal; }
+fn code_go(w: ByteWriter*, goal: u32): void {
+    goal = code_arrives(w, goal);
+    if !code_follows(w, w.row, goal) { code_jump(w, goal); }
+}
+// Finds out where an `if` goes for yes and for no, and takes away rows that are nothing but a jump. Only the first time. An
+// `if` can need this for a later one. It gives up if that happens too often, and then returns false.
+fn code_sides(w: ByteWriter*, row: u32): bool {
+    var rows = w.rows.data; var ops = w.body.ops; var op = &ops[row]; var here = &rows[row];
+    if here.offset != 0 { return true; }
+    if w.deep == 8 { return false; }
+    w.deep++;
+    var end = op.b != 0 ? op.b : op.c;
+    // The first row of each part that does something, or the end of that part.
+    var yes = code_next(w, row, end); var no = op.b != 0 ? code_next(w, op.b, op.c) : op.c;
+    var first = yes != end && code_only_jump(w, yes, end); var second = no != op.c && code_only_jump(w, no, op.c);
+    here.value = first ? code_goal(w, yes) : yes == end && op.b != 0 ? op.c : 0;
+    here.offset = second ? code_goal(w, no) : no == op.c ? op.c : op.b;
+    if first { rows[yes].kind = ByteKind.Nothing; }
+    if second { rows[no].kind = ByteKind.Nothing; }
+    // If nobody comes to the `else` from the first part, no jump has to go around the second one.
+    if op.b != 0 && (here.value != 0 || here.offset != op.b) { rows[op.b].kind = ByteKind.Nothing; }
+    var back = op.c + 1;
+    if first && op.b == 0 && !here.left && ops[back].code == OpCode.Next && code_only_jump(w, back, back + 1) {
+        // `if x { leave } next` is how a round ends, and nearly always the row behind it is where one leaves to. So one jump
+        // is enough, back for no. Nobody else comes to that `next`.
+        rows[back].kind = ByteKind.Nothing;
+        here.offset = code_goal(w, back);
+    }
+    w.deep--;
+    return true;
+}
+fn code_write_if(w: ByteWriter*, op: Op*, row: ByteRow*): void {
+    var wanted = true; var asked = code_asked(w, op.a, &wanted);
+    // Whoever comes here has left the { } in front of it for yes.
+    if (asked & OpConstantBit) == 0 && w.rows.data[asked].kind == ByteKind.Decided { code_here(w, w.row); return; }
+    code_sides(w, w.row);
+    code_choose(w, op.a, row.value, row.offset);
+}
+// Goes to one of two rows. 0 is the one right behind this.
+fn code_choose(w: ByteWriter*, value: u32, yes: u32, no: u32): void {
+    var wanted = true; value = code_asked(w, value, &wanted);
+    if yes != 0 { yes = code_arrives(w, yes); }
+    if no != 0 { no = code_arrives(w, no); }
+    if !wanted { var other = yes; yes = no; no = other; }
+    var number: u64;
+    if code_number(w, value, &number) {
+        var goal = number != 0 ? yes : no;
+        if goal != 0 && !code_follows(w, w.row, goal) { code_jump(w, goal); }
+        return;
+    }
+    var first = yes == 0 || code_follows(w, w.row, yes); var second = no == 0 || code_follows(w, w.row, no);
+    if first && second { return; }
+    if first { code_branch(w, value, false, no); return; }
+    if second { code_branch(w, value, true, yes); return; }
+    if yes == no { code_jump(w, yes); return; }
+    // Back to the next round takes one jump, because that is where it goes most of the time.
+    var back = no < w.row && yes > w.row;
+    code_branch(w, value, !back, back ? no : yes);
+    code_jump(w, back ? yes : no);
+}
+// One of two values. With a jump it takes two instructions at most, if one of them stands in the register of the result
+// already: the jump goes over the copy of the other one. Without that, a copy comes first, so three at most.
+fn code_write_select(w: ByteWriter*, op: Op*, row: ByteRow*): void {
     var rows = w.rows.data;
-    var first = w.row + 1;
-    var otherwise = op.b != 0 ? op.b : op.c;
-    if code_only_jump(w, first, otherwise) {
-        code_branch(w, op.a, true, code_goal(w, first));
-        rows[first].kind = ByteKind.Nothing;
-        if op.b != 0 { rows[op.b].kind = ByteKind.Nothing; }
-    } else if op.b != 0 && code_only_jump(w, op.b + 1, op.c) {
-        code_branch(w, op.a, false, code_goal(w, op.b + 1));
-        rows[op.b].kind = ByteKind.Nothing; rows[op.b + 1].kind = ByteKind.Nothing;
-    } else { code_branch(w, op.a, false, otherwise); }
+    var wanted = true; var asked = code_asked(w, op.a, &wanted);
+    var yes = code_resolve(w, op.b); var no = code_resolve(w, op.c);
+    var place = code_shared(w, w.row);
+    var compares = (asked & OpConstantBit) == 0 && rows[asked].kind == ByteKind.Condition;
+    if (asked & OpConstantBit) == 0 && row.kind == ByteKind.Value && row.user == 0 {
+        if code_stands(w, yes, place) { var other = yes; yes = no; no = other; wanted = !wanted; }
+        var stands = code_stands(w, no, place);
+        // Each part that isn't in a register needs an instruction if there is no jump, and so does a comparison.
+        var others = (compares ? 1 : 0) + (code_register(w, yes) == ByteNowhere ? 1 : 0) + (code_register(w, no) == ByteNowhere ? 1 : 0);
+        var register = place == 0 ? ByteNowhere : rows[place].register;
+        // The first copy must not write over what the jump still reads.
+        if stands ? others != 0 : others > 1 && (register == ByteNowhere || !code_asks(w, asked, register)) {
+            code_place(w, w.row);
+            if !stands { code_move(w, row.register, no); }
+            var jump = code_jump_over(w, asked, !wanted);
+            code_move(w, row.register, yes);
+            if w.error == WorkBudgetError.None { code_set_jump(w, jump, convert(u32, w.ops.length)); }
+            return;
+        }
+    }
+    var condition: u32;
+    if compares {
+        var test = code_test(w, &w.body.ops[asked], wanted);
+        condition = code_scratch(w);
+        code_emit(w, test.code, condition, test.b, test.c);
+    } else {
+        if !wanted { var other = yes; yes = no; no = other; }
+        condition = code_read(w, asked);
+    }
+    var first = code_read(w, yes); var second = code_read(w, no);
+    code_emit(w, ByteCode.Select, code_result(w), condition, first);
+    code_emit(w, ByteCode.None, second, 0, 0);
+}
+// Whether the value is in the register that these values have together.
+fn code_stands(w: ByteWriter*, value: u32, place: u32): bool { return place != 0 && (value & OpConstantBit) == 0 && code_shared(w, value) == place; }
+// Whether the jump for a value from `code_asked` reads this register.
+fn code_asks(w: ByteWriter*, asked: u32, register: u32): bool {
+    if w.rows.data[asked].kind != ByteKind.Condition { return code_register(w, asked) == register; }
+    var op = &w.body.ops[asked];
+    return code_register(w, code_resolve(w, op.a)) == register || code_register(w, code_resolve(w, op.b)) == register;
 }
 fn code_write_switch(w: ByteWriter*, op: Op*): void {
     var ops = w.body.ops;
@@ -1134,17 +1313,17 @@ fn code_hand_over(w: ByteWriter*, op: Op*, first: u32): void {
     for (var k: u32 = 0 .. op.b) { code_copy(w, k, w.body.list[op.a + k]); }
     code_release(w);
     if w.error != WorkBudgetError.None { return; }
-    // Who gets a first value here stays where that value is, if nobody else needs it there.
+    // Who gets a first value here and has its register alone stays where that value is, if nobody else needs it there.
     for (var k: u32 = 0 .. op.b) {
         var to = &w.rows.data[first + k]; var from = w.copies.data[k].from;
-        if to.register != ByteNowhere || w.uses.data[first + k].count == 0 || code_take_wish(w, first + k) { continue; }
+        if to.register != ByteNowhere || w.uses.data[first + k].count == 0 || code_shared(w, first + k) != 0 { continue; }
         if from < ByteInMemory && !w.used.has(from) { to.register = from; code_take_at(w, from); code_hold(w, first + k); }
     }
     var kept: usize = 0;
     for (var k: u32 = 0 .. op.b) {
         var to = &w.rows.data[first + k];
         if w.uses.data[first + k].count == 0 { continue; }
-        if to.register == ByteNowhere { to.register = code_take(w); code_hold(w, first + k); }
+        if to.register == ByteNowhere { code_place(w, first + k); }
         w.copies.data[kept++] = {to: to.register, from: w.copies.data[k].from};
     }
     w.copies.length = kept;

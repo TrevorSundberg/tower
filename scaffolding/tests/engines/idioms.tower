@@ -20,7 +20,11 @@ fn whole(T: type, name: u8*): void {
             if signed {
                 limits.any(b < 0 ? sum > a ? least : sum : sum < a ? most : sum);
                 limits.any(b < 0 ? less < a ? most : less : less > a ? least : less);
-            } else { limits.any(sum < a ? most : sum); limits.any(a < b ? 0 : less); }
+            } else {
+                limits.any(sum < a ? most : sum); limits.any(a < b ? 0 : less);
+                // Does the product not fit?
+                limits.any(b != 0 && a > most / b);
+            }
             limits.any((a & b) + ((a ^ b) >> 1));
             // The high half of a product is not zero.
             if sizeof(T) < 8 { limits.any(signed ? bits(u64, convert(i64, a) * convert(i64, b)) : convert(u64, a) * convert(u64, b)); }

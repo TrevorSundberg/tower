@@ -142,6 +142,8 @@ struct ModuleEnvironment {
     fixture_input_failed: bool;
     // Programs compiled with this environment may be large.
     large_programs: bool;
+    // They keep every read, operation and write as a statement: SemanticProgram.every_step.
+    every_step: bool;
     // Borrowed NAME=value texts for the programs compiled with this environment.
     defines: u8**;
     define_count: usize;
@@ -392,6 +394,8 @@ export fn frontend_modules_configure(environment: ModuleEnvironment*, entry: u8*
 
 export fn frontend_modules_allow_large(environment: ModuleEnvironment*): void { environment.large_programs = true; }
 export fn frontend_modules_large(environment: ModuleEnvironment*): bool { return environment != null && environment.large_programs; }
+export fn frontend_modules_keep_steps(environment: ModuleEnvironment*): void { environment.every_step = true; }
+export fn frontend_modules_every_step(environment: ModuleEnvironment*): bool { return environment != null && environment.every_step; }
 
 export fn frontend_modules_fallback(environment: ModuleEnvironment*, directory: u8*): void {
     module_directory(directory, &environment.fallback);

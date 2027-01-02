@@ -416,7 +416,7 @@ function(tower_driver_integrate)
       if(TARGET tower-selected-test-count AND NOT CMAKE_CROSSCOMPILING AND triple MATCHES "^x86_64-((pc|unknown)-)?linux-gnu$")
         add_dependencies(tower-driver-tests tower-selected-test-count)
         set(options_owner "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/driver_options.tower")
-        add_test(NAME tower-driver-float-options COMMAND tower-selected-test-count "1 test passed for ${options_owner}"
+        add_test(NAME tower-driver-float-options COMMAND tower-selected-test-count "2 tests passed for ${options_owner}"
           "$<TARGET_FILE:tower>" --test "${options_owner}" --test-suffix _native_test.tower --test-details --jobs 1
           --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
         set_tests_properties(tower-driver-float-options PROPERTIES LABELS "native;focused")

@@ -14,6 +14,7 @@ import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.frontend_revision_types;
 import .compiler.interpreter_types;
+import .compiler.operation_output_types;
 import .compiler.semantic_program_types;
 import .host.driver_api;
 import .host.driver_codegen_policy;
@@ -47,9 +48,12 @@ import .tools.wasm_count;
 // engine_runs.tower explains NAME.expected beside the program, which says what it has to do. NAME.tsv
 // gets the list of the code, for engines_list.tower. Beside it the program writes
 //     NAME-LEVEL.wasm          modules, and what they have to do, for engines.mjs. Modules of
-//     NAME-rows-LEVEL.wasm     programs whose instructions are counted count them. Tower itself
-//     NAME.runs                has written those with -rows, without LLVM
+//     NAME.runs                programs whose instructions are counted count them
 //     NAME-linux-CPU-LEVEL.o   for engines_linux.tower
+//     NAME-LEVEL.c, NAME-c.txt       C for 64 bits, and what the programs have to do, for check/each.tower
+//     NAME-LEVEL.brs, NAME-brs.runs  the same as BrightScript, for playground/tests/roku/programs.mjs
+// Tower itself has written everything with -rows before the level, without LLVM. That is WebAssembly
+// and machine code for all systems but Windows on arm64, at levels 0, 1 and 2.
 //
 // benchmarks.tower measures with the same functions. engine_commands.tower has the command line.
 
@@ -248,23 +252,40 @@ fn linked(e: Engines*, backend: void*, made: RowsObject*, target: EngineTarget*,
     var code: ByteSpan = made != null ? {data: made.file, length: made.size} : code_of(backend);
     need(driver_link_run(link, code.data, code.length) == 0, "Cannot link ", output);
 }
+// Whether Tower can write the code for this target itself.
+fn without_llvm(target: EngineTarget*): bool {
+    return target.width == 4 || strstr(target.triple, "wasm") == null && !span_equal(target.triple, "aarch64-pc-windows-msvc");
+}
 // The object file that Tower writes from the rows of the program. The caller disposes of it.
 fn rows_written(e: Engines*, session: ExecutionSession*, target: EngineTarget*, level: u32, made: RowsObject*): void {
     var program = &session.program;
+    need(without_llvm(target), "Only LLVM writes code so far for ", target.triple);
     *made = {root: program.root, functions: program.functions.data, count: program.functions.length, pointer_bytes: target.width, target: target.triple, workers: 1, level: level,
         clean: e.options.numeric_semantics == NumericSemantics.Deterministic, exports: true, ..default};
-    need(wasm_rows_object(made), made.problem ?? "Tower cannot write this module: ", made.problem != null ? made.subject : e.name);
+    need(target.width == 4 ? wasm_rows_object(made) : machine_rows_object(made), made.problem ?? "Tower cannot write the code of ", made.problem != null ? made.subject : e.name);
 }
-// A module of them for each of Tower's levels.
-fn from_rows(e: Engines*, session: ExecutionSession*, target: EngineTarget*, level: u32): void {
-    var made: RowsObject; rows_written(e, session, target, level, &made); defer rows_object_dispose(&made);
-    if level != 1 { add_code(e, "wasm32 from rows", convert(usize, level), {data: made.file, length: made.size}); }
-    var file = engine_file(e, level == 0 ? "-rows-0.wasm" : level == 1 ? "-rows-1.wasm" : "-rows-2.wasm"); defer file.dispose();
-    linked(e, null, &made, target, session, line_of(&file));
-    if e.runs.counts() { counted(line_of(&file)); }
-    e.engines++;
+// What Tower itself makes of the program at one of its levels: a module, a program for this computer, or an object for Linux.
+fn from_rows(e: Engines*, session: ExecutionSession*, target: EngineTarget*, level: usize): void {
+    var made: RowsObject; rows_written(e, session, target, convert(u32, level), &made); defer rows_object_dispose(&made);
+    if level != 1 { add_code(e, named(target.name, " from rows"), level, {data: made.file, length: made.size}); }
+    var own = span_equal(target.triple, e.own);
+    if own || target.width == 4 {
+        var file = engine_file(e, "-rows-"); defer file.dispose();
+        file.format(own ? "{}.exe" : "{}.wasm").value(level);
+        linked(e, null, &made, target, session, line_of(&file));
+        if own { run_native(e, line_of(&file), "program for this computer from rows", engine_level(level)); } else if e.runs.counts() { counted(line_of(&file)); }
+        e.engines++;
+    }
+    if is_linux(target) { write_object(e, target, "rows-", level, {data: made.file, length: made.size}); }
 }
 extern fn strstr(text: u8*, part: u8*): u8*;
+fn is_linux(target: EngineTarget*): bool { return strstr(target.triple, "linux") != null; }
+// For engines_linux.tower, which links and runs it.
+fn write_object(e: Engines*, target: EngineTarget*, from: u8*, level: usize, code: ByteSpan): void {
+    var file = engine_file(e, "-"); defer file.dispose();
+    file.text(target.name).format("-{}{}.o").text(from).value(level);
+    need(driver_write_file(line_of(&file), code.data, code.length), "Cannot write ", line_of(&file));
+}
 
 // A file that this program or one that it ran has written. The check is told about the others.
 fn read_own(path: u8*, file: ByteBuffer*): void { need(file_read_all(path, maxof(usize) - 1, file) == 0, "Cannot read ", path); }
@@ -279,8 +300,8 @@ fn counted(path: u8*): void {
 }
 
 // A compiled program for this computer, one process for each run.
-fn run_native(e: Engines*, program: u8*, level: u8*): void {
-    foreach (var &run in &e.runs.all) { if run.fits(8) { run_process(e, program, run, "program for this computer", level); } }
+fn run_native(e: Engines*, program: u8*, engine: u8*, level: u8*): void {
+    foreach (var &run in &e.runs.all) { if run.fits(8) { run_process(e, program, run, engine, level); } }
 }
 // The result is how many nanoseconds the process took.
 fn run_process(e: Engines*, program: u8*, run: EngineRun*, engine: u8*, level: u8*): u64 {
@@ -343,6 +364,7 @@ fn run_width(e: Engines*, width: u32): void {
     if !only_code { e.engines += 3; }
     rewind(&session);
     if width == 4 { write_runs(e); }
+    source_output(e, &session, width == 4 ? OutputText.BrightScript : OutputText.C);
     foreach (var &target in &targets) {
         var own = span_equal(target.triple, e.own); var listed = target.always || !e.runs.one_size;
         if target.width != width || (!own && !listed) { continue; }
@@ -352,17 +374,13 @@ fn run_width(e: Engines*, width: u32): void {
             if own || width == 4 {
                 var file = engine_file(e, width == 4 ? (level == 0 ? "-0.wasm" : "-2.wasm") : (level == 0 ? "-0.exe" : "-2.exe")); defer file.dispose();
                 linked(e, backend, null, target, &session, line_of(&file));
-                if own { run_native(e, line_of(&file), engine_level(level)); } else if e.runs.counts() { counted(line_of(&file)); }
+                if own { run_native(e, line_of(&file), "program for this computer", engine_level(level)); } else if e.runs.counts() { counted(line_of(&file)); }
                 e.engines++;
             }
-            if strstr(target.triple, "linux") != null {
-                var file = engine_file(e, "-"); defer file.dispose();
-                file.format("{}-{}.o").text(target.name).value(level);
-                need(driver_write_file(line_of(&file), backend_bytes(backend), backend_size(backend)), "Cannot write ", line_of(&file));
-            }
+            if is_linux(target) { write_object(e, target, "", level, code_of(backend)); }
             backend_close(backend);
         }
-        for (var level: u32 = 0; width == 4 && level < 3; level++) { from_rows(e, &session, target, level); }
+        for (var level: usize = 0; without_llvm(target) && level < 3; level++) { from_rows(e, &session, target, level); }
     }
     if only_code { return; }
     instructions(e, &session, width, size);
@@ -394,6 +412,47 @@ fn write_runs(e: Engines*): void {
     need(driver_write_file(line_of(&file), out.buffer.data, out.buffer.length), "Cannot write ", line_of(&file));
 }
 
+// The program as C for 64 bits or as BrightScript, and what each text has to do: a line "= NAME-LEVEL.brs" and
+// the runs, or one line for each run of the C. Neither can write every program. The list says so, and why. Then
+// no run is wanted, and the C is a program that does nothing.
+fn source_output(e: Engines*, session: ExecutionSession*, form: OutputText): void {
+    var c = form == OutputText.C; var target = c ? "C, 8 byte pointers" : "BrightScript";
+    var out: TextBuilder = default; var plan = engine_file(e, c ? "-c.txt" : "-brs.runs"); defer { out.dispose(); plan.dispose(); }
+    for (var level: u32 = 0; level <= 2; level += 2) {
+        var text: FormatResult = default; var place: usize = 0; var file = engine_file(e, "-"); defer { format_dispose(&text); file.dispose(); }
+        file.value(level).text(c ? ".c" : ".brs");
+        var options: OutputOptions = {text: form, pointer_bytes: c ? 8 : 4, level: level, comments: true, workers: 1};
+        var problem = operation_output(session.program.root, &options, compiler_world_work_budget(e.request.world), &text, &place);
+        var written: ByteSpan = c ? "int main(void) { return 0; }\n" : "";
+        if problem == null { written = {data: text.text.data, length: text.text.length}; add_code(e, target, convert(usize, level), written); }
+        else { var end = text_length(problem); span_find(problem, ";", 0, &end); code_for(e, target).levels[level / 2] = text_copy(span_slice(problem, 0, end)) ?? "Out of memory"; }
+        need(driver_write_file(line_of(&file), written.data, written.length), "Cannot write ", line_of(&file));
+        if !c && problem == null { out.format("= {}-{}.brs\n").text(e.name).value(level); }
+        foreach (var &run in &e.runs.all) {
+            if problem != null || run.fast || run.native || !run.fits(options.pointer_bytes) { continue; }
+            var wanted = without_place(run.wanted, 0, false); defer wanted.dispose();
+            if c { each_line(e, run, wanted.span(), level, &out); continue; }
+            if run.input.length != 0 { out.text("< ").text(run.input); }
+            out.text(wanted.span());
+        }
+    }
+    need(driver_write_file(line_of(&plan), out.c_text(), out.buffer.length), "Cannot write ", line_of(&plan));
+}
+// The exit status, what both outputs say in one line, the standard input and the program, as
+// check/each.tower reads it. The message of a trap stands behind what the program has printed.
+fn each_line(e: Engines*, run: EngineRun*, wanted: ByteSpan, level: u32, out: TextBuilder*): void {
+    var end: usize = 0; var trapped = span_starts_with(wanted, "! ") || span_find(wanted, "\n! ", 0, &end);
+    if trapped && end != 0 { end++; }
+    out.text(trapped ? "1\t" : "0\t");
+    if !trapped { one_line(out, wanted); }
+    else { one_line(out, span_slice(wanted, 0, end)); if end != 0 { out.text(" "); } one_line(out, span_slice(wanted, end + 2, wanted.length)); }
+    out.text("\t").text(span_slice(run.input, 0, run.input.length == 0 ? 0 : run.input.length - 1)).text("\t./c-").text(e.name).text("-").value(level).text("\n");
+}
+fn one_line(out: TextBuilder*, text: ByteSpan): void {
+    var length = text.length != 0 && text.data[text.length - 1] == b'\n' ? text.length - 1 : text.length;
+    for (var i: usize = 0 .. length) { out.byte(text.data[i] == b'\n' ? b' ' : text.data[i]); }
+}
+
 // The program's instructions as Foundation are a program with the same instructions, which does the same.
 fn instructions(e: Engines*, session: ExecutionSession*, width: u32, size: u8*): void {
     var text: FormatResult = default; var loaded: ExecutionSession = default;
@@ -410,10 +469,9 @@ struct Normalized { backend: void*; root: void*; program: SemanticProgram; }
 
 // Bytecode is a program as Foundation text, packed and loaded as the driver does it. The engine writes
 // its instructions when it starts. That program is what LLVM has made of ours, and with --backend tower it is
-// ours. C and BrightScript are written from LLVM's, too. Its text of level 0 is ten times as long as
-// the others. So only one size of pointers has it, it is compiled once and not packed, and the
-// interpreter that can stop after every step leaves it out. To pack a program takes one more
-// compilation. Where the size of pointers does not matter, only our own program is packed.
+// ours. LLVM's text of level 0 is ten times as long as the others. So only one size of pointers has it, it is
+// compiled once and not packed, and the interpreter that can stop after every step leaves it out. To pack a
+// program takes one more compilation. Where the size of pointers does not matter, only our own program is packed.
 fn packages(e: Engines*, session: ExecutionSession*, width: u32, size: u8*): void {
     var made: Normalized[2] = default; var own = countof(made); var first: usize = width == 4 ? 0 : 1;
     for (var i = first .. own) { normalize(e, session, width, i * 2, &made[i]); }
@@ -453,10 +511,6 @@ fn packages(e: Engines*, session: ExecutionSession*, width: u32, size: u8*): voi
         e.engines += i == own ? 3 : level != 0 ? 2 : 1;
         rewind(&loaded);
         note_uses(e, loaded.program.root);
-        if i == own { continue; }
-        semantic_strip_comments(loaded.program.root);
-        source_text(e, &loaded, width, level, width == 4 ? "C, 4 byte pointers" : "C, 8 byte pointers", c_emit);
-        if width == 4 { source_text(e, &loaded, width, level, "BrightScript", roku_emit); }
     }
     for (var i = first .. own) {
         semantic_program_dispose(&made[i].program);
@@ -487,17 +541,6 @@ fn foundation_text(e: Engines*, root: void*, text: ByteBuffer*): void {
     need(!formatted.failed && bytes_assign_text(text, formatted.text.data, formatted.text.length), "Cannot write a program as Foundation: ", e.name);
     format_dispose(&formatted);
 }
-// These backends cannot write every program. The list says so, and why.
-fn source_text(e: Engines*, session: ExecutionSession*, width: u32, level: usize, name: u8*, emit: function(void, ByteBuffer*, ByteBuffer*, void*, u32, bool)): void {
-    var text: ByteBuffer = default; var problem: ByteBuffer = default;
-    defer { bytes_dispose(&text); bytes_dispose(&problem); }
-    emit(&text, &problem, session.program.root, width, false);
-    if problem.length == 0 { add_code(e, name, level, span_of_bytes(&text)); return; }
-    var why = span_of_bytes(&problem); var end: usize = why.length;
-    span_find(why, ";", 0, &end);
-    code_for(e, name).levels[level / 2] = text_copy(span_slice(why, 0, end)) ?? "Out of memory";
-}
-
 // ---- what the programs use ----
 
 // Notes which kinds of nodes a program has, in uses[0], and which operations on two values of

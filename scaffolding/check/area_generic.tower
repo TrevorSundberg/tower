@@ -116,7 +116,7 @@ fn generic_guests(check: Check*): void {
         {name: "relocated_globals", words: "recorded '' A E D C B E A ''", source: "native_generic/relocated_globals.tower", ..default},
         {name: "generic_loop_count", words: "revisions 3abcdef 5abcdef 1abcdef 1xbcdef 9abcdef 0abcdef 3abcdef 3abXdef 0ab 0az 2az", ..default},
         {name: "group_phi", words: "phi_limit 55", more: group, source: "native_generic/resume_group.tower", ..default},
-        {name: "group_params", words: "param_limit 212", more: group, source: "native_generic/resume_group.tower", options: "--no-optimize", ..default},
+        {name: "group_params", words: "param_limit 146", more: group, source: "native_generic/resume_group.tower", options: "--no-optimize", ..default},
         {name: "generic_fault_fix", words: "fault_fix 123 193 123 1!3 1!9 113 9 0 '' 123 Rabcdefghijklmnoab Rabcdefghijklmnoa Rabcdefghijklmno RZbcdefghijklmno Rabcdefghijklmnoab Rabcdefghijklmnoac RZbcdefghijklmnoac Rabcdefghijklmnoa MNBdefghijklmnoPxy MNAdefghijklmnoPxy MYAdefghijklmnoPxy MNBdefghijklmnoP MNAdefghijklmnoP MYAdefghijklmnoP MNAdefghijklmnoP MNAdefghijklmnoPx MYAdefghijklmnoPx MNAdefghijklmnoPx MNBdefghijklmnoPx MNWdefghijklmnoPx MNWdefghijklmnoP MNVdefghijklmnoP MNJdefghijklmnoP MNIdefghijklmnoP MNJdefghijklmnoP MNBdefghijklmnoP 123", ..default},
         // A run and its history end where the program stops with an error. Without the error it goes
         // on from the changed decision. From 0~ to 1~ the error stays and only its number changes.
@@ -382,7 +382,7 @@ fn generic_more(check: Check*): void {
     generic_again(check, "jump_arm", "short inputs", "revisions aBB !BB !DB aDB !?C !?C aBB aBBx aBBxy aBB aBBxy aBBxy sweep:aBB AB#X12aZ XB#X12aZ AB#X12aZ9876543210 A '' hex:41422358310a0a425a A#X12aZ AB#X12aZ", "");
     // An error inside of a function, where the code that calls it begins with Phis.
     generic_again(check, "generic_trap_tail", "phi", "trap_tail L?A LxA L?A L0#X", "");
-    generic_again(check, "group_params", "a result", "result_limit 500 54aq 14aq 54aq 14aq", "generic revisions=3 ");
+    generic_again(check, "group_params", "a result", "result_limit 220 54aq 14aq 54aq 14aq", "generic revisions=3 ");
 
     // Long inputs whose bytes are all the same, and checks of the parts of the recorder.
     generic_again(check, "rot13", "prefixes", "prefixes 128", "generic revisions=117 \nproposals=128 accepted=117 cancelled=11");

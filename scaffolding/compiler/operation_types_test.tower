@@ -1,3 +1,5 @@
+import tower;
+import library.random;
 import library.testing;
 import operation_names;
 import operation_types;
@@ -98,6 +100,59 @@ test() {
     var difference = operation_facts(OpCode.Sub);
     assert(operation_swaps(&sum, OpClass.I32) && !operation_swaps(&sum, OpClass.F32) && !operation_swaps(&difference, OpClass.I32));
     assert(operation_swaps(&equal, OpClass.F64) && operation_swaps(&equal, OpClass.Pointer));
+}
+
+// Any number, often a small one or one that is almost 0.
+fn some_number(random: Random*): u64 {
+    var number = (convert(u64, random.next()) << 32 | convert(u64, random.next())) >> convert(u64, random.below(64));
+    return random.below(2) == 0 ? number : 0 - number;
+}
+test() {
+    // The marks say what a row does when one of its numbers comes out larger by some distance. So move each of them.
+    var random: Random = default; random.seed(1, 1);
+    for (var i: u32 = 0; i < OpCodeCount; i++) {
+        var code = convert(OpCode, i); var facts = operation_facts(code); var marks: OpMoves[3] = {facts.a.moves, facts.b.moves, facts.c.moves};
+        var fields: OpField[3] = {facts.a, facts.b, facts.c};
+        for (var k: usize = 0; k < 3; k++) {
+            assert((marks[k] == OpMoves.Place) == (fields[k].holds == OpHolds.From || fields[k].holds == OpHolds.To), "A place in memory, and nothing else");
+            assert(marks[k] == OpMoves.Exact || is_value(fields[k]), "Only a value moves");
+        }
+        if !scalar_has(code) {
+            // These four move a number or an address. All others only hand on what they get.
+            var moves = code == OpCode.Convert || code == OpCode.Field || code == OpCode.Index || code == OpCode.Back;
+            for (var k: usize = 0; k < 3; k++) { assert(moves || marks[k] == OpMoves.Exact || marks[k] == OpMoves.Same || marks[k] == OpMoves.Place, facts.name); }
+            continue;
+        }
+        for (var j = convert(u32, OpClass.I8); j <= convert(u32, OpClass.USize); j++) {
+            var class = convert(OpClass, j); var mask = scalar_mask(operation_bytes(class, 8));
+            for (var tries: u32 = 0; tries < 60; tries++) {
+                var numbers: u64[2] = {some_number(&random) & mask, some_number(&random) & mask}; var distance = some_number(&random) & mask;
+                var before: u64 = 0;
+                if scalar_binary(code, class, 8, numbers[0], numbers[1], &before) != ScalarFault.None { continue; }
+                for (var k: usize = 0; k < 2; k++) {
+                    var moved = numbers; var after: u64 = 0; var times: u64 = 0;
+                    moved[k] = (moved[k] + distance) & mask;
+                    if scalar_binary(code, class, 8, moved[0], moved[1], &after) != ScalarFault.None { continue; }
+                    match marks[k] {
+                        OpMoves.Along => { times = 1; }
+                        OpMoves.Against => { times = maxof(u64); }
+                        OpMoves.Times => { times = code == OpCode.Mul ? numbers[1 - k] : convert(u64, 1) << scalar_shift(mask, numbers[1]); }
+                        OpMoves.Asked => { assert(facts.gives == OpGives.Bool, "Only who answers is asked"); continue; }
+                        _ => { assert(marks[k] == OpMoves.Exact, facts.name); continue; }
+                    }
+                    assert(after == ((before + distance * times) & mask), facts.name);
+                }
+            }
+        }
+    }
+    // A converted number moves as well, as long as both fit.
+    assert(operation_facts(OpCode.Convert).a.moves == OpMoves.Along);
+    for (var i = convert(u32, OpClass.I8); i <= convert(u32, OpClass.USize); i++) {
+        for (var j = convert(u32, OpClass.I8); j <= convert(u32, OpClass.USize); j++) {
+            var from = convert(OpClass, i); var to = convert(OpClass, j); var before: u64 = 0; var after: u64 = 0;
+            assert(scalar_convert(from, to, 8, 40, &before) == ScalarFault.None && scalar_convert(from, to, 8, 97, &after) == ScalarFault.None && after == before + 57);
+        }
+    }
 }
 
 test() {

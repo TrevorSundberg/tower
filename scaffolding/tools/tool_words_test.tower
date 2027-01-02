@@ -1,0 +1,45 @@
+import tower;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.testing;
+import .library.vector;
+import tool_words;
+
+// Both readers leave what they had when they refuse a text.
+fn shell(text: u8*, words: vector(ByteBuffer)*): bool { return tool_shell_words(text, text_length(text), words); }
+fn depfile(text: u8*, words: vector(ByteBuffer)*): bool { return tool_depfile_words(text, text_length(text), words); }
+fn are(words: vector(ByteBuffer)*, wanted: u8**, count: usize): bool {
+    if words.length != count { return false; }
+    for (var i: usize = 0 .. count) {
+        var word = &words.data[i];
+        if !span_equal({data: word.data, length: word.length}, wanted[i]) || word.data[word.length] != 0 { return false; }
+    }
+    return true;
+}
+
+// The words of a command, as a POSIX shell reads them.
+test() {
+    var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
+    assert(shell(": && '/path with spaces/clang' a\\ b 'single $() ;' \"double\\\"quote\" '' joined' fragment' \"keep\\z\" \"dollar\\$\" && :", &words));
+    var wanted: u8*[12] = {":", "&&", "/path with spaces/clang", "a b", "single $() ;", "double\"quote", "", "joined fragment", "keep\\z", "dollar$", "&&", ":"};
+    assert(are(&words, &wanted[0], 12));
+    assert(!shell("unfinished'quote", &words) && !shell("trailing\\", &words) && are(&words, &wanted[0], 12));
+    var nul: u8[3] = {b'a', 0, b'b'};
+    assert(!tool_shell_words(&nul[0], 3, &words) && words.length == 12, "a NUL in a command");
+    wanted[0] = "continued";
+    assert(shell("con\\\ntinued", &words) && are(&words, &wanted[0], 1));
+    assert(tool_shell_words(null, 0, &words) && words.length == 0);
+}
+
+// The sources in a depfile of Tower or Clang.
+test() {
+    var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
+    assert(depfile("out\\:file.o: /source/a\\ b.tower /source/quote'\".tower /source/dollar$$.tower \\\n /source/hash\\#.tower /source/back\\\\slash.tower # comment\n", &words));
+    var wanted: u8*[5] = {"/source/a b.tower", "/source/quote'\".tower", "/source/dollar$.tower", "/source/hash#.tower", "/source/back\\slash.tower"};
+    assert(are(&words, &wanted[0], 5));
+    assert(!depfile("no separator", &words) && !depfile("target: $(UNTRACKED)", &words) && are(&words, &wanted[0], 5));
+    var nul: u8[12] = {b't', b'a', b'r', b'\\', 0, b'g', b'e', b't', b':', b' ', b'd', b'e'};
+    assert(!tool_depfile_words(&nul[0], 12, &words) && words.length == 5, "a NUL in the target");
+    wanted[0] = "one"; wanted[1] = "two";
+    assert(depfile("out: one\\\r\n two\n", &words) && are(&words, &wanted[0], 2));
+}

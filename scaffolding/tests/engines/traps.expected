@@ -46,21 +46,9 @@
 < 15
 15
 ! 37:18 Numeric conversion out of range; use bits for bit reinterpretation
-< 16
-16
-! 38:18 Numeric conversion out of range; use bits for bit reinterpretation
-< 17
-17
-! 39:18 Numeric conversion out of range; use bits for bit reinterpretation
-< 18
-18
-! 40:18 Numeric conversion out of range; use bits for bit reinterpretation
-< 19
-19
-! 41:18 Numeric conversion out of range; use bits for bit reinterpretation
 < 20
 20
-! 42:18 Numeric conversion out of range; use bits for bit reinterpretation
+! 38:18 Numeric conversion out of range; use bits for bit reinterpretation
 < 21
 21
 3
@@ -74,22 +62,22 @@
 ! bedrock.tower:1:1 More than two
 < 23
 23
-! 45:18 Division by zero
+! 41:18 Division by zero
 < 24
 24
 -2147483648
-! 46:60 Numeric conversion out of range; use bits for bit reinterpretation
+! 42:60 Numeric conversion out of range; use bits for bit reinterpretation
 < 25
 25
 2147483647
-! 47:57 Numeric conversion out of range; use bits for bit reinterpretation
+! 43:57 Numeric conversion out of range; use bits for bit reinterpretation
 < 26
 26
-! 48:18 Numeric conversion out of range; use bits for bit reinterpretation
+! 44:18 Numeric conversion out of range; use bits for bit reinterpretation
 <4 27
 27
 4294967295
-! 49:59 Numeric conversion out of range; use bits for bit reinterpretation
+! 45:59 Numeric conversion out of range; use bits for bit reinterpretation
 <8 27
 27
 4294967295
@@ -100,14 +88,43 @@
 ! common.tower:52:36 Division by zero
 < 29
 29
-! 52:18 Division by zero
+! 48:18 Division by zero
 < 30
 30
-! 53:18 Division by zero
+! 49:18 Division by zero
 < 31
 31
-! 54:18 Numeric conversion out of range; use bits for bit reinterpretation
+! 50:18 Numeric conversion out of range; use bits for bit reinterpretation
 < 32
 32
 14
-! 60:5 Numeric conversion out of range; use bits for bit reinterpretation
+! 68:5 Numeric conversion out of range; use bits for bit reinterpretation
+< 33
+33
+! 54:18 Division by zero
+< 34
+34
+! 55:18 Signed division overflow
+< 35
+35
+7
+! 57:47 Signed division overflow
+< 36
+36
+! 58:18 Signed division overflow
+< 37
+37
+255
+! 60:63 Numeric conversion out of range; use bits for bit reinterpretation
+< 38
+38
+-128
+! 61:51 Numeric conversion out of range; use bits for bit reinterpretation
+< 39
+39
+7
+! bedrock.tower:1:1 Too far
+< 40
+40
+3
+! bedrock.tower:1:1 Too far

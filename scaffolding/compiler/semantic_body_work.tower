@@ -31,6 +31,7 @@ import semantic_evaluation;
 import semantic_type_values;
 import semantic_query_pipeline;
 import semantic_flow;
+import semantic_known_bindings;
 import semantic_generic_body_work;
 import semantic_work_ids;
 import semantic_completion_work;
@@ -152,15 +153,8 @@ fn sem_body_collect(c: SemanticContext*, visited: SemanticTable*, root: void*, c
         }
         // Traverse owned canonical operation edges, never syntax children or
         // binding/type back-references. Unevaluated decltype calls are absent.
-        if !sem_push_checked(c, &pending, value.left) { return; }
-        if !sem_push_checked(c, &pending, value.right) { return; }
-        if !sem_push_checked(c, &pending, value.value) { return; }
-        if !sem_push_checked(c, &pending, value.target) { return; }
-        if !sem_push_checked(c, &pending, value.body) { return; }
-        if !sem_push_checked(c, &pending, value.otherwise) { return; }
-        foreach(var item in &value.items) {
-            if !sem_push_checked(c, &pending, item) { return; }
-        }
+        sem_known_edges(c, &pending, value);
+        if !sem_ok(c) { return; }
     }
 }
 
@@ -246,6 +240,7 @@ struct SemanticBodyBlock {
 struct SemanticBodyBoundary {
     subject: void*;
     header: bool;
+    parts: bool; // what sem_region_parts gives for the statement has to be prepared before it begins
 }
 
 enum SemanticBodyPreparation: u32 {
@@ -309,6 +304,8 @@ struct SemanticBodyWork {
     for_initial: void*;
     for_part: SemanticForPart;
     boundaries: vector(SemanticBodyBoundary);
+    parts: vector(void*)*;
+    part: usize; // the next one of them
     blocks: vector(SemanticBodyBlock);
     scratch: SemanticScratch;
     cursor: SemanticBlockCursor;
@@ -491,6 +488,12 @@ fn sem_body_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: vo
     var entry = &result.boundaries.data[result.boundaries.length++];
     entry.subject = subject;
     entry.header = header;
+    entry.parts = false;
+}
+// The same for a statement with types and values that are prepared one after the other.
+fn sem_body_parts_boundary(c: SemanticContext*, result: SemanticBodyWork*, subject: void*, header: bool, parts: bool): void {
+    sem_body_boundary(c, result, subject, header);
+    if sem_ok(c) { result.boundaries.data[result.boundaries.length - 1].parts = parts; }
 }
 
 // Admission is decided from original syntax before any checking mutates nodes.
@@ -588,17 +591,24 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
                 continue;
             }
             if sem_region_syntax(node) {
-                sem_body_boundary(c, result, source, true);
+                var parts = sem_region_parts(c, node);
+                var ready = parts != null;
+                for (var i: usize = 0; ready && i < parts.length; i++) {
+                    var part = parts.data[i];
+                    scan.length = 0;
+                    ready = sem_body_tree(c, sem_region_typed(part) ? sem_member(part, "type") : part, &scan, names);
+                }
+                sem_body_parts_boundary(c, result, source, true, !ready);
                 var blocks = sem_region_blocks(c, sem_region_source(node));
                 if !sem_ok(c) { return; }
                 for (var i = blocks.length; i != 0;) { if !sem_push_checked(c, &pending, blocks.data[--i]) { return; } }
                 continue;
             }
             scan.length = 0;
-            // The variables of a label get their types when something first needs them.
-            if sem_is(node, Rule.CoreLabel) || sem_label_arguments(c, node) || !sem_body_tree(c, source, &scan, names) {
-                sem_body_boundary(c, result, source, false);
-            }
+            // The variables of a label get their types when something first needs them, also a jump.
+            var jumps = sem_label_arguments(c, node);
+            var ready = !jumps && sem_body_tree(c, source, &scan, names);
+            if !ready || sem_is(node, Rule.CoreLabel) { sem_body_parts_boundary(c, result, source, false, !ready); }
         }
     }
     // A selected block already belongs to the enclosing tree.
@@ -1504,10 +1514,55 @@ fn sem_body_declarations(c: SemanticContext*, batch: vector(SemanticBodyWork*)*)
     foreach(var result in &ready) { result.preparation_phase = SemanticBodyPreparation.Fallback; }
     sem_body_declarations_publish(c, &ready);
     sem_body_for_pump(c, batch, &ready);
+    sem_body_preparation_select(c, batch, SemanticBodyPreparation.Fallback, &ready);
+    sem_body_parts(c, &ready);
     if !sem_ok(c) { return; }
     foreach(var subject in c.declaration_subjects) {
         var query = sem_declaration_query(c, subject);
         if query != 0 { if !sem_work_query(c, subject, work_demand(&c.queries, query)) { return; } }
+    }
+}
+
+// Prepares the types and values of a statement that checks them itself, one after the other. Each of them
+// is a query like the other expressions, because the type functions in it can have statements to run.
+fn sem_body_parts(c: SemanticContext*, batch: vector(SemanticBodyWork*)*): void {
+    var added = false;
+    foreach(var result in batch) {
+        if !sem_ok(c) { return; }
+        var boundary = &result.boundaries.data[result.boundary];
+        if result.done || !boundary.parts { continue; }
+        if result.initialization != null {
+            c.layout_checked = c.program.types.length;
+            sem_declaration_report(c, result.initialization.subject);
+            result.lexical = result.initialization.lexical;
+            result.initialization = null;
+        } else {
+            var saved: SemanticBodyScope;
+            sem_body_save(c, &saved);
+            sem_body_restore(c, &result.lexical);
+            var cursor = sem_body_cursor(result);
+            result.parts = sem_region_parts(c, sem_run_actual(c, sem_unwrap(sem_child(cursor.subject, cursor.next))));
+            result.part = 0;
+            sem_body_restore(c, &saved);
+        }
+        if !sem_ok(c) { sem_body_preparation_failed(c, result); continue; }
+        // A jump can have prepared the types of its label.
+        while result.part < result.parts.length && sem_declaration_query(c, result.parts.data[result.part]) != 0 { result.part++; }
+        if result.part == result.parts.length { boundary.parts = false; result.parts = null; continue; }
+        var part = result.parts.data[result.part++];
+        result.initialization = sem_expression_add_result(c, part, null, &result.lexical,
+            sem_region_typed(part) ? SemanticExpressionMode.PrepareType : SemanticExpressionMode.Prepare);
+        if result.initialization == null { return; }
+        added = true;
+    }
+    if !added { return; }
+    sem_declaration_discover(c);
+    if !sem_ok(c) { return; }
+    foreach(var result in batch) {
+        if result.done || result.initialization == null { continue; }
+        var ticket: WorkTicket;
+        if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
+        if !sem_work_query(c, result.subject, work_suspend(&c.queries, &ticket, result.initialization.query)) { return; }
     }
 }
 
@@ -2331,6 +2386,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
         var result = batch[i];
         if !result.done && result.preparation != 0 && (!expanding || sem_body_expansion_job(c, result)) {
             if result.preparation_phase == SemanticBodyPreparation.Fallback
+                && !result.boundaries.data[result.boundary].parts
                 && work_task(&c.queries, result.preparation).state == WorkState.Ready
                 && work_access_available(&c.queries, work_task(&c.queries, result.preparation)) {
                 sem_body_prepare(c, result);

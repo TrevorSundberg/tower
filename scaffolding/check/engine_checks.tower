@@ -898,6 +898,9 @@ fn check_hanging(tester: Tester*, base: u8*): void {
     tester.open(base, "/hang");
     tester.run("spinning", null, 1, "FAILED t/spinning: it hangs: it used more processor time than its limit allows");
     tester.run("sleeping", null, 1, "FAILED t/sleeping: it hangs: for minutes it neither computed nor wrote anything");
+    var computer: Check = default;
+    this_system(&computer);
+    assert(computer.system != CheckSystem.MacOS || tester.has(".txt", "Call graph:"), "where the threads of a step that hangs wait");
     tester.run("leaving", null, 0, "Passed: 1 step ran");
     assert(file_exists(tester.path("/beat")) && !file_grows(tester.path("/beat"), 300), "what a step leaves behind ends with it");
     tester.open(base, "/stop");
@@ -1251,7 +1254,7 @@ fn Tester_clone(tester: Tester*, base: u8*, name: u8*): u8* {
 // what the steps made. That is what a killed check would leave if it wrote in place.
 enum Cut: u8 { Results, Depfiles, Outputs }
 fn cut_files(common: u8*, what: Cut, half: bool): void {
-    var folder = plain_text(common, what == Cut.Outputs ? "/store" : "/results");
+    var folder = plain_text(common, what == Cut.Outputs ? "/store" : "/passed");
     var list: FileList = default; var path: ByteBuffer = default; var text: ByteBuffer = default;
     defer { file_list_dispose(&list); bytes_dispose(&path); bytes_dispose(&text); }
     var count = 0;
@@ -1278,7 +1281,7 @@ fn put_result(common: u8*, number: u8, bytes: usize, seconds: u64, hours: i64, m
 }
 fn result_path(common: u8*, number: u8): u8* {
     var name: u8[3] = {b'0' + number, b'/', 0};
-    return plain_text(plain_text(plain_text(common, "/results/"), &name[0]), "read.made");
+    return plain_text(plain_text(plain_text(common, "/passed/"), &name[0]), "read.made");
 }
 // Whether a result stays, and what it made with it.
 fn has_result(common: u8*, number: u8): bool {
@@ -1385,7 +1388,7 @@ fn check_sharing(tester: Tester*, base: u8*): void {
     assert(tree_remove(tester.path("/store")) == 0, "only here now");
     // As long as there is room, only what nobody has used for two weeks goes, and that once a day,
     // because it takes long to look for all results.
-    var mark = plain_text(common, "/cleaned"); var daily = plain_text(common, "/cleaned-all"); var old = plain_text(common, "/results/old");
+    var mark = plain_text(common, "/cleaned"); var daily = plain_text(common, "/cleaned-all"); var old = plain_text(common, "/passed/old");
     var hour: i64 = 3600000000000; var now = clock_unix_seconds() * 1000000000;
     assert(put_file(old, "old") && file_set_modified(old, now - 15 * 24 * hour) == 0 && file_set_modified(mark, now - hour) == 0, "an hour later");
     clean_common(&shared, maxof(u64), 0);

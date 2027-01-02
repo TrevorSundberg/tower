@@ -1,4 +1,5 @@
 import completion_types;
+import component_kinds;
 import language_grammar_types;
 import format_types;
 import language_components;
@@ -336,6 +337,14 @@ fn language_leaf(q: CompletionQuery*, leaf: void*, candidate: LanguageCandidate*
     q.count++;
 }
 
+// A run has made this statement, and the next run has made another one of it. That one has all that is left of the first.
+fn language_replaced(q: CompletionQuery*, node: void*): void* {
+    var outputs = q.context.run_outputs;
+    if outputs == null || sem_find(outputs, null, node) == null { return null; }
+    var origin = bits(SyntaxOrigin*, compiler_node_get(node, CompilerSyntaxOrigin));
+    return origin != null && origin.generated ? sem_member(node, "__run_expanded") : null;
+}
+
 fn language_walk(q: CompletionQuery*, node: void*, inherited: LanguageCandidate*, checked: bool, depth: usize, budget: usize*): void {
     if depth == InspectionDepthLimit {
         q.truncated = true;
@@ -352,6 +361,8 @@ fn language_walk(q: CompletionQuery*, node: void*, inherited: LanguageCandidate*
     // Keep syntax available for nodes that have no concrete specialization yet.
     // A selected semantic subject takes precedence when rendering the leaf.
     language_match_candidate(q, node, &current);
+    var replaced = language_replaced(q, node);
+    if replaced != null { language_walk(q, replaced, &current, checked, depth + 1, budget); return; }
     var count = sem_child_count(node);
     var syntax = language_syntax(node);
     if syntax != null {

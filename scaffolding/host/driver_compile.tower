@@ -44,6 +44,7 @@ import .library.bytes_types;
 import .library.bytes_interface;
 import .compiler.semantic_program_types;
 import .compiler.format_types;
+import .compiler.operation_output_types;
 import .compiler.foundation_types;
 import .compiler.execution_profiles;
 import .compiler.temporal_opcodes;
@@ -150,15 +151,19 @@ fn driver_compile_ir(state: DriverCompilation*): bool {
     return driver_write_ir(options.raw, raw, strlen(raw), options.optimized, optimized, strlen(optimized));
 }
 
-extern fn operation_listing(root: void*, pointer_bytes: u32, workers: usize, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
+extern fn operation_output(root: void*, options: OutputOptions*, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
 
-// The instructions that the outputs without LLVM begin with, see docs/tower-instructions.md.
+// The texts that come from Tower's own instructions, see docs/tower-instructions.md.
 fn driver_compile_instructions(state: DriverCompilation*, out: ByteBuffer*): bool {
-    var listing: FormatResult = default; defer format_dispose(&listing);
+    var emit = state.request.options.emit;
+    var form = driver_same(emit, "c") ? OutputText.C : driver_same(emit, "brightscript") ? OutputText.BrightScript : OutputText.Instructions;
+    var text: FormatResult = default; defer format_dispose(&text);
     var place: usize = 0;
-    var reason = operation_listing(state.execution.program.root, state.width, 1, compiler_world_work_budget(state.request.world), &listing, &place);
-    if reason == null && bytes_assign_text(out, listing.text.data, listing.text.length) { return true; }
-    driver_compile_report(state, reason ?? "There is not enough memory for the text of the instructions", place);
+    var options: OutputOptions = {text: form, pointer_bytes: state.width, level: state.request.options.level, comments: state.request.options.comments, workers: 1};
+    var reason = operation_output(state.execution.program.root, &options, compiler_world_work_budget(state.request.world), &text, &place);
+    if reason == null && bytes_assign_text(out, text.text.data, text.text.length) { return true; }
+    var problem = reason ?? "There is not enough memory for the output";
+    if place == 0 { driver_error(problem, ""); } else { driver_compile_report(state, problem, place); }
     return false;
 }
 
@@ -275,10 +280,7 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
     if !options.comments {
         semantic_strip_comments(program.root);
     }
-    var text: ByteBuffer;
-    var error: ByteBuffer;
-    text = default;
-    error = default;
+    var text: ByteBuffer = default;
     var ok = true;
     if driver_same(emit, "bytecode") {
         ok = driver_install_grammar(state.request, true, SyntaxFoundationBaseline);
@@ -302,23 +304,11 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
         var reason = format_script_program(&image, program.root);
         if reason != null { driver_error("", reason); return 1; }
         ok = bytes_assign_text(&text, image.text.data, image.text.length);
-    } else {
-        if driver_same(emit, "foundation") { ok = driver_compile_format(state, program.root, &text); }
-        else if driver_same(emit, "instructions") { ok = driver_compile_instructions(state, &text); }
-        else {
-            if driver_same(emit, "c") { c_emit(&text, &error, program.root, state.width, options.comments); }
-            else { roku_emit(&text, &error, program.root, state.width, options.comments); }
-        }
     }
-    if error.length != 0 {
-        if host_text_terminate(&error) {
-            driver_error("", error.data);
-        }
-        ok = false;
-    }
+    else if driver_instructed(emit) { ok = driver_compile_instructions(state, &text); }
+    else { ok = driver_compile_format(state, program.root, &text); }
     ok &&= driver_write_result(output, text.data, text.length);
     bytes_dispose(&text);
-    bytes_dispose(&error);
     return ok ? 0: 1;
 }
 
@@ -547,9 +537,9 @@ fn driver_compile_rows(state: DriverCompilation*): bool {
     }
     state.rows = {
         root: program.root, functions: program.functions.data, count: program.functions.length, pointer_bytes: state.width,
-        target: options.target, workers: compiler_world_worker_limit(state.request.world), level: options.level, library: options.library, checks_indices: options.checked_indexing,
+        target: options.target, workers: compiler_world_worker_limit(state.request.world), level: options.level, library: options.library, runtime: options.runtime, checks_indices: options.checked_indexing,
         quiet: options.no_tower_imports, clean: options.numeric_semantics == NumericSemantics.Deterministic,
-        movable: options.movable, exports: !options.wasm_module && !options.wasm_linker_exports, features: options.target_features, ..default
+        movable: options.movable, exports: !options.wasm_module && !options.wasm_linker_exports && !options.runtime, features: options.target_features, ..default
     };
     // Each output has its own writer behind the same rows.
     var made = driver_wasm(options.target) ? wasm_rows_object(&state.rows) : machine_rows_object(&state.rows);
@@ -881,13 +871,12 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         state.width = backend_pointer_bytes(state.backend);
         // simd128_enabled() is a compile-time constant: the lowering this
         // compilation's backend will choose. Interpreted runs answer false.
-        var simd = !options.interpret && options.execution_profile == null && backend_simd128_target(state.backend, options.target_features);
+        var simd = !options.interpret && !driver_instructed(options.emit) && options.execution_profile == null && backend_simd128_target(state.backend, options.target_features);
         frontend_modules_set_target_simd128(driver_request_modules(state.request), simd);
         if options.providers != null && !driver_bind_provider(state.request, state.width, null) { return 1; }
         // Stronghold Fast builds its per-session cache from the admitted graph.
         // Avoid replacing that graph with the LLVM round trip before execution.
-        var normalize = driver_same(options.emit, "bytecode") || driver_same(options.emit, "brightscript")
-        || (options.interpret && options.fast && !options.stronghold) || (driver_same(options.emit, "c") && options.optimize);
+        var normalize = driver_same(options.emit, "bytecode") || options.interpret && options.fast && !options.stronghold;
         var started = driver_clock();
         if !driver_compile_program(state) {
             return 1;

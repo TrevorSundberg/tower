@@ -12,6 +12,7 @@ import operation_body;
 import operation_callees;
 import operation_meaning;
 import operation_optimize;
+import operation_target;
 import operation_program;
 import operation_relation;
 import operation_types;
@@ -20,6 +21,7 @@ import operation_types;
 var walks: Walks;
 var optimizer: OpOptimizer;
 var replaced: u32; var taken: u64;     // So many calls of the root have the rows of their callees in their place, and the frames that they took.
+var chooses: u32;                       // So many If are left in the function behind the root.
 
 fn related(t: Walks*, level: u32, fuel: usize): u8* {
     var seen: Seen = default; defer seen.output.dispose();
@@ -29,12 +31,12 @@ fn related(t: Walks*, level: u32, fuel: usize): u8* {
     t.target.limits = optimize_limits(level);
     optimizer = {target: t.target, relates: true, ..default}; defer operation_optimizer_dispose(&optimizer);
     if operation_optimize(&optimizer, &t.program) != WorkBudgetError.None { return "The optimizer has failed"; }
-    replaced = 0; taken = 0;
+    replaced = 0; taken = 0; chooses = 0;
     foreach (var &copy in &optimizer.functions.data[0].relation.copies) { if copy.function != null { replaced++; taken += copy.frame; } }
     for (var i: usize = 0 .. optimizer.functions.length) {
         relations[i] = &optimizer.functions.data[i].relation;
         var body = optimizer.program.functions.data[i].body;
-        for (var row: u32 = 1 .. body.op_count) { if body.ops[row].code == OpCode.Label || body.ops[row].code == OpCode.Jump { return "A label is left"; } }
+        for (var row: u32 = 1 .. body.op_count) { if body.ops[row].code == OpCode.Label || body.ops[row].code == OpCode.Jump { return "A label is left"; } if i == 1 && body.ops[row].code == OpCode.If { chooses++; } }
     }
     return relates_right(t, fuel, &seen);
 }
@@ -45,7 +47,7 @@ test() {
     walks_prepare(t);
     compared = default;
     for (var seed: u64 = 1 .. 300) {
-        t.random.random.seed(seed, 4);
+        t.random.random.seed(seed, 4); t.random.joins_tests = seed % 2 == 0; t.random.chains_tests = seed % 3 == 0; t.random.passes_tests = seed % 5 < 2;
         run_program(&t.random, 1 + t.random.random.below(7), 20 + t.random.random.below(100));
         for (var level: u32 = 1 .. 3) {
             var fault = related(t, level, 30000);
@@ -101,10 +103,10 @@ fn write_labels(r: RunRandom*, twice: bool): void {
     body_target(&r.writer, enters, first); body_target(&r.writer, goes, second); body_target(&r.writer, back, first);
     run_finish(r);
 }
-// The program's own code prints what the function with this number gives for two numbers.
-fn write_calls(r: RunRandom*, callee: u32): void {
+// The program's own code prints what the function with this number gives for some numbers.
+fn write_calls(r: RunRandom*, callee: u32, first: u32, end: u32): void {
     run_begin(r, true);
-    for (var i: u32 = 5 .. 7) { var from = number(r, i); add(r, OpCode.Print, 0, add(r, OpCode.Call, Word, run_callee(r, callee), one(r, from), 1), 0, 0); }
+    for (var i = first .. end) { var from = number(r, i); add(r, OpCode.Print, 0, add(r, OpCode.Call, Word, run_callee(r, callee), one(r, from), 1), 0, 0); }
     add(r, OpCode.Return, 0, one(r, number(r, 0)), 1, 0);
     run_finish(r);
 }
@@ -118,12 +120,48 @@ test() {
         r.rows = 64;
         run_clear(r);
         write_labels(r, twice == 1);
-        write_calls(r, 0);
+        write_calls(r, 0, 5, 7);
         for (var level: u32 = 1 .. 3) {
             compared = default;
             var fault = related(t, level, 30000);
             assert(fault == null, fault);
             assert(old.length > 100, "Both calls have run");
+        }
+    }
+}
+
+// Three tests of one number that lead away in the same manner, or to the next round. They become one, which
+// stands for all three.
+fn write_three(r: RunRandom*, again: bool): void {
+    run_begin(r, false);
+    var x = add(r, OpCode.Param, Word, 0, 0, 0);
+    var tested = again ? begin_loop(r, x) : x;
+    var codes: OpCode[3] = {OpCode.Lt, OpCode.Gt, OpCode.Eq}; var limits: u32[3] = {3, 9, 9};
+    for (var i: u32 = 0 .. 3) {
+        add(r, OpCode.If, 0, add(r, codes[i], Truth, tested, number(r, limits[i]), 0), 0, 0);
+        if again { add(r, OpCode.Next, 0, one(r, add(r, OpCode.Add, Word, tested, number(r, 1), 0)), 1, tested - 1); }
+        else { add(r, OpCode.Return, 0, one(r, add(r, OpCode.Mul, Word, x, number(r, 7), 0)), 1, 0); }
+        add(r, OpCode.End, 0, 0, 0, 0);
+    }
+    if again { add(r, OpCode.Print, 0, tested, 0, 0); end_loop(r, tested); }
+    add(r, OpCode.Return, 0, one(r, x), 1, 0);
+    run_finish(r);
+}
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer relates_dispose();
+    walks_prepare(t);
+    var r = &t.random;
+    for (var again: u32 = 0 .. 2) {
+        r.rows = 64;
+        run_clear(r);
+        write_three(r, again == 1);
+        write_calls(r, 0, 0, 14);
+        for (var level: u32 = 1 .. 3) {
+            var fault = related(t, level, 30000);
+            assert(fault == null, fault);
+            // And the test of the loop, in front of it and at both ends of a round.
+            assert(chooses == 1 + 3 * again, "One test stands for all three");
         }
     }
 }
@@ -307,7 +345,7 @@ test() {
         t.target.limits = optimize_limits(2);
         optimizer = {target: t.target, relates: relates == 1, ..default}; defer operation_optimizer_dispose(&optimizer);
         assert(operation_optimize(&optimizer, &t.program) == WorkBudgetError.None, "once");
-        optimize_loops(&optimizer, 0);
+        optimize_anew(&optimizer, 0, optimize_second);
         assert(optimizer.error == (relates == 1 ? WorkBudgetError.Invalid : WorkBudgetError.None), "Only the numbers are missing");
     }
 }

@@ -86,6 +86,7 @@ fn random_programs(t: Walks*): u8* {
         t.random.random.seed(seed, 2);
         t.target.pointer_bytes = seed % 3 == 0 ? 4 : 8; t.random.pointer_bytes = t.target.pointer_bytes;
         t.target.limits.unroll_rows = seed % 2 == 0 ? 200 : 0;
+        t.random.passes_tests = seed % 5 < 2;
         run_program(&t.random, 1 + t.random.random.below(5), 20 + t.random.random.below(100));
         walks_run(t, false, 30000, &before);
         // Some read what was never written. Nobody knows what they do.
@@ -492,6 +493,31 @@ fn known_checks(t: Walks*): u8* {
     return hand_right(t);
 }
 test() { right(known_checks); }
+// Some leave the test of the head to its own end. They go on with the round, where its condition is true, and a check that
+// asks the same ends the program. What other parts inside of it do doesn't matter.
+fn ways_past_the_test(t: Walks*): u8* {
+    for (var kind: u32 = 0 .. 6) {
+        hand_begin(t);
+        var few = secret(3); var most = secret(kind == 3 ? 1 : 6); var from = count(0);
+        var outer: HandLoop = {first: row(OpCode.Loop, 0, list(&from, 1), 1, 0), round: row(OpCode.Param, number, 0, 0, 0)};
+        var over = compare(OpCode.Ge, outer.round, few);
+        var test = ask(over);
+        var inner = kind == 5 ? row(OpCode.Block, 0, 0, 0, 0) : test;
+        ask(compare(OpCode.Lt, outer.round, most)); leave(inner); done();
+        if kind > 3 { say(outer.round); } else if kind == 1 { row(OpCode.Return, 0, 0, 0, 0); } else { leave(outer.first); }
+        done();
+        if kind == 4 { ask(compare(OpCode.Ge, outer.round, count(9))); leave(outer.first); done(); }
+        if kind == 5 { leave(outer.first); done(); }
+        say(stays(0, plain(OpCode.Mul, few, most)));
+        if kind == 2 || kind == 5 { check(t, over); } else { ask(over); say(count(100)); row(OpCode.Else, 0, 0, 0, 0); say(count(1)); done(); }
+        end(outer);
+        var fault = hand_right(t);
+        if fault != null { print(kind); return fault; }
+        if loops.turned != convert(u32, kind > 3) { print(kind); return "Only a test that nobody leaves to its end is one"; }
+    }
+    return null;
+}
+test() { right(ways_past_the_test); }
 // The head can't know what it asks later.
 fn early_checks(t: Walks*): u8* {
     hand_begin(t);

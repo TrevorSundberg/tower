@@ -1,8 +1,6 @@
 import tower;
-import ..host.wide_product;
 
-// What the C library of a system gives the comparing programs. In a page, nobody does. The other
-// module has the products of more than 64 bits, which LLVM calls for.
+// What the C library of a system gives the comparing programs. In a page, nobody does.
 export fn strlen(text: u8*): usize {
     var length: usize = 0;
     while text[length] != 0 { length++; }

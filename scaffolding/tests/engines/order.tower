@@ -1,0 +1,248 @@
+import tower;
+import common;
+
+// What a statement reads and what it writes, in the order of the source. A compiler leaves out the copies that nobody
+// can notice. So every kind of place is written here in every way, and each time the sum gets what was there before,
+// what the expression gives, and what is there afterwards.
+
+var sum: Sum = default;
+fn noted(before: u64, given: u64, after: u64): void { sum.add(before); sum.add(given); sum.add(after); }
+fn finished(name: u8*): void { show(name, sum.value); sum = default; }
+// Writes a place that the caller names, too.
+fn raised(place: u64*): u64 { *place += 100; return *place; }
+
+// `$raised` is an expression that adds 100. A variable whose address nobody takes can stay in a register.
+parse Statement |= 'written' $place:TowerExpression ',' $raised:TowerExpression ';' => replace {
+    {
+        $place = 40;
+        var first = $place; var second = $place++; noted(first, second, $place);
+        var third = $place--; noted(second, third, $place);
+        var fourth = ++$place; noted(third, fourth, $place);
+        var fifth = --$place; noted(fourth, fifth, $place);
+        var more = ($place += 2); noted(fifth, more, $place);
+        var less = ($place -= 3); noted(more, less, $place);
+        var turned = ($place <<= 2); noted(less, turned, $place);
+        var same = ($place <<= 0); noted(turned, same, $place);
+        var given = ($place = same * 3); noted(same, given, $place);
+        var again = ($place = $place + 1); noted(given, again, $place);
+        $place++; $place -= 4; $place = $place * 2; noted(again, $place, $place);
+        // Its own value, before and after it is written.
+        $place = $place++; noted(1, 1, $place);
+        $place = ++$place + $place; noted(2, 2, $place);
+        $place += $place++; noted(3, 3, $place);
+        $place = $place-- - $place / 2; noted(4, 4, $place);
+        // Arguments and operands, from left to right.
+        noted($place, $place++, $place); noted($place++, $place, --$place); noted($place, ($place = 9), $place);
+        noted($place << 0, $place++, $place >> 0); noted(($place <<= 0), $place++, ($place >>= 0)); noted(($place <<= 1), $place--, ($place >>= 1));
+        noted($place, $raised, $place); noted($place + 1, ($place += 5), $place * 2);
+        var sums = $place + $place++ * 3; noted(sums, $place, 5);
+        var differences = $place * 2 - $place-- + ($place = 8) + $place; noted(differences, $place, 6);
+        var shifts = ($place << 0) + ($place <<= 1); noted(shifts, $place, 7);
+        var called = $place + $raised * 2 + $place; noted(called, $place, 8);
+        var compared = $place == $place++ && $place > 1 || $place++ == 0; noted(compared ? 1 : 2, $place, 9);
+        var chosen = $place++ % 2 == 0 ? $place : $place++ + 1000; noted(chosen, $place, 10);
+        var taken = $place-- % 2 == 0 ? $place++ : $place; noted(taken, $place, 11);
+        // Several of them in one declaration, and one that goes on to another place.
+        var other: u64 = 3; var both = other = $place++; noted(both, other, $place);
+        noted(($place = other), other++, $place); noted(($place += 1) + ($place = other), $place++, other--);
+        var two = $place++ + $place++; noted(two, $place, 12);
+        other = $place; $place = other++; noted(other, $place, 13);
+        if $place++ > 5 && $place-- > 5 { noted($place, 1, 14); }
+        while $place++ % 7 != 0 { noted($place, $place % 7, 15); }
+        for (var i = $place; i < $place + 3; i++) { noted(i, $place, 16); }
+        match $place++ { 0 => { noted(0, 0, 17); } 1 | 2 | 3 => { noted(1, $place, 17); } _ => { noted(2, $place, 17); } }
+    }
+};
+
+struct Pair { x: u64; y: u64; }
+struct Row { name: u64; pair: Pair; cells: u64[4]; }
+
+var shared: u64 = 0;
+var shared_row: Row = default;
+fn of_module(at: usize): void {
+    written shared, raised(&shared); finished("module");
+    written shared_row.pair.y, raised(&shared_row.pair.y); finished("field of the module");
+    written shared_row.cells[at], shared_row.cells[at] += 100; finished("element of the module");
+}
+fn of_function(): void {
+    var own: u64 = 0; written own, own += 100; finished("function");
+    var known: u64 = 0; written known, raised(&known); finished("function, by its address");
+}
+fn of_parameter(given: u64, known: u64): void { written given, given += 100; finished("parameter"); written known, raised(&known); finished("parameter, by its address"); }
+fn of_pointer(given: u64*, at: usize): void { written *given, raised(given); finished("pointer"); written given[at], given[at] += 100; finished("element"); }
+fn of_row(given: Row*, at: usize): void {
+    written given.name, given.name += 100; finished("field");
+    written given.pair.x, raised(&given.pair.x); finished("inner field");
+    written given.cells[at], raised(&given.cells[at]); finished("inner element");
+}
+fn of_own_row(at: usize): void {
+    var row: Row = default; written row.pair.y, row.pair.y += 100; finished("own field");
+    var cells: u64[3] = default; written cells[at], cells[at] += 100; finished("own element");
+}
+// Work that is put off reads the variable, and writes it behind the value of a return.
+fn of_captured(): void {
+    var held = hidden(6);
+    { defer { noted(held, held++, held); } written held, held += 100; }
+    finished("put off");
+}
+var at = convert(usize, hidden(1));
+of_module(at + 1); of_function(); of_parameter(hidden(3), hidden(4));
+var two_numbers: u64[2] = default; of_pointer(&two_numbers[0], at);
+var row: Row = default; of_row(&row, at * 3); of_own_row(at); of_captured();
+
+// Narrow numbers come back to their width.
+parse Statement |= 'narrow' $place:TowerExpression ';' => replace {
+    {
+        $place = maxof(decltype($place)); var high = $place++; noted(convert(u64, high), convert(u64, $place), 1);
+        var low = $place--; noted(convert(u64, low), convert(u64, $place), 2);
+        var moved = ($place <<= 1); noted(convert(u64, moved), convert(u64, $place), 3);
+        var left = $place++; $place = left; var right = ++$place; noted(convert(u64, left), convert(u64, right), convert(u64, $place));
+    }
+};
+var narrow_byte: u8 = 0; var narrow_half: u16 = 0;
+fn of_narrow(): void { var byte: u8 = 0; var half: u16 = 0; var word: u32 = 0; narrow byte; narrow half; narrow word; narrow narrow_byte; narrow narrow_half; finished("narrow"); }
+of_narrow();
+
+// A return gives the number from before, whatever is put off.
+var returned: u64 = 20;
+fn old_of_module(): u64 { return returned++; }
+fn new_of_module(): u64 { return --returned; }
+fn old_of_parameter(n: u64): u64 { return n++; }
+fn old_behind(n: u64*): u64 { defer *n *= 2; return (*n)++; }
+fn old_of_held(): u64 { var n = returned; defer { noted(n, 0, 18); } return n--; }
+fn given_of_module(): u64 { defer returned++; return (returned = 30); }
+noted(old_of_module(), returned, old_of_module()); noted(new_of_module(), returned, new_of_module());
+noted(old_of_parameter(hidden(4)), old_of_held(), old_behind(&returned)); noted(returned, given_of_module(), returned);
+finished("returned");
+
+// Places that an increment chooses.
+fn places(): void {
+    var cells: u64[8] = {1, 2, 3, 4, 5, 6, 7, 8}; var i: usize = 0; var from: u64* = &cells[0];
+    cells[i++] = convert(u64, i); cells[i] = convert(u64, i++); cells[i++] += convert(u64, i); cells[i++] = cells[i++]; cells[i] = cells[i - 1] + convert(u64, i--);
+    var at = i++; var before = cells[at]++; noted(convert(u64, at), before, cells[at]);
+    var next = *from++; var after = *from--; noted(next, after, *from); noted(*from++, *from, *--from);
+    var element = &cells[i--]; *element = convert(u64, i); noted(cells[i + 1], convert(u64, i), *element - 1);
+    var last = cells[i--] + cells[i] + cells[--i]; noted(last, convert(u64, i), cells[i]);
+    foreach (var &cell in &cells) { noted(*cell, 0, 19); }
+    finished("places");
+}
+places();
+
+// A pointer that the same statement moves.
+fn seen_at(first: u64*, second: u64*): u64 { return *first * 1000 + *second; }
+fn pointers(): void {
+    var cells: u64[8] = {3, 5, 6, 4, 9, 2, 8, 7}; var from = &cells[1];
+    var ahead = from[convert(usize, *from++ % 4)]; noted(ahead, *from, cells[1]);
+    *from = *from++ + 5; noted(*from, cells[2], cells[3]); *from += *from++ * 2; noted(*from, cells[3], cells[4]);
+    *from++ = *from + 1; noted(*from, cells[4], cells[5]); *from-- -= *from; noted(*from, cells[4], cells[5]);
+    from[convert(usize, *from-- % 2)] = *from-- + 70; noted(*from, cells[4], cells[5]);
+    noted(seen_at(&*from, ++from), seen_at(from++, &*from), seen_at(&from[1], --from));
+    var pairs: Pair[3] = {{x: 1, y: 2}, {x: 3, y: 4}, {x: 5, y: 6}}; var at = &pairs[0];
+    at.x = (at++).y * 3; at.y += (at++).x; noted(at.x, pairs[0].x, pairs[1].y); noted(seen_at(&at.x, &(--at).y), at.x, 27);
+    *at = *++at; noted(pairs[1].x, pairs[1].y, at.x); at.y = 8; *at-- = *at; var held = *at--; *at++ = held; noted(held.x, at.y, 28);
+    at.x = 9; var moved = *at++ = *at; noted(moved.x, at.y, pairs[1].x); foreach (var &pair in &pairs) { noted(pair.x, pair.y, 29); }
+    from = &cells[0]; var bytes: usize = 8;
+    copy(from, ++from, bytes); copy(from++, from, bytes++ * 2 - 8); noted(cells[0], cells[1], convert(u64, bytes));
+    fill(from, convert(u8, bytes), (bytes -= 1)); noted(cells[2], convert(u64, bytes), 30); fill(from, convert(u8, bytes--), bytes + 1); noted(cells[2], convert(u64, bytes), 31);
+    finished("pointers");
+}
+pointers();
+
+// A copy of a struct keeps what was there, whoever writes the source next, and in the same statement, too.
+fn changed(pair: Pair*): Pair { pair.x += 7; pair.y ^= 255; return *pair; }
+fn listed(first: Pair, second: Pair, third: Pair): void { noted(first.x, first.y, 20); noted(second.x, second.y, 21); noted(third.x, third.y, 22); }
+fn same_pair(pair: Pair): Pair { pair.x++; return pair; }
+var module_pair: Pair = {x: 1, y: 2};
+fn copies(given: Pair*): void {
+    var own: Pair = {x: hidden(3), y: 4};
+    var kept = own; own.x = 50; own.y++; noted(kept.x, kept.y, own.x);
+    var of_given = *given; given.x = 60; given.y--; noted(of_given.x, of_given.y, given.x);
+    var of_shared = module_pair; module_pair = own; own = of_shared; noted(own.x, own.y, module_pair.x);
+    *given = own; own.x++; own = *given; noted(own.x, own.y, given.y);
+    listed(own, changed(&own), own); listed(*given, changed(given), *given); listed(module_pair, same_pair(module_pair), changed(&module_pair));
+    var chained = own = module_pair = *given; given.y = 77; listed(chained, own, module_pair);
+    own = changed(&own); listed(own, own, same_pair(own)); *given = same_pair(*given); listed(*given, changed(given), same_pair(*given));
+    var pairs: Pair[4] = {own, *given, module_pair, {x: 8, y: 9}}; var i: usize = 0;
+    pairs[i++] = pairs[i++]; pairs[i] = pairs[i - 1]; pairs[i++] = changed(&pairs[i]); var old = pairs[i--]; pairs[i + 1].y = 5; listed(old, pairs[i + 1], pairs[i]);
+    var inside: Row = {name: own.x++, pair: own, cells: {own.x, own.x++, own.x, own.y--}}; noted(inside.name, inside.pair.x, own.x); noted(inside.cells[1], inside.cells[2], inside.cells[3]);
+    var outside = inside; inside.cells[2] = 1; inside.pair = {x: own.x++, y: own.x}; noted(outside.cells[2], outside.pair.x, outside.pair.y); listed(inside.pair, outside.pair, own);
+    foreach (var &pair in &pairs) { listed(*pair, *pair, own); }
+}
+copies(&module_pair); var another: Pair = {x: 11, y: 12}; copies(&another); copies(&shared_row.pair); finished("copies");
+
+// Two places that have cells in common.
+struct Three { cells: u64[3]; }
+struct Triple { a: u64; b: u64; c: u64; }
+fn overlapping(): void {
+    var cells: u64[6] = {1, 2, 3, 4, 5, 6};
+    var low = bits(Triple*, &cells[0]); var high = bits(Triple*, &cells[1]);
+    *high = *low; noted(cells[1], cells[2], cells[3]); *low = *high; noted(cells[0], cells[1], cells[2]);
+    cells[0] = 7; cells[3] = 8; var given = *high = *low; noted(given.a, given.b, given.c); noted(high.a, high.b, high.c);
+    var first = bits(Three*, &cells[0]); var second = bits(Three*, &cells[2]);
+    cells[1] = 9; *second = *first; *first = *second; foreach (var &cell in &cells) { noted(*cell, 0, 23); }
+    finished("overlapping");
+}
+overlapping();
+
+// Values that go around in a loop, or to a label, are all read before the first one changes.
+fn turning(rounds: u64): void {
+    let (a: u64, b: u64) = loop (a: u64 = 1, b: u64 = 2, left: u64 = rounds) { if left == 0 { break(a, b); } var n = left; continue(b, a + n--, n); }
+    noted(a, b, 24);
+    var n = rounds; jump(top, n++, n, n--);
+    label(top, x: u64, y: u64, z: u64);
+    noted(x, y, z); if x < 12 { jump(top, y, x + 3, n++); }
+    let old: u64 = if n > 3 { yield(n++); } else { yield(--n); }
+    noted(old, n, 25);
+    finished("turning");
+}
+turning(hidden(5));
+
+// A chain of conditions asks its parts from left to right, and stops as soon as one of them decides.
+fn asked(part: u64, answers: u64): bool { sum.add(part); return (answers >> part & 1) != 0; }
+fn told(answer: bool): void { sum.add(answer ? 10 : 11); }
+parse Statement |= 'decided' $condition:TowerExpression ';' => replace {
+    {
+        var kept = $condition; told(kept); kept = !($condition); told(kept); told($condition);
+        if $condition { told(kept); } else { kept = false; told(kept); }
+        if $condition { } else { sum.add(12); }
+        for (var round = 0 .. 2) { if $condition { continue; } sum.add(13); }
+        sum.add($condition ? 14 : 15);
+    }
+};
+fn chains(n: u64): bool {
+    decided asked(0, n) || asked(1, n) || asked(2, n) || asked(3, n);
+    decided asked(0, n) && asked(1, n) && asked(2, n) && asked(3, n);
+    decided asked(0, n) || (asked(1, n) || (asked(2, n) || asked(3, n)));
+    decided asked(0, n) && (asked(1, n) && (asked(2, n) && asked(3, n)));
+    decided asked(0, n) && asked(1, n) || asked(2, n) && asked(3, n);
+    decided (asked(0, n) || asked(1, n)) && (asked(2, n) || asked(3, n));
+    decided asked(0, n) || asked(1, n) && (asked(2, n) || asked(3, n) && asked(0, n));
+    decided asked(0, n) && (asked(1, n) || asked(2, n) && (asked(3, n) || asked(0, n)));
+    return asked(0, n) || asked(1, n) && asked(2, n) || asked(3, n);
+}
+for (var n: u64 = 0 .. 16) { told(chains(n)); } finished("chains");
+
+// One that is longer than blocks can stand in each other.
+parse TowerExpression |= 'one_of_twelve' '(' $part:TowerExpression ')' => replace {
+    ($part || $part || $part || $part || $part || $part || $part || $part || $part || $part || $part || $part)
+};
+parse TowerExpression |= 'each_of_twelve' '(' $part:TowerExpression ')' => replace {
+    ($part && $part && $part && $part && $part && $part && $part && $part && $part && $part && $part && $part)
+};
+fn next(count: u64*, last: u64): bool { *count += 1; return *count == last; }
+fn long_chains(last: u64): void {
+    var count: u64 = 0;
+    var any = one_of_twelve(one_of_twelve(next(&count, last))); told(any); sum.add(count); count = 0;
+    var all = each_of_twelve(each_of_twelve(!next(&count, last))); told(all); sum.add(count); count = 0;
+    if one_of_twelve(one_of_twelve(next(&count, last))) { told(any); } sum.add(count);
+}
+long_chains(hidden(1)); long_chains(hidden(13)); long_chains(hidden(144)); long_chains(hidden(145)); finished("long chains");
+
+// The same when the compiler runs a function itself.
+fn staged(n: u64): u64 {
+    var cells: u64[3] = {n, 2, 3}; var i: usize = 0; var pair: Pair = {x: n, y: 9};
+    var old = n++; var kept = pair; pair.x = old + n;
+    var at = cells[i++]--; var next = cells[i] + cells[i]++ * (n << 0) + n--;
+    return ((old * 100 + n) * 100 + kept.x * 10 + pair.x) * 1000 + at * 100 + next + cells[1] + cells[0] + convert(u64, i);
+}
+noted(comptime(staged(5)), staged(hidden(5)), 26); finished("staged");

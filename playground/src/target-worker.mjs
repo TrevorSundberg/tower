@@ -1,4 +1,4 @@
-import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
+import { getTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
 import { originalDiagnostic } from './foundation-source.mjs';
 import { targets, sourceTargets, targetInputs, nativeTargetKeys, linkInputsForTarget } from './targets.mjs';
 import { fetchBytes as bytes } from './fetch-bytes.mjs';
@@ -40,28 +40,14 @@ async function receive({data:{command,id,source,foundation,bedrock,targetKeys=[]
         const start=performance.now();
         const target=sourceTargets[key];
         send({target:key,phase:optimize?'Optimizing…':'Emitting…'});
-        // Compile each profile before layout queries or LLVM lowering. The Roku
-        // graph is 32-bit even when C/native output is selected alongside it.
-        await getTower(foundation, bedrock, project);
+        // Each has addresses of its own size. BrightScript has 32 bits, also beside C.
         generated=tower.compile(files?.[0]?.text ?? source,{pointerBytes:target.pointerBytes});
-        const initial=tower.execute(generated,0);
-        if(initial.status==='error') throw new Error(initial.error);
-        if(!comments) tower.stripComments(generated);
-        const canonical=tower.foundation(generated).source;
-        let result={};
-        if (optimize || key==='roku') {
-          const {compiler}=await getCompiler('./tower-llvm.wasm.gz');
-          result=compiler.compile(canonical,{emit:'foundation',target:target.pointerBytes===4?'wasm32-unknown-unknown':'wasm64-unknown-unknown',optimize});
-          if (result.status==='error') throw new Error(result.error);
-          await getCanonicalTower();
-          tower.destroyExecution(generated); generated=undefined;
-          generated=tower.compile(result.foundation,{pointerBytes:target.pointerBytes});
-          const checked=tower.execute(generated,0);
-          if (checked.status==='error') throw new Error(checked.error);
-        }
-        const emitted=key==='roku'?tower.rokuSource(generated,{comments}):tower.cSource(generated,{comments});
+        const checked=tower.execute(generated,0);
+        if(checked.status==='error') throw new Error(checked.error);
+        const options={comments,level:optimize?2:0};
+        const emitted=key==='roku'?tower.rokuSource(generated,options):tower.cSource(generated,options);
         const output=new TextEncoder().encode(emitted);
-        postMessage({id,target:key,bytes:output,disassembly:emitted,before:result.before,after:result.after,ms:performance.now()-start},[output.buffer]);
+        postMessage({id,target:key,bytes:output,disassembly:emitted,ms:performance.now()-start},[output.buffer]);
       } catch(error) { send({target:key,error:error.message}); }
       finally { if(generated) tower.destroyExecution(generated); }
     }

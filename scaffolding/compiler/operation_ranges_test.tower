@@ -58,6 +58,29 @@ test() {
 }
 
 test() {
+    // Whether a sum, a difference and a product stay in their type, whichever two numbers they have.
+    for (var i: u32 = 0 .. 6) {
+        var code = NumberCodes[i / 2]; var signed = i % 2 == 1; var sign: i64 = signed ? 8 : 0;
+        for (var one: u32 = 0 .. ShortRanges) {
+            for (var other: u32 = 0 .. ShortRanges) {
+                var a = short_range(one); var b = short_range(other); var fits = true;
+                for (var x = a.low; x <= a.high; x++) {
+                    for (var y = b.low; y <= b.high; y++) {
+                        var left = bits(i64, x) - sign; var right = bits(i64, y) - sign;
+                        var number = (code == OpCode.Add ? left + right : code == OpCode.Sub ? left - right : left * right) + sign;
+                        fits = fits && number >= 0 && number <= 15;
+                    }
+                }
+                assert(range_fits(code, 15, signed ? 8 : 0, a, b) == fits, text_of(code));
+            }
+        }
+    }
+    var all: Range = {low: 0, high: maxof(u64)};
+    assert(!range_fits(OpCode.Mul, maxof(u64), 0, all, range_one(2)) && range_fits(OpCode.Mul, maxof(u64), 0, {low: 0, high: maxof(u64) >> 1}, range_one(2)), "products of 64 bits");
+    assert(!range_fits(OpCode.Add, maxof(u64), 0, all, range_one(1)) && range_fits(OpCode.Sub, maxof(u64), 0, {low: 1, high: maxof(u64)}, range_one(1)), "sums of 64 bits");
+}
+
+test() {
     // The same for what a comparison says, and for what is left of a number if it holds.
     for (var i = convert(u32, OpCode.Eq); i <= convert(u32, OpCode.Ge); i++) {
         var code = convert(OpCode, i);
@@ -365,6 +388,29 @@ fn AnyWalk_run(any: AnyWalk*): u32 {
         ran++;
     }
     return ran;
+}
+// What a condition says about a sum with a number, it says about the other part, too.
+test() {
+    var walk: Walk = default; defer walk.dispose();
+    for (var kind: u32 = 0 .. 2) {
+        var class = kind == 0 ? OpClass.U8 : OpClass.I8; var type = convert(u16, class); var sign: u64 = kind == 0 ? 0 : 128;
+        for (var number: u64 = 0; number < 256; number += 7) {
+            for (var limit: u64 = 0; limit < 256; limit += 9) {
+                walk.begin(true);
+                var x = walk.row(OpCode.Param, class, 0, 0, 0);
+                var sum = walk.row(OpCode.Add, class, x, walk.number(class, number), 0);
+                range_learn(&walk.ranges, walk.row(OpCode.Le, OpClass.Bool, sum, walk.number(class, limit), 0), true);
+                var found = range_of(&walk.ranges, x); var all: Range = {low: 255, high: 0}; var count: u64 = 0;
+                for (var i: u64 = 0 .. 256) {
+                    if ((i + number) & 255 ^ sign) > (limit ^ sign) { continue; }
+                    assert(inside(i ^ sign, found), "a number whose sum is small enough");
+                    all = range_both(all, range_one(i ^ sign)); count++;
+                }
+                // If they don't stand side by side, it can say nothing.
+                assert(equal(found, all.high - all.low + 1 == count ? all : range_type(&walk.ranges, type)), "the smallest range for a part of a sum");
+            }
+        }
+    }
 }
 test() {
     var any: AnyWalk = default; defer any.walk.dispose();

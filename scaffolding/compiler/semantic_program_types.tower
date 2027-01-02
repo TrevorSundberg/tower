@@ -59,6 +59,10 @@ struct SemanticProgram {
     defines: u8**;
     define_count: usize;
     warnings: vector(SemanticWarning); // in declaration order
+    // Every read, every operation and every write is a statement of its own. stronghold/, the proofs about programs and
+    // the `check` of a grammar rule follow a function step by step. For everybody else, one statement does everything
+    // that nothing can change in between.
+    every_step: bool;
     // The first async function that sem_async_functions split, if any.
     async_function: void*;
 }

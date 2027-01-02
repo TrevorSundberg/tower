@@ -188,7 +188,7 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
             fi;;
         live_heap) args=(extension live-heap);;
         local_resize) args=(extension local-resize);;
-        bulk_expression) args=(parser 41 83 1);;
+        bulk_expression) args=(parser 39 79 1);;
         parity) args=(parity 12 14 1);;
         branch_arms) args=(select);;
         typed_blocks) args=(typed);;
@@ -325,7 +325,7 @@ opt -passes=verify -disable-output "$preview/retained.cells.ll"
 fresh_object "$preview"
 run_interval "$work/serial_preview" serial_preview "$work/serial.o" "$work/span.o" "$preview/retained.o" "$preview/fresh.o"
 if [[ $suffix = host-linux-x64 ]]; then
-    if "$work/bulk_expression" parser 83 41 1 > "$work/wrong-dispatch.log" 2>&1; then
+    if "$work/bulk_expression" parser 79 39 1 > "$work/wrong-dispatch.log" 2>&1; then
         echo "Swapped LLVM dispatch sites unexpectedly passed" >&2; exit 1
     fi
     grep -q 'Expected changed site to dispatch' "$work/wrong-dispatch.log"

@@ -49,6 +49,8 @@ fn path(): usize {
         order[other] = order[i];
         order[i] = temp;
     }
+    // Both ways from here lead the same length to the end. With an odd number of pairs, one of them stores something.
+    if length/2%2 != 0 { order[5] = 33; }
     platform_write(2,walk,1);
     if size > convert(i64,countof(saved)) { free(walk); }
     if large { free(links); }

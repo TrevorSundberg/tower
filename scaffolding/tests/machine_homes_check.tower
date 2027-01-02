@@ -1,0 +1,100 @@
+import tower;
+import .backend.machine_code_types;
+import .backend.machine_look;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.vector;
+
+// Values that have a register for their whole life, as backend/machine_homes.tower gives them out. This goes
+// over all ways through a function and knows which value is in each register. Everybody who needs a value
+// has to find it there: behind a call, behind the end of a choice, and in each round of a loop. Nothing here
+// asks how long a value is needed, because that is what can be wrong.
+//
+// Upstream: regalloc2@0.15.3 src/checker.rs Checker, CheckerState idea
+
+// The value in each register. 0 if it is something else, or not the same one on all ways.
+struct HomesInside { values: u32[MachineRegisters]; }
+struct HomesCheck {
+    look: MachineLook*;
+    now: HomesInside; reached: bool;
+    row: u32;
+    goals: vector(u32);           // For each row what the registers have when a jump comes to it: a place in `ways`, plus 1.
+    ways: vector(HomesInside);
+    changed: bool;                // Something is no longer the same on all ways.
+    value: u32; fault: u8*;       // What is wrong at `row`, and with which value.
+}
+fn homes_check_dispose(c: HomesCheck*): void { c.goals.dispose(); c.ways.dispose(); }
+
+// Null if every value is where it has to be.
+fn homes_check(c: HomesCheck*, m: MachineCode*): u8* {
+    c.look = &m.look; c.fault = null; c.goals.length = 0; c.ways.length = 0;
+    var body = m.look.body;
+    for (var i: u32 = 0 .. body.op_count) { c.goals.push(0); }
+    c.changed = true;
+    while c.changed && c.fault == null {
+        c.changed = false; c.now = default; c.reached = true;
+        for (c.row = 1; c.row < body.op_count && c.fault == null; c.row++) { homes_check_row(c, m.look.calls.kept); }
+    }
+    return c.fault;
+}
+
+// A way with these registers leads to the row.
+fn homes_check_arrives(c: HomesCheck*, row: u32, from: HomesInside*): void {
+    if c.goals.data[row] == 0 { c.ways.push(*from); c.goals.data[row] = convert(u32, c.ways.length); c.changed = true; return; }
+    var there = &c.ways.data[c.goals.data[row] - 1];
+    for (var i: u32 = 0 .. MachineRegisters) { if there.values[i] != 0 && there.values[i] != from.values[i] { there.values[i] = 0; c.changed = true; } }
+}
+fn homes_check_goes_on(c: HomesCheck*, row: u32): void {
+    c.reached = c.goals.data[row] != 0;
+    if c.reached { c.now = c.ways.data[c.goals.data[row] - 1]; }
+}
+// Somebody needs this value now.
+fn homes_check_needs(c: HomesCheck*, value: u32): void {
+    value = machine_resolve(c.look, value);
+    if (value & OpConstantBit) != 0 { return; }
+    var row = &c.look.rows.data[value]; var op = &c.look.body.ops[value];
+    if row.kind == MachineKind.Condition { homes_check_needs(c, op.b); }
+    if row.kind == MachineKind.Condition || row.kind == MachineKind.Operand { homes_check_needs(c, op.a); return; }
+    if row.kind == MachineKind.Address {
+        homes_check_needs(c, row.value);
+        if row.scale != 0 && !row.own { homes_check_needs(c, row.index); }
+    }
+    if row.home != MachineNowhere && c.now.values[row.home] != value && c.fault == null { c.fault = "A value is not in its register any more"; c.value = value; }
+}
+// These values come to the rows from `first` on, all at once.
+fn homes_check_given(c: HomesCheck*, to: HomesInside*, op: Op*, first: u32): void {
+    for (var k: u32 = 0 .. op.b) { var home = c.look.rows.data[first + k].home; if home != MachineNowhere { to.values[home] = first + k; } }
+}
+fn homes_check_row(c: HomesCheck*, kept: u64): void {
+    var look = c.look; var body = look.body; var i = c.row; var op = &body.ops[i]; var row = &look.rows.data[i]; var code = op.code;
+    // Here ways meet or begin again.
+    if code == OpCode.Else || code == OpCode.Case || code == OpCode.End {
+        var end = code == OpCode.End ? i : code == OpCode.Else ? op.c : body.ops[row.value].c;
+        if c.reached { homes_check_arrives(c, end, &c.now); }
+        homes_check_goes_on(c, i);
+        return;
+    }
+    if code == OpCode.Label { homes_check_goes_on(c, i); return; }
+    if !c.reached { return; }
+
+    if row.kind == MachineKind.Same { if row.checked { homes_check_needs(c, op.a); } return; }
+    if row.kind == MachineKind.Address { if row.own || (code == OpCode.Index && op.c != 0) { homes_check_needs(c, op.b); } }
+    else if row.kind != MachineKind.Value { return; }
+    else { for (var k: u32 = 0 .. operation_operands(&look.shapes[convert(u32, code)], op)) { homes_check_needs(c, *operation_operand(&look.shapes[convert(u32, code)], op, body.list, k)); } }
+
+    if code == OpCode.Call || code == OpCode.Print || machine_between(code, OpCode.Allocate, OpCode.Free) || ((code == OpCode.Copy || code == OpCode.Fill) && !machine_is_short(look, op)) {
+        for (var r: u32 = 0 .. MachineRegisters) { if (kept & machine_bit(r)) == 0 { c.now.values[r] = 0; } }
+    }
+    if row.home != MachineNowhere { c.now.values[row.home] = i; }
+
+    if code == OpCode.If { homes_check_arrives(c, op.b != 0 ? op.b : op.c, &c.now); }
+    else if code == OpCode.Switch { for (var part = i + 1; body.ops[part].code == OpCode.Case; part = body.ops[part].c) { homes_check_arrives(c, part, &c.now); } c.reached = false; }
+    else if code == OpCode.Loop { homes_check_given(c, &c.now, op, i + 1); homes_check_arrives(c, i, &c.now); homes_check_goes_on(c, i); }
+    else if code == OpCode.Next || code == OpCode.Jump { var then = c.now; homes_check_given(c, &then, op, op.c + 1); homes_check_arrives(c, op.c, &then); c.reached = false; }
+    else if code == OpCode.Leave {
+        var end = body.ops[op.c].c; var then = c.now;
+        homes_check_given(c, &then, op, op.b == 1 ? end : end + 1);
+        homes_check_arrives(c, end, &then);
+        c.reached = false;
+    } else if code == OpCode.Return || code == OpCode.Trap { c.reached = false; }
+}

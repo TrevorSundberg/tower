@@ -92,6 +92,9 @@ fn vulkan_tests(check: Check*): void {
     joined_tests(check, {name: "vulkan/tests of its modules", ..default}, "{tested} {vulkan}.borrowed_present", "--no-optimize", null);
     // Both play the same functions as one of these.
     joined_tests(check, {name: "vulkan/tests of buffers and shaders", ..default}, "{vulkan}.bound_buffer_test {vulkan}.shader_module_test", "--no-optimize", null);
+    // This one plays SDL as well.
+    native_test_rows(check, {name: "vulkan/sdl3_presentation", ..default}, "library/graphics/vulkan/sdl3_presentation_test.tower",
+        "--foundation {scaffolding}/foundation.tower", 3, "");
     // If nothing says that the work has ended, the program has to end too, with everything alive.
     platform_program(check, "unknown-end", "library/graphics/vulkan/readback_completion_abort.tower", "");
     step(check, {name: "vulkan/readback_completion without an end", run: "{build}/devices/unknown-end{exe}",

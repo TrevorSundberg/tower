@@ -17,56 +17,40 @@ import .compiler.foundation_reach;
 import .compiler.foundation_tags;
 import .compiler.format_types;
 import .compiler.format_storage;
+import .compiler.operation_output_types;
 import ide_syntax;
 import .library.work_budget_types;
 
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
+extern fn operation_output(root: void*, options: OutputOptions*, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
 
 var IdePackageNarrowPointerBytes: u32 = 4;
 var IdePackageWidePointerBytes: u32 = 8;
 
-fn ide_emit(handle: u32, flags: u32, roku: bool): u8* {
+// The program as C or BrightScript. Bit 0 of the flags leaves the comments out, and the two above it are
+// the level of the optimizer.
+fn ide_emit(handle: u32, flags: u32, text: OutputText): u8* {
     var session = ide_execution(handle);
-    if session == null {
-        ide_error("Invalid execution handle");
+    if session == null || session.program.error.length != 0 {
+        ide_error(session == null ? "Invalid execution handle" : "This program has an error");
         return null;
     }
     if session.program.resource.error != WorkBudgetError.None {
         ide_static_error(sem_resource_message(session.program.resource.error));
         return null;
     }
-    var output: ByteBuffer;
-    var error: ByteBuffer;
-    output = default;
-    error = default;
-    var bit = flags &1;
-    var comments = bit == 0;
-    if roku {
-        roku_emit(&output, &error, session.program.root, session.program.pointer_bytes, comments);
-    }
-    else {
-        c_emit(&output, &error, session.program.root, session.program.pointer_bytes, comments);
-    }
-    if error.length != 0 {
-        ide_error(ide_result(&error));
-        bytes_dispose(&output);
-        bytes_dispose(&error);
-        return null;
-    }
+    var options: OutputOptions = {text: text, pointer_bytes: session.program.pointer_bytes, level: flags >> 1, comments: (flags & 1) == 0, workers: 1};
+    var output: FormatResult = default; defer format_dispose(&output);
+    var place: usize = 0;
+    var problem = operation_output(session.program.root, &options, session.machine.budget, &output, &place);
+    if problem != null { ide_error(problem); return null; }
     var state = ide_state();
-    ide_require(bytes_assign_text(&state.execution, output.data, output.length));
-    bytes_dispose(&output);
-    bytes_dispose(&error);
+    ide_require(bytes_assign_text(&state.execution, output.text.data, output.text.length));
     return ide_result(&state.execution);
 }
 
-export fn tw_exec_c(handle: u32, flags: u32): u8* {
-    return ide_emit(handle, flags, false);
-}
-
-export fn tw_exec_roku(handle: u32, flags: u32): u8* {
-    return ide_emit(handle, flags, true);
-}
+export fn tw_exec_c(handle: u32, flags: u32): u8* { return ide_emit(handle, flags, OutputText.C); }
+export fn tw_exec_roku(handle: u32, flags: u32): u8* { return ide_emit(handle, flags, OutputText.BrightScript); }
 
 export fn tw_exec_strip_comments(handle: u32): void {
     var session = ide_execution(handle);

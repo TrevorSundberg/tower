@@ -1,0 +1,127 @@
+import tower;
+import linux_calls;
+import loader_parts;
+
+// Runs a program for macOS on Linux with the same processor, so that every computer can try what Tower
+// writes for macOS:
+//
+//     macos_loader PROGRAM
+//
+// It loads the image as macOS does: not at the address that it was linked for, and each segment with only
+// the rights that it asks for. The program gets the functions of libSystem at the end of this file, made of
+// calls to Linux. If it wants others, it does not start. Only a Mac looks at the signature. area_machine.tower
+// starts programs with it.
+
+struct Segment { from: usize; bytes: usize; at: usize; stored: usize; rights: usize; }
+var segments: Segment[8]; var segment_count: usize;
+var origin: usize;          // The address that the image was linked for.
+var cursor: usize;          // The next byte in one of the two lists of addresses.
+
+// Returns the place where the program starts. The numbers are those of Apple's <mach-o/loader.h>.
+fn load_image(): usize {
+    if field(0, 4) != 4277009103 { refuse("this is no program for macOS", ""); }           // MH_MAGIC_64
+    if field(4, 4) != (Arm64 ? 16777228 : 16777223) { refuse("this program is for another processor", ""); }
+    if field(12, 4) != 2 || (field(24, 4) & 2097152) == 0 { refuse("this is no program that runs at every address", ""); } // MH_EXECUTE, MH_PIE
+    var lists: usize = 0; var start: usize = 0; var next: usize = 0; var at: usize = 32;
+    for (var left = field(16, 4); left != 0; left--) {
+        var kind = field(at, 4);
+        if kind == 25 {                                                                     // LC_SEGMENT_64
+            if segment_count == countof(segments) { refuse("it has too many segments", ""); }
+            var segment: Segment = {from: field(at + 24, 8), bytes: field(at + 32, 8), at: field(at + 40, 8), stored: field(at + 48, 8), rights: field(at + 60, 4)};
+            if segment.from != next || segment.stored > segment.bytes { refuse("its segments have gaps", ""); }
+            segments[segment_count++] = segment; next += segment.bytes;
+        } else if kind == 2147483682 { lists = at; }                                        // LC_DYLD_INFO_ONLY
+        else if kind == 2147483688 { start = field(at + 8, 8); }                            // LC_MAIN
+        else if kind == 12 {                                                                // LC_LOAD_DYLIB
+            var name = in_file(at + field(at + 8, 4), 27);
+            if !same(name, "/usr/lib/libSystem.B.dylib") { refuse("there is no library ", name); }
+        } else if (kind & 2147483648) != 0 { refuse("it asks macOS for something else", ""); } // LC_REQ_DYLD
+        at += field(at + 4, 4);
+    }
+    // Nobody may touch the first segment. So a null pointer with a large index stops the program, too.
+    if lists == 0 || start == 0 || segment_count < 2 || segments[0].rights != 0 { refuse("it has no start, no lists or no page for null", ""); }
+    origin = segments[0].bytes;
+    open_image(next - origin);
+    for (var i: usize = 1 .. segment_count) { var segment = &segments[i]; copy(in_image(segment.from - origin, segment.bytes), in_file(segment.at, segment.stored), segment.stored); }
+    move_addresses(field(lists + 8, 4), field(lists + 12, 4));
+    bind_functions(field(lists + 16, 4), field(lists + 20, 4));
+    if field(lists + 28, 4) != 0 || field(lists + 36, 4) != 0 { refuse("it has functions that are found later", ""); }
+    for (var i: usize = 1 .. segment_count) { allow(segments[i].from - origin, segments[i].bytes, segments[i].rights); }
+    protect_image();
+    return start;
+}
+// A number in steps of 7 bits.
+fn short_number(): usize {
+    var value: usize = 0; var shift: usize = 0;
+    loop {
+        var byte = field(cursor++, 1);
+        value |= (byte & 127) << shift; shift += 7;
+        if byte < 128 { return value; }
+        if shift > 56 { refuse("its lists are damaged", ""); }
+    }
+}
+fn place_in(segment: usize): i64* {
+    if segment == 0 || segment >= segment_count { refuse("its lists are damaged", ""); }
+    return bits(i64*, in_image(segments[segment].from - origin + short_number(), 8));
+}
+// Every address in the image moves by the same distance. Of all codes for that, only those that our linker writes are here.
+fn move_addresses(at: usize, bytes: usize): void {
+    var place: i64* = null;
+    for (cursor = at; cursor < at + bytes;) {
+        var code = field(cursor++, 1);
+        if code == 0 { return; }                                                            // DONE
+        if code == 17 { continue; }                                                         // SET_TYPE_IMM, a pointer
+        if code >> 4 == 2 { place = place_in(code & 15); }                                  // SET_SEGMENT_AND_OFFSET_ULEB
+        else if code == 81 && place != null { *place += address(image) - bits(i64, origin); place = null; } // DO_REBASE_IMM_TIMES, one
+        else { refuse("it moves addresses in another way", ""); }
+    }
+}
+struct Function { name: u8*; code: function(void); }
+fn bind_functions(at: usize, bytes: usize): void {
+    var functions: Function[9] = {
+        {"_exit", bits(function(void), mac_exit)}, {"_free", bits(function(void), mac_free)}, {"_malloc", bits(function(void), mac_malloc)}, {"_memcpy", bits(function(void), mac_memmove)},
+        {"_memmove", bits(function(void), mac_memmove)}, {"_memset", bits(function(void), mac_memset)}, {"_read", bits(function(void), mac_read)}, {"_realloc", bits(function(void), mac_realloc)}, {"_write", bits(function(void), mac_write)}
+    };
+    var name = ""; var place: i64* = null;
+    for (cursor = at; cursor < at + bytes;) {
+        var code = field(cursor++, 1);
+        if code == 0 { return; }                                                            // DONE
+        if code == 81 { continue; }                                                         // SET_TYPE_IMM, a pointer
+        if code == 32 { short_number(); }                                                   // SET_DYLIB_ORDINAL_ULEB, and there is only one
+        else if code == 64 { name = in_file(cursor, 1); cursor += length_of(name) + 1; }    // SET_SYMBOL_TRAILING_FLAGS_IMM
+        else if code == 96 { if short_number() != 0 { refuse("it adds something to the address of ", name); } } // SET_ADDEND_SLEB
+        else if code >> 4 == 7 { place = place_in(code & 15); }                             // SET_SEGMENT_AND_OFFSET_ULEB
+        else if code == 144 && place != null {                                              // DO_BIND
+            var found = false;
+            foreach (var &known in &functions) { if same(known.name, name) { *bits(function(void)*, place) = known.code; found = true; } }
+            if !found { refuse("macOS has here no function ", name); }
+            place = null;
+        } else { refuse("it binds functions in another way", ""); }
+    }
+}
+
+// ---- libSystem ----
+
+fn mac_exit(status: i32): void { quit(convert(i64, status)); }
+fn mac_malloc(bytes: usize): u8* { return block_open(bytes, false); }
+fn mac_realloc(data: u8*, bytes: usize): u8* { return block_move(data, bytes); }
+fn mac_free(data: u8*): void { block_close(data); }
+fn mac_memmove(to: u8*, from: u8*, bytes: usize): u8* { copy(to, from, bytes); return to; }
+fn mac_memset(to: u8*, value: i32, bytes: usize): u8* { fill(to, convert(u8, value), bytes); return to; }
+fn mac_read(stream: i32, data: u8*, bytes: usize): i64 { return transfer(SysRead, stream, data, bytes); }
+fn mac_write(stream: i32, data: u8*, bytes: usize): i64 { return transfer(SysWrite, stream, data, bytes); }
+fn transfer(number: i64, stream: i32, data: u8*, bytes: usize): i64 {
+    loop {
+        var result = call(number, convert(i64, stream), address(data), bits(i64, bytes));
+        if result != ErrorInterrupted { return result < 0 ? -1 : result; }
+    }
+}
+
+fn macos_loader(): void {
+    loader_name = "macos_loader";
+    var path = program_path(); read_file(path);
+    var start = load_image(); var arguments: u8*[2] = {path, null}; var nothing: u8* = null;
+    var code = bits(function(i32, i32, u8**, u8**, u8**), in_image(start, 1));
+    quit(convert(i64, code(1, &arguments[0], &nothing, &nothing)));
+}
+macos_loader();

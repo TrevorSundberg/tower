@@ -140,8 +140,8 @@ build/list-builtin-modules > build/builtin_modules.txt && cp build/builtin_modul
 ```
 
 Bootstrap and Playground packaging check every exported name and its position.
-The executable check below also checks the built-in prefix of the editable
-project. The export accepts LF or CRLF and requires a final line ending.
+`sh .githooks/check "site/editable compiler"` also checks the built-in prefix of the
+editable project. The export accepts LF or CRLF and requires a final line ending.
 
 ### Editable compiler tests
 
@@ -150,15 +150,7 @@ imports the [test source selection](../scaffolding/tools/compiler_project_test_s
 through its packager. It shares [formatter inputs](../scaffolding/host/ide_format_inputs.tower)
 with the IDE. These are file paths because test grammars and invalid examples
 need to be available as editable data. They must stay outside the built-in
-module set. Run this [example](../scaffolding/tests/compiler_project_sources.tower)
-from the repository root on Linux x64 to load the real project without linking
-the browser reactors.
-
-```sh
-mkdir -p build
-bootstrap/linux-x64/tower scaffolding/tests/compiler_project_sources.tower -o build/check-project-sources
-build/check-project-sources
-```
+module set.
 
 That packager reads the build files of Ninja and goes together with `build-llvm.sh`. The complete check uses
 [package_editable_compiler](../scaffolding/tools/package_editable_compiler.tower), which reads the arguments of the
@@ -218,7 +210,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [editors/tower/language_configuration.json](../editors/tower/language_configuration.json) | VS Code comment delimiters, bracket pairs and automatic-closing behavior for `.tower` files. |
 | [editors/tower/syntaxes/tower.tmLanguage.json](../editors/tower/syntaxes/tower.tmLanguage.json) | TextMate scope, file extension and token grammar used by the editor package. |
 | [internal.sh](../internal.sh) | Selects native, AddressSanitizer and ThreadSanitizer builds, compiler and WASI reactors, bootstrap comparison, hosted and platform packages, Playwright, Node, linker checks and deployment verification. For the concurrent schedule it assigns the threaded reactor its own prerequisite, starts WASI tests when that reactor finishes, and gates deployment on the site and core. The staged schedule enables early reactors from seven available CPUs and a build budget of at least twelve. Settings `BASH_COMMAND`, `LINENO`, `LLVM_CONFIG`, `MAKEFLAGS`, `MAKELEVEL`, `MFLAGS`, `TOWERC`, `TOWER_BOOTSTRAP_COMPILER`, `TOWER_BROWSER_CROSS`, `TOWER_BUILD_JOBS`, `TOWER_CORE_CTEST_JOBS_FILE`, `TOWER_HOST_WASI_TEST_BUILD`, `TOWER_KERNEL32`, `TOWER_NATIVE_BUILD`, `TOWER_PLAYGROUND_ASSET_PACKAGER`, `TOWER_RELEASE_CHECK_DIR`, `TOWER_REQUIRE_BACKENDS`, `TOWER_REQUIRE_THREADS`, `TOWER_TEST_WASM`, `TOWER_TOOLS_BUILD`, `TOWER_WORK_TESTS`, `WASI_SDK_PATH`. Arguments `--jobs`, `--link`, `--target`, `-DTOWER_IDE_TESTS` |
-| [playground/package.json](../playground/package.json) | Scripts build, serve, test, test:ide, test:node, test:roku, test:browser, test:deployment, profile. Dependencies @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/state, @codemirror/view, @lezer/highlight. Development dependencies @playwright/test, brighterscript, brs-node, esbuild.  |
+| [playground/package.json](../playground/package.json) | Scripts build, serve, test, test:ide, test:node, test:browser, test:deployment, profile. Dependencies @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/state, @codemirror/view, @lezer/highlight. Development dependencies @playwright/test, brighterscript, brs-node, esbuild.  |
 | [playground/scripts/build-bootstrap.sh](../playground/scripts/build-bootstrap.sh) | Settings `LLVM_CONFIG`, `TOWER_BOOTSTRAP_COMPILER`, `TOWER_BUILD_JOBS`, `TOWER_TOOLS_BUILD`. Arguments `--target`, `-DCMAKE_BUILD_TYPE`, `-DCMAKE_CXX_COMPILER`, `-DCMAKE_C_COMPILER`, `-DTOWER_BOOTSTRAP_COMPILER`, `-DTOWER_TOOL`, `-DTOWER_TOOLS_ONLY` |
 | [playground/scripts/build-llvm.sh](../playground/scripts/build-llvm.sh) | Settings `TOWER_BROWSER_CROSS`, `TOWER_BUILD_JOBS`, `TOWER_LLVM_HOST_BUILD`, `TOWER_LLVM_SOURCE_DIR`, `TOWER_LLVM_WASM_BUILD`, `WASI_SDK_PATH`. Arguments `--target`, `-DCMAKE_BUILD_TYPE`, `-DCMAKE_CXX_COMPILER`, `-DCMAKE_C_COMPILER`, `-DCMAKE_PROJECT_`, `-DCMAKE_TOOLCHAIN_FILE`, `-DLLVM_ENABLE_ASSERTIONS`, `-DLLVM_ENABLE_ZSTD`, `-DLLVM_HOST_TRIPLE`, `-DLLVM_INCLUDE_BENCHMARKS`, `-DLLVM_INCLUDE_EXAMPLES`, `-DLLVM_INCLUDE_TESTS`, `-DLLVM_NATIVE_TOOL_DIR`, `-DLLVM_TABLEGEN`, `-DLLVM_TARGETS_TO_BUILD`, `-DTOWER_BOOTSTRAP_COMPILER`, `-DTOWER_BROWSER`, `-DTOWER_BROWSER_CROSS`, `-DTOWER_BROWSER_LLVM`, `-DTOWER_LLVM_SOURCE_DIR` |
 | [playground/scripts/build-native.sh](../playground/scripts/build-native.sh) | Settings `LLVM_CONFIG`, `TOWER_BUILD_JOBS`, `TOWER_NATIVE_BUILD`. Arguments `--target`, `-DCMAKE_BUILD_TYPE`, `-DCMAKE_CXX_COMPILER`, `-DCMAKE_C_COMPILER`, `-DCMAKE_PROJECT_`, `-DLLVM_DIR`, `-DTOWER_BOOTSTRAP_COMPILER`, `-DTOWER_NATIVE` |
@@ -525,7 +517,6 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [scaffolding/examples/vulkan_generated_draw/check](../scaffolding/examples/vulkan_generated_draw/check) | Inputs and local selections `sibling`, `first`, `shapes`, `shape` |
 | [scaffolding/examples/vulkan_generated_draw/check_native.ps1](../scaffolding/examples/vulkan_generated_draw/check_native.ps1) | Settings `PID` |
 | [scaffolding/examples/vulkan_generated_draw/check_transitions.ps1](../scaffolding/examples/vulkan_generated_draw/check_transitions.ps1) | Settings `PID`, `SHA256` |
-| [scaffolding/examples/vulkan_generated_draw/check_usage](../scaffolding/examples/vulkan_generated_draw/check_usage) | Settings `KIT`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--target` |
 | [scaffolding/examples/vulkan_generated_draw/run](../scaffolding/examples/vulkan_generated_draw/run) | Settings `LD_LIBRARY_PATH` |
 | [scaffolding/examples/vulkan_generated_draw/run.cmd](../scaffolding/examples/vulkan_generated_draw/run.cmd) | Selected sources, tools and products `tower_vulkan_window.exe`, `check_frames.exe` |
 | [scaffolding/examples/vulkan_generated_draw/stage_api_dump.ps1](../scaffolding/examples/vulkan_generated_draw/stage_api_dump.ps1) | Settings `LASTEXITCODE` |

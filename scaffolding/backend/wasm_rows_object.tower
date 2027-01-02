@@ -16,7 +16,7 @@ extern fn rows_object_lane(lane: OpLane*): void;
 struct WasmRows { code: WasmProgram; object: WasmObjectWriter; }
 
 export fn wasm_rows_object(r: RowsObject*): bool {
-    var writer: RowsWriter = {kernel: wasm_rows_kernel, target: {traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default},
+    var writer: RowsWriter = {kernel: wasm_rows_kernel, target: {traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, rotates: true, ..default},
         code: wasm_rows_code, make: wasm_rows_make, dispose: wasm_rows_dispose};
     return rows_object(r, &writer);
 }

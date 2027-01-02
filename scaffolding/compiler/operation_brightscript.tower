@@ -1,0 +1,873 @@
+import tower;
+import format_storage;
+import format_types;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_brightscript_helpers;
+import operation_foundation_type;
+import operation_program;
+import operation_source;
+import operation_types;
+import optimizer_api;
+import .library.byte_span;
+import .library.integer_bits;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn format_text(f: FormatEngine*, text: u8*): void;
+extern fn format_write(f: FormatEngine*, bytes: u8*, count: usize): void;
+extern fn format_char(f: FormatEngine*, byte: u8): void;
+extern fn format_unsigned(f: FormatEngine*, value: u64): void;
+extern fn format_dispose(result: FormatResult*): void;
+extern fn semantic_aggregate(type: FoundationType*): bool;
+extern fn semantic_alignment(type: FoundationType*): usize;
+extern fn semantic_size(type: FoundationType*): usize;
+
+// Writes the rows of a program as one BrightScript file for Roku devices. An application calls its function
+// TowerRun:
+//
+//     var b: BrsWriter = {source: {program: &rows, comments: true, ..default}, ..default};
+//     if brs_program(&b) { ... b.text.text ... }
+//     brs_dispose(&b);
+//
+// operation_brightscript_helpers.tower tells how numbers look. A pointer is a place in one array of bytes, and a
+// function that is a value is its number in a list. A variable whose address nobody needs is one of BrightScript.
+// A file, a function and its variables have the limits that wasm2brs found on devices, or smaller ones.
+//
+// Upstream: wasm2brs@2023-02-13 src/brs-writer.cc CWriter idea
+struct BrsWriter {
+    source: SourceWriter;          // Set program and comments before.
+    // The one that the program has its rows from, or null. If it has made functions too large for a device, there is
+    // no text and `again` is true. They have their own rows then, and a new writer can write the program.
+    optimizer: void*;
+    again: bool;
+    text: FormatResult;
+    functions: FormatResult;       // Their text, because what stands in front depends on it.
+    helpers: u64;                  // See brs_helper_bit.
+    data: u32;                     // Where the next text or variable of a module begins in the memory.
+    values: work_vector(u32);      // The names of functions that are values.
+    stack: bool;                   // A function has variables with an address.
+    main: bool;                    // The function that is being written is the program's own code.
+    frame: u32;                    // How many bytes its variables with an address have.
+}
+var BrsParameters: u32 = 30;       // More of them come in one array.
+var BrsVariables: u32 = 200;
+var BrsLabels: u32 = 240;
+var BrsChoices: u32 = 200;
+var BrsLines: u32 = 60000;
+var BrsBytes: usize = 1900000;
+var BrsStack: u32 = 1048576;
+
+fn brs_dispose(w: BrsWriter*): void { source_dispose(&w.source); format_dispose(&w.text); format_dispose(&w.functions); w.values.dispose(); }
+
+// Returns false if there is no text. Then w.source says why.
+fn brs_program(w: BrsWriter*): bool {
+    var s = &w.source; var f = &s.format;
+    format_storage_begin(&w.functions, s.program.budget);
+    format_storage_begin(&w.text, s.program.budget);
+    *f = {result: &w.functions, ..default};
+    if s.program.pointer_bytes != 4 { source_problem(s, "Roku source requires the explicit 32-bit little endian profile"); return false; }
+    s.language = {round: "while true\n", round_end: "end while\n", while_true: "while ", while_then: "\n",
+        choice: "if ", choice_then: " then\n", other_choice: "else if ", otherwise: "else\n", choice_end: "end if\n",
+        leave: "exit while\n", again: null, go: "goto ", place: ":\n", line_end: "\n", group: null, group_end: null, switches: false, hides: true, manner: brs_manner};
+    s.names.one_case = true;
+    w.data = 8;
+    source_begin(s);
+    brs_find_variables(w);
+    var root = s.program.functions.data[0].entity;
+    source_thing(s, root);
+    // Each one names others.
+    for (var i: usize = 0; i < s.things.length && !source_failed(s); i++) { brs_function(w, i); }
+    if source_failed(s) || w.again { w.again &&= !source_failed(s); return false; }
+
+    f.result = &w.text;
+    format_text(f, "' Tower generated BrightScript. Call TowerRun() from Main or from a Task.\n' Its pointers are 32-bit byte addresses in an array of bytes.\n\n");
+    brs_start(w);
+    source_functions(w);
+    for (var again = true; again;) {
+        var before = w.helpers;
+        for (var i: u32 = 0 .. BrsHelperCount) { if (w.helpers & brs_helper_bit(convert(BrsHelper, i))) != 0 { w.helpers |= brs_helper(convert(BrsHelper, i)).needs; } }
+        again = w.helpers != before;
+    }
+    format_text(f, brs_beginning());
+    for (var i: u32 = 0 .. BrsHelperCount) { if (w.helpers & brs_helper_bit(convert(BrsHelper, i))) != 0 { format_text(f, brs_helper(convert(BrsHelper, i)).text); } }
+    if source_failed(s) { return false; }
+    var lines: u32 = 0; var text = &w.text.text;
+    for (var i: usize = 0 .. text.length) { if text.data[i] == b'\n' { lines++; } }
+    if text.length > BrsBytes { source_problem(s, "Roku source exceeds the single-file profile limit (1.9 MB); split the program"); }
+    if lines > BrsLines { source_problem(s, "Roku source exceeds the 60000-line profile limit; split the program"); }
+    return !source_failed(s);
+}
+fn brs_helps(w: BrsWriter*, helper: BrsHelper): u8* { w.helpers |= brs_helper_bit(helper); return brs_helper(helper).name; }
+
+// Variables of modules lie in the memory if something needs their address. Else they are fields of `s`.
+fn brs_find_variables(w: BrsWriter*): void {
+    var s = &w.source;
+    for (var i: usize = 0; i < s.program.functions.length && !source_failed(s); i++) {
+        var body = s.program.functions.data[i].body;
+        if body == null { continue; }
+        s.node = sem_get(s.program.functions.data[i].entity);
+        source_reach(s, body);
+        for (var row: u32 = 1; row < body.op_count && !source_failed(s); row++) {
+            var op = &body.ops[row];
+            if !s.rows.data[row].reached { continue; }
+            var shape = &s.shapes[convert(u32, op.code)];
+            for (var at: u32 = 0 .. operation_operands(shape, op)) {
+                var constant = source_constant(s, *operation_operand(shape, op, body.list, at));
+                if constant == null || constant.kind != OpConstantKind.Variable { continue; }
+                var entity = bits(void*, body.symbols[constant.symbol]);
+                var number = source_thing(s, entity);
+                if number != 0 && (at != 0 || constant.bits != 0 || source_accesses(s, op) != operation_type_class(&sem_get(entity).type)) { s.things.data[number - 1].memory = true; }
+            }
+        }
+    }
+    foreach (var &thing in &s.things) {
+        var n = sem_get(thing.entity);
+        s.node = n; s.body = null;
+        if thing.memory { thing.place = brs_room(w, convert(u64, semantic_size(&n.type)), convert(u32, semantic_alignment(&n.type))); }
+        else { thing.name = source_new_name(s, "t_", {data: n.name.data, length: n.name.length}); }
+    }
+}
+// Bytes for a text or a variable.
+fn brs_room(w: BrsWriter*, bytes: u64, alignment: u32): u32 {
+    var place = (w.data + alignment - 1) & ~(alignment - 1);
+    if bytes > 2147483632 - convert(u64, place) { source_problem(&w.source, "Roku target has no room for a variable of this size"); return 8; }
+    w.data = place + convert(u32, bytes);
+    return place;
+}
+
+// The function that an application calls. It prepares the memory.
+fn brs_start(w: BrsWriter*): void {
+    var s = &w.source; var f = &s.format;
+    format_text(f, "function TowerRun(output = invalid as dynamic, memoryLimit = 67108864 as integer, input = invalid as dynamic) as object\n    s = tr_state(output, memoryLimit, ");
+    format_unsigned(f, convert(u64, w.data == 8 && !w.stack ? 8 : (w.data + 15) & ~15)); format_text(f, w.stack ? ", " : ", 0");
+    if w.stack { format_unsigned(f, convert(u64, BrsStack)); }
+    format_text(f, ")\n");
+    if (w.helpers & brs_helper_bit(BrsHelper.Read)) != 0 {
+        format_text(f, "    if input = invalid then input = createobject(\"roByteArray\")\n    s.input = input\n    s.taken = 0\n");
+    }
+    foreach (var &thing in &s.things) {
+        var n = sem_get(thing.entity);
+        if n.kind == KString { brs_data(w, thing.place, {data: n.name.data, length: n.name.length}); }
+        else if n.kind == KDeclare && !thing.memory {
+            var class = operation_type_class(&n.type);
+            format_text(f, "    s."); source_name(s, thing.name); format_text(f, class == OpClass.Bool ? " = false\n" : brs_wide(class) ? " = 0&\n" : " = 0\n");
+        }
+    }
+    if w.values.length != 0 {
+        format_text(f, "    s.functions = [invalid");
+        foreach (var name in &w.values) { format_text(f, ", "); source_name(s, name); }
+        format_text(f, "]\n");
+    }
+    format_text(f, "    tr_main(s)\n    return s\nend function\n\n");
+}
+// The bytes of a text. The 0 behind them is there already.
+fn brs_data(w: BrsWriter*, place: u32, text: ByteSpan): void {
+    var f = &w.source.format; var plain = true;
+    for (var i: usize = 0 .. text.length) { if text.data[i] == 0 || text.data[i] > 126 { plain = false; } }
+    var step: usize = plain ? 400 : 200;
+    for (var from: usize = 0; from < text.length; from += step) {
+        var count = text.length - from < step ? text.length - from : step;
+        format_text(f, "    "); format_text(f, brs_helps(w, plain ? BrsHelper.Text : BrsHelper.Bytes)); format_text(f, "(s, ");
+        format_unsigned(f, convert(u64, place) + convert(u64, from)); format_text(f, ", ");
+        if plain { brs_quote(w, {data: text.data + from, length: count}); }
+        else {
+            format_text(f, "\"");
+            for (var i: usize = 0 .. count) { brs_hex(w, convert(u64, text.data[from + i]), 2); }
+            format_text(f, "\"");
+        }
+        format_text(f, ")\n");
+    }
+}
+fn brs_quote(w: BrsWriter*, text: ByteSpan): void {
+    var f = &w.source.format; var open = false;
+    for (var i: usize = 0 .. text.length) {
+        var byte = text.data[i]; var shown = byte >= 32 && byte != 127;
+        if shown != open || i == 0 { format_text(f, i == 0 ? (shown ? "\"" : "") : shown ? " + \"" : "\""); open = shown; }
+        if shown { if byte == b'"' { format_char(f, b'"'); } format_char(f, byte); }
+        else { format_text(f, i == 0 ? "chr(" : " + chr("); format_unsigned(f, convert(u64, byte)); format_text(f, ")"); }
+    }
+    format_text(f, text.length == 0 ? "\"\"" : open ? "\"" : "");
+}
+fn brs_hex(w: BrsWriter*, number: u64, digits: u32): void {
+    var alphabet = "0123456789abcdef";
+    for (var i = digits; i != 0; i--) { format_char(&w.source.format, alphabet[convert(usize, (number >> convert(u64, 4 * (i - 1))) & 15)]); }
+}
+
+// The name of a function. From now on the text has it.
+fn brs_function_name(w: BrsWriter*, entity: void*): u32 {
+    var s = &w.source; var n = sem_get(entity);
+    if n.external {
+        if source_stream(n) == SourceStream.None { source_problem(s, "Roku target supports only the foreign functions platform_write and platform_read; provide a Tower implementation"); return 0; }
+        var classes: OpClass[3] = {OpClass.U32, OpClass.Pointer, OpClass.USize}; var fits = n.parameters.length == countof(classes) && operation_type_class(&n.type) == OpClass.I64;
+        for (var i: usize = 0; fits && i < countof(classes); i++) { fits = operation_type_class(&sem_get(n.parameters.data[i]).type) == classes[i]; }
+        if !fits { source_problem(s, "Roku platform_write and platform_read require (u32, u8*, usize): i64"); return 0; }
+    }
+    var number = source_thing(s, entity);
+    if number == 0 { return 0; }
+    var thing = &s.things.data[number - 1];
+    if thing.name == 0 {
+        var name = n.external ? source_take_name(s, brs_helps(w, source_stream(n) == SourceStream.Write ? BrsHelper.Write : BrsHelper.Read)) : source_new_name(s, "t_", {data: n.name.data, length: n.name.length});
+        s.things.data[number - 1].name = name;
+        return name;
+    }
+    return thing.name;
+}
+
+fn brs_function(w: BrsWriter*, number: usize): void {
+    var s = &w.source; var f = &s.format;
+    var entity = s.things.data[number].entity; var n = sem_get(entity);
+    w.main = n.kind == KProgram;
+    if !w.main && (n.kind != KFunction || n.external) { return; }
+    s.node = n;
+    var body = w.main ? s.program.functions.data[0].body : operation_program_body(s.program, entity);
+    if body == null { source_problem(s, "This function has no instructions"); return; }
+    source_reach(s, body);
+    source_plan(s);
+    s.notes.length = 0; s.noted = 0;
+    source_find_notes(s, w.main ? entity : n.body);
+    var others = brs_places(w);
+    if source_failed(s) { return; }
+    var begin = f.result.text.length;
+    f.result.depth = 0;
+    if !w.main { brs_comments(w, n); }
+    var back = s.returned == 0 || w.main ? null : &body.ops[s.returned]; var results = back == null ? 0 : back.b;
+    format_text(f, results == 0 ? "sub " : "function ");
+    if w.main { format_text(f, "tr_main"); } else { source_name(s, brs_function_name(w, entity)); }
+    format_text(f, "(s as object");
+    for (var row: u32 = 1; row <= body.parameter_count && row <= BrsParameters; row++) { s.row = row; format_text(f, ", "); source_row_name(s, row); format_text(f, " as "); format_text(f, brs_type(w, source_class(s, row))); }
+    if body.parameter_count > BrsParameters { format_text(f, ", t as object"); }
+    format_text(f, ")");
+    if results != 0 { format_text(f, " as "); format_text(f, results == 1 ? brs_type(w, source_class(s, body.list[back.a])) : "object"); }
+    format_text(f, "\n");
+    f.result.depth = 1;
+    if w.frame != 0 { w.stack = true; source_line(s, "frame = "); format_text(f, brs_helps(w, BrsHelper.Enter)); format_text(f, "(s, "); format_unsigned(f, convert(u64, w.frame)); format_text(f, ")\n"); }
+    if others && body.parameter_count <= BrsParameters { source_line(s, "t = []\n"); }
+    source_rows(w);
+    format_text(f, results == 0 ? "end sub\n\n" : "end function\n\n");
+    s.things.data[number].begin = begin; s.things.data[number].end = f.result.text.length;
+    if source_failed(s) { return; }
+    var problem = brs_large(w, begin);
+    if problem == null { return; }
+    if optimizer_undo(w.optimizer, convert(usize, w.main ? 0 : s.program.places.data[n.index])) { w.again = true; } else { source_problem(s, problem); }
+}
+// Where the variables are: those with an address in the bytes of this call, and those that are too many for
+// BrightScript in an array. Returns whether there are some of these.
+fn brs_places(w: BrsWriter*): bool {
+    var s = &w.source; var body = s.body; var others: u32 = 0; var named: u32 = 0;
+    w.frame = 0;
+    for (var row: u32 = 1; row < body.op_count; row++) {
+        var op = &body.ops[row]; var at = &s.rows.data[row];
+        if row > body.parameter_count && (!at.reached || at.fate != SourceFate.Alone || !brs_named(s, row)) { continue; }
+        if op.code == OpCode.Local && at.memory {
+            var type = &body.types[convert(u32, op.type) - OpTypeFirst];
+            var place = (convert(u64, w.frame) + convert(u64, type.alignment) - 1) & ~(convert(u64, type.alignment) - 1);
+            if place + type.bytes > convert(u64, BrsStack) { source_problem(s, "Roku target has no room for a variable of this size"); return false; }
+            at.place = convert(u32, place); w.frame = convert(u32, place + type.bytes);
+            continue;
+        }
+        named++;
+        if row <= body.parameter_count ? row > BrsParameters : named > BrsVariables { others++; at.place = others; }
+    }
+    w.frame = (w.frame + 15) & ~15;
+    return others != 0;
+}
+// Whether a row with a line of its own is a variable there.
+fn brs_named(s: SourceWriter*, row: u32): bool {
+    var op = &s.body.ops[row]; var code = op.code;
+    if s.rows.data[row].wanted { return true; }
+    return op.type != 0 && code != OpCode.Call && code != OpCode.Local && code != OpCode.Param && code != OpCode.Result && (s.shapes[convert(u32, code)].effects & (OpRegion | OpLeaves)) == 0;
+}
+// Devices refuse functions with too many labels or choices. Null if this one is small enough.
+fn brs_large(w: BrsWriter*, from: usize): u8* {
+    var text = &w.functions.text; var labels: u32 = 0; var choices: u32 = 0;
+    for (var i = from; i < text.length; i++) {
+        while i < text.length && text.data[i] == b' ' { i++; }
+        var begin = i;
+        while i < text.length && text.data[i] != b'\n' { i++; }
+        var line: ByteSpan = {data: text.data + begin, length: i - begin};
+        if line.length == 0 || line.data[0] == b'\'' { continue; }
+        if line.data[line.length - 1] == b':' { labels++; }
+        if span_starts_with(line, "if ") || span_starts_with(line, "else if ") { choices++; }
+    }
+    if labels > BrsLabels { return "Roku function exceeds the 240-label profile limit; split the function or enable optimization"; }
+    return choices > BrsChoices ? "Roku function exceeds the 200-conditional profile limit; split the function or enable optimization" : null;
+}
+
+// Every line of a comment is one of its own.
+fn brs_comments(w: BrsWriter*, n: FoundationNode*): void {
+    var s = &w.source; var f = &s.format; var text = &n.comments;
+    if !s.comments { return; }
+    var begins = true;
+    for (var i: usize = 0; i < text.length; i++) {
+        var byte = text.data[i];
+        // Foundation has each comment between /* and */ and a line end.
+        if begins && byte == b'/' { i++; begins = false; source_line(s, "'"); if i + 1 < text.length && text.data[i + 1] != b' ' { format_char(f, b' '); } continue; }
+        if byte == b'*' && i + 1 < text.length && text.data[i + 1] == b'/' { i += 2; begins = true; format_text(f, "\n"); continue; }
+        if byte == b'\r' { continue; }
+        format_char(f, byte);
+        if byte == b'\n' { source_line(s, "' "); while i + 1 < text.length && (text.data[i + 1] == b' ' || text.data[i + 1] == b'\t') { i++; } }
+    }
+}
+
+fn brs_wide(class: OpClass): bool { return class == OpClass.I64 || class == OpClass.U64; }
+// Numbers with 32 bits whose upper half is negative here.
+fn brs_turned(class: OpClass): bool { return class == OpClass.U32 || class == OpClass.USize || class == OpClass.Pointer || class == OpClass.Function; }
+fn brs_type(w: BrsWriter*, class: OpClass): u8* {
+    if class == OpClass.F32 || class == OpClass.F64 { source_problem(&w.source, "This source backend does not yet implement strict floating-point values; use LLVM native/Wasm output"); }
+    if class == OpClass.Type || class == OpClass.Syntax || class == OpClass.Checked { source_problem(&w.source, "This source backend does not yet implement type values; use LLVM native/Wasm output"); }
+    return class == OpClass.Bool ? "boolean" : brs_wide(class) ? "longinteger" : "integer";
+}
+fn brs_width(class: OpClass): u32 { return 8 * operation_bytes(class, 4); }
+
+// Some texts have a value twice, and some are more than one line.
+fn brs_manner(s: SourceWriter*, op: Op*): u8 {
+    var number: u64;
+    if (op.code == OpCode.And || op.code == OpCode.Or) && source_class(s, op.a) == OpClass.Bool { return SourceLazy; }
+    if op.code == OpCode.Xor && source_class(s, op.a) != OpClass.Bool { return source_number(s, op.b, &number) && number == low_bits_mask(brs_width(source_class(s, op.a))) ? 0 : SourceTwice; }
+    if op.code == OpCode.Min || op.code == OpCode.Max { return SourceTwice | SourceLine; }
+    if op.code == OpCode.Select { return SourceLine; }
+    return op.code == OpCode.Call && (source_computes(s, op.a) || brs_several(s, op)) ? SourceLine : 0;
+}
+// Whether a call has more than one result.
+fn brs_several(s: SourceWriter*, op: Op*): bool { return source_result(s, convert(u32, (bits(usize, op) - bits(usize, s.body.ops)) / sizeof(Op)), 0); }
+
+// A row that is a variable.
+fn brs_name(w: BrsWriter*, row: u32): void {
+    var s = &w.source; var f = &s.format; var place = s.rows.data[row].place;
+    if place == 0 { source_row_name(s, row); return; }
+    format_text(f, "t["); format_unsigned(f, convert(u64, place) - 1); format_text(f, "]");
+}
+
+// Values. Each function returns whether its text needs ( ) as a part of a larger one.
+fn brs_value(w: BrsWriter*, value: u32): bool {
+    var s = &w.source; var f = &s.format;
+    if (value & OpConstantBit) != 0 { return brs_constant(w, source_constant(s, value)); }
+    var truth = s.rows.data[value].truth;
+    if truth != SourceTruth.Open { format_text(f, truth == SourceTruth.Yes ? "true" : "false"); return false; }
+    if source_inside(s, value) { return brs_row(w, value); }
+    if s.body.ops[value].code == OpCode.Local { return brs_place(w, value, 0); }
+    brs_name(w, value);
+    return false;
+}
+fn brs_part(w: BrsWriter*, value: u32): void { var start = brs_here(w); if brs_value(w, value) { brs_group(w, start, "", ""); } }
+fn brs_here(w: BrsWriter*): usize { return w.source.format.result.text.length; }
+// Puts ( ) around what has been written since then, with a text in front and one behind.
+fn brs_group(w: BrsWriter*, start: usize, front: u8*, behind: u8*): void {
+    var f = &w.source.format; var length = text_length(front);
+    format_text(f, front); format_text(f, "()");
+    if source_failed(&w.source) { return; }
+    var text = &f.result.text; var count = text.length - 2 - length - start;
+    copy(text.data + start + length + 1, text.data + start, count);
+    copy(text.data + start, front, length);
+    text.data[start + length] = b'(';
+    format_text(f, behind);
+}
+// The value where a line gives it to a variable.
+fn brs_given(w: BrsWriter*, value: u32): void {
+    var start = brs_here(w); var s = &w.source;
+    brs_value(w, value);
+    if source_inside(s, value) && s.body.ops[value].code == OpCode.Eq { brs_group(w, start, "", ""); }
+}
+
+fn brs_constant(w: BrsWriter*, constant: OpConstant*): bool {
+    var s = &w.source; var f = &s.format; var kind = constant.kind;
+    if kind == OpConstantKind.Number || kind == OpConstantKind.Size || kind == OpConstantKind.Alignment { return brs_number(w, constant.bits, operation_class(s.body.types, convert(u32, constant.type))); }
+    if kind == OpConstantKind.Slot { source_problem(s, "Roku target has no functions that can be exchanged while the program runs"); return false; }
+    if kind == OpConstantKind.Type { brs_type(w, OpClass.Type); return false; }
+    var entity = bits(void*, s.body.symbols[constant.symbol]);
+    if kind == OpConstantKind.Function || kind == OpConstantKind.Host { format_unsigned(f, convert(u64, brs_function_value(w, entity))); return false; }
+    return brs_number(w, convert(u64, brs_address(w, entity)) + constant.bits, OpClass.Pointer);
+}
+// The number of a function that is a value.
+fn brs_function_value(w: BrsWriter*, entity: void*): u32 {
+    var s = &w.source; var name = brs_function_name(w, entity); var number = source_find_thing(s, entity);
+    if name == 0 || number == 0 { return 0; }
+    if s.things.data[number - 1].place == 0 { source_push(s, &w.values, name); s.things.data[number - 1].place = convert(u32, w.values.length); }
+    return s.things.data[number - 1].place;
+}
+// Where a text or a variable of a module begins.
+fn brs_address(w: BrsWriter*, entity: void*): u32 {
+    var s = &w.source; var n = sem_get(entity);
+    var number = source_thing(s, entity);
+    if number == 0 { return 0; }
+    if n.kind == KString && s.things.data[number - 1].place == 0 { s.things.data[number - 1].place = brs_room(w, convert(u64, n.name.length) + 1, 1); }
+    return s.things.data[number - 1].place;
+}
+// A number with the bits of its type.
+fn brs_number(w: BrsWriter*, number: u64, class: OpClass): bool {
+    var f = &w.source.format;
+    if class == OpClass.Bool { format_text(f, number == 0 ? "false" : "true"); return false; }
+    var wide = brs_wide(class); var width = wide ? 64 : 32; var mask = low_bits_mask(width);
+    if operation_signed(class) { var small = brs_width(class); if (number >> convert(u64, small - 1) & 1) != 0 { number |= ~low_bits_mask(small); } }
+    number &= mask;
+    var negative = number > mask >> 1; var size = negative ? mask - number + 1 : number;
+    // There is no decimal number for the smallest one, and large ones are easier to read like that.
+    // A decimal number with ten digits would be a Double.
+    if negative && (!operation_signed(class) || size == number) || !wide && size >= 1000000000 { format_text(f, "&h"); brs_hex(w, number, width / 4); negative = false; }
+    else { if negative { format_text(f, "-"); } format_unsigned(f, size); }
+    if wide { format_text(f, "&"); }
+    return negative;
+}
+// A value as a LongInteger. `given` says that what takes it makes one of an Integer.
+fn brs_long(w: BrsWriter*, value: u32, given: bool): bool {
+    var s = &w.source; var f = &s.format; var class = source_class(s, value); var number: u64;
+    if source_number(s, value, &number) { return brs_number(w, class == OpClass.Bool ? number : source_extended(s, value, number), OpClass.I64); }
+    if brs_wide(class) { return brs_value(w, value); }
+    if class == OpClass.Bool { if !given { format_text(f, "0& + "); } brs_truth(w, value); return !given; }
+    if brs_turned(class) { brs_part(w, value); format_text(f, " and &hffffffff&"); return true; }
+    if given { return brs_value(w, value); }
+    format_text(f, "0& + "); brs_part(w, value);
+    return true;
+}
+// A bool as 1 or 0.
+fn brs_truth(w: BrsWriter*, value: u32): void {
+    var s = &w.source; var number: u64;
+    if source_number(s, value, &number) { format_text(&s.format, number == 0 ? "0" : "1"); return; }
+    format_text(&s.format, brs_helps(w, BrsHelper.Number)); format_text(&s.format, "("); brs_value(w, value); format_text(&s.format, ")");
+}
+// A number as an Integer, without the upper bits of a LongInteger.
+fn brs_short(w: BrsWriter*, value: u32): bool {
+    var s = &w.source; var f = &s.format; var number: u64;
+    if !brs_wide(source_class(s, value)) { return brs_value(w, value); }
+    if source_number(s, value, &number) { return brs_number(w, number, OpClass.I32); }
+    format_text(f, brs_helps(w, BrsHelper.Int)); format_text(f, "("); brs_value(w, value); format_text(f, ")");
+    return false;
+}
+
+// The text of a row with a value.
+fn brs_row(w: BrsWriter*, row: u32): bool {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row]; var code = op.code;
+    var class = operation_class(s.body.types, convert(u32, op.type));
+    s.row = row;
+    brs_type(w, class);
+    if code == OpCode.Load { return brs_load(w, op, class); }
+    if code == OpCode.Call { brs_call(w, op); return false; }
+    if code == OpCode.Field { return brs_place(w, op.a, convert(u64, op.c)); }
+    if code == OpCode.Index || code == OpCode.Back { return brs_element(w, op); }
+    if code == OpCode.Convert { return brs_convert(w, op, class); }
+    if code == OpCode.Bits { return brs_bits(w, op, class); }
+    if code == OpCode.Allocate || code == OpCode.Reallocate {
+        format_text(f, brs_helps(w, code == OpCode.Allocate ? BrsHelper.Alloc : BrsHelper.Realloc)); format_text(f, "(s, ");
+        if code == OpCode.Reallocate { brs_value(w, op.a); format_text(f, ", "); }
+        brs_long(w, code == OpCode.Reallocate ? op.b : op.a, true); format_text(f, ", ");
+        brs_number(w, s.body.types[convert(u32, op.type) - OpTypeFirst].bytes, OpClass.I64); format_text(f, ")");
+        return false;
+    }
+    if code == OpCode.Div || code == OpCode.Rem { return brs_divide(w, op, class); }
+    if code == OpCode.ShiftLeft || code == OpCode.ShiftRight { return brs_shift(w, op, class); }
+    if brs_compares(code) { return brs_compare(w, op, false); }
+    if convert(u32, code) >= convert(u32, OpCode.RotateLeft) && convert(u32, code) <= convert(u32, OpCode.ReverseBits) { return brs_count(w, op, class); }
+    if convert(u32, code) >= convert(u32, OpCode.AtomicLoad) && convert(u32, code) <= convert(u32, OpCode.AtomicCompareExchange) { brs_atomic(w, op); return false; }
+    if convert(u32, code) >= convert(u32, OpCode.Add) && convert(u32, code) <= convert(u32, OpCode.Xor) { return brs_arithmetic(w, op, class); }
+    source_problem(s, "Roku target does not yet implement this instruction");
+    return false;
+}
+
+// Numbers with fewer than 32 bits have to lose what is too much for their type.
+fn brs_shorten(w: BrsWriter*, class: OpClass, start: usize): bool {
+    var width = brs_width(class);
+    if width >= 32 { return true; }
+    if !operation_signed(class) { brs_group(w, start, "", width == 8 ? " and 255" : " and 65535"); return true; }
+    format_text(&w.source.format, width == 8 ? " + 128" : " + 32768");
+    brs_group(w, start, "", width == 8 ? " and 255" : " and 65535");
+    brs_group(w, start, "", width == 8 ? " - 128" : " - 32768");
+    return true;
+}
+// Rotated, counted or reversed bits.
+fn brs_count(w: BrsWriter*, op: Op*, class: OpClass): bool {
+    var f = &w.source.format; var code = op.code; var start = brs_here(w);
+    var from = source_class(&w.source, op.a); var width = brs_width(from);
+    if code == OpCode.RotateLeft {
+        format_text(f, brs_helps(w, width == 64 ? BrsHelper.Rotate64 : width == 32 ? BrsHelper.Rotate : BrsHelper.RotateNarrow)); format_text(f, "(");
+        if width < 32 { brs_word(w, op.a, from); } else { brs_value(w, op.a); }
+        format_text(f, ", "); brs_short(w, op.b);
+        if width >= 32 { format_text(f, ")"); return false; }
+        format_text(f, ", "); format_unsigned(f, width); format_text(f, ")");
+        return operation_signed(class) && brs_shorten(w, class, start);
+    }
+    if code == OpCode.ReverseBytes || code == OpCode.ReverseBits {
+        var bytes = code == OpCode.ReverseBytes;
+        if width != 64 { format_text(f, brs_helps(w, BrsHelper.Int)); format_text(f, "("); }
+        format_text(f, brs_helps(w, BrsHelper.Reverse)); format_text(f, "("); brs_word(w, op.a, from);
+        format_text(f, ", "); format_unsigned(f, bytes ? width / 8 : width); format_text(f, bytes ? ", 256&)" : ", 2&)");
+        if width != 64 { format_text(f, ")"); }
+        return width < 32 && operation_signed(class) && brs_shorten(w, class, start);
+    }
+    if brs_wide(class) { format_text(f, "0& + "); }
+    format_text(f, brs_helps(w, code == OpCode.CountOnes ? BrsHelper.Ones : code == OpCode.LeadingZeros ? BrsHelper.LeadingZeros : BrsHelper.TrailingZeros)); format_text(f, "(");
+    brs_word(w, op.a, from);
+    if code != OpCode.CountOnes { format_text(f, ", "); format_unsigned(f, width); }
+    format_text(f, ")");
+    return brs_wide(class);
+}
+// The bits of a number without its sign.
+fn brs_word(w: BrsWriter*, value: u32, class: OpClass): void {
+    var number: u64; var width = brs_width(class);
+    if source_number(&w.source, value, &number) { brs_number(w, number & low_bits_mask(width), width < 32 ? OpClass.U32 : OpClass.U64); return; }
+    if width == 64 || width < 32 && !operation_signed(class) { brs_value(w, value); return; }
+    brs_part(w, value); format_text(&w.source.format, width == 32 ? " and &hffffffff&" : width == 16 ? " and 65535" : " and 255");
+}
+// No program has numbers of 8 bytes there.
+fn brs_atomic(w: BrsWriter*, op: Op*): void {
+    var s = &w.source; var f = &s.format; var code = op.code; var load = code == OpCode.AtomicLoad; var compares = code == OpCode.AtomicCompareExchange;
+    if brs_width(load ? operation_class(s.body.types, convert(u32, op.type)) : source_class(s, op.b)) != 32 { source_problem(s, "Roku target does not yet implement this instruction"); return; }
+    format_text(f, brs_helps(w, BrsHelper.Atomic)); format_text(f, "(s, "); brs_value(w, op.a);
+    format_text(f, load ? ", 0, " : compares ? ", 4, " : code == OpCode.AtomicAdd ? ", 2, " : code == OpCode.AtomicOr ? ", 3, " : ", 1, ");
+    if compares { brs_value(w, op.b); } else { format_text(f, "0"); }
+    format_text(f, ", "); if load { format_text(f, "0"); } else { brs_value(w, compares ? op.c : op.b); } format_text(f, ")");
+}
+fn brs_arithmetic(w: BrsWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var code = op.code; var number: u64;
+    var known = source_number(s, op.b, &number); var width = brs_width(class);
+    if (operation_takes(class) & (OpTakesInteger | OpTakesBool)) == 0 { source_problem(s, "Roku target does not yet implement this instruction"); return false; }
+    if code == OpCode.And || code == OpCode.Or { brs_part(w, op.a); format_text(f, code == OpCode.And ? " and " : " or "); brs_part(w, op.b); return true; }
+    if code == OpCode.Xor {
+        if class == OpClass.Bool { brs_part(w, op.a); format_text(f, " <> "); brs_part(w, op.b); return true; }
+        if known && number == low_bits_mask(width) {
+            format_text(f, operation_signed(class) || width >= 32 ? "not " : width == 8 ? "255 - " : "65535 - "); brs_part(w, op.a);
+            return true;
+        }
+        format_text(f, "("); brs_part(w, op.a); format_text(f, " or "); brs_part(w, op.b); format_text(f, ") - ("); brs_part(w, op.a); format_text(f, " and "); brs_part(w, op.b); format_text(f, ")");
+        return true;
+    }
+    var start = brs_here(w); var wide = brs_wide(class);
+    if code == OpCode.Mul {
+        // The simulator multiplies two Integers as floats, and those have only 53 bits.
+        var other: u64;
+        if width != 32 || known && brs_small(number, width) || source_number(s, op.a, &other) && brs_small(other, width) { brs_part(w, op.a); format_text(f, " * "); brs_part(w, op.b); return brs_shorten(w, class, start); }
+        format_text(f, brs_helps(w, BrsHelper.Multiply)); format_text(f, "("); brs_value(w, op.a); format_text(f, ", "); brs_value(w, op.b); format_text(f, ")");
+        return false;
+    }
+    // `a + -5` is `a - 5`.
+    var mask = low_bits_mask(width); var sign = code == OpCode.Add ? " + " : " - ";
+    if known && number > mask >> 1 && number != mask - (mask >> 1) { number = mask - number + 1; sign = code == OpCode.Add ? " - " : " + "; }
+    brs_part(w, op.a); format_text(f, sign);
+    if known { var middle = brs_here(w); if brs_number(w, number, wide ? OpClass.I64 : OpClass.I32) { brs_group(w, middle, "", ""); } } else { brs_part(w, op.b); }
+    return brs_shorten(w, class, start);
+}
+// Whether the product with any other number of 32 bits has at most 53.
+fn brs_small(number: u64, width: u32): bool {
+    var mask = low_bits_mask(width);
+    return (number > mask >> 1 ? mask - number + 1 : number) <= 2097152;
+}
+// The same for a shift, which comes after + and - in BrightScript.
+fn brs_shorten_moved(w: BrsWriter*, class: OpClass, start: usize): bool {
+    if operation_signed(class) && brs_width(class) < 32 { brs_group(w, start, "", ""); }
+    return brs_shorten(w, class, start);
+}
+// 2 multiplied with itself n times, as a LongInteger or an Integer.
+fn brs_power(w: BrsWriter*, n: u64, wide: bool): void { brs_number(w, convert(u64, 1) << n, wide ? OpClass.U64 : OpClass.U32); }
+fn brs_shift(w: BrsWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var left = op.code == OpCode.ShiftLeft; var number: u64;
+    var wide = brs_wide(class); var signed = operation_signed(class); var width = brs_width(class); var last = convert(u64, width - 1);
+    var start = brs_here(w);
+    if source_number(s, op.b, &number) {
+        number &= last;
+        if left && !wide { brs_part(w, op.a); format_text(f, " << "); format_unsigned(f, number); return brs_shorten_moved(w, class, start); }
+        if left { brs_part(w, op.a); format_text(f, " * "); brs_power(w, number, true); return true; }
+        // An Integer that is never negative moves like everywhere. The others have only zeros there, and then they can be divided.
+        if !wide && !signed {
+            brs_part(w, op.a); format_text(f, " >> "); format_unsigned(f, number);
+            if width == 32 { brs_group(w, start, "", " and "); brs_number(w, low_bits_mask(convert(u32, 32 - number)), OpClass.U32); }
+            return true;
+        }
+        if number < (wide ? 63 : 31) {
+            brs_part(w, op.a); format_text(f, " and "); brs_number(w, ~low_bits_mask(convert(u32, number)), wide ? OpClass.U64 : OpClass.U32);
+            brs_group(w, start, "", " \\ "); brs_power(w, number, wide);
+            if !signed { brs_group(w, start, "", " and "); brs_number(w, low_bits_mask(convert(u32, 64 - number)), OpClass.U64); }
+            return true;
+        }
+    }
+    if !wide && (left || !signed && width < 32) { brs_part(w, op.a); format_text(f, left ? " << " : " >> "); brs_places_to_move(w, op.b, last, true); return !left || brs_shorten_moved(w, class, start); }
+    format_text(f, brs_helps(w, left ? BrsHelper.Left64 : wide ? (signed ? BrsHelper.Right64 : BrsHelper.RightUnsigned64) : signed ? BrsHelper.Right : BrsHelper.RightUnsigned));
+    format_text(f, "("); brs_value(w, op.a); format_text(f, ", "); brs_places_to_move(w, op.b, last, false); format_text(f, ")");
+    return false;
+}
+// How far a shift goes, without what is too much for the type.
+fn brs_places_to_move(w: BrsWriter*, value: u32, last: u64, grouped: bool): void {
+    var f = &w.source.format; var start = brs_here(w); var number: u64;
+    if source_number(&w.source, value, &number) { format_unsigned(f, number & last); return; }
+    if brs_short(w, value) { brs_group(w, start, "", ""); }
+    format_text(f, " and "); format_unsigned(f, last);
+    if grouped { brs_group(w, start, "", ""); }
+}
+fn brs_divide(w: BrsWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var rest = op.code == OpCode.Rem;
+    var width = brs_width(class); var signed = operation_signed(class); var wide = brs_wide(class); var divisor: u64;
+    // A large u32 or u64 is negative.
+    var turned = !signed && width >= 32;
+    var known = source_number(s, op.b, &divisor) && divisor != 0 && (!signed || divisor != low_bits_mask(width));
+    if (known || op.c != 0) && (!turned || !wide && known) {
+        if !turned { brs_part(w, op.a); format_text(f, rest ? " mod " : " \\ "); brs_part(w, op.b); return true; }
+        format_text(f, brs_helps(w, BrsHelper.Int)); format_text(f, "("); brs_part_long(w, op.a); format_text(f, rest ? " mod " : " \\ "); brs_part_long(w, op.b); format_text(f, ")");
+        return false;
+    }
+    var helper = turned ? (wide ? (rest ? BrsHelper.RestUnsigned64 : BrsHelper.DivideUnsigned64) : rest ? BrsHelper.RestUnsigned : BrsHelper.DivideUnsigned)
+        : wide ? (rest ? BrsHelper.Rest64 : BrsHelper.Divide64) : rest ? BrsHelper.Rest : BrsHelper.Divide;
+    format_text(f, brs_helps(w, helper)); format_text(f, "("); brs_value(w, op.a); format_text(f, ", "); brs_value(w, op.b);
+    // No number of an unsigned type is divided by -1.
+    if !turned && !wide { format_text(f, ", "); brs_number(w, signed ? low_bits_mask(width) - (low_bits_mask(width) >> 1) : 0, class); }
+    format_text(f, ")");
+    return false;
+}
+fn brs_part_long(w: BrsWriter*, value: u32): void { var start = brs_here(w); if brs_long(w, value, false) { brs_group(w, start, "", ""); } }
+
+fn brs_compares(code: OpCode): bool { return convert(u32, code) >= convert(u32, OpCode.Eq) && convert(u32, code) <= convert(u32, OpCode.Ge); }
+// `negated` asks for the opposite.
+fn brs_compare(w: BrsWriter*, op: Op*, negated: bool): bool {
+    var s = &w.source; var f = &s.format; var class = source_class(s, op.a); var number: u64;
+    var signs: u8*[12] = {" = ", " <> ", " < ", " <= ", " > ", " >= ", " <> ", " = ", " >= ", " > ", " <= ", " < "};
+    var sign = signs[convert(u32, op.code) - convert(u32, OpCode.Eq) + (negated ? 6 : 0)];
+    brs_type(w, class);
+    if class == OpClass.Bool && source_number(s, op.b, &number) {
+        if (number != 0) == (op.code == OpCode.Eq) != negated { return brs_value(w, op.a); }
+        format_text(f, "not "); brs_part(w, op.a);
+        return true;
+    }
+    var turned = !operation_signed(class) && brs_width(class) >= 32 && op.code != OpCode.Eq && op.code != OpCode.Ne;
+    brs_compared(w, op.a, class, turned); format_text(f, sign); brs_compared(w, op.b, class, turned);
+    return true;
+}
+// With their highest bit turned round, large numbers of an unsigned type are larger than small ones.
+fn brs_compared(w: BrsWriter*, value: u32, class: OpClass, turned: bool): void {
+    var s = &w.source; var number: u64; var start = brs_here(w);
+    if !turned { brs_part(w, value); return; }
+    var high: u64 = convert(u64, 1) << convert(u64, brs_width(class) - 1);
+    if source_number(s, value, &number) { if brs_number(w, number ^ high, class) { brs_group(w, start, "", ""); } return; }
+    brs_part(w, value); format_text(&s.format, " + "); brs_number(w, high, class);
+    brs_group(w, start, "", "");
+}
+// What an `if` or a `while` asks.
+fn BrsWriter_condition(w: BrsWriter*, value: u32, negated: bool): void {
+    var s = &w.source;
+    if !negated { brs_value(w, value); return; }
+    if source_inside(s, value) && brs_compares(s.body.ops[value].code) { brs_compare(w, &s.body.ops[value], true); return; }
+    format_text(&s.format, "not "); brs_part(w, value);
+}
+
+fn brs_convert(w: BrsWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var from = source_class(s, op.a); var wide = brs_wide(class);
+    brs_type(w, from);
+    if class == from { return brs_value(w, op.a); }
+    if class == OpClass.Bool { brs_part(w, op.a); format_text(f, brs_wide(from) ? " <> 0&" : " <> 0"); return true; }
+    if op.c != 0 || operation_fits(from, class, 4) {
+        if wide { return brs_long(w, op.a, false); }
+        if from == OpClass.Bool { brs_truth(w, op.a); return false; }
+        return brs_short(w, op.a);
+    }
+    if brs_wide(from) && wide { format_text(f, brs_helps(w, BrsHelper.Positive)); format_text(f, "("); brs_value(w, op.a); format_text(f, ")"); return false; }
+    // The limits of the new type. What has 32 bits without a sign is negative if it is too large.
+    var most = low_bits_mask(brs_width(class)); if operation_signed(class) { most >>= 1; }
+    var least = operation_signed(from) && operation_signed(class) ? low_bits_mask(64) - most : 0;
+    var narrow = brs_wide(from);
+    if !narrow && most > 2147483647 { most = 2147483647; }
+    if wide { format_text(f, "0& + "); }
+    format_text(f, brs_helps(w, narrow ? BrsHelper.Narrow : BrsHelper.Within)); format_text(f, "("); brs_value(w, op.a); format_text(f, ", ");
+    brs_number(w, least, narrow ? OpClass.I64 : OpClass.I32); format_text(f, ", "); brs_number(w, most, narrow ? OpClass.I64 : OpClass.I32); format_text(f, ")");
+    return wide;
+}
+fn brs_bits(w: BrsWriter*, op: Op*, class: OpClass): bool {
+    var s = &w.source; var f = &s.format; var from = source_class(s, op.a); var start = brs_here(w);
+    brs_type(w, from);
+    if class == from { return brs_value(w, op.a); }
+    if class == OpClass.Bool { brs_part(w, op.a); format_text(f, " <> 0"); return true; }
+    if from == OpClass.Bool { brs_truth(w, op.a); return false; }
+    if brs_wide(class) { return brs_long(w, op.a, false); }
+    if brs_width(class) >= 32 { return brs_short(w, op.a); }
+    brs_part(w, op.a);
+    return brs_shorten(w, class, start);
+}
+
+// The address some bytes behind another one.
+fn brs_place(w: BrsWriter*, base: u32, bytes: u64): bool {
+    var s = &w.source; var f = &s.format;
+    source_base(s, &base, &bytes);
+    var constant = source_constant(s, base);
+    if constant != null && (constant.kind == OpConstantKind.Text || constant.kind == OpConstantKind.Variable) {
+        return brs_number(w, convert(u64, brs_address(w, bits(void*, s.body.symbols[constant.symbol]))) + constant.bits + bytes, OpClass.Pointer);
+    }
+    if constant == null && s.body.ops[base].code == OpCode.Local { format_text(f, "frame"); bytes += convert(u64, s.rows.data[base].place); } else { brs_part(w, base); }
+    bytes &= 4294967295;
+    if bytes == 0 { return false; }
+    format_text(f, bytes > 2147483647 ? " - " : " + "); brs_number(w, bytes > 2147483647 ? 4294967296 - bytes : bytes, OpClass.I32);
+    return true;
+}
+// The address of element b, or that of b elements before.
+fn brs_element(w: BrsWriter*, op: Op*): bool {
+    var s = &w.source; var f = &s.format; var back = op.code == OpCode.Back;
+    var size = s.body.types[convert(u32, op.type) - OpTypeFirst].bytes; var number: u64;
+    var limit = back ? 0 : op.c;
+    if source_number(s, op.b, &number) && (limit == 0 || number < convert(u64, limit)) {
+        number = source_extended(s, op.b, number) * size;
+        return brs_place(w, op.a, back ? 0 - number : number);
+    }
+    brs_place(w, op.a, 0); format_text(f, back ? " - " : " + ");
+    var large = size > 2097152;
+    if large { format_text(f, brs_helps(w, BrsHelper.Multiply)); format_text(f, "("); }
+    var start = brs_here(w);
+    if limit != 0 { format_text(f, brs_helps(w, BrsHelper.Below)); format_text(f, "("); brs_long(w, op.b, true); format_text(f, ", "); format_unsigned(f, convert(u64, limit)); format_text(f, "&)"); }
+    else if brs_short(w, op.b) && !large { brs_group(w, start, "", ""); }
+    if size != 1 { format_text(f, large ? ", " : " * "); format_unsigned(f, size); }
+    if large { format_text(f, "&)"); }
+    return true;
+}
+
+// Whether the address is that of a variable of BrightScript.
+fn brs_variable(w: BrsWriter*, address: u32): bool {
+    var s = &w.source; var constant = source_constant(s, address);
+    if constant == null { return s.body.ops[address].code == OpCode.Local && !s.rows.data[address].memory; }
+    if constant.kind != OpConstantKind.Variable { return false; }
+    var number = source_find_thing(s, bits(void*, s.body.symbols[constant.symbol]));
+    return number != 0 && !s.things.data[number - 1].memory;
+}
+fn brs_variable_name(w: BrsWriter*, address: u32): void {
+    var s = &w.source; var constant = source_constant(s, address);
+    if constant == null { brs_name(w, address); return; }
+    format_text(&s.format, "s."); source_name(s, s.things.data[source_find_thing(s, bits(void*, s.body.symbols[constant.symbol])) - 1].name);
+}
+fn brs_access(w: BrsWriter*, op: Op*): void {
+    if op.c != 0 && w.source.body.accesses[op.c].order != OpOrder.None { source_problem(&w.source, "Roku target has no memory that several threads use together"); }
+}
+fn brs_load(w: BrsWriter*, op: Op*, class: OpClass): bool {
+    var f = &w.source.format; var width = brs_width(class);
+    brs_access(w, op);
+    if brs_variable(w, op.a) { brs_variable_name(w, op.a); return false; }
+    var helper = width == 64 ? BrsHelper.Load64 : width == 32 ? BrsHelper.Load32 : width == 16 ? (operation_signed(class) ? BrsHelper.LoadI16 : BrsHelper.LoadU16) : operation_signed(class) ? BrsHelper.LoadI8 : BrsHelper.LoadU8;
+    format_text(f, brs_helps(w, helper)); format_text(f, "(s, "); brs_value(w, op.a); format_text(f, ")");
+    if class == OpClass.Bool { format_text(f, " <> 0"); }
+    return class == OpClass.Bool;
+}
+fn brs_store(w: BrsWriter*, op: Op*): void {
+    var s = &w.source; var f = &s.format; var class = source_class(s, op.b); var width = brs_width(class);
+    brs_access(w, op);
+    brs_type(w, class);
+    if brs_variable(w, op.a) { brs_variable_name(w, op.a); format_text(f, " = "); brs_given(w, op.b); return; }
+    format_text(f, brs_helps(w, width == 64 ? BrsHelper.Store64 : width == 32 ? BrsHelper.Store32 : width == 16 ? BrsHelper.Store16 : BrsHelper.Store8)); format_text(f, "(s, "); brs_value(w, op.a); format_text(f, ", ");
+    if class == OpClass.Bool { brs_truth(w, op.b); } else { brs_value(w, op.b); }
+    format_text(f, ")");
+}
+
+fn brs_call(w: BrsWriter*, op: Op*): void {
+    var s = &w.source; var f = &s.format; var values = s.body.list + op.b;
+    var constant = source_constant(s, op.a);
+    if constant != null && constant.kind == OpConstantKind.Slot { brs_constant(w, constant); return; }
+    if !source_computes(s, op.a) { source_name(s, brs_function_name(w, bits(void*, s.body.symbols[constant.symbol]))); } else { format_text(f, "f"); }
+    format_text(f, "(s");
+    for (var i: u32 = 0 .. op.c) { format_text(f, i == BrsParameters ? ", [" : ", "); brs_type(w, source_class(s, values[i])); brs_value(w, values[i]); }
+    format_text(f, op.c > BrsParameters ? "])" : ")");
+}
+
+// A row with a line of its own, or with several.
+fn BrsWriter_line(w: BrsWriter*, row: u32): void {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row]; var code = op.code;
+    s.row = row;
+    if code == OpCode.Store { brs_store(w, op); }
+    else if code == OpCode.Copy || code == OpCode.Fill {
+        format_text(f, brs_helps(w, code == OpCode.Copy ? BrsHelper.Copy : BrsHelper.Fill)); format_text(f, "(s, ");
+        brs_value(w, op.a); format_text(f, ", "); if source_class(s, op.b) == OpClass.Bool { brs_truth(w, op.b); } else { brs_value(w, op.b); }
+        format_text(f, ", "); brs_short(w, op.c); format_text(f, ")");
+    } else if code == OpCode.Free { format_text(f, brs_helps(w, BrsHelper.Free)); format_text(f, "(s, "); brs_value(w, op.a); format_text(f, ")"); }
+    else if code == OpCode.Print { brs_print(w, op.a); }
+    else if code == OpCode.Trap { format_text(f, "tr_trap("); brs_message(w, op.a); format_text(f, ")"); }
+    else if code == OpCode.Return { brs_return(w, op); }
+    else if code == OpCode.Select || code == OpCode.Min || code == OpCode.Max { brs_choose(w, row); }
+    else if code == OpCode.Call {
+        if source_computes(s, op.a) { format_text(f, "f = "); format_text(f, brs_helps(w, BrsHelper.Callable)); format_text(f, "(s, "); brs_value(w, op.a); format_text(f, ")\n"); source_indent(s); }
+        var several = false; for (var i: u32 = 0; source_result(s, row, i); i++) { several ||= s.rows.data[row + 1 + i].wanted; }
+        if several { format_text(f, "r = "); } else if s.rows.data[row].wanted { brs_name(w, row); format_text(f, " = "); }
+        brs_call(w, op);
+        for (var i: u32 = 0; several && source_result(s, row, i); i++) {
+            if !s.rows.data[row + 1 + i].wanted { continue; }
+            format_text(f, "\n"); source_indent(s); brs_name(w, row + 1 + i); format_text(f, " = r["); format_unsigned(f, convert(u64, i)); format_text(f, "]");
+        }
+    } else {
+        brs_name(w, row); format_text(f, " = ");
+        var start = brs_here(w);
+        brs_row(w, row);
+        if code == OpCode.Eq { brs_group(w, start, "", ""); }
+    }
+    format_text(f, "\n");
+}
+// One of two values.
+fn brs_choose(w: BrsWriter*, row: u32): void {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row]; var class = source_class(s, row); var chosen = source_chosen(s, op);
+    brs_type(w, class);
+    brs_name(w, row); format_text(f, " = "); brs_given(w, chosen != 0 ? chosen : op.code == OpCode.Select ? op.c : op.a);
+    if chosen != 0 { return; }
+    format_text(f, "\n"); source_indent(s);
+    format_text(f, "if ");
+    if op.code == OpCode.Select { brs_value(w, op.a); }
+    else {
+        var turned = !operation_signed(class) && brs_width(class) >= 32;
+        brs_compared(w, op.b, class, turned); format_text(f, op.code == OpCode.Min ? " < " : " > ");
+        var start = brs_here(w);
+        brs_name(w, row);
+        if turned { format_text(f, " + "); brs_number(w, convert(u64, 1) << convert(u64, brs_width(class) - 1), class); brs_group(w, start, "", ""); }
+    }
+    format_text(f, " then "); brs_name(w, row); format_text(f, " = "); brs_given(w, op.b);
+}
+// A call has to end before the bytes of its variables are free again.
+fn brs_return(w: BrsWriter*, op: Op*): void {
+    var s = &w.source; var f = &s.format; var values = s.body.list + op.a; var count = w.main ? 0 : op.b;
+    var held = w.frame != 0 && count != 0;
+    if count == 1 && !source_inside(s, values[0]) { held = false; }
+    if held { format_text(f, "r = "); brs_results(w, values, count); format_text(f, "\n"); source_indent(s); }
+    if w.frame != 0 { format_text(f, "s.top = frame\n"); source_indent(s); }
+    format_text(f, count == 0 ? "return" : held ? "return r" : "return ");
+    if count != 0 && !held { brs_results(w, values, count); }
+}
+fn brs_results(w: BrsWriter*, values: u32*, count: u32): void {
+    var f = &w.source.format;
+    if count == 1 { brs_given(w, values[0]); return; }
+    for (var i: u32 = 0 .. count) { format_text(f, i == 0 ? "[" : ", "); brs_type(w, source_class(&w.source, values[i])); brs_value(w, values[i]); }
+    format_text(f, "]");
+}
+fn brs_print(w: BrsWriter*, value: u32): void {
+    var f = &w.source.format; var class = source_class(&w.source, value);
+    brs_type(w, class);
+    if class == OpClass.Bool || class == OpClass.Pointer || class == OpClass.U64 {
+        format_text(f, brs_helps(w, class == OpClass.Bool ? BrsHelper.PrintBool : class == OpClass.Pointer ? BrsHelper.PrintPointer : BrsHelper.PrintUnsigned64)); format_text(f, "(s, "); brs_value(w, value);
+    } else { format_text(f, brs_helps(w, BrsHelper.PrintNumber)); format_text(f, "(s, "); brs_long(w, value, true); }
+    format_text(f, ")");
+}
+// What a trap says. A text that the program has anyway stands there itself.
+fn brs_message(w: BrsWriter*, value: u32): void {
+    var s = &w.source; var constant = source_constant(s, value);
+    if constant != null && constant.kind == OpConstantKind.Text && constant.bits == 0 {
+        var text = &sem_get(bits(void*, s.body.symbols[constant.symbol])).name;
+        if text.length <= 200 { brs_quote(w, {data: text.data, length: text.length}); return; }
+    }
+    format_text(&s.format, brs_helps(w, BrsHelper.Terminated)); format_text(&s.format, "(s, "); brs_value(w, value); format_text(&s.format, ")");
+}
+
+fn BrsWriter_note(w: BrsWriter*, n: FoundationNode*): void { brs_comments(w, n); }
+// BrightScript has no statement for a switch, so each case is a choice.
+fn BrsWriter_switch_line(w: BrsWriter*, value: u32): void {}
+fn BrsWriter_case_line(w: BrsWriter*, row: u32, first: bool): void {
+    var s = &w.source; var f = &s.format; var op = &s.body.ops[row]; var value = s.body.ops[s.open.data[s.open.length - 1].row].a;
+    if op.b == 0 { source_line(s, first ? "if true then\n" : "else\n"); return; }
+    source_line(s, first ? "if " : "else if ");
+    for (var i: u32 = 0 .. op.b) { if i != 0 { format_text(f, " or "); } brs_part(w, value); format_text(f, " = "); brs_part(w, s.body.list[op.a + i]); }
+    format_text(f, " then\n");
+}
+fn BrsWriter_switch_end(w: BrsWriter*): void { source_line(&w.source, "end if\n"); }
+// The name for a new value until everyone has read the old ones. All loops take the same names, because a
+// function can't have many.
+fn brs_new_name(w: BrsWriter*, row: u32): void {
+    var first = row;
+    while w.source.body.ops[first - 1].code == OpCode.Param { first--; }
+    format_text(&w.source.format, "new"); format_unsigned(&w.source.format, convert(u64, row - first) + 1);
+}
+// Turn 1 is the usual one. In turn 0 the value goes into a variable for a while, and in turn 2 it comes from there.
+fn BrsWriter_give(w: BrsWriter*, row: u32, value: u32, turn: u32): void {
+    var f = &w.source.format;
+    if turn == 0 { brs_new_name(w, row); } else { brs_name(w, row); }
+    format_text(f, " = ");
+    if turn == 2 { brs_new_name(w, row); } else { brs_given(w, value); }
+    format_text(f, "\n");
+}

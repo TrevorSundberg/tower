@@ -237,8 +237,9 @@ fn ide_test_execution(): u32 {
         if !ide_test_contains(tw_exec_foundation(graph), "a = a + 22;") {
             return 34;
         }
-        if !ide_test_contains(tw_exec_c(graph, 0), "main(") {
-            return 35;
+        // Bit 0 leaves the comments out, and the bits above it are the level.
+        for (var flags: u32 = 0; flags < 6; flags++) {
+            if !ide_test_contains(tw_exec_c(graph, flags), "main(") { return 35; }
         }
         var roku = tw_exec_roku(graph, 0);
         if width == 4 {

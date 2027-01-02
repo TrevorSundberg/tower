@@ -1,0 +1,481 @@
+import tower;
+import .compiler.format_records;
+import .compiler.foundation_memory;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_meaning;
+import .compiler.operation_record_layout;
+import .compiler.operation_record_view;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.hash_index;
+import .library.libc;
+import .library.number_scan;
+import .library.text_builder;
+import .library.vector;
+import .tests.proof_program;
+import .tests.recorded_program;
+
+// Shows how a program is recorded: its instructions, then each record with its bytes and what they mean. After an edit of
+// its input it also shows which records run again.
+//
+//     print_history ROOT DEPFILE FILE [OPTION]...
+//
+//     --call NAME              calls this exported function. Without it, the only one in the file, or the program's own code
+//     --set PLACE=NUMBER       what stands in its input: game.moves[5]=3, or game.moves=10 for all of them. The rest is 0.
+//                              read[0]=1 is the first byte that the program reads from its host
+//     --text PARAMETER=TEXT    the same for an address that leads to text. A 0 follows
+//     --room PARAMETER=COUNT   so many elements stand where an address leads. Without it, one
+//     --read FILE              what the program reads from its host
+//     --edit PLACE=NUMBER      another run with this change, as often as you like
+//     --most COUNT             fails if more instructions run again for the edit in front of it
+//     --level N                0, 1 or 2. Without it 2, but each round of a loop stays a record of its own
+//     --unroll                 writes short loops out, as levels 1 and 2 do otherwise
+//     --short                  only counts
+//     --saves                  runs nothing, and lists what each exported function saves
+//
+// ROOT is the folder with bedrock.tower. DEPFILE gets the list of the files that it has read.
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn frontend_modules_source_location(modules: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
+
+struct Shown {
+    program: RecordedProgram; options: u8**; count: u32;
+    history: vector(u8); view: RecordView; text: RecordText;
+    before: vector(u8); old: RecordView;             // The run in front of the last edit.
+    // For each record of the last run: the one of the run in front of it that stands at its place, or 0. And whether it
+    // has to run again.
+    pairs: vector(usize); again: vector(bool);
+    cell: TextBuilder; name: TextBuilder;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 4 { puts("usage: print_history ROOT DEPFILE FILE [--call NAME] [--set PLACE=NUMBER]... [--text PARAMETER=TEXT]... [--room PARAMETER=COUNT]... [--read FILE] [--edit PLACE=NUMBER [--most COUNT]]... [--level N] [--unroll] [--short] [--saves]"); return 2; }
+    var shown: Shown = {program: {root: {path: argv[1], ..default}, ..default}, options: argv + 4, count: convert(u32, argc - 4), ..default}; var s = &shown;
+    shown_options(s);
+    shown_opens(s, argv[3]);
+    var out = &s.text.out;
+    if shown_has(s, "--saves") { shown_saves(s); } else {
+        shown_chooses(s); shown_input(s);
+        shown_run(s);
+        if !shown_has(s, "--short") { shown_first(s); }
+        for (var i: u32 = 0 .. s.count) {
+            if strcmp(s.options[i], "--edit") == 0 { shown_edit(s, s.options[i + 1], i + 3 < s.count && strcmp(s.options[i + 2], "--most") == 0 ? s.options[i + 3] : null); }
+        }
+    }
+    good(out.ok() && s.cell.ok() && s.name.ok(), "There is no memory for the text");
+    puts(out.c_text());
+    good(proof_depfile(&s.program.root, "history", argv[2]), "The list of files can't be written");
+    shown_close(s);
+    return 0;
+}
+fn good(ok: bool, text: u8*): void { if !ok { puts(text); exit(1); } }
+fn bad(s: Shown*, text: u8*, what: u8*): void {
+    var line: TextBuilder = default;
+    good(false, line.text(text).text(what).c_text());
+}
+// Every option is known, and has its value behind it.
+fn shown_options(s: Shown*): void {
+    var with: u8*[8] = {"--call", "--set", "--text", "--room", "--read", "--edit", "--most", "--level"};
+    for (var i: u32 = 0; i < s.count; i++) {
+        if strcmp(s.options[i], "--unroll") == 0 || strcmp(s.options[i], "--short") == 0 || strcmp(s.options[i], "--saves") == 0 { continue; }
+        var known = false;
+        foreach (var &name in &with) { if strcmp(s.options[i], *name) == 0 { known = true; } }
+        if !known || i + 1 == s.count { bad(s, known ? "A value is missing behind " : "There is no option ", s.options[i]); }
+        i++;
+    }
+}
+fn shown_has(s: Shown*, name: u8*): bool { for (var i: u32 = 0 .. s.count) { if strcmp(s.options[i], name) == 0 { return true; } } return false; }
+// The value of an option, or null.
+fn shown_option(s: Shown*, name: u8*): u8* {
+    for (var i: u32 = 0; i + 1 < s.count; i++) { if strcmp(s.options[i], name) == 0 { return s.options[i + 1]; } }
+    return null;
+}
+fn shown_close(s: Shown*): void {
+    record_text_dispose(&s.text); record_view_dispose(&s.view); record_view_dispose(&s.old); recorded_close(&s.program);
+    s.history.dispose(); s.before.dispose(); s.pairs.dispose(); s.again.dispose(); s.cell.dispose(); s.name.dispose();
+}
+
+fn shown_opens(s: Shown*, path: u8*): void {
+    var level = shown_option(s, "--level"); var p = &s.program;
+    good(level == null || level[0] >= b'0' && level[0] <= b'2' && level[1] == 0, "The level is 0, 1 or 2");
+    var wrong = recorded_open(p, path, level == null ? 2 : convert(u32, level[0] - b'0'), level != null || shown_has(s, "--unroll"));
+    good(wrong == null, wrong ?? "");
+    s.text = {view: &s.view, budget: &p.compiled.budget, modules: p.compiled.modules, path: path, source: {data: p.source.data, length: p.source.length}, ..default};
+    s.view.tables = &p.tables;
+}
+// Whether the file itself exports this function.
+fn shown_exports(s: Shown*, number: u32): bool {
+    var node = sem_get(s.program.rows.functions.data[number].entity); var at: usize; var line: usize; var column: usize;
+    return s.program.rows.functions.data[number].body != null && node.exported && strcmp(frontend_modules_source_location(s.program.compiled.modules, node.start, &at, &line, &column), s.text.path) == 0;
+}
+fn shown_chooses(s: Shown*): void {
+    var name = shown_option(s, "--call"); var found: u32 = 0;
+    for (var i: u32 = 1 .. convert(u32, s.program.rows.functions.length)) {
+        var node = sem_get(s.program.rows.functions.data[i].entity);
+        if !shown_exports(s, i) || name != null && !span_equal({data: node.name.data, length: node.name.length}, name) { continue; }
+        found++; s.program.function = i;
+    }
+    if name != null && found == 0 { bad(s, "The program doesn't export ", name); }
+    good(found <= 1, "The program exports several functions. Say which one with --call");
+}
+
+// What the function gets: for each address a room of its own, and a number for everything else.
+fn shown_input(s: Shown*): void {
+    var parameters = &sem_get(s.program.rows.functions.data[s.program.function].entity).parameters;
+    foreach (var item in parameters) {
+        var parameter = sem_get(item); var type = parameter.type; var name: ByteSpan = {data: parameter.name.data, length: parameter.name.length};
+        if type.pointers == 0 { good(s.program.arguments.push(0), "There is no memory"); continue; }
+        type.pointers--;
+        var text = shown_of(s, "--text", name); var room = shown_of(s, "--room", name);
+        var count: usize = room == null ? 1 : convert(usize, scan_unsigned_long(room));
+        if text != null { count = text_length(text) + 1; good(type.pointers == 0 && type.scalar == SU8, "Only an address of bytes can lead to text"); }
+        good(count != 0, "There has to be room for one element");
+        var start = s.program.memory.length; var bytes = count * semantic_size(&type);
+        good(s.program.arguments.push(convert(u64, MeaningBase + start)) && record_text_named(&s.text, name, convert(u64, MeaningBase + start), convert(u64, bytes), type), "There is no memory");
+        for (var i: usize = 0 .. meaning_align(bytes)) { good(s.program.memory.push(text != null && i < count ? text[i] : 0), "There is no memory"); }
+    }
+    var reads = shown_option(s, "--read");
+    if reads != null {
+        var file: ByteBuffer = default; defer bytes_dispose(&file);
+        good(driver_read_file(reads, &file), "The input can't be read");
+        for (var i: usize = 0 .. file.length) { good(s.program.input.push(file.data[i]), "There is no memory"); }
+    }
+    for (var i: u32 = 0 .. s.count) {
+        if strcmp(s.options[i], "--set") == 0 { shown_sets(s, s.options[i + 1]); }
+        if strcmp(s.options[i], "--text") == 0 || strcmp(s.options[i], "--room") == 0 {
+            var known = false;
+            foreach (var &name in &s.text.names) { if shown_names(s.options[i + 1], name.name) != null { known = true; } }
+            if !known { bad(s, "No parameter of the function is an address with this name: ", s.options[i + 1]); }
+        }
+    }
+}
+// What stands behind `name=`, or null.
+fn shown_names(text: u8*, name: ByteSpan): u8* { return text_starts_with_span(text, name) && text[name.length] == b'=' ? text + name.length + 1 : null; }
+fn text_starts_with_span(text: u8*, name: ByteSpan): bool {
+    for (var i: usize = 0 .. name.length) { if text[i] != name.data[i] { return false; } }
+    return true;
+}
+fn shown_of(s: Shown*, option: u8*, name: ByteSpan): u8* {
+    for (var i: u32 = 0; i + 1 < s.count; i++) { if strcmp(s.options[i], option) == 0 { var value = shown_names(s.options[i + 1], name); if value != null { return value; } } }
+    return null;
+}
+// Writes a number into everything whose name begins like this. Returns how many numbers that are.
+fn shown_sets(s: Shown*, option: u8*): usize {
+    var length: usize = 0; var changed: usize = 0;
+    while option[length] != 0 && option[length] != b'=' { length++; }
+    if option[length] == 0 { bad(s, "There is no number in ", option); }
+    var wanted: ByteSpan = {data: option, length: length}; var number = option + length + 1;
+    if span_starts_with(wanted, "read[") && option[length - 1] == b']' {
+        var byte: FoundationType = {scalar: SU8, ..default}; var place = convert(usize, scan_unsigned_long(option + 5));
+        while s.program.input.length <= place { good(s.program.input.push(0), "There is no memory"); }
+        s.program.input.data[place] = convert(u8, shown_number(s, number, &byte));
+        return 1;
+    }
+    for (var at: usize = 0; at < s.program.memory.length;) {
+        var type: FoundationType; var rest: u64;
+        s.name.clear();
+        if !record_text_finds(&s.text, &s.name, convert(u64, MeaningBase + at), &type, &rest) || rest != 0 || type.pointers == 0 && (type.scalar == SStruct || type.scalar == SArray) { at++; continue; }
+        var bytes = semantic_size(&type); var name = s.name.span();
+        if span_equal(name, wanted) || span_starts_with(name, wanted) && (name.data[length] == b'.' || name.data[length] == b'[') {
+            var value = shown_number(s, number, &type);
+            for (var i: usize = 0 .. bytes) { s.program.memory.data[at + i] = convert(u8, value >> (convert(u64, i) * 8) & 255); }
+            changed++;
+        }
+        at += bytes;
+    }
+    var parameters = &sem_get(s.program.rows.functions.data[s.program.function].entity).parameters;
+    for (var i: usize = 0 .. parameters.length) {
+        var parameter = sem_get(parameters.data[i]);
+        if parameter.type.pointers == 0 && span_equal({data: parameter.name.data, length: parameter.name.length}, wanted) { s.program.arguments.data[i] = shown_number(s, number, &parameter.type); changed++; }
+    }
+    if changed == 0 { bad(s, "Nothing in the input has the name in ", option); }
+    return changed;
+}
+fn shown_number(s: Shown*, text: u8*, type: FoundationType*): u64 {
+    if strcmp(text, "true") == 0 { return 1; }
+    if strcmp(text, "false") == 0 { return 0; }
+    var bytes = semantic_size(type);
+    if type.pointers == 0 && type.scalar == SF32 { return convert(u64, bits(u32, convert(f32, scan_double(text)))); }
+    if type.pointers == 0 && type.scalar == SF64 { return bits(u64, scan_double(text)); }
+    var negative = text[0] == b'-'; var value: u64 = 0; var i: usize = negative ? 1 : 0;
+    if text[i] == 0 { bad(s, "This is no number: ", text); }
+    for (; text[i] != 0; i++) {
+        if !scan_is_digit(text[i]) { bad(s, "This is no number: ", text); }
+        value = value * 10 + convert(u64, text[i] - b'0');
+    }
+    if negative { value = 0 - value; }
+    return bytes == 8 ? value : value & ((convert(u64, 1) << (convert(u64, bytes) * 8)) - 1);
+}
+
+// Records a run, and lists what a reader gets from its history.
+fn shown_run(s: Shown*): void {
+    record_view_dispose(&s.old); s.old = s.view; s.view = default;
+    s.before.dispose(); s.before = s.history; s.history = default;
+    var wrong = recorded_run(&s.program, &s.history, &s.view, 10000000);
+    good(wrong == null, wrong ?? "");
+}
+
+// The program, its instructions and its history.
+fn shown_first(s: Shown*): void {
+    var out = &s.text.out;
+    shown_source(s);
+    var functions: usize = 0;
+    for (var i: u32 = 0 .. convert(u32, s.program.rows.functions.length)) { if shown_ran(s, i) { functions++; } }
+    out.text("\nThe compiler makes these instructions of it:\n");
+    for (var i: u32 = 0 .. convert(u32, s.program.rows.functions.length)) {
+        if !shown_ran(s, i) { continue; }
+        if functions > 1 { out.text("\n  "); record_text_name(&s.text, out, i); out.text("\n"); }
+        out.text("\n");
+        good(record_text_rows(&s.text, i), s.text.rows.problem ?? "There is no memory for the text");
+    }
+    out.text("\n");
+    record_text_name(&s.text, out, s.program.function); out.text(s.program.function == 0 ? " runs once" : " is called once");
+    var any = false;
+    for (var i: u32 = 0 .. s.count) {
+        if strcmp(s.options[i], "--set") != 0 && strcmp(s.options[i], "--text") != 0 { continue; }
+        out.text(any ? ", " : ", with "); shown_says(out, s.options[i + 1], " = ");
+        any = true;
+    }
+    out.text(any ? " and everything else 0. " : ". ");
+    good(record_text_history(&s.text), s.text.rows.problem ?? "There is no memory for the text");
+}
+// An option with a name and a number, with this in place of the `=`.
+fn shown_says(out: TextBuilder*, option: u8*, between: u8*): void {
+    var length: usize = 0;
+    while option[length] != b'=' { length++; }
+    var number = option + length + 1;
+    out.text({data: option, length: length}).text(between).text(number);
+}
+fn shown_ran(s: Shown*, function: u32): bool {
+    for (var i: usize = 1 .. s.view.records.length) { if s.view.records.data[i].function == function { return true; } }
+    return false;
+}
+// Without the line that imports the language.
+fn shown_source(s: Shown*): void {
+    var out = &s.text.out; var lines = span_lines({data: s.program.source.data, length: s.program.source.length}); var begun = false;
+    foreach (var &line in &lines) {
+        if !begun && (line.length == 0 || span_equal(*line, "import tower;")) { continue; }
+        begun = true;
+        if line.length != 0 { out.text("    "); }
+        out.text(*line).text("\n");
+    }
+}
+
+// What each exported function saves, without a run.
+fn shown_saves(s: Shown*): void {
+    var out = &s.text.out;
+    for (var i: u32 = 1 .. convert(u32, s.program.rows.functions.length)) {
+        if !shown_exports(s, i) { continue; }
+        if out.buffer.length != 0 { out.text("\n"); }
+        good(record_text_saves(&s.text, i), "There is no memory for the text");
+    }
+}
+
+// What an edit of the input does with each record.
+fn shown_edit(s: Shown*, option: u8*, most: u8*): void {
+    var out = &s.text.out; var was: vector(u8) = default; defer was.dispose();
+    foreach (var byte in &s.program.memory) { good(was.push(byte), "There is no memory"); }
+    var numbers: vector(u64) = default; defer numbers.dispose();
+    foreach (var argument in &s.program.arguments) { good(numbers.push(argument), "There is no memory"); }
+    shown_sets(s, option);
+    shown_run(s);
+    var count = s.view.records.length; var same = shown_pairs(s);
+    if out.buffer.length != 0 { out.text("\n"); }
+    shown_change(s, option, &was, &numbers);
+    var ran: usize = 0; var rows: usize = 0; var all: usize = 0; var wrote: usize = 0; var kept: usize = 0;
+    for (var i: usize = 1 .. count) {
+        var here = shown_rows(&s.view, i); all += here;
+        if !s.again.data[i] { kept++; continue; }
+        ran++; rows += here; wrote += s.pairs.data[i] != 0 && shown_same(s, i) ? 0 : s.view.records.data[i].bytes;
+    }
+    if !shown_has(s, "--short") { shown_records(s); }
+    out.text("    ").value(ran).text(" of ").value(count - 1);
+    if same { out.text(" records have run again, with ").value(rows).text(" of ").value(all).text(" instructions, and ").value(wrote).text(" of ").value(s.history.length).text(" bytes are new.\n"); }
+    else {
+        out.text(" records weren't in the run before, with ").value(rows).text(" of ").value(all).text(" instructions, and ").value(s.old.records.length - 1 - kept).text(" of its records are gone.\n");
+        out.text("    All others can stay. What really runs again is up to the repair, and that isn't there yet.\n");
+    }
+    if most != null && convert(u64, rows) > scan_unsigned_long(most) { puts(out.c_text()); bad(s, "More instructions run again than ", most); }
+}
+fn shown_rows(view: RecordView*, number: usize): usize {
+    var record = &view.records.data[number]; var count: usize = 0;
+    for (var i = record.rows .. record.rows + record.row_count) { if !view.rows.data[i].given { count++; } }
+    return count;
+}
+fn shown_records(s: Shown*): void {
+    var out = &s.text.out; var count = s.view.records.length; var widths: usize[7] = default;
+    for (var i: usize = 0 .. count) {
+        if i != 0 && !s.again.data[i] { continue; }
+        for (var column: usize = 0 .. countof(widths)) { s.cell.clear(); shown_cell(s, i, column); if s.cell.buffer.length > widths[column] { widths[column] = s.cell.buffer.length; } }
+    }
+    shown_line(s, 0, &widths[0]);
+    for (var i: usize = 1; i < count; i++) {
+        if s.again.data[i] { shown_line(s, i, &widths[0]); continue; }
+        var last = i;
+        while last + 1 < count && !s.again.data[last + 1] { last++; }
+        out.text("    ").padded(convert(u64, i), convert(u32, widths[0]), b' ');
+        if last != i { out.text(" to ").value(last); }
+        out.text(last != i ? " stay as they are. Nobody looks at them.\n" : " stays as it is.\n");
+        i = last;
+    }
+    out.text("\n");
+}
+
+// Lays the records of the last two runs side by side. As long as both have taken the same way, that is easy: a record runs
+// again if the one in front of it hands it another number, or if it finds another one in memory. Otherwise only those are
+// known to stay that both runs have, in the same order and with the same numbers. Says whether they took the same way.
+fn shown_pairs(s: Shown*): bool {
+    var count = s.view.records.length; var same = count == s.old.records.length;
+    s.pairs.length = 0; s.again.length = 0;
+    for (var i: usize = 0 .. count) { good(s.pairs.push(i) && s.again.push(false), "There is no memory"); }
+    for (var i: usize = 1; i < count && same; i++) { same = shown_same_way(s, i); }
+    if same { for (var i: usize = 1 .. count) { s.again.data[i] = shown_why(s, i) != maxof(usize); } return true; }
+    var now: vector(u64) = default; var old: vector(u64) = default; defer { now.dispose(); old.dispose(); }
+    shown_digests(&s.view, &now, 1); shown_digests(&s.old, &old, 2);
+    // What both begin with, and what both end with.
+    var first: usize = 1; var last = now.length; var old_last = old.length;
+    while first < last && first < old_last && now.data[first] == old.data[first] { first++; }
+    while last > first && old_last > first && now.data[last - 1] == old.data[old_last - 1] { last--; old_last--; s.pairs.data[last] = old_last; }
+    for (var i = first .. last) { s.pairs.data[i] = 0; s.again.data[i] = true; }
+    // Between them, as many as possible. Each entry says how many that are from there on.
+    var wide = old_last - first + 1; var longest: vector(u32) = default; defer longest.dispose();
+    good((last - first + 1) * wide <= 67108864 && longest.reserve((last - first + 1) * wide), "The two runs are too long and too different to lay them side by side");
+    longest.length = (last - first + 1) * wide; fill(longest.data, 0, longest.length * sizeof(u32));
+    for (var i = last; i > first;) {
+        i--;
+        for (var j = old_last; j > first;) {
+            j--;
+            var here = &longest.data[(i - first) * wide + j - first]; var below = longest.data[(i - first + 1) * wide + j - first]; var right = longest.data[(i - first) * wide + j - first + 1];
+            *here = now.data[i] == old.data[j] ? longest.data[(i - first + 1) * wide + j - first + 1] + 1 : below > right ? below : right;
+        }
+    }
+    var j = first;
+    for (var i = first; i < last && j < old_last;) {
+        if now.data[i] == old.data[j] { s.pairs.data[i] = j; s.again.data[i] = false; i++; j++; }
+        else if longest.data[(i - first + 1) * wide + j - first] >= longest.data[(i - first) * wide + j - first + 1] { i++; } else { j++; }
+    }
+    return false;
+}
+// What ran in each record, and with which numbers. Nobody says here what a copy has found in memory, so two runs never have
+// the same one.
+fn shown_digests(view: RecordView*, digests: vector(u64)*, which: u64): void {
+    foreach (var &record in &view.records) {
+        var digest = convert(u64, record.function); var number = digests.length;
+        for (var i = record.rows .. record.rows + record.row_count) {
+            var row = &view.rows.data[i]; var step = &row.step; var parts: u64[6] = {convert(u64, row.row), step.value, step.a, step.b, step.c, row.reads.bytes > 8 ? which : row.reads.at};
+            foreach (var part in &parts) { digest = (digest ^ part) * 1099511628211; digest ^= digest >> 32; }
+            var body = view_body(view, number); var op = &body.ops[row.row];
+            // What the host gets doesn't stand in the record.
+            for (var k: u32 = 0 .. op.code == OpCode.Call && !row.given ? op.c : 0) {
+                var value = body.list[op.b + k];
+                digest = (digest ^ ((value & OpConstantBit) != 0 ? convert(u64, value) : view_value(view, i, value).number)) * 1099511628211;
+            }
+        }
+        good(digests.push(digest), "There is no memory");
+    }
+}
+// What has changed in the input, by its names.
+fn shown_change(s: Shown*, option: u8*, was: vector(u8)*, numbers: vector(u64)*): void {
+    var out = &s.text.out;
+    shown_says(out, option, " becomes ");
+    var parameters = &sem_get(s.program.rows.functions.data[s.program.function].entity).parameters;
+    for (var i: usize = 0 .. parameters.length) { if s.program.arguments.data[i] != numbers.data[i] { out.text(". It was "); record_text_number(&s.text, out, shown_class(&sem_get(parameters.data[i]).type), numbers.data[i]); } }
+    var first: usize = 0; var others: usize = 0; var type: FoundationType; var rest: u64; var found = false;
+    for (var at: usize = 0 .. s.program.memory.length) {
+        if s.program.memory.data[at] == was.data[at] { continue; }
+        s.name.clear(); record_text_finds(&s.text, &s.name, convert(u64, MeaningBase + at), &type, &rest);
+        if !found { found = true; first = at - convert(usize, rest); continue; }
+        if at >= first + semantic_size(&type) { others++; }
+    }
+    if found && others == 0 {
+        s.name.clear(); record_text_finds(&s.text, &s.name, convert(u64, MeaningBase + first), &type, &rest);
+        var value: u64 = 0;
+        for (var i: usize = 0 .. semantic_size(&type)) { value |= convert(u64, was.data[first + i]) << (convert(u64, i) * 8); }
+        out.text(". It was "); record_text_number(&s.text, out, shown_class(&type), value);
+    }
+    out.text(".\n\n");
+}
+fn shown_class(type: FoundationType*): OpClass {
+    if type.pointers != 0 { return OpClass.Pointer; }
+    if type.scalar == SBool { return OpClass.Bool; }
+    if type.scalar == SF32 { return OpClass.F32; }
+    if type.scalar == SF64 { return OpClass.F64; }
+    if type.scalar == SI8 { return OpClass.I8; }
+    if type.scalar == SI16 { return OpClass.I16; }
+    if type.scalar == SI32 { return OpClass.I32; }
+    return type.scalar == SI64 ? OpClass.I64 : OpClass.U64;
+}
+// Whether the same instructions have run in this record before and after the edit.
+fn shown_same_way(s: Shown*, number: usize): bool {
+    var now = &s.view.records.data[number]; var old = &s.old.records.data[number];
+    if now.function != old.function || now.row_count != old.row_count || now.field_count != old.field_count { return false; }
+    for (var i: usize = 0 .. now.row_count) {
+        var row = &s.view.rows.data[now.rows + i];
+        if row.row != s.old.rows.data[old.rows + i].row { return false; }
+        // What it has copied isn't known here.
+        if row.reads.bytes > 8 { return false; }
+    }
+    return true;
+}
+// The first instruction that gets another number than before. Else the greatest number.
+fn shown_why(s: Shown*, number: usize): usize {
+    var now = &s.view.records.data[number]; var old = &s.old.records.data[number];
+    for (var i: usize = 0 .. now.row_count) {
+        var a = &s.view.rows.data[now.rows + i]; var b = &s.old.rows.data[old.rows + i];
+        if (a.given || a.reads.bytes != 0) && a.step.value != b.step.value { return i; }
+    }
+    good(shown_same(s, number), "A record that stays has other bytes");
+    return maxof(usize);
+}
+fn shown_same(s: Shown*, number: usize): bool {
+    var now = &s.view.records.data[number]; var old = &s.old.records.data[number];
+    if now.bytes != old.bytes { return false; }
+    for (var i: usize = 0 .. now.bytes) { if s.history.data[now.place + i] != s.before.data[old.place + i] { return false; } }
+    return true;
+}
+fn shown_line(s: Shown*, number: usize, widths: usize*): void {
+    var out = &s.text.out;
+    out.text("    ");
+    for (var column: usize = 0 .. 6) {
+        s.cell.clear(); shown_cell(s, number, column);
+        // Bytes begin at the left, and numbers end at the right.
+        if column != 2 && column != 5 { out.repeat(b' ', widths[column] - s.cell.buffer.length); }
+        out.text(s.cell.span());
+        if column == 2 { out.repeat(b' ', widths[column] - s.cell.buffer.length); }
+        if column != 5 { out.text("  "); }
+    }
+    out.text("\n");
+}
+// What stands in a column for a record that has run again. `number` 0 is the head of the table.
+fn shown_cell(s: Shown*, number: usize, column: usize): void {
+    var out = &s.cell; var t = &s.text; var head: u8*[6] = {"record", "at", "bytes", "now", "was", "why it runs again"};
+    if number == 0 { if column < 6 { out.text(head[column]); } return; }
+    var now = &s.view.records.data[number]; var old = &s.old.records.data[s.pairs.data[number]];
+    good(record_text_uses(t, now.function), "There is no memory for the text");
+    if column == 0 { out.value(number); }
+    if column == 1 { out.value(now.place); }
+    if column == 3 { shown_numbers(s, out, &s.view, now); }
+    if column == 4 && s.pairs.data[number] != 0 { shown_numbers(s, out, &s.old, old); }
+    if column == 2 { for (var i: usize = 0 .. now.field_count) { if i != 0 { out.text(" "); } record_text_bytes(t, out, s.view.numbers.data[now.fields + i], s.view.fields.data[now.fields + i].bytes); } }
+    if column == 5 && s.pairs.data[number] == 0 { out.text("It wasn't in the run before."); }
+    if column != 5 || s.pairs.data[number] == 0 { return; }
+    var body = record_text_body(t, now.function); var why = shown_why(s, number);
+    var row = &s.view.rows.data[now.rows + why]; var was = &s.old.rows.data[old.rows + why]; var class = operation_class(body.types, body.ops[row.row].type);
+    t.record = number;
+    if row.reads.bytes != 0 { record_text_place(t, out, row.reads.at); } else { record_text_value(t, out, row.row); }
+    out.text(" is "); record_text_number(t, out, class, row.step.value); out.text(" and was "); record_text_number(t, out, class, was.step.value); out.text(".");
+    if shown_same(s, number) { out.text(" It comes to the same, so this ends here."); }
+}
+fn shown_numbers(s: Shown*, out: TextBuilder*, view: RecordView*, record: ViewRecord*): void {
+    var body = record_text_body(&s.text, record.function);
+    for (var i = record.fields .. record.fields + record.field_count) {
+        var field = &view.fields.data[i];
+        if field.form == RecordForm.Unused { continue; }
+        if i != record.fields { out.text(" "); }
+        record_text_number(&s.text, out, record_has_value(field.form) ? model_class(body, field.value) : OpClass.U64, view.numbers.data[i]);
+    }
+}

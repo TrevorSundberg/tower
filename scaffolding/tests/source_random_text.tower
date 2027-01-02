@@ -1,0 +1,462 @@
+import tower;
+import source_random_meaning;
+import source_random_types;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.text_builder;
+import .library.vector;
+
+// Writes a program of source_random_types.tower as Tower, and behind each statement of its main function a
+// comparison with what source_random_meaning.tower says.
+struct SrcWriter {
+    p: SrcProgram*;
+    out: TextBuilder*;
+    indent: usize;
+    loud: bool;                     // A comparison that fails prints what is there. For one program alone.
+}
+
+fn writer_line(w: SrcWriter*): TextBuilder* { return w.out.byte(b'\n').repeat(b' ', w.indent * 4); }
+
+// ---- names and types ----
+
+fn text_letter(out: TextBuilder*, name: u32): void { if name >= 26 { text_letter(out, name / 26 - 1); } out.byte(b'a' + convert(u8, name % 26)); }
+fn text_named(w: SrcWriter*, word: u8*, name: u32): void { text_letter(w.out.text(word).value(w.p.number), name); }
+fn text_variable(w: SrcWriter*, number: u32): void {
+    var v = w.p.variables.data[number];
+    if v.word == SrcWord.Shared { w.out.text("trace"); return; }
+    if v.word == SrcWord.Module { text_named(w, "total", v.name); return; }
+    var words: u8*[6] = {"subject", "code", "result", "hit", "i", "value"};
+    if v.name < SrcWords { w.out.text(words[v.name]); return; }
+    w.out.text(v.word == SrcWord.Counter ? "i" : v.word == SrcWord.Element ? "item" : v.word == SrcWord.Parameter ? "given" : "v").value(v.name);
+}
+fn text_function(w: SrcWriter*, number: u32): void {
+    var f = w.p.functions.data[number];
+    if f.task == SrcTask.Main { w.out.text("program").value(w.p.number); return; }
+    if f.task == SrcTask.Note { w.out.text("note"); if f.generics == 0 { w.out.text("_"); text_type(w, f.result); } return; }
+    if f.task == SrcTask.Method || f.task == SrcTask.Operator {
+        var owner = w.p.variables.data[f.first].type; var t = w.p.types.data[owner];
+        text_named(w, "Part", t.kind == SrcKind.Pointer ? w.p.types.data[t.element].name : t.name); w.out.text("_");
+    }
+    if f.task == SrcTask.Operator { w.out.text(src_operator_name(f.how)); if !src_is(w.p, w.p.variables.data[f.first + 1].type, SrcKind.Struct) { w.out.text("_scalar"); } return; }
+    text_named(w, f.task == SrcTask.Method ? "turn" : "work", number);
+}
+fn src_operator_name(how: SrcCode): u8* {
+    match how {
+        SrcCode.Add => { return "add"; } SrcCode.Subtract => { return "subtract"; } SrcCode.Multiply => { return "multiply"; }
+        SrcCode.Equal => { return "equal"; } SrcCode.Less => { return "compare"; } SrcCode.Negative => { return "negate"; }
+        _ => { return "bit_xor"; }
+    }
+}
+fn text_type(w: SrcWriter*, type: u32): void {
+    var t = w.p.types.data[type]; var out = w.out;
+    match t.kind {
+        SrcKind.Void => { out.text("void"); }
+        SrcKind.Bool => { out.text("bool"); }
+        SrcKind.Int => { if t.address { out.text("usize"); } else { out.text(t.signed ? "i" : "u").value(t.bits); } }
+        SrcKind.Float => { out.text("f").value(t.bits); }
+        SrcKind.Enum => { text_named(w, "Kind", t.name); }
+        SrcKind.Struct => {
+            text_named(w, "Part", t.name);
+            if t.made != 0 { out.text("("); text_type(w, t.element); out.text(")"); }
+        }
+        SrcKind.Parameter => { out.text(t.element == 0 ? "T" : "U"); }
+        SrcKind.Pointer => { text_type(w, t.element); out.text("*"); }
+        SrcKind.Array => { text_type(w, t.element); out.text("[").value(t.count).text("]"); }
+        _ => {
+            out.text("function("); text_type(w, t.element);
+            for (var i: u32 = 0; i < t.count; i++) { out.text(", "); text_type(w, w.p.parts.data[t.first + i].type); }
+            out.text(")");
+        }
+    }
+}
+fn text_member(w: SrcWriter*, type: u32, index: u32): void { text_named(w, "Kind", w.p.types.data[type].name); w.out.text(".").byte(b'A' + convert(u8, index)); }
+
+// ---- values ----
+
+fn src_sign(code: SrcCode): u8* {
+    var signs: u8*[18] = {"+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>", "==", "!=", "<", "<=", ">", ">=", "&&"};
+    if code == SrcCode.Either { return "||"; }
+    if code == SrcCode.Coalesce { return "??"; }
+    return signs[convert(u32, code) - convert(u32, SrcCode.Add)];
+}
+// As in tower.tower, where a larger number binds more.
+fn src_binds(code: SrcCode): u32 {
+    match code {
+        SrcCode.Multiply | SrcCode.Divide | SrcCode.Remainder => { return 130; }
+        SrcCode.Add | SrcCode.Subtract => { return 120; }
+        SrcCode.ShiftLeft | SrcCode.ShiftRight | SrcCode.ShiftLogical => { return 110; }
+        SrcCode.Less | SrcCode.LessEqual | SrcCode.Greater | SrcCode.GreaterEqual | SrcCode.Within => { return 90; }
+        SrcCode.Equal | SrcCode.Unequal | SrcCode.SameText => { return 80; }
+        SrcCode.And => { return 70; } SrcCode.Xor => { return 60; } SrcCode.Or => { return 50; }
+        SrcCode.Both => { return 40; } SrcCode.Either => { return 30; } SrcCode.Coalesce => { return 20; }
+        SrcCode.Choice | SrcCode.Assign | SrcCode.Update => { return 10; }
+        SrcCode.OrReturn | SrcCode.Pick => { return 1; }
+        SrcCode.Comma => { return 0; }
+        SrcCode.Through | SrcCode.Address | SrcCode.Negative | SrcCode.Not | SrcCode.Invert | SrcCode.AddBefore | SrcCode.TakeBefore => { return 140; }
+        SrcCode.AddAfter | SrcCode.TakeAfter => { return 150; }
+        _ => { return 200; }
+    }
+}
+fn src_operator(p: SrcProgram*, node: SrcNode*): bool { return node.code == SrcCode.Call && p.functions.data[node.a].task == SrcTask.Operator; }
+
+// With brackets if something around it binds more than `least`, or if they are wanted.
+fn text_value(w: SrcWriter*, n: u32, least: u32): void {
+    var node = w.p.nodes.data[n];
+    if node.code == SrcCode.Widen || node.code == SrcCode.Narrow { text_value(w, node.a, least); return; }
+    var code = src_operator(w.p, &node) ? node.how : node.code;
+    var binds = node.code == SrcCode.Literal && src_negative(w.p, &node) ? 140 : src_binds(code);
+    if node.rule != SrcRule.None { binds = 200; }
+    if node.code == SrcCode.Guarded || node.code == SrcCode.GuardedElement { binds = node.c != 0 ? 20 : 150; }
+    if node.code == SrcCode.Measure && convert(SrcMeasure, node.style) == SrcMeasure.SizeOfValue { binds = 140; }
+    var around = binds < least || node.spelled && binds < 150 && node.code != SrcCode.Literal;
+    if around { w.out.text("("); }
+    text_inside(w, n, &node, code, binds);
+    if around { w.out.text(")"); }
+}
+fn src_negative(p: SrcProgram*, node: SrcNode*): bool {
+    var t = p.types.data[node.type];
+    return t.kind == SrcKind.Int && t.signed && node.value >> (t.bits - 1) != 0 || t.kind == SrcKind.Float && node.value >> (t.bits - 1) != 0;
+}
+fn text_inside(w: SrcWriter*, n: u32, node: SrcNode*, code: SrcCode, binds: u32): void {
+    var out = w.out;
+    if node.rule == SrcRule.Swapped { out.text("swapped("); text_value(w, node.b, 1); out.text(", "); text_value(w, node.a, 1); out.text(")"); return; }
+    if node.rule == SrcRule.SumTwice { out.text("sum_twice("); text_value(w, node.a, 1); out.text(")"); return; }
+    if src_operator(w.p, node) {
+        var left = w.p.lists.data[node.first];
+        if code == SrcCode.Negative { out.text("-"); text_value(w, left, 150); return; }
+        text_value(w, left, binds); out.text(" ").text(src_sign(code)).text(" "); text_value(w, w.p.lists.data[node.first + 1], binds + 1);
+        return;
+    }
+    match code {
+        SrcCode.Nothing => {}
+        SrcCode.Literal => { text_literal(w, node.type, node.value, node.style); }
+        SrcCode.Null => { out.text("null"); }
+        SrcCode.Text => { text_string(out, convert(u32, node.value), 0); }
+        SrcCode.Default => { out.text("default"); if node.spelled { out.text("("); text_type(w, node.type); out.text(")"); } }
+        SrcCode.Variable => { text_variable(w, node.a); }
+        SrcCode.Function => { if node.style % 2 != 0 { out.text("&"); } text_function(w, node.a); }
+        SrcCode.Field => { text_value(w, node.a, 150); out.text("."); text_letter(out, node.b); }
+        SrcCode.Element => { text_value(w, node.a, 150); out.text("["); text_value(w, node.b, 0); out.text("]"); }
+        SrcCode.Guarded | SrcCode.GuardedElement => {
+            text_value(w, node.a, 150);
+            if node.code == SrcCode.Guarded { out.text("?."); text_letter(out, node.b); } else { out.text("?["); text_value(w, node.b, 0); out.text("]"); }
+            if node.c != 0 { out.text(" ?? "); text_value(w, node.c, 20); }
+        }
+        SrcCode.OrReturn => { text_value(w, node.a, 21); out.text(" ?? return "); text_value(w, node.b, 20); }
+        SrcCode.Pick => {
+            out.text("match "); text_value(w, node.a, 1); out.text(" => { ");
+            for (var i: u32 = 0; i < node.count; i++) {
+                var arm = w.p.nodes.data[w.p.lists.data[node.first + i]];
+                for (var j: u32 = 0; j < arm.count; j++) { if j != 0 { out.text(" | "); } text_value(w, w.p.lists.data[arm.first + j], 0); }
+                if arm.count == 0 { out.text("_"); }
+                if arm.b != 0 { out.text(" if "); text_value(w, arm.b, 1); }
+                out.text(" => "); text_value(w, arm.a, 1); out.text(", ");
+            }
+            out.text("_ => "); text_value(w, node.b, 1); out.text(" }");
+        }
+        SrcCode.Within => { text_value(w, node.a, 90); out.text(" in "); text_value(w, node.b, 91); out.text(node.style == 1 ? " ..= " : " .. "); text_value(w, node.c, 91); }
+        SrcCode.SameText => {
+            if node.style == 1 { text_string(out, convert(u32, node.value), 0); } else { text_value(w, node.a, 80); }
+            out.text(" ").text(src_sign(node.how)).text(" ");
+            if node.style == 1 { text_value(w, node.a, 81); } else { text_string(out, convert(u32, node.value), 0); }
+        }
+        SrcCode.Measure => { text_measure(w, node); }
+        SrcCode.Allocate => { out.text("alloc("); text_type(w, w.p.types.data[node.type].element); out.text(", "); text_value(w, node.b, 1); out.text(")"); }
+        SrcCode.Free => { out.text("free("); text_value(w, node.a, 1); out.text(")"); }
+        SrcCode.Through => { out.text("*"); text_value(w, node.a, 140); }
+        SrcCode.Address => { out.text("&"); text_value(w, node.a, 140); }
+        SrcCode.Negative => { out.text("-"); text_apart(w, node.a); }
+        SrcCode.Not => { out.text("!"); text_value(w, node.a, 140); }
+        SrcCode.Invert => { out.text("~"); text_value(w, node.a, 140); }
+        SrcCode.Convert | SrcCode.Bits => { out.text(code == SrcCode.Bits ? "bits(" : "convert("); text_type(w, node.type); out.text(", "); text_value(w, node.a, 1); out.text(")"); }
+        SrcCode.Known => { out.text("comptime("); text_value(w, node.a, 1); out.text(")"); }
+        SrcCode.Coalesce => { text_value(w, node.a, 21); out.text(" ?? "); text_value(w, node.b, 20); }
+        SrcCode.Choice => { text_value(w, node.a, 11); out.text(" ? "); text_value(w, node.b, 1); out.text(" : "); text_value(w, node.c, 10); }
+        SrcCode.Comma => { text_value(w, node.a, 0); out.text(", "); text_value(w, node.b, 1); }
+        SrcCode.Assign => { text_value(w, node.a, 140); out.text(" = "); text_value(w, node.b, 10); }
+        SrcCode.Update => { text_value(w, node.a, 140); out.text(" ").text(src_sign(node.how)).text("= "); text_value(w, node.b, 10); }
+        SrcCode.AddBefore => { out.text("++"); text_value(w, node.a, 140); }
+        SrcCode.TakeBefore => { out.text("--"); text_value(w, node.a, 140); }
+        SrcCode.AddAfter => { text_value(w, node.a, 150); out.text("++"); }
+        SrcCode.TakeAfter => { text_value(w, node.a, 150); out.text("--"); }
+        SrcCode.Call => { text_call(w, node); }
+        SrcCode.Invoke => {
+            var simple = w.p.nodes.data[node.a].code == SrcCode.Variable && !node.spelled;
+            if !simple { out.text("("); } text_value(w, node.a, 0); if !simple { out.text(")"); }
+            out.text("("); text_arguments(w, node, 0); out.text(")");
+        }
+        SrcCode.Fields | SrcCode.Elements => { text_entries(w, node); }
+        _ => { text_value(w, node.a, binds); out.text(" ").text(src_sign(code)).text(" "); text_value(w, node.b, binds + 1); }
+    }
+}
+fn text_string(out: TextBuilder*, number: u32, from: u32): void { out.text("\"").text(src_text(number) + from).text("\""); }
+fn text_measure(w: SrcWriter*, node: SrcNode*): void {
+    var out = w.out;
+    match convert(SrcMeasure, node.style) {
+        SrcMeasure.Size => { out.text("sizeof("); text_type(w, node.b); }
+        // The brackets belong to the value.
+        SrcMeasure.SizeOfValue => { out.text("sizeof "); text_value(w, node.a, 140); return; }
+        SrcMeasure.Alignment => { out.text("alignof("); text_type(w, node.b); }
+        SrcMeasure.Offset => { out.text("offsetof("); text_type(w, node.b); out.text(", "); text_letter(out, node.c); }
+        SrcMeasure.Count => { out.text("countof("); text_value(w, node.a, 1); }
+        SrcMeasure.Largest => { out.text("maxof("); text_type(w, node.b); }
+        _ => { out.text("minof("); text_type(w, node.b); }
+    }
+    out.text(")");
+}
+// Two signs in a row would be another one.
+fn text_apart(w: SrcWriter*, n: u32): void {
+    var inner = w.p.nodes.data[n];
+    while inner.code == SrcCode.Widen || inner.code == SrcCode.Narrow { inner = w.p.nodes.data[inner.a]; }
+    var sign = inner.code == SrcCode.Negative || inner.code == SrcCode.TakeBefore || inner.code == SrcCode.Literal && src_negative(w.p, &inner);
+    if sign { w.out.text("("); } text_value(w, n, sign ? 0 : 140); if sign { w.out.text(")"); }
+}
+fn text_arguments(w: SrcWriter*, node: SrcNode*, from: u32): void {
+    for (var i = from; i < node.count; i++) { if i != from { w.out.text(", "); } text_value(w, w.p.lists.data[node.first + i], 1); }
+}
+fn text_call(w: SrcWriter*, node: SrcNode*): void {
+    var f = w.p.functions.data[node.a];
+    if f.task == SrcTask.Method && !node.spelled {
+        // The place of the receiver stands there instead of its address.
+        // `*p` can't stand there, but `p` itself can.
+        var self = w.p.lists.data[node.first]; var place = w.p.nodes.data[self];
+        if place.code == SrcCode.Address { self = place.a; place = w.p.nodes.data[self]; if place.code == SrcCode.Through { self = place.a; } }
+        text_value(w, self, 150);
+        text_named(w, ".turn", node.a); w.out.text("("); text_arguments(w, node, 1); w.out.text(")");
+        return;
+    }
+    text_function(w, node.a); w.out.text("(");
+    if f.generics != 0 && node.spelled { text_type(w, node.b); w.out.text(", "); if f.generics > 1 { text_type(w, node.c); w.out.text(", "); } }
+    text_arguments(w, node, 0); w.out.text(")");
+}
+fn text_entries(w: SrcWriter*, node: SrcNode*): void {
+    var out = w.out;
+    if node.style == 1 { out.text("init("); text_type(w, node.type); out.text(") "); }
+    out.text("{");
+    for (var i: u32 = 0; i < node.count; i++) {
+        var item = w.p.lists.data[node.first + i];
+        if i != 0 { out.text(", "); }
+        if node.code == SrcCode.Fields { var entry = w.p.nodes.data[item]; text_letter(out, entry.a); out.text(": "); item = entry.b; }
+        text_value(w, item, 1);
+    }
+    if node.a != 0 { if node.count != 0 { out.text(", "); } out.text(".."); text_value(w, node.a, 1); }
+    out.text("}");
+}
+
+fn text_literal(w: SrcWriter*, type: u32, value: u64, style: u8): void {
+    var t = w.p.types.data[type]; var out = w.out;
+    if t.kind == SrcKind.Bool { out.text(value != 0 ? "true" : "false"); return; }
+    if t.kind == SrcKind.Enum {
+        for (var i: u32 = 0; i < t.count; i++) { if w.p.parts.data[t.first + i].value == value { text_member(w, type, i); return; } }
+        out.text("convert("); text_type(w, type); out.text(", "); text_literal(w, t.element, value, 0); out.text(")"); return;
+    }
+    if t.kind == SrcKind.Float {
+        if t.bits == 64 { text_real(out, bits(f64, value)); } else { text_real(out, convert(f64, bits(f32, convert(u32, value)))); }
+        return;
+    }
+    if t.signed && src_signed(value, t.bits) < 0 { out.text("-"); value = 0 - bits(u64, src_signed(value, t.bits)); }
+    if style == 1 { out.text("0x").hex(value, 0); }
+    else if style == 2 && value < 65536 { out.text("0b"); for (var i: u32 = 16; i != 0; i--) { if value >> (i - 1) != 0 || i == 1 { out.byte(b'0' + convert(u8, (value >> (i - 1)) & 1)); } } }
+    else if style == 3 && value >= 1000 { text_groups(out, value); }
+    else if style == 4 && t.bits == 8 && value > 32 && value < 127 && value != 39 && value != 92 { out.text("b'").byte(convert(u8, value)).text("'"); }
+    else { out.value(value); }
+}
+fn text_groups(out: TextBuilder*, value: u64): void {
+    if value < 1000 { out.value(value); return; }
+    text_groups(out, value / 1000); out.text("_").padded(value % 1000, 3, b'0');
+}
+// With a point, so that it is a float wherever it stands.
+fn text_real(out: TextBuilder*, value: f64): void {
+    var start = out.span().length; out.value(value); var text = out.span();
+    for (var i = start .. text.length) { if text.data[i] == b'.' || text.data[i] == b'e' { return; } }
+    out.text(".0");
+}
+
+// ---- statements ----
+
+fn text_block(w: SrcWriter*, n: u32): void {
+    var node = w.p.nodes.data[n]; var empty = true;
+    w.out.text("{"); w.indent++;
+    for (var i: u32 = 0; i < node.count; i++) { var item = w.p.lists.data[node.first + i]; if item != 0 { writer_line(w); text_statement(w, item); empty = false; } }
+    w.indent--;
+    if !empty { writer_line(w); }
+    w.out.text("}");
+}
+fn text_declared(w: SrcWriter*, node: SrcNode*): void {
+    w.out.text(node.style == 1 ? "let " : "var "); text_variable(w, node.a);
+    if node.spelled || node.b == 0 { w.out.text(": "); text_type(w, node.type); }
+    if node.b != 0 { w.out.text(" = "); text_value(w, node.b, 1); }
+}
+fn text_label(w: SrcWriter*, label: u32): void { if label != 0 { w.out.text(" part").value(label); } }
+fn text_values(w: SrcWriter*, node: SrcNode*): void { w.out.text("("); text_arguments(w, node, 0); w.out.text(");"); }
+fn text_statement(w: SrcWriter*, n: u32): void {
+    var node = w.p.nodes.data[n]; var out = w.out;
+    if node.label != 0 && node.code != SrcCode.Break && node.code != SrcCode.Continue && node.code != SrcCode.Yield { out.text("part").value(node.label).text(": "); }
+    match node.code {
+        // `match x => {...}` alone would be a statement.
+        SrcCode.Do => { text_value(w, node.a, w.p.nodes.data[node.a].code == SrcCode.Pick ? 2 : 0); out.text(";"); }
+        SrcCode.Declare => { text_declared(w, &node); out.text(";"); }
+        SrcCode.Block => { text_block(w, n); }
+        SrcCode.If => {
+            if node.rule == SrcRule.Unless { out.text("unless "); text_value(w, w.p.nodes.data[node.a].a, 1); out.text(" "); text_block(w, node.b); return; }
+            out.text("if "); text_value(w, node.a, 0); out.text(" "); text_block(w, node.b);
+            if node.c == 0 { return; }
+            // Only an ordinary `if` can follow `else` without braces.
+            var other = w.p.nodes.data[node.c]; var bare = other.code == SrcCode.If && other.rule == SrcRule.None; out.text(" else ");
+            if bare { text_statement(w, node.c); } else if other.code == SrcCode.If { out.text("{ "); text_statement(w, node.c); out.text(" }"); } else { text_block(w, node.c); }
+        }
+        SrcCode.While => { out.text("while "); text_value(w, node.a, 0); out.text(" "); text_block(w, node.d); }
+        SrcCode.For => {
+            out.text("for (");
+            if node.a != 0 { text_statement(w, node.a); } else { out.text(";"); }
+            if node.b != 0 { out.text(" "); text_value(w, node.b, 0); }
+            out.text(";");
+            if node.c != 0 { out.text(" "); text_value(w, node.c, 0); }
+            out.text(") "); text_block(w, node.d);
+        }
+        SrcCode.Count => {
+            out.text("for (var "); text_variable(w, node.a);
+            if node.spelled { out.text(": "); text_type(w, node.type); }
+            out.text(" = "); text_value(w, node.b, 1); out.text(" .. "); text_value(w, node.c, 1); out.text(") "); text_block(w, node.d);
+        }
+        SrcCode.Loop => { out.text("loop "); text_block(w, node.d); }
+        SrcCode.Repeat => { out.text("twice "); text_block(w, node.d); }
+        SrcCode.Carry => {
+            out.text("loop (");
+            for (var i: u32 = 0; i < node.count; i++) {
+                var carried = w.p.nodes.data[w.p.lists.data[node.first + i]]; if i != 0 { out.text(", "); }
+                text_variable(w, carried.a); out.text(": "); text_type(w, carried.type); out.text(" = "); text_value(w, carried.b, 1);
+            }
+            out.text(") "); text_block(w, node.d);
+        }
+        SrcCode.Take => {
+            out.text(node.count == 1 ? "let " : "let (");
+            for (var i: u32 = 0; i < node.count; i++) {
+                var name = w.p.nodes.data[w.p.lists.data[node.first + i]]; if i != 0 { out.text(", "); }
+                text_variable(w, name.a); out.text(": "); text_type(w, name.type);
+            }
+            out.text(node.count == 1 ? " = " : ") = "); text_statement(w, node.a);
+        }
+        SrcCode.Each => { out.text("foreach (var "); if node.spelled { out.text("&"); } text_variable(w, node.a); out.text(" in "); text_value(w, node.b, 1); out.text(") "); text_block(w, node.d); }
+        SrcCode.Match => {
+            out.text(node.style == 1 ? "switch " : "match "); text_value(w, node.a, 0); out.text(" {"); w.indent++;
+            for (var i: u32 = 0; i < node.count; i++) {
+                var arm = w.p.nodes.data[w.p.lists.data[node.first + i]]; writer_line(w);
+                for (var j: u32 = 0; j < arm.count; j++) { if j != 0 { out.text(" | "); } text_value(w, w.p.lists.data[arm.first + j], 0); }
+                out.text(" => "); text_block(w, arm.a);
+            }
+            writer_line(w); out.text("_ => "); text_block(w, node.b); w.indent--; writer_line(w); out.text("}");
+        }
+        SrcCode.Defer => { out.text("defer "); text_statement(w, node.a); }
+        SrcCode.Break => { out.text("break"); text_label(w, node.label); out.text(";"); }
+        SrcCode.Continue => { out.text("continue"); text_label(w, node.label); out.text(";"); }
+        SrcCode.Yield => { out.text(node.how == SrcCode.Break ? "break" : node.how == SrcCode.Continue ? "continue" : "yield"); text_label(w, node.label); text_values(w, &node); }
+        SrcCode.Try => { out.text("try "); text_value(w, node.a, 1); out.text(";"); }
+        SrcCode.Return => { out.text("return"); if node.a != 0 { out.text(" "); text_value(w, node.a, 0); } out.text(";"); }
+        _ => {}
+    }
+}
+fn text_whole_function(w: SrcWriter*, number: u32): void {
+    var f = w.p.functions.data[number]; var out = w.out;
+    out.text("\nfn "); text_function(w, number); out.text("(");
+    if f.generics > 0 { out.text("T: type"); } if f.generics > 1 { out.text(", U: type"); }
+    for (var i: u32 = 0; i < f.parameters; i++) {
+        if i != 0 || f.generics != 0 { out.text(", "); }
+        text_variable(w, f.first + i); out.text(": "); text_type(w, w.p.variables.data[f.first + i].type);
+    }
+    out.text("): "); text_type(w, f.result); out.text(" "); text_block(w, f.body);
+}
+// What stands in front of the main function: types, variables of the module, and functions.
+fn text_types(w: SrcWriter*): void {
+    var out = w.out;
+    for (var i: u32 = 0; i < w.p.types.length; i++) {
+        var t = w.p.types.data[i];
+        if t.gone { continue; }
+        if t.kind == SrcKind.Enum {
+            out.text("\nenum "); text_named(w, "Kind", t.name); out.text(": "); text_type(w, t.element); out.text(" {");
+            for (var j: u32 = 0; j < t.count; j++) {
+                var value = w.p.parts.data[t.first + j].value; if j != 0 { out.text(","); }
+                out.text(" ").byte(b'A' + convert(u8, j));
+                // One that follows its neighbour needs no number.
+                if j == 0 ? value != 0 : value != w.p.parts.data[t.first + j - 1].value + 1 { out.text(" = "); text_literal(w, t.element, value, 0); }
+            }
+            out.text(" }");
+        }
+        if t.kind != SrcKind.Struct || t.made != 0 && t.made != i { continue; }
+        if t.made == i { out.text("\nfn "); text_named(w, "Part", t.name); out.text("(T: type): type { struct "); text_named(w, "Made", t.name); } else { out.text("\nstruct "); text_named(w, "Part", t.name); }
+        out.text(" {");
+        for (var j: u32 = 0; j < t.count; j++) { out.text(" "); text_letter(out, j); out.text(": "); text_type(w, w.p.parts.data[t.first + j].type); out.text(";"); }
+        out.text(" }");
+        if t.made == i { out.text(" return "); text_named(w, "Made", t.name); out.text("; }"); }
+    }
+}
+
+// ---- comparisons ----
+
+// Every number and pointer with a name that the last statement has changed, or all of them.
+struct SrcLook { place: u32; type: u32; variable: u32; changed: bool; }
+fn text_checks(w: SrcWriter*, m: SrcMachine*, before: SrcBefore*, step: u32, variables: vector(u32)*): void {
+    var terms: u32 = 0;
+    foreach (var number in variables) {
+        var v = w.p.variables.data[number]; var place = *machine_variable(m, number);
+        if place == 0 { continue; }
+        for (var i: u32 = 0; i < w.p.types.data[v.type].slots; i++) {
+            var at = place + i;
+            if m.states.data[at] != SrcState.Written { continue; }
+            if before != null && at < before.values.length && before.states.data[at] == SrcState.Written && before.values.data[at] == m.values.data[at] { continue; }
+            var type = v.type; var path: TextBuilder = default; defer path.dispose();
+            var saved = w.out; w.out = &path; text_variable(w, number); type = text_path(w, type, i, 0); w.out = saved;
+            if src_is(w.p, type, SrcKind.Pointer) && m.values.data[at] != 0 && machine_object_of(m, convert(u32, m.values.data[at])).hold != SrcHold.Text && !src_findable(w, m, convert(u32, m.values.data[at]), w.p.types.data[type].element, variables) { continue; }
+            if terms % 4 == 0 { if terms != 0 { text_check_end(w, step); } writer_line(w).text("if "); } else { w.out.text(" || "); }
+            text_check(w, m, path.span(), type, m.values.data[at], variables);
+            terms++;
+        }
+    }
+    if terms != 0 { text_check_end(w, step); }
+}
+fn text_check_end(w: SrcWriter*, step: u32): void { w.out.text(" { return ").value(step).text("; }"); }
+// The name of the slot behind a variable's name. Returns its type, or the one that was wanted.
+fn text_path(w: SrcWriter*, type: u32, slot: u32, wanted: u32): u32 {
+    loop {
+        var t = w.p.types.data[type];
+        if type == wanted && slot == 0 { return type; }
+        if t.kind == SrcKind.Array {
+            var stride = w.p.types.data[t.element].slots;
+            w.out.text("[").value(slot / stride).text("]"); slot %= stride; type = t.element;
+        } else if t.kind == SrcKind.Struct {
+            var i: u32 = 0;
+            while i + 1 < t.count && w.p.parts.data[t.first + i + 1].slot <= slot { i++; }
+            w.out.text("."); text_letter(w.out, i); slot -= w.p.parts.data[t.first + i].slot; type = w.p.parts.data[t.first + i].type;
+        } else { return type; }
+    }
+}
+// Whether one of these variables has the place, as this type.
+fn src_findable(w: SrcWriter*, m: SrcMachine*, place: u32, wanted: u32, variables: vector(u32)*): bool {
+    var nowhere: TextBuilder = default; defer nowhere.dispose();
+    var saved = w.out; w.out = &nowhere; var found = text_target(w, m, place, wanted, variables); w.out = saved;
+    return found;
+}
+fn text_target(w: SrcWriter*, m: SrcMachine*, place: u32, wanted: u32, variables: vector(u32)*): bool {
+    foreach (var number in variables) {
+        var type = w.p.variables.data[number].type; var first = *machine_variable(m, number);
+        if first == 0 || place < first || place >= first + w.p.types.data[type].slots { continue; }
+        text_variable(w, number);
+        return text_path(w, type, place - first, wanted) == wanted;
+    }
+    return false;
+}
+fn text_check(w: SrcWriter*, m: SrcMachine*, path: ByteSpan, type: u32, value: u64, variables: vector(u32)*): void {
+    var t = w.p.types.data[type]; var out = w.out;
+    match t.kind {
+        SrcKind.Bool => { if value != 0 { out.text("!"); } out.text(path); }
+        SrcKind.Float => { out.text("bits(u").value(t.bits).text(", ").text(path).text(") != ").value(value); }
+        SrcKind.Enum => { out.text("convert("); text_type(w, t.element); out.text(", ").text(path).text(") != "); text_literal(w, t.element, value, 0); }
+        SrcKind.Function => { out.text(path).text(" != "); if value == 0 { out.text("null"); } else { text_function(w, convert(u32, value)); } }
+        SrcKind.Pointer => {
+            out.text(path).text(" != ");
+            if value != 0 && machine_object_of(m, convert(u32, value)).hold == SrcHold.Text {
+                for (var i: u32 = 0; i < SrcTexts; i++) { if machine_object_of(m, convert(u32, value)).first == m.texts[i] { text_string(out, i, convert(u32, value) - m.texts[i]); } }
+            } else if value == 0 { out.text("null"); } else { out.text("&"); text_target(w, m, convert(u32, value), t.element, variables); } }
+        _ => { out.text(path).text(" != "); text_literal(w, type, value, 0); }
+    }
+}

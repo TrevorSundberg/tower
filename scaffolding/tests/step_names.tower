@@ -1,0 +1,6 @@
+import tower;
+
+// tests/struct_value_checks.tower gives its locals the name of this variable.
+var x = 41;
+
+fn grow(): void { x++; }

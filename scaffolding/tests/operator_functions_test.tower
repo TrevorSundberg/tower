@@ -1,0 +1,44 @@
+import library.testing;
+import .library.float_vectors;
+import {range_of, range_length, range} from .library.range;
+
+// An operator on a struct calls a function that is named after the type, as a method does:
+// `a + b` on Point is Point_add(a, b). A right operand of another type, here i32, calls
+// Point_multiply_scalar. `a != b` is `!Point_equal(a, b)`.
+struct Point { x: i32; y: i32; }
+fn Point_add(left: Point, right: Point): Point { return {x: left.x + right.x, y: left.y + right.y}; }
+fn Point_subtract(left: Point, right: Point): Point { return {x: left.x - right.x, y: left.y - right.y}; }
+fn Point_multiply_scalar(value: Point, scale: i32): Point { return {x: value.x * scale, y: value.y * scale}; }
+fn Point_equal(left: Point, right: Point): bool { return left.x == right.x && left.y == right.y; }
+
+test() {
+    var a: Point = {x: 1, y: 2}; var b: Point = {x: 10, y: 20};
+    assert(a + b == {x: 11, y: 22} && (b - a) * 3 == {x: 27, y: 54} && a != b && !(a != a));
+    var step = b - a; var back = a + step * 2 - b;
+    assert(back.x == 9 && back.y == 18, "one after the other");
+    // The vectors of f32 define theirs in library/float_vectors.tower.
+    var light: f32_3 = {x: 1.0, y: 0.5, z: 0.25}; var color: f32_4 = {r: 0.5, g: 0.5, b: 0.5, a: 1.0};
+    assert((light * 2.0 - light).y == 0.5 && (color + color).r == 1.0 && color == color * 1.0);
+}
+
+// A struct is ordered by T_compare, whose result is negative, zero or positive: `a < b` is
+// `T_compare(a, b) < 0`, and `a <=> b` the call itself. With T_add_scalar for `+ 1` the type can
+// be counted through with range_of.
+struct Day { number: i32; }
+fn Day_compare(left: Day, right: Day): i32 { return left.number - right.number; }
+fn Day_add_scalar(day: Day, count: i32): Day { return {number: day.number + count}; }
+
+test() {
+    var monday: Day = {number: 1}; var friday: Day = {number: 5};
+    assert(monday < friday && !(monday >= friday) && friday > monday && friday <= friday);
+    assert((monday <=> friday) == -4 && (friday <=> friday) == 0);
+    var week = range_of(Day, monday, friday); var next: i32 = 1;
+    foreach (var &day in &week) { assert(day.number == next); next++; }
+    assert(next == 5, "the end is not in it");
+    var numbers = range_of(i32, 3, 6); var sum: i32 = 0;
+    foreach (var n in &numbers) { sum = sum * 10 + n; }
+    assert(sum == 345);
+}
+
+// One import may name several declarations.
+test() { var span: range(i32) = range_of(i32, 2, 7); assert(range_length(i32, &span) == 5); }

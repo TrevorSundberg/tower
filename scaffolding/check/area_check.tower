@@ -17,8 +17,13 @@ fn area_check(check: Check*): void {
     look_at_helpers(check);
     tool(check, "check/process-tree", "tests/process_tree_conformance.tower");
     step(check, {name: "check/process trees", run: "{build}/check/process-tree{exe} {build}/check/process-tree{exe}",
-        shows: "PASS process trees", ..default});
-    if check.system == CheckSystem.Linux { tool(check, "check/translated-start", "tests/translated_start.tower"); }
+        shows: "PASS process trees and file locks", ..default});
+    if check.system == CheckSystem.Linux {
+        tool(check, "check/translated-start", "tests/translated_start.tower");
+        tool(check, "check/linux-tools", "tests/linux_tools_checks.tower");
+        step(check, {name: "check/processes and files of the tools for Linux", run: "{build}/check/linux-tools {build}/check/linux-tools",
+            shows: "PASS processes and files of the tools for Linux", ..default});
+    }
     if check.system == CheckSystem.Windows {
         tool(check, "check/consoles", "tests/windows_consoles.tower");
         step(check, {name: "check/one console", run: "{build}/check/consoles{exe} {build}/check/consoles{exe}", shows: "PASS one console without a window for all", ..default});

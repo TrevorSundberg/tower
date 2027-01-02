@@ -18,9 +18,12 @@ export fn optimizer_open(program: OpProgram*, budget: WorkBudget*, target: OpTar
     var owner = bits(OptimizerOwner*, storage.data);
     *owner = {storage: storage, ..default};
     owner.optimizer.budget = budget; owner.optimizer.target = *target;
-    owner.optimizer.target.limits = optimize_limits(level);
+    if target.limits.grow_times == 0 { owner.optimizer.target.limits = optimize_limits(level); }
     *optimizer = bits(void*, owner);
     return operation_optimize(&owner.optimizer, program);
+}
+export fn optimizer_undo(optimizer: void*, function: usize): bool {
+    return optimizer != null && operation_optimizer_undo(&bits(OptimizerOwner*, optimizer).optimizer, function);
 }
 export fn optimizer_dispose(optimizer: void*): void {
     var owner = bits(OptimizerOwner*, optimizer);

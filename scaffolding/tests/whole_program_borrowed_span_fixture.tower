@@ -1,5 +1,16 @@
 import tower;
 import library.platform;
+import library.optimization;
+
+// The one allocation site of all rounds below. LLVM writes their loop out for some processors.
+[optimize(OptimizeNoInline)]
+fn temporary(size: usize): usize {
+    var bytes = alloc(u8, size);
+    if bytes == null { trap("Temporary allocation failed", 1); }
+    var address = bits(usize, bytes);
+    free(bytes);
+    return address;
+}
 
 var p: u8*;
 var mode: u8;
@@ -20,10 +31,7 @@ if mode == 6 || mode == 8 {
         var count: usize = stop ? 2 : 3;
         for (var i: usize = 0; i < count; i++) {
             var wide = i == 1 && (!stop || p[1] != 0);
-            var temporary = alloc(u8, wide ? 32 : 17);
-            if temporary == null { trap("Temporary allocation failed", 1); }
-            addresses[i] = bits(usize, temporary);
-            free(temporary);
+            addresses[i] = temporary(wide ? 32 : 17);
         }
         platform_write(1, bits(u8*, &addresses[0]), sizeof(addresses));
         if stop { trap("Stop after allocation", 1); }

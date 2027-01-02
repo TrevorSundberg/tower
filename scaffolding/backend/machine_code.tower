@@ -1,8 +1,11 @@
 import tower;
 import isa;
+import machine_homes;
 import machine_look;
 import machine_code_types;
 import machine_types;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
 import .compiler.operation_body;
 import .compiler.operation_types;
 import .library.integer_bits;
@@ -12,15 +15,17 @@ import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
 
+extern fn sem_get(node: void*): FoundationNode*;
+
 // Writes the machine code of one function, in one walk over its rows from the first to the last. It
 // looks at nothing but this function, so each one can be a job. What is the same for all processors
 // stands here: where values are, how functions are called and where jumps go. The instructions come
 // from the processor's own module, such as x64_code.tower.
 
 fn machine_code_dispose(m: MachineCode*): void {
-    machine_look_dispose(&m.look);
-    m.code.dispose(); m.notes.dispose(); m.marks.dispose(); m.steps.dispose(); m.sizes.dispose(); m.empty.dispose(); m.outer.dispose(); m.open.dispose();
-    m.held.dispose(); m.ways.dispose(); m.stores.dispose(); m.jumps.dispose(); m.traps.dispose(); m.choices.dispose();
+    machine_look_dispose(&m.look); machine_homes_dispose(&m.keeper);
+    m.code.dispose(); m.notes.dispose(); m.marks.dispose(); m.steps.dispose(); m.sizes.dispose(); m.empty.dispose(); m.small.dispose(); m.outer.dispose(); m.open.dispose();
+    m.held.dispose(); m.ways.dispose(); m.stores.dispose(); m.jumps.dispose(); m.traps.dispose(); m.numbers.dispose(); m.choices.dispose();
     m.given.dispose(); CopyOrder_dispose(&m.order); m.copied.dispose(); m.ordered.dispose();
 }
 fn machine_failed(m: MachineCode*): bool { return m.look.error != WorkBudgetError.None; }
@@ -32,16 +37,29 @@ fn machine_push(T: type, m: MachineCode*, column: work_vector(T)*, element: T): 
 // So many numbers of a `switch` are asked one after the other.
 var MachineFewChoices: usize = 4;
 // So many bytes are free in front of a function until its start is written.
-var MachineRoom: usize = 64;
+var MachineRoom: usize = 192;
 
 // Whether `code` and what belongs to it have the function now. If not, look.error says why.
 fn machine_code(m: MachineCode*, body: Body*): bool {
+    m.few = false; m.far = false;
+    loop {
+        var far = m.far;
+        m.short = false;
+        if machine_write(m, body) { return true; }
+        // The values have too many of the registers.
+        if m.short && !m.few && (m.homes & m.look.calls.more) != 0 { m.few = true; }
+        else if m.far == far { return false; }
+    }
+}
+fn machine_write(m: MachineCode*, body: Body*): bool {
     var look = &m.look;
-    m.code.length = 0; m.notes.length = 0; m.marks.length = 0; m.steps.length = 0; m.sizes.length = 0; m.empty.length = 0; m.outer.length = 0; m.open.length = 0;
-    m.held.length = 0; m.ways.length = 0; m.stores.length = 0; m.jumps.length = 0; m.traps.length = 0;
+    m.code.length = 0; m.notes.length = 0; m.marks.length = 0; m.steps.length = 0; m.sizes.length = 0; m.empty.length = 0; m.small.length = 0; m.outer.length = 0; m.open.length = 0;
+    m.held.length = 0; m.ways.length = 0; m.stores.length = 0; m.jumps.length = 0; m.traps.length = 0; m.numbers.length = 0;
     fill(&m.holds[0], 0, sizeof(u32[MachineRegisters])); fill(&m.copies[0], 0, sizeof(u32[MachineRegisters])); fill(&m.touched[0], 0, sizeof(u32[MachineRegisters]));
-    m.full = 0; m.dirty = 0; m.stored = 0; m.between = 0; m.called = false; m.rounds = false; m.setting = 0; m.source = 0; m.exit = default; m.body = body; m.start = MachineRoom;
+    m.full = 0; m.dirty = 0; m.stored = 0; m.between = 0; m.landed = 0; m.last = 0; m.called = false; m.rounds = false; m.setting = 0; m.saved = 0; m.source = 0; m.exit = default; m.body = body; m.start = MachineRoom;
     if !machine_look(look, body) { return false; }
+    machine_homes(m);
+    m.beside = m.processor.beside + population_count(m.homes & look.calls.kept & MachineNumberSet) * m.processor.saves;
     // An entry for "nothing has been stored".
     machine_push(m, &m.stores, default);
     var variables = (body.frame_bytes + 7) & ~convert(u64, 7);
@@ -66,11 +84,19 @@ fn machine_code(m: MachineCode*, body: Body*): bool {
 
 // Where values are.
 
-fn machine_last(m: MachineCode*, value: u32): u32 { return m.look.uses.data[value].last; }
 // Whether nobody needs the value in a register any more.
 fn machine_is_free(m: MachineCode*, register: u32): bool {
     var value = m.holds[register];
-    return value == 0 || machine_last(m, value) < (m.read ? m.row + 1 : m.row);
+    return value == 0 || machine_last(&m.look, value) < (m.read ? m.row + 1 : m.row);
+}
+fn machine_is_home(m: MachineCode*, register: u32): bool { return (m.homes & machine_bit(register)) != 0; }
+// From here on the value is in its own register. Nothing clears that, and the frame has no copy. If somebody
+// still asks for the one that was there, the function is refused.
+fn machine_settle(m: MachineCode*, value: u32): void {
+    var row = &m.look.rows.data[value];
+    if m.holds[row.home] != 0 { m.look.rows.data[m.holds[row.home]].register = MachineNowhere; }
+    row.register = row.home;
+    m.holds[row.home] = value;
 }
 fn machine_hold(m: MachineCode*, register: u32, value: u32): void {
     m.holds[register] = value;
@@ -103,7 +129,7 @@ fn machine_forget(m: MachineCode*, register: u32): void {
 }
 fn machine_forget_all(m: MachineCode*): void { while m.full != 0 { machine_forget(m, trailing_zeros(m.full)); } }
 // Whether nobody needs what is in this register behind this row.
-fn machine_is_last(m: MachineCode*, register: u32): bool { return m.holds[register] == 0 || machine_last(m, m.holds[register]) <= m.row; }
+fn machine_is_last(m: MachineCode*, register: u32): bool { return m.holds[register] == 0 || machine_last(&m.look, m.holds[register]) <= m.row; }
 
 // Numbers of up to 32 bits lie in the frame as they are in a register, with 4 bytes.
 fn machine_stored_class(class: OpClass): OpClass { return machine_is_float(class) ? class : machine_bytes(class) == 8 ? OpClass.U64 : OpClass.U32; }
@@ -112,12 +138,13 @@ fn machine_frame_at(m: MachineCode*, offset: u32): IsaValue {
 }
 fn machine_place(m: MachineCode*, value: u32): u32 {
     var row = &m.look.rows.data[value];
-    if row.place == 0 {
-        if m.empty.length != 0 { row.place = m.empty.data[--m.empty.length]; } else { row.place = m.frame + 1; m.frame += 8; }
-        var number = (row.place - 1 - m.places) / 8;
-        while m.sizes.length <= number && !machine_failed(m) { machine_push(m, &m.sizes, 0); }
-        if !machine_failed(m) { m.sizes.data[number] = convert(u8, machine_bytes(machine_stored_class(machine_class(m.body, value)))); }
-    }
+    if row.place != 0 { return row.place - 1; }
+    var bytes = machine_bytes(machine_stored_class(machine_class(m.body, value))); var empty = bytes == 4 ? &m.small : &m.empty;
+    if empty.length != 0 { row.place = empty.data[--empty.length]; return row.place - 1; }
+    row.place = m.frame + 1;
+    while m.sizes.length < (m.frame - m.places) / 8 && !machine_failed(m) { machine_push(m, &m.sizes, 0); }
+    machine_push(m, &m.sizes, convert(u8, bytes));
+    m.frame += 8;
     return row.place - 1;
 }
 fn machine_place_number(m: MachineCode*, value: u32): u32 { return (machine_place(m, value) - m.places) / 8; }
@@ -146,8 +173,8 @@ fn machine_clear(m: MachineCode*, register: u32): void {
 }
 // A register for something new. The wanted one is taken if that costs nothing.
 fn machine_take(m: MachineCode*, float: bool, wanted: u8): u32 {
-    var all = m.look.calls.values & (float ? ~MachineNumberSet : MachineNumberSet) & ~m.locked;
-    if all == 0 { machine_refuse(m); return float ? MachineFloats : 0; }
+    var all = m.values & (float ? ~MachineNumberSet : MachineNumberSet) & ~m.locked;
+    if all == 0 { m.short = true; machine_refuse(m); return float ? MachineFloats : 0; }
     var best = MachineRegisters;
     if wanted != MachineNowhere && (all & machine_bit(wanted)) != 0 && machine_is_free(m, wanted) { best = wanted; }
     else if (all & ~m.full) != 0 { best = trailing_zeros(all & ~m.full); }
@@ -158,7 +185,7 @@ fn machine_take(m: MachineCode*, float: bool, wanted: u8): u32 {
             var register = trailing_zeros(left);
             var cost: u32 = machine_is_free(m, register) ? 0 : m.look.rows.data[m.holds[register]].stored ? 1 : 2;
             // The one that nobody has used for the longest time, or will use last.
-            var distance = cost == 0 ? ~m.touched[register] : machine_last(m, m.holds[register]);
+            var distance = cost == 0 ? ~m.touched[register] : machine_last(&m.look, m.holds[register]);
             if cost < least || (cost == least && distance > far) { best = register; least = cost; far = distance; }
         }
     }
@@ -166,10 +193,16 @@ fn machine_take(m: MachineCode*, float: bool, wanted: u8): u32 {
     m.locked |= machine_bit(best);
     return best;
 }
+// The register for the result of this row: its own one, unless an operand is in it that nobody has read yet.
+fn machine_take_for(m: MachineCode*, i: u32): u32 {
+    var row = &m.look.rows.data[i];
+    if row.home != MachineNowhere && machine_is_free(m, row.home) { return row.home; }
+    return machine_take(m, machine_is_float(machine_class(m.body, i)), row.home != MachineNowhere ? MachineNowhere : row.wanted);
+}
 // Nothing is in this register behind this, and nobody else takes it. What is needed goes to another one.
 fn machine_vacate(m: MachineCode*, register: u32): void {
     var value = m.holds[register];
-    var empty = m.look.calls.values & (register >= MachineFloats ? ~MachineNumberSet : MachineNumberSet) & ~m.locked & ~m.full;
+    var empty = m.values & (register >= MachineFloats ? ~MachineNumberSet : MachineNumberSet) & ~m.locked & ~m.full;
     if !machine_is_free(m, register) && !m.look.rows.data[value].stored && empty != 0 {
         // Numbers of 32 bits get a clean upper half by that.
         var other = trailing_zeros(empty); var variable = m.copies[register];
@@ -295,24 +328,37 @@ fn machine_address(m: MachineCode*, value: u32, offset: i64): IsaValue {
 fn machine_begin(m: MachineCode*, i: u32, first: u32): u32 {
     first = machine_resolve(&m.look, first);
     var where: u32 = machine_where(m, first);
-    if where != MachineNowhere && machine_is_last(m, where) {
+    if machine_in_place(m, i, first) {
+        if machine_is_home(m, where) { return where; }
         machine_clean(m, first, where);
         machine_forget(m, where);
         m.locked |= machine_bit(where);
         return where;
     }
-    where = machine_take(m, machine_is_float(machine_class(m.body, i)), m.look.rows.data[i].wanted);
+    where = machine_take_for(m, i);
     machine_bring(m, first, where);
     return where;
+}
+// Whether the result of this row can take the place of an operand that ends here.
+fn machine_in_place(m: MachineCode*, i: u32, value: u32): bool {
+    var where = machine_where(m, value); var home = m.look.rows.data[i].home;
+    return where != MachineNowhere && machine_is_last(m, where) && (home != MachineNowhere ? where == home : !machine_is_home(m, where));
 }
 // The same when its operands have been read. It can be the register of one that ends here.
 fn machine_result(m: MachineCode*, i: u32): u32 {
     m.read = true; m.locked = 0;
-    return machine_take(m, machine_is_float(machine_class(m.body, i)), m.look.rows.data[i].wanted);
+    return machine_take_for(m, i);
 }
 // The value of this row is in this register now.
 fn machine_gives(m: MachineCode*, i: u32, register: u32): void {
-    if machine_last(m, i) == i { return; }
+    if machine_last(&m.look, i) == i { return; }
+    var home = m.look.rows.data[i].home;
+    if home != MachineNowhere {
+        // A move gives a number of 32 bits its zeros in front, too.
+        if register != home { m.processor.move(m, home, register, machine_class(m.body, i)); }
+        machine_settle(m, i);
+        return;
+    }
     machine_hold(m, register, i);
     if m.look.rows.data[i].early { machine_keep(m, i); }
 }
@@ -328,12 +374,13 @@ fn machine_row_ends(m: MachineCode*, i: u32): void {
     var rows = m.look.rows.data;
     for (var value = rows[i].ending; value != 0; value = rows[value].next) {
         var row = &rows[value];
+        if row.home != MachineNowhere { if m.holds[row.home] == value { m.holds[row.home] = 0; row.register = MachineNowhere; } continue; }
         if row.register != MachineNowhere {
             m.holds[row.register] = 0;
             if m.copies[row.register] == 0 { machine_forget(m, row.register); }
             row.register = MachineNowhere;
         }
-        if row.place != 0 && !row.outer { machine_push(m, &m.empty, row.place); }
+        if row.place != 0 && !row.outer && !machine_failed(m) { machine_push(m, m.sizes.data[machine_place_number(m, value)] == 4 ? &m.small : &m.empty, row.place); }
     }
 }
 
@@ -343,19 +390,33 @@ fn machine_parameters(m: MachineCode*): void {
     m.row = 0;
     for (var i: u32 = 1; i <= m.body.parameter_count; i++) {
         var class = machine_class(m.body, i); var place: u32 = 0;
-        var register = machine_argument(calls, &next, machine_is_float(class), &place);
-        if register == MachineNowhere { rows[i].place = m.processor.beside + calls.below + place + 1; rows[i].outer = true; rows[i].stored = true; }
+        var register = machine_argument(calls, &next, class, &place);
+        if register == MachineNowhere { rows[i].place = m.beside + calls.below + place + 1; rows[i].outer = true; rows[i].stored = true; }
         else if rows[i].kind != MachineKind.Unused { machine_hold(m, register, i); }
     }
     for (var i: u32 = 1; i <= m.body.parameter_count; i++) {
-        if rows[i].register == MachineNowhere { continue; }
-        machine_arrives(m, rows[i].register, machine_class(m.body, i), false);
-        if rows[i].early { machine_keep(m, i); }
+        var class = machine_class(m.body, i); var register = rows[i].register;
+        if register != MachineNowhere { machine_arrives(m, register, class, false); }
+        // No other argument is in the register that it keeps, see homes_for.
+        if rows[i].home != MachineNowhere {
+            if register == rows[i].home { machine_clean_all(m, register, class); } else { machine_bring(m, i, rows[i].home); }
+            if register != MachineNowhere { machine_forget(m, register); }
+            machine_settle(m, i);
+        } else if register != MachineNowhere && (rows[i].early || machine_is_home(m, register)) {
+            machine_keep(m, i);
+            if machine_is_home(m, register) { machine_forget(m, register); }
+        }
     }
+}
+// A value that keeps its register has zeros in front of a number of 32 bits.
+fn machine_clean_all(m: MachineCode*, register: u32, class: OpClass): void {
+    if (m.dirty & machine_bit(register)) != 0 { m.processor.tidy(m, register, OpClass.U32); }
+    m.dirty &= ~machine_bit(register);
 }
 // A number that somebody else has put into this register. Who it is decides whether a small one has
 // its form already. Nobody promises anything about the upper half.
 fn machine_arrives(m: MachineCode*, register: u32, class: OpClass, ours: bool): void {
+    m.dirty &= ~machine_bit(register);
     if machine_is_float(class) || machine_bytes(class) == 8 { return; }
     if machine_bytes(class) < 4 && !ours { m.processor.tidy(m, register, class); } else { m.dirty |= machine_bit(register); }
 }
@@ -423,7 +484,7 @@ fn machine_load(m: MachineCode*, i: u32, op: Op*): void {
     }
     if from != MachineNowhere {
         m.locked |= machine_bit(from);
-        var other = machine_take(m, machine_is_float(class), m.look.rows.data[i].wanted);
+        var other = machine_take_for(m, i);
         m.processor.move(m, other, from, class);
         machine_gives(m, i, other);
         return;
@@ -432,7 +493,7 @@ fn machine_load(m: MachineCode*, i: u32, op: Op*): void {
     var register = machine_result(m, i);
     m.processor.load(m, register, &at, class);
     machine_gives(m, i, register);
-    if variable != 0 { machine_same_as(m, register, variable); }
+    if variable != 0 && !machine_is_home(m, register) { machine_same_as(m, register, variable); }
 }
 fn machine_store(m: MachineCode*, op: Op*): void {
     var variable = (op.a & OpConstantBit) == 0 && m.look.rows.data[op.a].kind == MachineKind.Variable ? op.a : 0;
@@ -445,7 +506,17 @@ fn machine_store(m: MachineCode*, op: Op*): void {
     }
     var register = machine_register(m, op.b);
     m.processor.store(m, &at, register, class);
-    if variable != 0 { machine_same_as(m, register, variable); }
+    if variable != 0 { if machine_is_home(m, register) { machine_forget_variable(m, variable); } else { machine_same_as(m, register, variable); } }
+}
+
+// A short copy or fill goes in chunks of up to 16 bytes. What is left over is part of one more, which begins a
+// little earlier.
+struct MachineChunks { size: u32; count: u32; at: u32[16]; }
+fn machine_chunks(length: u32): MachineChunks {
+    var size: u32 = length >= 16 ? 16 : length >= 8 ? 8 : length >= 4 ? 4 : length >= 2 ? 2 : 1;
+    var chunks: MachineChunks = {size: size, ..default};
+    for (var at: u32 = 0; at < length; at += size) { chunks.at[chunks.count++] = at + size > length ? length - size : at; }
+    return chunks;
 }
 
 // Calls.
@@ -485,7 +556,7 @@ fn machine_go(m: MachineCode*, note: MachineNote*): void {
     for (var k: usize = 0 .. m.given.length) {
         var given = &m.given.data[k];
         if given.value != 0 { given.register = machine_where(m, given.value); if given.register != MachineNowhere { machine_clean(m, given.value, given.register); } }
-        given.to = note == null && k == m.given.length - 1 ? calls.callee : machine_argument(calls, &next, machine_is_float(given.class), &given.place);
+        given.to = note == null && k == m.given.length - 1 ? calls.callee : machine_argument(calls, &next, given.class, &given.place);
         if given.to == MachineNowhere { continue; }
         if given.register != MachineNowhere { m.locked |= machine_bit(given.register); }
         machine_push(m, &m.copied, {to: given.to, from: given.register != MachineNowhere ? given.register : MachineRegisters + convert(u32, k)});
@@ -496,13 +567,14 @@ fn machine_go(m: MachineCode*, note: MachineNote*): void {
             var given = m.given.data[k];
             if given.to != MachineNowhere || (given.register != MachineNowhere) != (pass == 0) { continue; }
             var locked = m.locked; var from: u32 = given.register; var at = machine_frame_at(m, calls.below + given.place);
+            var class = calls.packed || machine_is_float(given.class) ? given.class : OpClass.U64;
             if pass != 0 {
                 var number = bits(i64, given.number);
-                if (given.value == 0 || machine_number(&m.look, given.value, &number)) && m.processor.store_number(m, &at, number, machine_stored_class(given.class)) { continue; }
+                if (given.value == 0 || machine_number(&m.look, given.value, &number)) && m.processor.store_number(m, &at, number, calls.packed ? class : machine_stored_class(given.class)) { continue; }
                 from = machine_take(m, machine_is_float(given.class), MachineNowhere);
                 machine_bring_given(m, &given, from);
             }
-            m.processor.store(m, &at, from, machine_is_float(given.class) ? given.class : OpClass.U64);
+            m.processor.store(m, &at, from, class);
             m.locked = locked;
         }
     }
@@ -530,12 +602,17 @@ fn machine_go(m: MachineCode*, note: MachineNote*): void {
 fn machine_bring_given(m: MachineCode*, given: MachineGiven*, register: u32): void {
     if given.value != 0 { machine_bring(m, given.value, register); } else { m.processor.number(m, register, given.number, given.class); }
 }
+// What the runtime calls this class.
+fn machine_print_tag(class: OpClass): u64 {
+    var tags: u32[OpClassCount] = {SVoid, SBool, SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize, SF32, SF64, SVoid, SVoid, SType, SSyntax, SChecked, SStruct, SArray};
+    return tags[convert(u32, class)];
+}
 fn machine_print(m: MachineCode*, op: Op*): void {
     var class = machine_class(m.body, op.a); var bytes = machine_bytes(class);
     var number = class;
     m.given.length = 0;
     if machine_is_float(class) { number = bytes == 4 ? OpClass.U32 : OpClass.U64; } else if class == OpClass.I8 { number = OpClass.U8; } else if class == OpClass.I16 { number = OpClass.U16; }
-    if !machine_is_float(class) { machine_give_number(m, m.processor.print_tag(class)); }
+    if !machine_is_float(class) { machine_give_number(m, machine_print_tag(class)); }
     if number == class { machine_give(m, op.a); }
     else {
         // The function gets the bits alone.
@@ -554,8 +631,32 @@ fn machine_print(m: MachineCode*, op: Op*): void {
 fn machine_here(m: MachineCode*): u32 { return convert(u32, m.code.length); }
 // This is where the jumps to this goal go.
 fn machine_land(m: MachineCode*, goal: MachineGoal*): void {
-    goal.at = machine_here(m) + 1;
-    for (; goal.jumps != 0; goal.jumps = m.jumps.data[goal.jumps - 1].before) { m.processor.patch(m, m.jumps.data[goal.jumps - 1].at, machine_here(m)); }
+    var jumps = m.jumps.data; var gone: u32 = 0;
+    // Nobody has to jump to the next instruction. If another jump goes here, too, its distance is written already.
+    if m.last != 0 && m.last_ends == machine_here(m) && m.landed != machine_here(m) {
+        for (var jump = goal.jumps; jump != 0 && gone == 0; jump = jumps[jump - 1].before) { if jump == m.last { gone = jump; } }
+        if gone != 0 {
+            m.code.length = m.last_begins; m.last = 0;
+            for (var i = m.marks.length; i != 0 && m.marks.data[i - 1].at > m.last_begins; i--) { m.marks.data[i - 1].at = m.last_begins; }
+        }
+    }
+    var here = machine_here(m);
+    goal.at = here + 1; m.landed = here;
+    for (; goal.jumps != 0; goal.jumps = jumps[goal.jumps - 1].before) { if goal.jumps != gone { m.processor.patch(m, jumps[goal.jumps - 1].at, here); } }
+}
+// Goes there in any case.
+fn machine_jump(m: MachineCode*, goal: MachineGoal*): void {
+    var begins = machine_here(m);
+    m.processor.jump(m, goal);
+    if goal.at == 0 { m.last = goal.jumps; m.last_begins = begins; m.last_ends = machine_here(m); }
+}
+// Whoever jumps to the first goal goes on to the other one at once.
+fn machine_pass_on(m: MachineCode*, goal: MachineGoal*, further: MachineGoal*): void {
+    while goal.jumps != 0 {
+        var number = goal.jumps; var jump = &m.jumps.data[number - 1];
+        goal.jumps = jump.before;
+        if further.at != 0 { m.processor.patch(m, jump.at, further.at - 1); } else { jump.before = further.jumps; further.jumps = number; }
+    }
 }
 // The jump at this place waits until its goal is reached.
 fn machine_wait(m: MachineCode*, goal: MachineGoal*, at: u32): void {
@@ -592,7 +693,7 @@ fn machine_go_on(m: MachineCode*, number: u32): void {
     var way = m.ways.data[number - 1];
     for (var i: u32 = 0 .. way.count) {
         var held = m.held.data[way.first + i];
-        if held.value != 0 && machine_last(m, held.value) >= m.row { machine_hold(m, held.register, held.value); }
+        if held.value != 0 && machine_last(&m.look, held.value) >= m.row { machine_hold(m, held.register, held.value); }
         if held.variable != 0 { machine_same_as(m, held.register, held.variable); }
         if held.dirty { m.dirty |= machine_bit(held.register) & m.full; }
     }
@@ -610,43 +711,63 @@ fn machine_way_out(m: MachineCode*, end: u32): void {
     if m.look.rows.data[m.body.ops[end].a].ways == 1 { m.look.rows.data[end].way = machine_save(m); }
 }
 
-// Gives values to the rows from `first` on, all at once. Their places are in the frame.
+// Gives values to the rows from `first` on, all at once. Each of these has a register of its own or a place in the
+// frame. Here they are one list of places: first the registers, then the frame.
 fn machine_hand_over(m: MachineCode*, list: u32, count: u32, first: u32): void {
     if count == 0 { return; }
     var rows = m.look.rows.data;
     m.copied.length = 0; m.ordered.length = 0;
-    for (var k: u32 = 0 .. count) { if rows[first + k].kind != MachineKind.Unused { machine_place(m, first + k); } }
-    // Values that are in the frame can lie where another one goes. The others can wait.
-    var places = convert(u32, m.sizes.length); var kept: u32 = 0; var locked: u64 = 0;
+    for (var k: u32 = 0 .. count) { if rows[first + k].kind != MachineKind.Unused && rows[first + k].home == MachineNowhere { machine_place(m, first + k); } }
+    // What lies in such a place can be written over by another value. Everything else can wait.
+    var places = MachineRegisters + convert(u32, m.sizes.length); var kept: u32 = 0; var locked: u64 = 0;
     for (var k: u32 = 0 .. count) {
-        if rows[first + k].kind == MachineKind.Unused { continue; }
-        rows[first + k].stored = true;
-        var value = machine_resolve(&m.look, m.body.list[list + k]);
-        var moves = (value & OpConstantBit) == 0 && rows[value].stored && !rows[value].outer;
-        // One that is also in a register comes from there, as long as enough others are left.
-        if moves && machine_where(m, value) != MachineNowhere && kept != 4 { moves = false; kept++; locked |= machine_bit(machine_where(m, value)); }
-        machine_push(m, &m.copied, {to: machine_place_number(m, first + k), from: moves ? machine_place_number(m, value) : places + k});
+        var target = &rows[first + k];
+        if target.kind == MachineKind.Unused { continue; }
+        var value = machine_resolve(&m.look, m.body.list[list + k]); var from = places + k;
+        if (value & OpConstantBit) == 0 {
+            var where = machine_where(m, value);
+            if rows[value].home != MachineNowhere { from = rows[value].home; }
+            // One that is also in a register comes from there, as long as enough others are left.
+            else if where != MachineNowhere && kept != 4 { kept++; locked |= machine_bit(where); }
+            else if rows[value].stored && !rows[value].outer { from = MachineRegisters + machine_place_number(m, value); }
+        }
+        if target.home == MachineNowhere { target.stored = true; }
+        machine_push(m, &m.copied, {to: target.home != MachineNowhere ? target.home : MachineRegisters + machine_place_number(m, first + k), from: from});
     }
     var spare = places + count; var through: u32 = 0;
     if !machine_failed(m) { m.look.error = CopyOrder_add(&m.order, m.look.budget, m.copied.data, m.copied.length, places, spare, &m.ordered); }
     for (var k: usize = 0; k < m.ordered.length && !machine_failed(m); k++) {
         var step = m.ordered.data[k];
         m.locked = locked | (through == 0 ? 0 : machine_bit(through - 1));
-        var to = machine_frame_at(m, m.places + step.to * 8);
+        var to = step.to < MachineRegisters || step.to == spare ? default : machine_frame_at(m, m.places + (step.to - MachineRegisters) * 8);
         if step.from >= places && step.from != spare {
             var value = m.body.list[list + step.from - places]; var number: i64;
+            if step.to < MachineRegisters { machine_bring(m, value, step.to); continue; }
             var class = machine_stored_class(machine_class(m.body, value));
             if machine_number(&m.look, value, &number) && m.processor.store_number(m, &to, number, class) { continue; }
             m.processor.store(m, &to, machine_register(m, value), class);
             continue;
         }
-        var register = step.from == spare ? through - 1 : machine_take(m, false, MachineNowhere);
-        if step.to == spare { through = register + 1; }
-        var class = m.sizes.data[step.from == spare ? step.to : step.from] == 8 ? OpClass.U64 : OpClass.U32;
-        if step.from != spare { var from = machine_frame_at(m, m.places + step.from * 8); m.processor.load(m, register, &from, class); }
-        if step.to != spare { m.processor.store(m, &to, register, class); }
+        // From one place to another one, by way of a register if both are in the frame.
+        var from = step.from == spare ? through - 1 : step.from; var other = step.to;
+        if other == spare { other = machine_take(m, from >= MachineFloats && from < MachineRegisters, MachineNowhere); through = other + 1; }
+        if from >= MachineRegisters {
+            var at = machine_frame_at(m, m.places + (from - MachineRegisters) * 8); var bytes = m.sizes.data[from - MachineRegisters];
+            from = other < MachineRegisters ? other : machine_take(m, false, MachineNowhere);
+            m.processor.load(m, from, &at, machine_class_in(from, bytes));
+        }
+        // Numbers of 32 bits have zeros in front in all of these registers.
+        if other < MachineRegisters { if other != from { m.processor.move(m, other, from, OpClass.U64); } }
+        else { m.processor.store(m, &to, from, machine_class_in(from, m.sizes.data[other - MachineRegisters])); }
     }
 }
+// How so many bytes go in and out of this register.
+fn machine_class_in(register: u32, bytes: u32): OpClass {
+    if register >= MachineFloats { return bytes == 8 ? OpClass.F64 : OpClass.F32; }
+    return bytes == 8 ? OpClass.U64 : OpClass.U32;
+}
+// The values that have been handed over are in their own registers now.
+fn machine_settle_all(m: MachineCode*, first: u32, count: u32): void { for (var k: u32 = 0 .. count) { if m.look.rows.data[first + k].home != MachineNowhere { machine_settle(m, first + k); } } }
 
 // Blocks, loops, choices and jumps.
 fn machine_part(m: MachineCode*, i: u32, op: Op*): u32 {
@@ -656,29 +777,40 @@ fn machine_part(m: MachineCode*, i: u32, op: Op*): u32 {
     if code == OpCode.Else {
         // If nobody comes here, this half is only a jump, and that is written.
         if rows[i].way == 0 { return op.c; }
-        if m.reached { machine_way_out(m, op.c); m.processor.jump(m, &rows[op.c].goal); }
+        if m.reached { machine_way_out(m, op.c); machine_jump(m, &rows[op.c].goal); }
         machine_go_on(m, rows[i].way);
         machine_land(m, &rows[i].goal);
     } else if code == OpCode.Case {
         var end = body.ops[rows[i].value].c;
-        if m.reached { machine_way_out(m, end); m.processor.jump(m, &rows[end].goal); }
+        if m.reached { machine_way_out(m, end); machine_jump(m, &rows[end].goal); }
         machine_go_on(m, rows[i].way);
         machine_land(m, &rows[i].goal);
     } else if code == OpCode.End {
         var ways = rows[op.a].ways;
         if ways == 0 { m.reached = false; return i + 1; }
+        // The only way here went on at its `if` to where the next row goes.
+        if ways == 1 && !m.reached && rows[i].way == 0 { return i + 2; }
         if ways > 1 { machine_forget_all(m); } else if !m.reached { machine_go_on(m, rows[i].way); }
+        var further = ways > 1 ? machine_only_jumps(m, i + 1, i + 2) : null;
+        if further != null {
+            machine_goes(m, i + 1);
+            machine_pass_on(m, &rows[i].goal, further);
+            if !m.reached { return i + 2; }
+        }
         m.reached = true;
         machine_land(m, &rows[i].goal);
-        if op.b == 1 { machine_forget(m, machine_result_register(machine_class(body, i))); machine_gives(m, i, machine_result_register(machine_class(body, i))); }
+        if rows[i].home != MachineNowhere { machine_settle(m, i); }
+        else if op.b == 1 { machine_forget(m, machine_result_register(machine_class(body, i))); machine_gives(m, i, machine_result_register(machine_class(body, i))); }
+        else { machine_settle_all(m, i + 1, op.b); }
     } else if code == OpCode.Loop {
         machine_hand_over(m, op.a, op.b, i + 1);
-        machine_forget_all(m);
+        machine_forget_all(m); machine_settle_all(m, i + 1, op.b);
         machine_land(m, &rows[i].goal);
     } else if code == OpCode.Label {
         machine_forget_all(m);
         // The jumps can come later.
-        for (var k: u32 = 1; k <= op.a; k++) { if rows[i + k].kind != MachineKind.Unused { machine_place(m, i + k); rows[i + k].stored = true; } }
+        for (var k: u32 = 1; k <= op.a; k++) { if rows[i + k].kind != MachineKind.Unused && rows[i + k].home == MachineNowhere { machine_place(m, i + k); rows[i + k].stored = true; } }
+        machine_settle_all(m, i + 1, op.a);
         m.reached = true;
         machine_land(m, &rows[i].goal);
     } else if code == OpCode.Switch { machine_switch(m, i, op); }
@@ -687,16 +819,16 @@ fn machine_part(m: MachineCode*, i: u32, op: Op*): u32 {
         if op.b == 1 { machine_give_result(m, end, body.list[op.a], rows[op.c].ways == 1); } else { machine_hand_over(m, op.a, op.b, end + 1); }
         if i + 1 == end { return end; }
         machine_way_out(m, end);
-        m.processor.jump(m, &rows[end].goal);
+        machine_jump(m, &rows[end].goal);
         m.reached = false;
     } else if code == OpCode.Next || code == OpCode.Jump {
         machine_hand_over(m, op.a, op.b, op.c + 1);
-        if op.c != i + 1 { m.processor.jump(m, &rows[op.c].goal); }
+        if op.c != i + 1 { machine_jump(m, &rows[op.c].goal); }
         m.reached = false;
     } else if code == OpCode.Return {
         if op.b > 1 { machine_refuse(m); }
         if op.b == 1 { machine_give_result(m, 0, body.list[op.a], false); }
-        if i + 1 != body.op_count { m.processor.jump(m, &m.exit); m.reached = false; }
+        if i + 1 != body.op_count { machine_jump(m, &m.exit); m.reached = false; }
     }
     return i + 1;
 }
@@ -704,38 +836,108 @@ fn machine_part(m: MachineCode*, i: u32, op: Op*): u32 {
 // them stays somewhere.
 fn machine_give_result(m: MachineCode*, end: u32, value: u32, only: bool): void {
     value = machine_resolve(&m.look, value);
+    if end != 0 && m.look.rows.data[end].home != MachineNowhere { machine_bring(m, value, m.look.rows.data[end].home); return; }
     var register = machine_result_register(machine_class(m.body, value));
-    var there = machine_where(m, value) == register && (!only || machine_last(m, value) <= m.row);
-    if !there { if only { machine_vacate(m, register); } else { m.locked |= machine_bit(register); } machine_bring(m, value, register); }
+    var there = machine_where(m, value) == register && (!only || machine_last(&m.look, value) <= m.row);
+    if there { machine_clean(m, value, register); }
+    else { if only { machine_vacate(m, register); } else { m.locked |= machine_bit(register); } machine_bring(m, value, register); }
     if !only { return; }
     machine_forget(m, register);
     machine_hold(m, register, end);
 }
-// Whether a part is nothing but a jump, and where that goes.
+// Whether there is only one row that goes elsewhere, with everything that it hands over already where it belongs.
+// And where it goes.
 fn machine_only_jumps(m: MachineCode*, first: u32, end: u32): MachineGoal* {
-    var op = &m.body.ops[first];
-    if first + 1 != end || op.b != 0 { return null; }
-    if op.code == OpCode.Return { return &m.exit; }
-    return op.code == OpCode.Leave ? &m.look.rows.data[m.body.ops[op.c].c].goal : op.code == OpCode.Next || op.code == OpCode.Jump ? &m.look.rows.data[op.c].goal : null;
+    if first + 1 != end || end > m.body.op_count { return null; }
+    var op = &m.body.ops[first]; var rows = m.look.rows.data;
+    if op.code == OpCode.Return { return op.b == 0 ? &m.exit : null; }
+    if op.code != OpCode.Leave && op.code != OpCode.Next && op.code != OpCode.Jump { return null; }
+    var target = homes_target(m.body, first);
+    for (var k: u32 = 0 .. op.b) {
+        var to = &rows[target + k]; var value = machine_resolve(&m.look, m.body.list[op.a + k]);
+        if to.kind == MachineKind.Unused || value == target + k { continue; }
+        if (value & OpConstantBit) != 0 || to.home == MachineNowhere || rows[value].home != to.home { return null; }
+    }
+    return op.code == OpCode.Leave ? &rows[m.body.ops[op.c].c].goal : &rows[op.c].goal;
 }
+// The code goes to where this row goes, without the row.
+fn machine_goes(m: MachineCode*, i: u32): void { var op = &m.body.ops[i]; if op.code == OpCode.Leave { machine_way_out(m, m.body.ops[op.c].c); } }
 fn machine_if(m: MachineCode*, i: u32, op: Op*): u32 {
-    var body = m.body; var rows = m.look.rows.data;
-    var other = op.b != 0 ? op.b : op.c;
-    var test = m.processor.test(m, op.a);
+    var rows = m.look.rows.data;
+    var other = op.b != 0 ? op.b : op.c; var behind = op.b != 0 ? op.b + 1 : op.c + 1;
+    var test = machine_ask(m, op.a);
     machine_round(m, false);
     m.read = true;
-    for (var half: u32 = 0 .. 2) {
-        var first = half == 0 ? i + 1 : op.b + 1;
-        var goal = half == 1 && op.b == 0 ? null : machine_only_jumps(m, first, half == 0 ? other : op.c);
-        if goal == null { continue; }
-        // The jump with the condition goes there itself, and the code goes on with the other half.
-        if body.ops[first].code == OpCode.Leave { machine_way_out(m, body.ops[body.ops[first].c].c); }
-        m.processor.jump_if(m, test, half == 0, goal);
-        return half == 1 ? i + 1 : op.b != 0 ? op.b + 1 : op.c;
+    // If one way is only a jump, the one with the condition goes there itself, and the code goes on with the other
+    // way. Without a second half, the other way is what stands behind the `if`. At the end of a loop that is mostly
+    // the jump to the next round.
+    var goal = machine_only_jumps(m, i + 1, other); var goal_behind = machine_only_jumps(m, behind, op.b != 0 ? op.c : behind + 1);
+    if goal_behind != null && (goal == null || op.b == 0 && goal_behind.at != 0) {
+        machine_goes(m, behind);
+        machine_jump_if(m, op.a, &test, false, goal_behind);
+        return i + 1;
+    }
+    if goal != null {
+        machine_goes(m, i + 1);
+        machine_jump_if(m, op.a, &test, true, goal);
+        return op.b != 0 ? op.b + 1 : op.c;
     }
     if op.b != 0 { rows[op.b].way = machine_save(m); } else { machine_way_out(m, op.c); }
-    m.processor.jump_if(m, test, false, &rows[other].goal);
+    machine_jump_if(m, op.a, &test, false, &rows[other].goal);
     return i + 1;
+}
+// The parts of a condition that has several, or null.
+fn machine_parts(m: MachineCode*, value: u32): Op* {
+    var op = &m.body.ops[value & ~OpConstantBit];
+    return (value & OpConstantBit) == 0 && m.look.rows.data[value].kind == MachineKind.Condition && (op.code == OpCode.And || op.code == OpCode.Or) ? op : null;
+}
+// Puts the first part of a condition into the flags. What the others read is in registers then, because between
+// the jumps nothing may be loaded or stored.
+fn machine_ask(m: MachineCode*, value: u32): MachineTest {
+    machine_ready(m, value, true);
+    loop {
+        value = machine_resolve(&m.look, value);
+        var parts = machine_parts(m, value);
+        if parts != null { value = parts.a; continue; }
+        if !machine_asks_other(m, value) { return m.processor.test(m, value); }
+        value = m.body.ops[value].a;
+    }
+}
+// Whether the value is only the question if another one is true or false, and that has several parts.
+fn machine_asks_other(m: MachineCode*, value: u32): bool {
+    return (value & OpConstantBit) == 0 && m.look.rows.data[value].kind == MachineKind.Condition && machine_asks_bool(&m.look, &m.body.ops[value]);
+}
+fn machine_ready(m: MachineCode*, value: u32, first: bool): void {
+    value = machine_resolve(&m.look, value);
+    var parts = machine_parts(m, value);
+    if parts != null { machine_ready(m, parts.a, first); machine_ready(m, parts.b, false); return; }
+    if machine_asks_other(m, value) { machine_ready(m, m.body.ops[value].a, first); return; }
+    if first || (value & OpConstantBit) != 0 { return; }
+    if m.look.rows.data[value].kind != MachineKind.Condition { machine_register(m, value); return; }
+    var op = &m.body.ops[value];
+    if (op.a & OpConstantBit) == 0 { machine_register(m, op.a); }
+    if (op.b & OpConstantBit) == 0 { machine_register(m, op.b); }
+}
+// Goes there if the condition is so, and otherwise on. The flags have `test` already, for the first part.
+fn machine_jump_if(m: MachineCode*, value: u32, test: MachineTest*, holds: bool, goal: MachineGoal*): void {
+    value = machine_resolve(&m.look, value);
+    var parts = machine_parts(m, value);
+    if parts != null {
+        m.between++;
+        var over: MachineGoal = default; var each = (parts.code == OpCode.Or) == holds;
+        machine_jump_if(m, parts.a, test, each ? holds : !holds, each ? goal : &over);
+        machine_jump_if(m, parts.b, null, holds, goal);
+        if !each { machine_land(m, &over); }
+        m.between--;
+        return;
+    }
+    if machine_asks_other(m, value) {
+        var op = &m.body.ops[value]; var number: i64 = 0;
+        machine_number(&m.look, op.b, &number);
+        machine_jump_if(m, op.a, test, (number != 0) == (op.code == OpCode.Eq) ? holds : !holds, goal);
+        return;
+    }
+    m.processor.jump_if(m, test != null ? *test : m.processor.test(m, value), holds, goal);
 }
 fn machine_switch(m: MachineCode*, i: u32, op: Op*): void {
     var body = m.body; var rows = m.look.rows.data; var other = i;
@@ -777,14 +979,23 @@ fn machine_choose(m: MachineCode*, first: usize, all: usize, register: u32, clas
         var choice = m.choices.data[i];
         m.processor.jump_if(m, m.processor.equal(m, register, choice.number, class, spare), true, &m.look.rows.data[choice.part].goal);
     }
-    m.processor.jump(m, other);
+    machine_jump(m, other);
+}
+
+// How far a place in the source is behind the start of this function. That of a row from another one counts from there.
+fn machine_source(m: MachineCode*, number: u32): i64 {
+    var source = &m.body.sources[number]; var start = convert(i64, source.start);
+    if source.function != 0 { start += convert(i64, sem_get(m.body.symbols[source.function]).start) - m.begins; }
+    return start;
 }
 
 // The end of the function, what it does when a row fails, and its start. Only now the size of the frame is known.
 fn machine_finish(m: MachineCode*): void {
     machine_forget_all(m);
-    var beside = m.processor.beside;
-    if m.frame != 0 || m.called { m.frame = ((m.frame + beside + 15) & ~convert(u32, 15)) - beside; }
+    var kept = m.homes & m.look.calls.kept;
+    var saved = population_count(kept & ~MachineNumberSet) * m.processor.saves_float + (m.processor.saves == 0 ? population_count(kept & MachineNumberSet) * 8 : 0);
+    if saved != 0 { m.saved = (m.frame + 15) & ~convert(u32, 15); m.frame = m.saved + saved; }
+    if m.frame != 0 || m.called { m.frame = ((m.frame + m.beside + 15) & ~convert(u32, 15)) - m.beside; }
     if m.reached || m.exit.jumps != 0 { machine_land(m, &m.exit); m.processor.leave(m); }
     for (var i: usize = 0; i < m.traps.length && !machine_failed(m); i++) {
         var trap = m.traps.data[i];
@@ -793,13 +1004,18 @@ fn machine_finish(m: MachineCode*): void {
         if trap.rounds { m.processor.setting(m, false); }
         var message = m.processor.outside(m, MachineOutside.Message, convert(u32, trap.message), 0, false);
         m.processor.address(m, m.look.calls.numbers[0], &message);
-        var place = m.processor.outside(m, MachineOutside.Place, 0, convert(i64, m.body.sources[trap.source].start), false);
+        var place = m.processor.outside(m, MachineOutside.Place, 0, machine_source(m, trap.source), false);
         m.processor.number_outside(m, m.look.calls.numbers[1], &place);
         var note: MachineNote = {what: MachineOutside.Runtime, link: MachineLink.Call, number: convert(u32, MachineRuntime.Trap), ..default};
         m.processor.call(m, &note);
     }
     // Whoever looks at the stack expects that a call goes on inside of its function.
     if m.traps.length != 0 { m.processor.stop(m); }
+    m.numbers_at = machine_here(m);
+    foreach (var &number in &m.numbers) {
+        machine_land(m, &number.goal);
+        for (var i: u32 = 0 .. number.bytes) { machine_push(m, &m.code, convert(u8, number.bits >> convert(u64, i * 8) & 255)); }
+    }
     foreach (var at in &m.outer) { m.processor.outer(m, at); }
     // The start is written last, and its steps belong in front of the others.
     var later = m.steps.length;

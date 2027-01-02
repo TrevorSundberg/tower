@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+import tower;
+import operation_body;
+import operation_ranges;
+import operation_rules;
+import operation_rules_typed;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// The numbers of a type stand in a circle here: behind the last one comes the first one again. The
+// numbers for which a comparison with a number is true stand side by side in it. So two comparisons of
+// one value are a single one if their numbers touch: `x < 0 || x > 5` is `x > 5` without a sign, and
+// `x >= 3 && x <= 9` is `x - 3 <= 6` without a sign.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp InstCombinerImpl::foldAndOrOfICmpsUsingRanges adapted
+// Upstream: llvm@23.1.8 llvm/lib/IR/ConstantRange.cpp ConstantRange::makeExactICmpRegion, ConstantRange::exactUnionWith, ConstantRange::getEquivalentICmp idea
+struct Interval {
+    first: u64;     // The bits of a number,
+    more: u64;      // and how many others stand behind it. Never all of the type.
+}
+
+// For which numbers x the comparison of x with `number` is true: Open for those in *result, else for
+// none or all. The smallest number of a type has the bits `sign`, and its largest stands in front of it.
+fn interval_compare(code: OpCode, mask: u64, sign: u64, number: u64, result: Interval*): Truth {
+    var less = (number - sign) & mask;      // So many numbers are smaller.
+    match code {
+        OpCode.Eq => { *result = {first: number, more: 0}; }
+        OpCode.Ne => { *result = {first: (number + 1) & mask, more: mask - 1}; }
+        OpCode.Lt => { if less == 0 { return Truth.No; } *result = {first: sign, more: less - 1}; }
+        OpCode.Le => { if less == mask { return Truth.Yes; } *result = {first: sign, more: less}; }
+        OpCode.Gt => { if less == mask { return Truth.No; } *result = {first: (number + 1) & mask, more: mask - less - 1}; }
+        _ => { if less == 0 { return Truth.Yes; } *result = {first: number, more: mask - less}; }
+    }
+    return Truth.Open;
+}
+// All other numbers.
+fn interval_outside(a: Interval, mask: u64): Interval { return {first: (a.first + a.more + 1) & mask, more: mask - a.more - 1}; }
+// The numbers of both: Open if *result has them, Yes if those are all there are, and No if there are
+// others between them on both sides.
+fn interval_join(a: Interval, b: Interval, mask: u64, result: Interval*): Truth {
+    for (var turn: u32 = 0 .. 2) {
+        var behind = (b.first - a.first) & mask;
+        if behind <= a.more + 1 {
+            // b begins in a, or next to its end.
+            if b.more >= mask - behind { return Truth.Yes; }
+            *result = {first: a.first, more: behind + b.more > a.more ? behind + b.more : a.more};
+            return Truth.Open;
+        }
+        var other = a;
+        a = b; b = other;
+    }
+    return Truth.No;
+}
+// The one bit in which all numbers of a differ from those of b, as the small letters from the capitals.
+// 0 if there is none. Without it, both are the interval that comes first.
+fn interval_bit(a: Interval, b: Interval): u64 {
+    var bit = a.first ^ b.first;
+    return a.more == b.more && (bit & (bit - 1)) == 0 && a.more < bit && (a.first & bit) == ((a.first + a.more) & bit) ? bit : 0;
+}
+// The numbers of a shorter type that a conversion to this one turns into some of these, as in
+// interval_compare. Every number of the shorter type keeps its value in this one.
+fn interval_narrow(a: Interval, mask: u64, short_mask: u64, short_sign: u64, result: Interval*): Truth {
+    // From its smallest number on, they stand side by side here, too. Counted from there:
+    var from = (a.first + short_sign) & mask;
+    var around = a.more > mask - from;
+    var last = (from + a.more) & mask;
+    if !around && from > short_mask { return Truth.No; }
+    if around && last >= short_mask || !around && from == 0 && last >= short_mask { return Truth.Yes; }
+    if !around { *result = {first: from, more: (last < short_mask ? last : short_mask) - from}; }
+    else if from <= short_mask { *result = {first: from, more: short_mask - from + last + 1}; }
+    else { *result = {first: 0, more: last}; }
+    result.first = (result.first + short_sign) & short_mask;
+    return Truth.Open;
+}
+// Whether one comparison in an order of the numbers says it: that of the type, or with `sign` 0 the one
+// of their bits.
+fn interval_ends(a: Interval, mask: u64, sign: u64, code: OpCode*, number: u64*): bool {
+    var last = (a.first + a.more) & mask;
+    if a.more == 0 { *code = OpCode.Eq; *number = a.first; }
+    else if a.more == mask - 1 { *code = OpCode.Ne; *number = (a.first - 1) & mask; }
+    else if a.first == sign { *code = OpCode.Le; *number = last; }
+    else if last == ((sign - 1) & mask) { *code = OpCode.Ge; *number = a.first; }
+    else { return false; }
+    return true;
+}
+
+// A row that compares a value with a number: for which numbers of the value it is true. An addition, a
+// change of the sign and a conversion in front of the comparison are seen through.
+struct Tested { value: u32; class: OpClass; inside: Interval; }
+var IntervalSteps: u32 = 8;
+fn interval_read(run: RuleRun*, row: u32, tested: Tested*): bool {
+    if (row & OpConstantBit) != 0 { return false; }
+    var ops = run.writer.ops.data; var bytes = run.target.pointer_bytes;
+    var op = &ops[row]; var number: u64 = 0;
+    if !term_compares(op.code) || !typed_number(run, op.b, &number) { return false; }
+    var class = rule_class_of(run, op.a);
+    if operation_takes(class) != OpTakesInteger { return false; }
+    var mask = scalar_mask(operation_bytes(class, bytes));
+    var inside: Interval = default;
+    if interval_compare(op.code, mask, interval_sign(class, mask), number, &inside) != Truth.Open { return false; }
+    var value = op.a;
+    for (var steps: u32 = 0; steps < IntervalSteps && (value & OpConstantBit) == 0; steps++) {
+        op = &ops[value];
+        if op.code == OpCode.Add {
+            if !typed_number(run, op.b, &number) { break; }
+            inside.first = (inside.first - number) & mask;
+        } else if op.code == OpCode.Bits || op.code == OpCode.Convert {
+            var from = rule_class_of(run, op.a);
+            if operation_takes(from) != OpTakesInteger { break; }
+            if op.code == OpCode.Convert {
+                if !class_holds(class, from, bytes) { break; }
+                var short_mask = scalar_mask(operation_bytes(from, bytes));
+                if interval_narrow(inside, mask, short_mask, interval_sign(from, short_mask), &inside) != Truth.Open { return false; }
+                mask = short_mask;
+            }
+            class = from;
+        } else { break; }
+        value = op.a;
+    }
+    *tested = {value: value, class: class, inside: inside};
+    return true;
+}
+fn interval_sign(class: OpClass, mask: u64): u64 { return operation_signed(class) ? (mask >> 1) + 1 : 0; }

@@ -25,9 +25,9 @@ export fn syntax_run_version(world: void*, source: FrontendRevision*, diagnostic
 }
 
 export fn syntax_run_render(version: SyntaxVersion*, rule: SyntaxExpansionRule*, site: void*, trace: void*,
-    values: void**, count: usize, normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool {
+    values: void**, own: bool*, count: usize, normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool {
     return syntax_instantiate_mode(syntax_replacement_input(bits(SyntaxReplacementOwner*, version.replacements)),
-        rule, site, trace, values, count, normalize, origins, result);
+        rule, site, trace, values, own, count, normalize, origins, result);
 }
 
 // Ordinary quotation retains its original, inert parse tree. Only the copy

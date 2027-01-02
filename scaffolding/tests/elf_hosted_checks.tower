@@ -8,6 +8,7 @@ import .backend.elf_link_world;
 import .backend.elf_link_emit;
 import .backend.elf_object;
 import .backend.elf_properties;
+import .backend.elf_shared;
 import .backend.wasm_bytes;
 import .library.bytes_types;
 import .library.vector;
@@ -20,6 +21,30 @@ fn elf_hosted_check_load(link: ElfLink*, reference: ElfLink*, inputs: vector(Byt
         utility_check(elf_link_input(link, wasm_text_bytes("fixture"), bytes), "hosted immutable byte inputs");
     }
 }
+// A shared library gives its names. One for another processor is refused, and so is every copy
+// that ends too early.
+fn elf_check_libraries(reference: ElfLink*, inputs: vector(ByteBuffer)*): void {
+    var other = reference.machine == ElfMachine.X64 ? ElfMachine.Arm64 : ElfMachine.X64; var libraries: usize = 0;
+    foreach (var &input in inputs) {
+        var bytes: WasmBytes = { data: input.data, length: input.length };
+        if !elf_span(bytes, 0, ElfHeaderBytes) || elf_header(bytes, ElfHeaderAt.Magic, ElfWordBytes) != ElfMagic
+            || elf_header(bytes, ElfHeaderAt.Type, ElfHalfBytes) != ElfShared { continue; }
+        libraries++;
+        elf_check_library(bytes, reference.machine, ElfError.None);
+        elf_check_library(bytes, other, ElfError.Unsupported);
+        for (var length: usize = 1; length < input.length; length *= 2) {
+            elf_check_library({data: input.data, length: length}, reference.machine, ElfError.Input);
+        }
+    }
+    utility_check(libraries != 0, "a hosted program has libraries");
+}
+fn elf_check_library(bytes: WasmBytes, machine: ElfMachine, wanted: ElfError): void {
+    var library: ElfDylib = { name: wasm_text_bytes("library"), bytes: bytes, ..default }; var error: ElfDiagnostic = default;
+    defer elf_shared_dispose(&library);
+    var read = elf_shared_read(&library, machine, &error);
+    utility_check(error.kind == wanted && read == (wanted == ElfError.None), "a library is read or refused");
+    utility_check(!read || (library.symbols.length != 0 && library.soname.length != 0), "a library has names and one of its own");
+}
 fn elf_hosted_checks(reference: ElfLink*, inputs: vector(ByteBuffer)*): void {
     var maximum_workers: usize = 8;
     for (var workers: usize = 1; workers <= maximum_workers; workers *= 2) {
@@ -29,7 +54,7 @@ fn elf_hosted_checks(reference: ElfLink*, inputs: vector(ByteBuffer)*): void {
         utility_check(link.output.length == reference.output.length && utility_equal(link.output.data, reference.output.data, link.output.length), "hosted bytes identical at 1/2/4/8 workers");
         utility_check(!elf_dynamic_link_run(&link) && link.output.length == 0, "hosted request cannot be replayed");
     }
-    elf_check_overlap(reference);
+    elf_check_overlap(reference); elf_check_libraries(reference, inputs);
     var cancelled: ElfLink = default; defer elf_link_close(&cancelled);
     elf_hosted_check_load(&cancelled, reference, inputs);
     var probe: ElfCancelProbe = { link: &cancelled, ..default };

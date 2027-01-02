@@ -119,3 +119,79 @@ test() {
         assert(span[size] == 77 && bytes_compare(plain, size, span, size) == 0, "fixed span round trip");
     }
 }
+
+// Noise goes into stored blocks of at most 65535 bytes, and what lies a whole window back is
+// still found. The input may lie in the output's own storage.
+test() {
+    var size: usize = 65536;
+    var plain: ByteBuffer = default; var packed: ByteBuffer = default; var again: ByteBuffer = default;
+    defer { bytes_dispose(&plain); bytes_dispose(&packed); bytes_dispose(&again); }
+    assert(bytes_reserve(&plain, size));
+    plain.length = size;
+    for (var repeats = 0 .. 2) {
+        inflate_test_noise(plain.data, size);
+        if repeats == 1 { copy(plain.data + DeflateWindow, plain.data, DeflateWindow); }
+        assert(deflate_compress(plain.data, size, &packed));
+        assert(repeats == 1 ? packed.length < 36000 : packed.length == size + 2 * DeflateStoredOverhead);
+        assert(inflate_bytes(packed.data, packed.length, size, &again).error == FormatError.None
+            && bytes_compare(again.data, again.length, plain.data, size) == 0);
+        assert(deflate_compress(again.data, size, &again) && bytes_compare(again.data, again.length, packed.data, packed.length) == 0);
+    }
+}
+fn inflate_test_noise(data: u8*, size: usize): void {
+    var seed: u32 = 1729;
+    for (var i: usize = 0 .. size) { seed = seed * 1103515245 + 12345; data[i] = convert(u8, (seed >> 16) & 255); }
+}
+
+// A stream with the fixed codes, symbol by symbol.
+fn inflate_test_writer(writer: DeflateBits*): void {
+    *writer = {limit: ~convert(usize, 0), ok: true, ..default};
+    deflate_put(writer, 3, 3);
+}
+fn inflate_test_finish(writer: DeflateBits*): void {
+    deflate_symbol(writer, DeflateEndCode);
+    if writer.count != 0 { deflate_put(writer, 0, DeflateByteBits - writer.count); }
+    assert(writer.ok && !writer.larger);
+}
+
+// The first and the last length of every code, and the first and the last distance.
+test() {
+    var plain: ByteBuffer = default; var again: ByteBuffer = default;
+    defer { bytes_dispose(&plain); bytes_dispose(&again); }
+    assert(bytes_reserve(&plain, DeflateWindow));
+    inflate_test_noise(plain.data, DeflateWindow);
+    var lengths: usize[49] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 22, 23, 26, 27, 30, 31, 34,
+        35, 42, 43, 50, 51, 58, 59, 66, 67, 82, 83, 98, 99, 114, 115, 130, 131, 162, 163, 194, 195, 226, 227, 257, 258};
+    var distances: usize[56] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 16, 17, 24, 25, 32, 33, 48, 49, 64, 65, 96, 97, 128,
+        129, 192, 193, 256, 257, 384, 385, 512, 513, 768, 769, 1024, 1025, 1536, 1537, 2048, 2049, 3072, 3073, 4096,
+        4097, 6144, 6145, 8192, 8193, 12288, 12289, 16384, 16385, 24576, 24577, 32768};
+    // One stream with all lengths one byte back, then one for each distance.
+    for (var i: usize = 0 .. countof(distances) + 1) {
+        var writer: DeflateBits; defer bytes_dispose(&writer.output);
+        inflate_test_writer(&writer);
+        var start = i == 0 ? convert(usize, 1) : distances[i - 1];
+        for (var at: usize = 0 .. start) { deflate_symbol(&writer, plain.data[at]); }
+        var size = start;
+        if i != 0 { deflate_match(&writer, DeflateMaximumMatch, start); size += DeflateMaximumMatch; }
+        else { foreach (var length in &lengths) { deflate_match(&writer, length, 1); size += length; } }
+        inflate_test_finish(&writer);
+        var result = inflate_bytes(writer.output.data, writer.output.length, size, &again);
+        assert(result.error == FormatError.None && result.produced == size && result.consumed == writer.output.length);
+        for (var at: usize = 0 .. size) { assert(again.data[at] == plain.data[i == 0 ? 0 : at % start]); }
+    }
+}
+
+// The match that begins one byte later is longer, so the encoder writes a byte first.
+test() {
+    var text = "abcdefghijklmnopqrstuvwx!Yabc?Yabcdefghijklmnopqrstuvwx";
+    var writer: DeflateBits; var packed: ByteBuffer = default;
+    defer { bytes_dispose(&writer.output); bytes_dispose(&packed); }
+    inflate_test_writer(&writer);
+    for (var at: usize = 0 .. 26) { deflate_symbol(&writer, text[at]); }
+    deflate_match(&writer, 3, 26);
+    deflate_symbol(&writer, b'?'); deflate_symbol(&writer, b'Y');
+    deflate_match(&writer, 24, 31);
+    inflate_test_finish(&writer);
+    assert(deflate_compress(text, 55, &packed) && bytes_compare(packed.data, packed.length, writer.output.data, writer.output.length) == 0,
+        "the longer match");
+}

@@ -452,7 +452,7 @@ run_case() {
         [[ $receipt = 'generic revisions=3 '*' passed' ]] || { echo "$name: missing read limit receipt" >&2; return 1; }
         echo "$name-limit: $receipt"
     elif [[ $name = group_params ]]; then
-        "${runner[@]}" result_limit 500 54aq 14aq 54aq 14aq > "$base.result.trace"
+        "${runner[@]}" result_limit 220 54aq 14aq 54aq 14aq > "$base.result.trace"
         local result
         result=$(tail -n 1 "$base.result.trace")
         [[ $result == "generic revisions=3 "*' passed' ]] || { echo "$name: missing call result receipt" >&2; return 1; }
@@ -621,7 +621,7 @@ check_case loop_count $t/whole_program_generic_loop_count_fixture.tower "" 3abcd
 # resume, then change each producer independently and undo each edit.
 group_images=(54aq 14aq 14bq 14br 14ar 54ar 14ar 14aa 14bb 14ab 14ba 54ba 14ba 14ca 14ba 14bb 14ba)
 mode=phi_limit check_case group_phi $f/resume_group.tower "" 55 "${group_images[@]}"
-mode=param_limit check_case group_params $f/resume_group.tower --no-optimize 212 "${group_images[@]}"
+mode=param_limit check_case group_params $f/resume_group.tower --no-optimize 146 "${group_images[@]}"
 mode=fault_fix check_case fault_fix $t/whole_program_generic_fault_fix_fixture.tower "" 123 193 123 1!3 1!9 113 9 0 '' 123 \
     Rabcdefghijklmnoab Rabcdefghijklmnoa Rabcdefghijklmno RZbcdefghijklmno \
     Rabcdefghijklmnoab Rabcdefghijklmnoac RZbcdefghijklmnoac Rabcdefghijklmnoa \

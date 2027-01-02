@@ -37,6 +37,7 @@ fn value_block_tests(modules: void*, root: u8*): void {
         for (var workers: usize = 1; workers <= 8; workers *= 2) {
             body_runs_trial_output(source.data, workers, width, bedrock.data, foundation.data, root, &canonical, wanted.data);
         }
+        body_runs_followed(source.data, width, bedrock.data, foundation.data, root, wanted.data);
     }
     refused(modules, "let x: u32 = 1; x = 2;", "'x' is a name for a value. Nothing can change it, and it has no address");
     refused(modules, "let x: u32 = 1; x++;", "'x' is a name for a value. Nothing can change it, and it has no address");
@@ -85,6 +86,8 @@ fn value_block_tests(modules: void*, root: u8*): void {
     refused_program(modules, "fn add(a: u32): u32 instruction { return a; }", "No instruction has the name 'add' and takes only such values");
     // Variables without a place lie behind the frame, wherever they stand and whoever brings them along.
     accepted(modules, "import tower; import library.float_bits; var first: u32 = 1; var frame(8); var x: u32 place(4); x = first + Float32Width; print(x);", "33\n");
+    // Two variables can share a part of their place.
+    accepted(modules, "import tower; struct Pair { a: u32; b: u32; } var frame(12); var low: Pair place(0); var high: Pair place(4); low = {a: 1, b: 2}; high = low; print(low.a); print(high.a); print(high.b);", "1\n1\n2\n");
     puts("Blocks, loops and labels that hand on values: both interpreters, two models, Foundation, all numbers of threads and the messages are right.");
 }
 fn accepted(modules: void*, program: u8*, wanted: u8*): void {

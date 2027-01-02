@@ -10,6 +10,8 @@ import .library.bytes_types;
 import .library.decimal_text;
 import .library.libc;
 import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
 
 extern fn sem_get(node: void*): FoundationNode*;
 
@@ -27,14 +29,19 @@ struct ProgramPair {
     a: Body*; b: Body*;
     rows: vector(u32);      // For each row of `a`, the one of `b`. 0 for one that it doesn't need.
     types: vector(u32);     // For each type of `a`, one of `b` that is the same. 0 as long as none was compared.
+    needed: work_vector(bool);   // The functions of `left` that have a text.
     facts: OpFacts[OpCodeCount];
 }
-fn program_pair_dispose(p: ProgramPair*): void { p.rows.dispose(); p.types.dispose(); }
+fn program_pair_dispose(p: ProgramPair*): void { p.rows.dispose(); p.types.dispose(); p.needed.dispose(); }
 
 fn programs_differ(p: ProgramPair*): bool {
     for (var i: u32 = 0 .. OpCodeCount) { p.facts[i] = operation_facts(convert(OpCode, i)); }
-    if p.left.functions.length != p.right.functions.length { return pair_problem(p, "One program uses more functions than the other"); }
+    if !operation_program_needed(p.left, &p.needed) { return pair_problem(p, "There is not enough memory to compare them"); }
+    var count: usize = 0;
+    foreach (var needed in &p.needed) { if needed { count++; } }
+    if count != p.right.functions.length { return pair_problem(p, "One program uses more functions than the other"); }
     for (var i: usize = 0 .. p.left.functions.length) {
+        if !p.needed.data[i] { continue; }
         var left = &p.left.functions.data[i];
         p.function = sem_get(left.entity); p.row = 0; p.other = 0;
         var right = pair_function(p, i);
@@ -72,6 +79,9 @@ fn bodies_differ(p: ProgramPair*): bool {
     for (var row: u32 = 1 .. a.op_count) {
         var x = &a.ops[row];
         if x.code == OpCode.None || x.code == OpCode.Else && nothing_until_end(a, row) || number_of_syntax(a, x) { continue; }
+        // An optimizer can find out too late that it knows a condition. The text then has only the side that runs,
+        // and from here on other numbers.
+        if x.code == OpCode.If && (x.a & OpConstantBit) != 0 && a.constants[x.a & ~OpConstantBit].kind == OpConstantKind.Number { return false; }
         p.row = row; p.other = other;
         if other == b.op_count { return pair_problem(p, "The text lacks this row"); }
         p.rows.data[row] = other;

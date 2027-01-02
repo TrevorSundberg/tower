@@ -395,8 +395,8 @@ With `--backend tower`, `rows_object.tower` makes an object from
 [Tower's instructions](../../docs/tower-instructions.md). It makes and optimizes
 them, gives every function its thread and its name, and leaves the rest to a
 writer, which is a `RowsWriter` of `rows_object_parts.tower`. The one for machine
-code is `machine_rows_object.tower`, so far for x64 at level 0
-([how it works](../../docs/machine-code-rows.md)). The one for WebAssembly is
+code is `machine_rows_object.tower`, for Linux on x64 and arm64 and for Windows
+on x64, at every level ([how it works](../../docs/machine-code-rows.md)). The one for WebAssembly is
 `wasm_rows_object.tower`, for every level
 ([how it works](../../docs/webassembly-rows.md)). `driver_compile_rows` in
 `host/driver_compile.tower` chooses between them by the target, and everything

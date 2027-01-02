@@ -1,4 +1,5 @@
 import tower;
+import library.byte_span;
 import library.text_builder;
 import build;
 import steps;
@@ -7,9 +8,9 @@ import steps;
 // follows it by the rules of Stronghold, and writes what it found as theorems for Lean 4.
 // With --mutations it also changes the program or its proof, and must refuse each change.
 //
-// Lean itself is not needed here. Only cmake/TowerLeanAudit.cmake, on request, shows it the
-// texts of these cases. So a change that keeps a text valid for us, but not for Lean, is
-// found there. What Lean exports, our own checker in scaffolding/cornerstone/lean reads.
+// Lean itself is not needed for that. Only `check compare/lean` shows it the texts of these
+// cases. So a change that keeps a text valid for us, but not for Lean, is found there. What
+// Lean exports, our own checker in scaffolding/cornerstone/lean reads.
 //
 // A case is its name and the arguments of tests/proof_check.tower. One process takes a
 // whole group, because the parsers of the language cost more time than all cases of it.
@@ -38,6 +39,7 @@ fn area_proofs(check: Check*): void {
     theorem_example(check);
     reports_of_lean(check);
     lean_checker(check);
+    lean_reads_them(check);
 }
 
 // Lean says which theorems it has accepted, and tools/prove.tower reads that. With --returned-read
@@ -79,7 +81,22 @@ fn lean_checker(check: Check*): void {
         reads: "{scaffolding}/library", shows: "6 tests passed for {scaffolding}/library/naturals_test.tower", ..default});
 }
 
-fn proof_group(check: Check*, group: u8*, cases: u8**, count: usize): void { case_group(check, "check{exe} --cases", group, cases, count); }
+fn proof_group(check: Check*, group: u8*, cases: u8**, count: usize): void {
+    case_group(check, "check{exe} --cases", group, cases, count);
+    // The same once more, for Lean.
+    var line: TextBuilder = default; defer line.dispose();
+    var makes: TextBuilder = default; defer makes.dispose();
+    line.text("{build}/proofs/check{exe} --cases {scaffolding} {build}/compare/lean/{group}.d --keep");
+    for (var i: usize = 0 .. count) {
+        line.text(" '").text(cases[i]).text("'");
+        makes.text(i == 0 ? "compare/lean/" : " compare/lean/"); module_name(&makes, cases[i]); makes.text(".lean");
+    }
+    step(check, {name: "compare/lean/texts of {group}", run: line_text(&line), makes: line_text(&makes), depfile: "{build}/compare/lean/{group}.d", shows: "{count} cases passed", ..default});
+}
+// The case "price-changes ..." is the module price_changes.
+fn module_name(text: TextBuilder*, words: u8*): void {
+    for (var i: usize = 0; words[i] != 0 && words[i] != b' '; i++) { text.byte(words[i] == b'-' ? b'_' : words[i]); }
+}
 fn case_group(check: Check*, tool: u8*, group: u8*, cases: u8**, count: usize): void {
     set(check, "group", group);
     set_number(check, "count", count);
@@ -178,7 +195,7 @@ fn proofs_of_borrows(check: Check*): void {
         "reuse --borrowed {access}/reuse.tower",
         "reset --borrowed examples/stronghold_reset.tower",
         "increment --borrowed examples/stronghold_increment.tower",
-        "copy --borrowed examples/stronghold_copy.tower",
+        "copy --mutations --borrowed examples/stronghold_copy.tower",
         "shared --mutations --borrowed examples/stronghold_shared.tower",
         "round --mutations --borrowed examples/stronghold_round.tower --branches {access}/choose_high.tower {access}/choose_low.tower",
         "score --borrowed examples/stronghold_score.tower"};
@@ -235,7 +252,7 @@ fn proofs_of_arrays(check: Check*): void {
         "saved-read --record-bindings {access}/read_saved.tower",
         "last-reader --record-bindings {access}/last_reader.tower",
         "admitted-arrays --admit-arrays {access}/set_price.tower {access}/return_price.tower {access}/branch_call.tower {access}/price_changes.tower {access}/offer_helper.tower {access}/read_price.tower {access}/guarded_changes.tower",
-        "all-arrays --record-bindings {access}/last_reader.tower --admit-arrays {access}/set_price.tower {access}/return_price.tower {access}/branch_call.tower {access}/price_changes.tower {access}/offer_helper.tower {access}/read_price.tower {access}/read_saved.tower {access}/write_through.tower {access}/shared_price.tower {access}/checkout_price.tower {access}/last_reader.tower {access}/sale_label.tower {access}/trial_price.tower {access}/capped_price.tower {access}/branch_price.tower {access}/local_price.tower {access}/update_prices.tower {access}/swap_prices.tower {access}/previous_price.tower {access}/copy_reference.tower {access}/restore_price.tower {access}/choose_price.tower {access}/optional_offer.tower {access}/local_offer.tower {access}/copy_price.tower {access}/fresh_price.tower {access}/guarded_changes.tower {access}/guarded_offer.tower {access}/guarded_restore.tower {access}/guarded_sequence.tower {access}/last_use.tower {access}/owned.tower {access}/saved_price.tower"};
+        "recorded-last-reader --record-bindings {access}/last_reader.tower --admit-arrays {access}/set_price.tower {access}/return_price.tower {access}/branch_call.tower {access}/price_changes.tower {access}/offer_helper.tower {access}/read_price.tower {access}/read_saved.tower {access}/write_through.tower {access}/shared_price.tower {access}/checkout_price.tower {access}/last_reader.tower {access}/sale_label.tower {access}/trial_price.tower {access}/capped_price.tower {access}/branch_price.tower {access}/local_price.tower {access}/update_prices.tower {access}/swap_prices.tower {access}/previous_price.tower {access}/copy_reference.tower {access}/restore_price.tower {access}/choose_price.tower {access}/optional_offer.tower {access}/local_offer.tower {access}/copy_price.tower {access}/fresh_price.tower {access}/guarded_changes.tower {access}/guarded_offer.tower {access}/guarded_restore.tower {access}/guarded_sequence.tower {access}/last_use.tower {access}/owned.tower {access}/saved_price.tower"};
     proof_group(check, "arrays", &cases[0], countof(cases));
 }
 
@@ -245,7 +262,7 @@ fn proofs_of_functions(check: Check*): void {
     var cases: u8*[16] = {
         "export-frames --audit-entry {access}/prices.tower first_price {access}/forward.tower forward {access}/lent.tower first_price {access}/relay.tower last_price {access}/restock.tower last_price {access}/destination_first.tower first_price tests/proof_calls/same_first.tower first_price tests/proof_calls/same_second.tower first_price",
         "export-library --export-library {access}/panel.tower right_brightness {access}/delay.tower cue_delay",
-        "export-inventory --export-entry {access}/inventory.tower inventory {access}/sensors.tower display_reading {access}/readback.tower readback {access}/assign_result.tower forward",
+        "exported-inventory --export-entry {access}/inventory.tower inventory {access}/sensors.tower display_reading {access}/readback.tower readback {access}/assign_result.tower forward",
         "active-slots --active-slots {access}/active_inventory.tower active_inventory",
         "active-capacity --active-capacity {access}/five_shelves.tower active_inventory",
         "active-starts --active-starts {access}/five_shelves.tower active_inventory",
@@ -423,4 +440,79 @@ fn theorem_example(check: Check*): void {
     program(check, "proofs/successor", "proofs/successor core/memory");
     step(check, {name: "proofs/a program that prints a theorem", run: "{build}/proofs/successor{exe}",
         prints: "theorem two_is_next : (2 : Nat) = Nat.succ 1 := rfl\n#print axioms two_is_next", ..default});
+}
+
+// Lean 4.37.0 itself, with `check compare/lean`. It compiles the text of each case and says for every theorem that the text
+// asks about on which axioms that depends. Then Lean's own kernel and our checker read what it exports, see
+// tests/lean_audit.tower. A text of 1 MB takes 90 s in Lean, and all of them have 123 MB.
+struct LeanCase { name: u8*; theorems: u64; memory: u32; }
+fn lean_reads_them(check: Check*): void {
+    tool(check, "compare/lean/audit", "tests/lean_audit.tower");
+    step(check, {name: "compare/lean/version", run: "{lean}/bin/lean{exe} --version", shows: "Lean (version 4.37.0,", ..default});
+    var alone: LeanCase[105] = {
+        {"field-joins", 71, 900}, {"swap", 1, 800}, {"triangle", 1, 800}, {"temporal", 3, 800}, {"row-policy", 1, 800},
+        {"slots", 1, 1500}, {"control-slots", 1, 1600}, {"void-progress", 1, 1500}, {"void-nested-progress", 1, 1500},
+        {"void-saved-nested-progress", 1, 1500}, {"void-saved-branch-nested-progress", 1, 1500}, {"range-error", 1, 1500},
+        {"via-name", 7, 1800}, {"aliases", 8, 1600}, {"callback-export", 1, 1600}, {"recursive-export", 1, 1500},
+        {"numbers", 1, 1500}, {"exports", 1, 1600}, {"partial-output", 1, 1600}, {"generated", 1, 1500}, {"arithmetic", 1, 1500},
+        {"unsigned", 1, 1500}, {"conversion", 1, 1500}, {"void-saved-nested-borrows", 2, 1600}, {"repeated-export", 10, 1800},
+        {"imported-export", 8, 1900}, {"scoped-calls-export", 13, 1900}, {"mixed-calls-export", 13, 1900},
+        {"saved-calls-export", 13, 1900}, {"branch-calls-export", 13, 1900}, {"local-address", 10, 1900},
+        {"closed-export", 1, 1500}, {"routes", 1, 1500}, {"receipt", 1, 1600}, {"control", 1, 1600}, {"loop-export", 1, 1600},
+        {"public-export", 1, 1700}, {"rides-export", 1, 1700}, {"parcel-export", 1, 1700}, {"seats-export", 1, 1700},
+        {"tickets-export", 1, 1700}, {"admission-export", 1, 1700}, {"fees-export", 1, 1700}, {"returned-export", 1, 1100},
+        {"returned-sale-export", 1, 1100}, {"returned-loop-export", 1, 1100}, {"returned-break-export", 1, 1100},
+        {"returned-read-export", 1, 1100}, {"returned-save-export", 1, 1100}, {"returned-ticket-export", 1, 1100},
+        {"tally", 166, 2100}, {"reuse", 151, 1900}, {"reset", 151, 1900}, {"increment", 151, 1900}, {"copy", 155, 1900},
+        {"shared", 243, 2100}, {"round", 250, 2100}, {"score", 151, 1900}, {"heap", 278, 1200}, {"heap-history", 11, 800},
+        {"heap-program", 14, 800}, {"heap-update", 166, 1100}, {"inferred-heap", 139, 1000}, {"heap-reuse", 139, 1000},
+        {"offset-heap", 139, 1000}, {"guarded-transfer", 593, 2800}, {"array-entry", 558, 2700}, {"array-copy", 549, 2700},
+        {"array-relay", 549, 2700}, {"array-restock", 549, 2700}, {"array-inventory", 549, 2700}, {"saved-element", 428, 2500},
+        {"last-use", 454, 2500}, {"bindings", 580, 2700}, {"element-call", 580, 2800}, {"copy-reference", 580, 2800},
+        {"element-store", 580, 2800}, {"index-read", 580, 2800}, {"previous-price", 607, 2800}, {"swap-prices", 458, 2500},
+        {"update-prices", 618, 2800}, {"write-through", 618, 2800}, {"restore-price", 618, 2800}, {"guarded-restore", 646, 2800},
+        {"return-price", 618, 2800}, {"branch-price", 1194, 3600}, {"choose-price", 1194, 3600}, {"optional-offer", 1194, 3600},
+        {"offer-helper", 1195, 3600}, {"guarded-offer", 1217, 3600}, {"guarded-sequence", 1217, 3600},
+        {"local-offer", 1194, 3600}, {"local-price", 1194, 3600}, {"branch-call", 1194, 3600}, {"price-changes", 1133, 3600},
+        {"shared-price", 1810, 4600}, {"checkout-price", 1904, 4700}, {"guarded-changes", 1869, 4700},
+        {"guarded-example", 2258, 5300}, {"sale-label", 834, 3100}, {"trial-price", 1806, 4600}, {"capped-price", 1806, 4500},
+        {"saved-read", 580, 2700}, {"last-reader", 1806, 4600}, {"recorded-last-reader", 2269, 5200}};
+    lean_reads(check, null, &alone[0], countof(alone));
+    // The others import the text of one of these cases.
+    var readers: LeanCase[4] = {
+        {"admitted-arrays", 248, 1100}, {"export-frames", 1641, 3100}, {"export-library", 613, 1900},
+        {"exported-inventory", 936, 2600}};
+    lean_reads(check, "recorded_last_reader", &readers[0], countof(readers));
+    var inventory: LeanCase[4] = {
+        {"entry-answers", 400, 1400}, {"inventory-answers", 50, 800}, {"capacity-rules", 676, 1800}, {"held-rules", 757, 2000}};
+    lean_reads(check, "exported_inventory", &inventory[0], countof(inventory));
+    var active: LeanCase[8] = {
+        {"active-slots", 4, 800}, {"active-capacity", 1, 800}, {"active-starts", 1, 800}, {"active-width-stock", 1, 800},
+        {"active-delayed-entry", 1, 800}, {"active-entry", 10, 800}, {"active-saved-entry", 10, 800}, {"held-entry", 5, 900}};
+    lean_reads(check, "inventory_answers", &active[0], countof(active));
+
+    // A theorem that a program prints by itself. Both checkers have to refuse another number in it.
+    step(check, {name: "compare/lean/successor.lean", run: "{check} do save {build}/compare/lean/successor.lean {build}/proofs/successor{exe}", makes: "compare/lean/successor.lean", ..default});
+    lean_audit(check, {"successor", 1, 800}, {run: " --refused '\"natVal\":\"2\"' '\"natVal\":\"3\"'", shows: ", and both refuse the changed export.", ..default});
+}
+fn lean_reads(check: Check*, imported: u8*, cases: LeanCase*, count: usize): void {
+    var reads: TextBuilder = default; defer reads.dispose();
+    if imported != null { reads.text("{build}/compare/lean/").text(imported).text(".olean"); }
+    for (var i: usize = 0 .. count) {
+        var name: ByteSpan = cases[i].name;
+        var others = span_equal(name, "recorded-last-reader") || span_equal(name, "exported-inventory") || span_equal(name, "inventory-answers");
+        lean_audit(check, cases[i], {reads: imported != null ? line_text(&reads) : null, makes: others ? "compare/lean/{module}.olean" : null,
+            run: others ? " --imported" : span_equal(name, "temporal") ? " --axioms 'propext, Classical.choice, Quot.sound'" : "", ..default});
+    }
+}
+// row.run are more words for the program, and row.shows is what else it says.
+fn lean_audit(check: Check*, one: LeanCase, row: Step): void {
+    var line: TextBuilder = default; defer line.dispose();
+    module_name(&line, one.name); set(check, "module", line_text(&line));
+    set(check, "case", one.name);
+    line.clear(); line.text("{build}/compare/lean/audit{exe} {lean} {build}/proofs/check-lean{exe} {build}/compare/lean/{module}.lean").text(row.run);
+    var shows: TextBuilder = default; defer shows.dispose();
+    shows.text("Lean and our checker accept ").value(one.theorems).text(one.theorems == 1 ? " theorem of {module}" : " theorems of {module}").text(row.shows ?? ".");
+    row.name = "compare/lean/{case}"; row.run = line_text(&line); row.shows = line_text(&shows); row.memory = one.memory; row.limit = 3000;
+    step(check, row);
 }

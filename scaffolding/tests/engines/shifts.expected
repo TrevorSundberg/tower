@@ -2,32 +2,32 @@
 i8 << d716c2e620c6d8db
 i8 >> eeb1c8dc08931a62
 i8 turned fc2ea524746967c8
-i8 by constants ed3827f5b2e194da
+i8 by constants bb8eb13d8f19c88a
 u8 << d716c2e620c6d8db
 u8 >> 51af628dd0b81034
 u8 turned 0ce852abed3ab7f1
-u8 by constants cdecc1ae4416ae5a
+u8 by constants c479cc9f26a4b440
 i16 << cee340d9fad4f951
 i16 >> b69502d5eb7a191c
 i16 turned 6d95258d7b4f2418
-i16 by constants e624ba45078e9d67
+i16 by constants 5e810a5f293f8164
 u16 << cee340d9fad4f951
 u16 >> 6d776e6da2098efc
 u16 turned 46913664e9cab10a
-u16 by constants eab3492ff0255455
+u16 by constants ce9a21927d2ff779
 i32 << 474252ad86a2f73c
 i32 >> 8b5dab42fee677d5
 i32 turned 151b9d4682c3ed01
-i32 by constants 21a9164be7d183cf
+i32 by constants 1eac8db9dc6b2f62
 u32 << 474252ad86a2f73c
 u32 >> 348b349190c310e5
 u32 turned da679619f4a40ac9
-u32 by constants 5684bab7d73d6eb3
+u32 by constants c356554906a4b2ce
 i64 << 657ae4155d4e7fce
 i64 >> 2f2d8b1cd5005da2
 i64 turned 6762ab3674c65933
-i64 by constants c5ba81cb276915c9
+i64 by constants 4387846c9681b95f
 u64 << 657ae4155d4e7fce
 u64 >> c813970f81bc956a
 u64 turned 63e2d6fd744b0343
-u64 by constants 14d75854f8e07598
+u64 by constants c85b462ddb5d0a16

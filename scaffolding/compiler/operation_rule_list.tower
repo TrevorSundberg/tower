@@ -17,6 +17,7 @@ fn rules_build(s: RuleTable*): void {
     rules_or(s);
     rules_xor(s);
     rules_shifts(s);
+    rules_turns(s);
     rules_equal(s, OpCode.Eq);
     rules_equal(s, OpCode.Ne);
     rules_less(s);
@@ -205,6 +206,28 @@ fn rules_shifts(s: RuleTable*): void {
     s.rule((x & c) >> d, x >> d).given((~c >> d).equals(zero));
     s.rule((x | c) >> d, x >> d).given((c >> d).equals(zero));
     s.rule((x ^ c) >> d, x >> d).given((c >> d).equals(zero));
+}
+
+// What one shift moves out at its end, the other one brings in at the other end. So the two of them turn the number.
+// `rest` and `c - y` are the way back: both counts together are 0, or a whole width.
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp InstCombinerImpl::convertOrOfShiftsToFunnelShift idea
+//   Differs: only one number turns, also with `+` and `^`, and no count is looked at behind a conversion
+fn rules_turns(s: RuleTable*): void {
+    var x = s.x; var y = s.y; var c = s.c; var d = s.d; var zero = s.zero; var places = s.places;
+    var turns = RuleUnsigned | RuleRotates;
+    var whole = ((c + d) & places).equals(zero);
+    s.rule((x << c) | (x >> d), x.turned(c)).only(turns).given(whole);
+    // A count of 0 leaves the number in both shifts.
+    var parts = whole & (c & places).differs(zero);
+    s.rule((x << c) + (x >> d), x.turned(c)).only(turns).given(parts);
+    s.rule((x << c) ^ (x >> d), x.turned(c)).only(turns).given(parts);
+    s.rule((x << y) | (x >> (c - y)), x.turned(y)).only(turns).given((c & places).equals(zero));
+    var rest = c - y; s.rule((x << rest) | (x >> y), x.turned(rest)).only(turns).given((c & places).equals(zero));
+
+    s.rule(x.turned(zero), x);
+    s.rule(x.turned(c), x.turned(c & places)).given((c & places).differs(c));
+    s.rule(x.turned(c).turned(d), x.turned(c + d));
+    s.rule(x.turned(y & c), x.turned(y)).given(inside(places, c));
 }
 
 // The same rules for == and !=. `same` is the comparison, and `yes` its answer for two equal values.

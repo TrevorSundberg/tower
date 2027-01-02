@@ -41,8 +41,7 @@ extern fn exit(code: i32): void;
 
 // Programs of random functions, run by the model of rows and from their bytecode. They have what no
 // checked program has yet: loops, blocks and choices with several results, labels with parameters,
-// and jumps from everywhere. A library of its own, because tests/execution_meaning.tower with this has more
-// functions and structs from templates than the compiler in bootstrap/linux-x64 takes.
+// and jumps from everywhere.
 struct RandomTrial {
     rows: RandomRows;
     program: RandomProgram;
@@ -66,6 +65,7 @@ fn random_failed(t: RandomTrial*, seed: u32, rows: u32, text: u8*): void {
 }
 // The bytecode of these rows, if somebody can write it.
 fn random_show_code(t: RandomTrial*): void {
+    if t.machine == null { return; }
     random_machine(t.machine, null, default);
     var run = bytecode_engine_create_from(t.machine, 1, &t.functions, 0);
     if run == null { puts("They have no bytecode."); return; }
@@ -131,6 +131,7 @@ fn random_open(t: RandomTrial*, root: void*): void {
 // Gives all functions other rows.
 fn random_make(t: RandomTrial*, seed: u32, rows: u32): void {
     t.rows.random.seed(convert(u64, seed), convert(u64, t.width));
+    t.program.late = seed % 3 == 0;
     for (var i: usize = 0 .. t.functions.functions.length) {
         var function = &t.functions.functions.data[i];
         if function.body == null { continue; }
@@ -146,9 +147,17 @@ fn random_machine(m: IMState*, budget: WorkBudget*, memory: work_vector(u8)): vo
     *m = {budget: budget, stack: InterpreterRootBase, heap: InterpreterStackBytes, memory: memory, ..default};
     interpreter_init(m);
 }
+fn random_model(t: RandomTrial*, seed: u32, rows: u32, meaning: Meaning*): void {
+    var model: OpModel = {m: meaning, program: &t.functions, ..default}; defer model.results.dispose();
+    operation_meaning(&model, t.width, 4000000);
+    if meaning.outcome != MeaningOutcome.Returned && meaning.outcome != MeaningOutcome.Trap {
+        puts(meaning.undefined ?? meaning.error ?? "It doesn't end"); transcript_number(meaning.site); transcript_number(convert(u32, meaning.outcome));
+        random_failed(t, seed, rows, "The model can't run this program");
+    }
+}
 // Every second program has so many registers in use that few or none are left among the 65520 that an instruction
 // can reach. So the windows of its calls lie on both sides of those that are kept free behind them.
-fn random_crowd(seed: u32): u32 { return seed % 2 == 0 ? 65500 + seed / 2 % 18 : 0; }
+fn random_crowded(seed: u32): u32 { return seed % 2 == 0 ? 65500 + seed / 2 % 18 : 0; }
 
 // tests/random_rows.tower has only one function from outside. The engines call the real one in tests/execution_support.tower.
 fn random_outside(m: Meaning*, callee: FoundationNode*, args: u64*, count: usize, at: usize): u64 {
@@ -162,16 +171,11 @@ fn random_outside(m: Meaning*, callee: FoundationNode*, args: u64*, count: usize
 fn random_round(t: RandomTrial*, seed: u32, rows: u32, m: IMState*, output: work_vector(u8)*, error: work_vector(u8)*): void {
     random_make(t, seed, rows);
     var meaning: Meaning = {foreign: random_outside, memory: t.model_memory, initialized: t.model_written, ..default}; defer meaning_close(&meaning);
-    var model: OpModel = {m: &meaning, program: &t.functions, ..default}; defer model.results.dispose();
-    operation_meaning(&model, t.width, 4000000);
-    if meaning.outcome != MeaningOutcome.Returned && meaning.outcome != MeaningOutcome.Trap {
-        puts(meaning.undefined ?? meaning.error ?? "It doesn't end"); transcript_number(meaning.site); transcript_number(convert(u32, meaning.outcome));
-        random_failed(t, seed, rows, "The model can't run this program");
-    }
+    random_model(t, seed, rows, &meaning);
     if meaning.outcome == MeaningOutcome.Trap { t.trapped++; } else { t.ended++; }
 
     // The levels above 0 share nearly all of their work, so each program gets one of them. It goes on after four
-    // programs, so both levels meet every number of random_crowd.
+    // programs, so both levels meet every number of random_crowded.
     var levels: u32[2] = {0, 1 + seed / 4 % 2};
     foreach (var level in &levels) {
         var wrong = random_engine(t, seed, level, &meaning, m, output, error);
@@ -188,7 +192,7 @@ fn random_engine(t: RandomTrial*, seed: u32, level: u32, meaning: Meaning*, m: I
     output.length = 0; error.length = 0;
     random_machine(m, null, t.memory);
     m.level = level;
-    var run = bytecode_engine_create_from(m, 1, &t.functions, random_crowd(seed));
+    var run = bytecode_engine_create_from(m, 1, &t.functions, random_crowded(seed));
     if run == null { return "It can't be written"; }
     var turn: usize = 0;
     while !m.done && turn < 4000000 { bytecode_engine_step(m, run, turn < 1000 ? 1 : 1000); turn++; }
@@ -210,6 +214,22 @@ fn random_engine(t: RandomTrial*, seed: u32, level: u32, meaning: Meaning*, m: I
     t.memory = m.memory; t.memory.length = 0; m.memory = default;
     interpreter_storage_dispose(m);
     return null;
+}
+
+// Programs that run somewhere else. `each` gets every one, and what the model says about it.
+export fn check_random_texts(root: void*, width: usize, count: u32, plan: ByteBuffer*, each: function(void, ByteBuffer*, RandomAnswer*)): void {
+    var t: RandomTrial = {width: width, ..default};
+    t.rows.portable = true;
+    random_open(&t, root);
+    for (var seed: u32 = 1; seed <= count; seed++) {
+        random_make(&t, seed, 8 + 4 * seed);
+        var meaning: Meaning = {foreign: random_outside, ..default}; defer meaning_close(&meaning);
+        random_model(&t, seed, 8 + 4 * seed, &meaning);
+        var program: RandomAnswer = {rows: &t.functions, width: width, number: seed, output: meaning.output.data, length: meaning.output.length, message: meaning.error};
+        each(plan, &program);
+    }
+    random_rows_dispose(&t.rows); operation_program_dispose(&t.functions); operation_checker_dispose(&t.checker);
+    t.program.signatures.dispose(); t.program.functions.dispose();
 }
 
 // Nobody may take an operation that only graphics cards have for a 0, or for nothing.
@@ -248,7 +268,7 @@ fn random_refusals(t: RandomTrial*, m: IMState*, output: work_vector(u8)*, error
             random_machine(m, &memory.budget, default);
             if seed > 4 { m.level = 2; }
             refused_memory_at(&memory, place, seed % 2 == 0);
-            var run = bytecode_engine_create_from(m, 1, &t.functions, random_crowd(seed));
+            var run = bytecode_engine_create_from(m, 1, &t.functions, random_crowded(seed));
             var refused = refused_memory_end(&memory);
             if refused == (run != null) || refused != m.failed || refused && m.storage_error != WorkBudgetError.Exhausted { random_failed(t, seed, 80, "Bytecode without all of its memory"); }
             if run != null { bytecode_engine_dispose(run); }

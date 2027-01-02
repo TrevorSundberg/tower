@@ -2,6 +2,7 @@ import tower;
 import library.byte_span;
 import library.file_tree;
 import library.text_builder;
+import area_machine;
 import build;
 import steps;
 
@@ -15,9 +16,8 @@ fn area_execution(check: Check*): void {
         : "import host.driver_posix; import host.driver_{os}; import host.driver_paths_posix; import host.driver_stat_{os-cpu};");
     step(check, {name: "execution/suites source", makes: "execution/suites.tower",
         run: "{check} do write {build}/execution/suites.tower '{driver} import tests.execution_main; import tests.execution_temporal; import tests.syntax_live_attributes; import tests.temporal_filter_edits;'", ..default});
-    // One unit, because these have 90 modules in common. The compiler in bootstrap/linux-x64 has no room for it, so the
-    // old recipe's CMake build makes a unit of each. Optimized, because the tests for Temporal compile parts of that engine, and then
-    // run them for a minute.
+    // One unit, because these have 90 modules in common. The old recipe's CMake build makes a unit of each. Optimized,
+    // because the tests for Temporal compile parts of that engine, and then run them for a minute.
     unit(check, "execution/suites", "{build}/execution/suites.tower");
     unit(check, "execution/meaning", "tests/execution_meaning.tower");
     unit(check, "execution/random", "tests/execution_random_rows.tower");
@@ -32,7 +32,7 @@ fn area_execution(check: Check*): void {
     suite(check, "forward-references", "Unknown local 'later'");
     suite(check, "retained-sources", "Retained source edits/repeats/failure repair and suspended execution replacement: exact results and zero owners passed.");
     suite(check, "rejection", "Early execution rejection, terminal state and owner reuse passed.");
-    suite(check, "source-rejection", "Source execution roots, exports, recursion and capability checks passed.");
+    suite(check, "source-texts", "C and BrightScript at every level: refusals, comments, names and memory are right.");
     suite(check, "encoder-rejection", "Encoder profile, target and bounded-size rejection passed.");
     suite(check, "type-construction", "Constructor operand order, suspension, receipts and runtime capability passed at both widths.");
     both_sizes(check, "types", "Source types: definitions, aliases, staging, target layouts, Foundation and workers pass.");
@@ -57,6 +57,7 @@ fn area_execution(check: Check*): void {
     // The program finds its files no matter where it runs, also among them.
     language_step(check, {name: "execution/floating in the compiler's folder", run: "{build}/execution/suites{exe} {scaffolding} floating",
         folder: "{scaffolding}", shows: "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.", ..default});
+    random_programs(check);
     declared_tests(check);
     pointer_order(check);
     driver_services(check);
@@ -64,6 +65,26 @@ fn area_execution(check: Check*): void {
     small_programs(check);
     every_form(check);
     package_checks(check);
+}
+
+// Programs in Tower's own language, made by chance. They know what they have to do from docs/tower.md alone, and
+// whatever the checker makes of them is the same for all engines. So no other row notices when that is wrong.
+fn random_programs(check: Check*): void {
+    test_unit(check, "execution/source-random", "tests/source_random_runs.tower");
+    program(check, "execution/source-random", "execution/source-random execution/wasm machine/runnable core/files-read core/compiler core/interpreter core/memory core/threads");
+    random_some(check, "execution/random programs", "execution/random-programs", "1 1 ", "60");
+    random_some(check, "compare/random programs", "compare/random-programs", "2 1 ", "5000");
+}
+// `from` is the seed and the first one.
+fn random_some(check: Check*, name: u8*, folder: u8*, from: u8*, count: u8*): void {
+    set(check, "random", name); set(check, "made", folder);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/execution/source-random{exe} {scaffolding} {build}/{made}.d {build}/compiler/share/tower/targets ").text(from).text(count);
+    step(check, {name: "{random}", folder: "{build}/{made}", makes: "{made}", depfile: "{build}/{made}.d", shows: " random programs at 2 widths, 0 wrong", run: line_text(&line), ..default});
+    native_runs(check, "{random}");
+    // The first compiler says whether the programs themselves are right. The newest forms are not in these.
+    line.clear(); line.text(first_with_language(check)).text(" {build}/{made}/first.tower --jobs 1 --interpret --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --depfile {build}/{made}-first.d");
+    step(check, {name: "{random} with the first compiler", reads: "{build}/{made}/first.tower", depfile: "{build}/{made}-first.d", run: line_text(&line), prints: count, ..default});
 }
 
 // Tests in a source and in its companion files, and the fixtures that the compiler has to refuse,
@@ -158,7 +179,7 @@ fn small_programs(check: Check*): void {
 // tests/MODULE.expected. Without that file it prints 0.
 fn every_form(check: Check*): void {
     forms_of(check, {name: "language", four: "all", eight: "all",
-        modules: "language_control language_collections language_enums compiler_batch backend_popcount backend_stack backend_import_constants operators null_operators byte_literals implicit_conversions text_equality method_calls number_literals array_copies integer_shifts shift_counts condition_branches local_values", ..default});
+        modules: "language_control language_collections language_enums compiler_batch backend_popcount backend_stack backend_import_constants operators null_operators byte_literals implicit_conversions text_equality method_calls number_literals array_copies integer_shifts shift_counts condition_branches local_values asked_types comptime_operands type_functions_in_blocks", ..default});
     forms_of(check, {name: "values", four: "all", eight: "optimized",
         modules: "computed_type_arguments function_values narrow_integers named_initialization body_continuation struct_values", ..default});
     // A type is no value for LLVM. So LLVM has to refuse a program that holds types while it runs in an interpreter.
@@ -174,14 +195,26 @@ fn every_form(check: Check*): void {
     // Also without the optimizer, a variable that never changes after its declaration is a value, and so is nearly every temporary.
     step(check, {name: "execution/local-values.ll", makes: "execution/local-values.ll", depfile: "{build}/execution/local-values.d",
         run: "{tower} {scaffolding}/tests/local_values.tower --jobs 1 --emit llvm --target wasm32-unknown-unknown --foundation {scaffolding}/foundation.tower -o {build}/execution/local-values.ll --depfile {build}/execution/local-values.d", ..default});
-    // The program's variables are called after what they have to be. Its functions 3 to 10 have no label, and number 11 has one.
+    // The program's variables are called after what they have to be. Its functions 3 to 10 have no label. Numbers 11 and
+    // 12 have one, and number 12 needs variables of the compiler's own.
     var line: TextBuilder = default; defer line.dispose();
     line.text("{check} do lines {build}/execution/local-values.ll '-%value_* = alloca ' '2%place_sum = alloca '");
     var places: u8*[13] = {"start", "seen", "pair", "round", "inner", "flag", "result", "skip", "number", "set", "count", "left", "now"};
     foreach (var place in &places) { line.text(" '1%place_").text(place).text(" = alloca '"); }
-    for (var i: u64 = 3; i <= 10; i++) { line.text(" '-%v").value(i).text("_* = alloca '"); }
-    line.text(" '6%v11_* = alloca '");
+    for (var i: u64 = 3; i <= 11; i++) { line.text(" '-%v").value(i).text("_* = alloca '"); }
+    line.text(" '4%v12_* = alloca '");
     step(check, {name: "execution/variables without a place in memory", silent: true, run: line_text(&line), ..default});
+    // Two copies of a struct. One of them goes over a third place, and both where somebody follows the statements.
+    statement_steps(check, "statement_steps", "'1var v*: Point place('");
+    statement_steps(check, "statement_steps_kept", "'2var v*: Point place('");
+}
+fn statement_steps(check: Check*, file: u8*, patterns: u8*): void {
+    set(check, "file", file);
+    step(check, {name: "execution/{file}.instructions", makes: "execution/{file}.instructions", depfile: "{build}/execution/{file}.d",
+        run: "{tower} {scaffolding}/tests/{file}.tower --library --jobs 1 --no-optimize --emit instructions --foundation {scaffolding}/foundation.tower -o {build}/execution/{file}.instructions --depfile {build}/execution/{file}.d", ..default});
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do lines {build}/execution/{file}.instructions ").text(patterns);
+    step(check, {name: "execution/statements of {file}", silent: true, run: line_text(&line), ..default});
 }
 struct FormsRow {
     name: u8*;
@@ -256,27 +289,26 @@ fn bit_operations(check: Check*): void {
     step(check, {name: "execution/bit operations, machine code", run: "{build}/execution/bit-operations{exe}", prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
 }
 
-// Tower's own backend writes bytecode and WebAssembly so far, and machine code for x64. Only it has all three levels. It says so.
+// Tower's own backend writes bytecode and WebAssembly so far, machine code for some systems, and the texts that never come
+// from LLVM. Only it has all three levels. It says so.
 fn own_backend(check: Check*): void {
-    var only = "--backend tower makes bytecode, WebAssembly and machine code only.";
+    var only = "--backend tower makes bytecode, WebAssembly, machine code, C, BrightScript and instructions, but no texts of LLVM.";
     refused_backend(check, "unknown one", "--interpret-fast --backend other", "Expected --backend llvm or tower, got: other");
     refused_backend(check, "not every step", "--interpret --no-optimize --backend tower", only);
     refused_backend(check, "no text of LLVM", "--interpret-fast --no-optimize --backend tower --optimized-ir none.ll", only);
     refused_backend(check, "level 1 with LLVM", "--interpret-fast --level 1", "--level 1 needs --backend tower. LLVM has only the levels 0 and 2.");
     refused_backend(check, "unknown level", "--interpret-fast --backend tower --level 3", "Expected --level 0, 1 or 2, got: 3");
     interpreted(check, "execution/own backend: level 1", "{scaffolding}/tests/distribution_program.tower", "--interpret-fast --backend tower --level 1", {prints: "42", ..default});
-    refused_backend(check, "instructions as they are", "--emit instructions -o none.tower", "--emit instructions doesn't optimize yet. Add --no-optimize.");
+    refused_backend(check, "C without LLVM", "--emit c --optimized-ir none.ll -o none.c", "C, BrightScript and instructions never go through LLVM");
     // What only LLVM can do as machine code or WebAssembly. area_machine.tower and area_webassembly.tower have programs from Tower's own.
     var x64 = "--target x86_64-unknown-linux-gnu --no-optimize ";
-    no_machine_code(check, "optimized", "--target x86_64-unknown-linux-gnu", "", "optimized machine code, or add --no-optimize");
-    no_machine_code(check, "arm64", "--target aarch64-unknown-linux-gnu --no-optimize", "", "programs that don't run on x64 with Windows or Linux");
-    no_machine_code(check, "macOS", "--target x86_64-apple-macos11 --no-optimize", "", "programs that don't run on x64 with Windows or Linux");
+    no_machine_code(check, "as small as possible", "--target x86_64-unknown-linux-gnu", " --optimize size", "--optimize size");
+    no_machine_code(check, "Windows on arm64", "--target aarch64-pc-windows-msvc --emit object --no-optimize", "", "programs for anything but Linux and macOS, and Windows on x64");
     no_machine_code(check, "--unit", x64, "--unit {scaffolding}/library/utf8.tower", "several sources, --unit");
     no_machine_code(check, "--link-executable", x64, "--link-executable", "a program from finished object files");
     no_machine_code(check, "Stronghold", x64, "--profile stronghold", "Stronghold");
     no_machine_code(check, "--execution-profile", x64, "--emit object --execution-profile none.txt", "a program that records what it does, --execution-profile");
     no_machine_code(check, "--symbol", x64, "--emit object --symbol none", "shaders, --symbol");
-    no_machine_code(check, "--runtime", x64, "--emit object --library --runtime", "a part of Tower's own runtime, --runtime");
     no_machine_code(check, "--cpu", x64, "--cpu x86-64-v3", "--cpu");
     no_machine_code(check, "--target-features", x64, "--target-features +avx2", "--target-features");
     var wasm = "--emit object --target wasm32-wasip1 ";

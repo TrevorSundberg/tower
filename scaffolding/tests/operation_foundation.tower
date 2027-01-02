@@ -8,6 +8,8 @@ import .compiler.format_operations;
 import .compiler.foundation_types;
 import .compiler.operation_body;
 import .compiler.operation_check;
+import .compiler.operation_optimize;
+import .compiler.operation_target;
 import .compiler.operation_program;
 import .compiler.operation_types;
 import .library.byte_span;
@@ -21,7 +23,7 @@ import .library.work_budget_types;
 import .library.work_pool;
 
 // Writes the rows of programs as Foundation, compiles each text, and compares the rows that this
-// makes with the first ones.
+// makes with the first ones. Then it does the same with the rows that the optimizer leaves.
 //
 //     operation_foundation ROOT DEPFILE FILE...            files below ROOT, the folder with bedrock.tower
 //     operation_foundation ROOT DEPFILE --text FILE...     shows the texts, too
@@ -80,6 +82,15 @@ fn trial_file(t: TextTrial*, name: u8*, width: u32): void {
     if !trial_rows(t, &left, name, width, path.c_text(), {data: source.data, length: source.length}) { return; }
     foreach (var wanted in &t.wanted) { if !trial_has(&left, wanted) { trial_fails(t, name, width, "No row is this operation"); puts(wanted); return; } }
     trial_text(t, &left, name, width, path.c_text());
+    trial_optimized(t, &left, name, width, path.c_text());
+}
+fn trial_optimized(t: TextTrial*, p: TextProgram*, name: u8*, width: u32, path: u8*): void {
+    var optimizer: OpOptimizer = {budget: p.rows.budget, target: {pointer_bytes: width, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, rotates: true, counts_steps: false, limits: optimize_limits(2)}, ..default};
+    defer operation_optimizer_dispose(&optimizer);
+    var title: TextBuilder = default; defer title.dispose();
+    name = title.text(name).text(", optimized").c_text();
+    if operation_optimize(&optimizer, &p.rows) != WorkBudgetError.None { trial_fails(t, name, width, "There is not enough memory to optimize it"); return; }
+    if trial_check(t, p, name, width) { trial_text(t, p, name, width, path); }
 }
 fn trial_has(p: TextProgram*, operation: u8*): bool {
     foreach (var &function in &p.rows.functions) {
@@ -171,7 +182,9 @@ fn trial_random(t: TextTrial*, seed: u64): void {
         words.takes = takes[i]; words.gives = gives[i];
         random_rows(&r, 5 + r.random.below(100), width, body);
     }
-    if trial_check(t, &p, name.c_text(), width) { trial_text(t, &p, name.c_text(), width, path.c_text()); }
+    if !trial_check(t, &p, name.c_text(), width) { return; }
+    trial_text(t, &p, name.c_text(), width, path.c_text());
+    trial_optimized(t, &p, name.c_text(), width, path.c_text());
 }
 fn random_type_name(type: u16): u8* {
     if convert(u32, type) == RandomPair { return "Pair*"; }

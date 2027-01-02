@@ -1,54 +1,55 @@
-# Roku BrightScript backend
-
-Select **Targets → Roku BrightScript** in the playground and choose **Download
-BrightScript**. The result is a self-contained `.brs` source file including its
-runtime. Optimization and comment-preservation controls apply to this target.
-It compiles in the cancellable target worker; selecting C alongside Roku uses
-each target's own pointer layout. The browser does not execute Roku applications.
-
-The production CLI supports:
+# BrightScript for Roku
 
 ```sh
 tower program.tower --target roku -o program.brs
-tower program.tower --emit brightscript --no-optimize -o program-o0.brs
+```
+
+writes a program as one BrightScript file that has everything it needs. `--emit brightscript` means the same. In the
+playground, select **Targets → Roku BrightScript** and choose **Download BrightScript**. The page doesn't run it.
+
+The text comes from [Tower's own instructions](tower-instructions.md). `--level` means the same as for every output:
+0 writes the program as it is, 1 removes what is quick to find, and 2, which is the default, makes the fastest code.
+The page writes level 2 if optimizing is on, and level 0 otherwise. LLVM has no part in it.
+[operation_brightscript.tower](../scaffolding/compiler/operation_brightscript.tower) writes the text,
+[operation_brightscript_helpers.tower](../scaffolding/compiler/operation_brightscript_helpers.tower) has the support
+functions, and [operation_source.tower](../scaffolding/compiler/operation_source.tower) is the part that the
+[C output](c-backend.md) shares. Comments stay as they do there.
+
+- A variable whose address nobody needs is a variable of BrightScript, and a function has real parameters.
+  A number with up to 32 bits is an Integer, and one with 64 bits a LongInteger. Only what the numbers of
+  BrightScript can't do by themselves needs a support function, and the text has only those that it uses.
+- Values of functions work. A call of a null function ends the program with a message.
+- A function has at most 200 variables and 30 parameters in BrightScript. More of them stand in an array.
+  [wasm2brs](https://github.com/MotleyCoderDev/wasm2brs) found the limits of the devices.
+
+Floats and values that are types are not there yet, and the compiler says so. A program has one thread, so the
+operations for numbers that several threads use are ordinary loads and stores.
+
+To get an archive that a device takes:
+
+```sh
 tower scaffolding/tools/package_roku.tower --providers scaffolding/host/tool_targets.tower -o package_roku
 ./package_roku program.brs program-roku.zip
 ```
 
 The packager is an ordinary Tower program for every computer.
 Its in-house Tower ZIP/CRC/DEFLATE implementation normalizes source to LF and
-fixes member metadata for reproducible archives. The initial compressor uses
-fixed Huffman codes with a stored-block fallback; it does not yet provide a
-general zlib API or decompressor. Archives may be larger than the former Python
-packager's zlib output, while extracting to the same files.
+fixes member metadata for reproducible archives. It uses
+fixed Huffman codes with a stored-block fallback, so an archive may be larger than one from zlib.
 
-`--raw-ir` and `--optimized-ir` retain the LLVM stages for inspection. Both O0 and
-O2 follow the fast interpreter's bridge: checked foundation → LLVM scalar
-pipeline → reconstructed, checked foundation → BrightScript. The emitter is
-`scaffolding/compiler/roku_emitter.tower`, using the same entities, type/layout
-queries and operation definitions as other backends. It shares the existing
-source-emission entity index; it neither reads fast bytecode nor introduces a
-program storage format. The runtime text is owned by `roku_runtime.tower`.
+## What a program can rely on
 
-## Execution contract
-
-Profile 1 uses 32-bit little-endian byte addresses, natural scalar layouts, and
-exact bool/u8/i32/u32/i64/u64/usize operations. Add/subtract/multiply wrap;
+Addresses have 32 bits, little-endian, and layouts are natural. Add/subtract/multiply wrap;
 signed/unsigned division and remainder, comparisons, bitwise operations and
 checked conversions follow Tower. Division by zero, signed division overflow
-and invalid conversions throw an exception that unwinds the guest stack.
-LLVM-generated shifts and scalar idioms retain the existing foundation
-legalizations. No new shift/rotate syntax or public instruction ABI is added.
+and invalid conversions throw an exception that unwinds the stack of the program.
 It requires Roku OS 9.4 or later for
 [BrightScript exception handling](https://developer.roku.com/dev/docs/program-statements).
 
-The runtime carries 64-bit patterns in LongInteger. Bounded 16-bit limbs avoid
-overflowing signed arithmetic, floating division of complete integers, and
-undocumented wide BrightScript shifts. Masked limb extraction uses exactly
-representable Double powers-of-two scaling. Full unsigned division uses
-restoring division; a bounded small-divisor path also preserves every bit.
-Helper shifts/rotations/counts are tested against the pinned wasm2brs corpus.
-These private runtime helpers are not additional foundation operations.
+BrightScript computes with Double as soon as a number gets too large for its type, and some of its shifts are not
+what the operation says: a shift by 0 makes a negative Integer positive in the simulator, and one of a LongInteger
+differs between the simulator and the devices. The writer avoids all of these. What devices do is
+known from [wasm2brs](https://github.com/MotleyCoderDev/wasm2brs), which runs its tests on them.
 
 Pointers are numeric target byte addresses into a `roByteArray`, with eight-byte
 aligned allocations and explicit frame lifetimes. They do not contain allocation
@@ -58,60 +59,34 @@ limit is 64 MiB; `TowerRun(output, memoryLimit)` can change it. Invalid raw acce
 and invalid allocator calls trap. Freed storage is reusable. No executable
 memory or JIT is used.
 
-Call `TowerRun()` from an application's `Main` or a SceneGraph Task. It creates
-fresh global storage per invocation and returns the runtime state. An optional
-`output` function receives text chunks; the default writes to the debug console.
+Call `TowerRun(output, memoryLimit, input)` from an application's `Main` or a SceneGraph Task. All three can be left
+out. It creates fresh global storage per invocation and returns the runtime state. `output` is a function that receives
+chunks of text; the default writes to the debug console. `input` is a `roByteArray` with the standard input, which
+`platform_read` reads. Without one it is empty.
 `platform_write(stream, data, length)` supports stdout/stderr text, returning the
 byte count, or -1 for an unsupported stream. The console combines those streams.
 Arbitrary native imports, native link objects and library-only output are not
 supported. Exported Tower functions use generated internal names in this complete
 program target; a general BrightScript foreign/export ABI is future work.
 
-Function arguments and temporaries use arrays, avoiding BrightScript's small
-argument/local-variable tables. Large control-flow functions are diagnosed at
-240 labels or 200 conditionals. Single-file output is limited to 1.9 MB and
-60,000 lines, conservatively below wasm2brs's observed device limits. Splitting
-oversized functions/files automatically remains future work. Recursion is
-limited by the device's BrightScript stack. Floating-point types are not currently
-Tower foundation types; no approximate float emulation is substituted.
+A function with more than 240 labels or 200 conditions gets a message. So does a file with more than 1.9 MB or
+60,000 lines, a little below the limits that wasm2brs found on devices. If a function only becomes that long because
+the optimizer has put others into it, the writer takes the rows of that function as they were. Recursion is limited by
+the device's BrightScript stack.
 
-## Verification and later device testing
+## Tests, and a device later
 
-With the current parser/LLVM reactors built and Node.js 22 or newer:
+`sh .githooks/check c/` writes a program with many modules as BrightScript at levels 0 and 2, checks it with
+BrighterScript, runs it in the simulator `brs-node`, and compares its output with that of the same program as C.
+`engines/` does this with every program of `tests/engines`, which has all operations with their extreme values, and with
+random programs. `node/roku` tests the packager. They run on every computer.
 
-```sh
-npm ci --prefix playground
-npm run test:roku --prefix playground
-./package_roku build/roku-device/source/program.brs build/roku-conformance.zip
-./package_roku build/roku-device/integers.brs build/roku-integers.zip
-```
+The archive of a program has a `Main` that prints `TOWER_ROKU_BEGIN`, runs the program and prints `TOWER_ROKU_END`. Later,
+enable Roku developer mode, sideload `build/node/roku-archive.zip` of a check with the device's developer web interface, and
+capture its debug console on port 8085. Compare the text between both lines with what `tests/c_output/all.tower` prints, and
+record the Roku model and OS version. For a graphical channel, call the program in a Task and route its output to the UI.
+Nobody has run these programs on a physical Roku yet.
 
-The complete check does the same on every computer: `check node/roku`.
-
-Tests compile generated source with BrighterScript and execute it using
-`brs-node`. They compare O0/O2 programs with Tower's graph interpreter, including
-memory, structures, collections, recursion, forty arguments, global effects,
-control-flow merges, conversions, diagnostics, comments and deterministic output.
-LLVM scalar idiom and population-count fixtures also check the optimized
-foundation reconstruction path with high-bit and full-width integer values.
-The pinned `i32.wast`/`i64.wast` numerical assertions used by wasm2brs cover 758
-return/trap cases. The integer companions generate 384 additional differential
-cases with seeded Tower u64 arithmetic at the two operand widths. The integer
-registrations can run alone with the frontend reactor and simulator. The
-conformance package writer also needs the LLVM reactor. These checks exercise
-numerical behavior in simulation.
-
-The test run writes `build/roku-device/source/`, a manifest, `expected.txt`, and
-the separate `integers.brs`/`integers-expected.txt` corpus.
-The packaging command creates a ZIP with `manifest` at its root. Later, enable
-Roku developer mode, sideload that ZIP with the device's developer web interface,
-and capture its debug console on port 8085. Compare the text between
-`TOWER_ROKU_BEGIN` and `TOWER_ROKU_END` with `expected.txt`, record the Roku model
-and OS version, and run the larger integer corpus on the device as well.
-For integration into a graphical channel, invoke the program in a Task and route
-its output to the UI. No physical Roku was available during this implementation.
-
-Research inputs: [wasm2brs](https://github.com/MotleyCoderDev/wasm2brs),
+Sources: [wasm2brs](https://github.com/MotleyCoderDev/wasm2brs),
 [Roku expressions and numeric rules](https://developer.roku.com/dev/docs/expressions-variables-types),
 and [brs-engine](https://github.com/lvcabral/brs-engine).
-Pinned revisions and test licensing are recorded with the fixtures.

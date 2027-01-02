@@ -90,7 +90,7 @@ fn clean_common(shared: Shared*, limit: u64, dropped: u64): void {
     var lock: void* = null;
     var mark = beside(shared.folder, "/cleaned"); defer free(mark);
     var daily = beside(shared.folder, "/cleaned-all"); defer free(daily);
-    var folder = beside(shared.folder, "/results"); defer free(folder);
+    var folder = beside(shared.folder, "/passed"); defer free(folder);
     var status: FileStatus = default;
     var minute: i64 = 60000000000;
     var now = clock_unix_seconds() * 1000000000;
@@ -107,6 +107,7 @@ fn clean_common(shared: Shared*, limit: u64, dropped: u64): void {
     if all > limit { limit -= limit / 4; }
     else if file_status(daily, &status) == 0 && now - status.modified < 24 * 60 * minute { forget_stock(&stock); return; }
     file_write_atomic(daily, "", 0);
+    remove_old_results(shared, now - 7 * 24 * 60 * minute);
     if directory_list(folder, true, &list) != 0 { forget_stock(&stock); return; }
     var path: ByteBuffer = default; var text: ByteBuffer = default;
     defer { bytes_dispose(&path); bytes_dispose(&text); }
@@ -132,10 +133,7 @@ fn clean_common(shared: Shared*, limit: u64, dropped: u64): void {
         free(result.path); vector_dispose(&result.made);
     }
     close_stock(&stock);
-    // Folders that are empty now, and locks that nobody can need any more.
-    for (var i: usize = 0 .. list.count) {
-        if list.entries[i].directory && path_join(&path, folder, file_list_name(&list, i)) { directory_remove(path.data); }
-    }
+    // Locks that nobody can need
     var running = beside(shared.folder, "/running"); defer free(running);
     directory_scan(running, bits(void*, running), remove_old_lock);
 }
@@ -161,6 +159,12 @@ fn clean_gone(state: u8*): void {
         if file_status(path.data, &status) == 0 && status.modified > old { continue; }
         if path_parent(&path) { tree_remove(path.data); }
     }
+}
+// Until 2 January 2027 each result had a folder of its own in this one. It goes when no older checkout has added one lately.
+fn remove_old_results(shared: Shared*, since: i64): void {
+    var folder = beside(shared.folder, "/results"); defer free(folder);
+    var status: FileStatus = default;
+    if file_status(folder, &status) == 0 && status.modified < since { tree_remove(folder); }
 }
 fn remove_result(path: u8*): void {
     var depfile = beside(path, ".d");

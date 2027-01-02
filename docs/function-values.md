@@ -80,5 +80,5 @@ Implementation and tests live in Tower, using the existing ECS body/declaration
 workers, signature publication barrier and shared interpreter operations. Run
 `tower-execution-tests <scaffolding-root> functions` for graph/cache agreement,
 32/64-bit layouts, staging, round trips and 1/2/4/8-worker determinism. The
-`function_foreign_provider.tower` and `function_foreign_client.tower` fixtures
-exercise separately compiled callback boundaries.
+test of `narrow_foreign.tower` passes functions to a separately compiled unit
+and calls one that comes from there.

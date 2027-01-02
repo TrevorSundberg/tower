@@ -9,10 +9,12 @@ import semantic_context;
 import semantic_context_types;
 import semantic_evaluation_types;
 import semantic_evaluation;
+import semantic_expressions;
 import semantic_declaration_types;
 import semantic_declarations;
 import semantic_modules;
 import semantic_run_rules;
+import semantic_statements;
 import semantic_support;
 import semantic_syntax_values;
 import semantic_types;
@@ -20,6 +22,7 @@ import syntax_expansion_types;
 import syntax_emission_types;
 import syntax_reflection;
 import syntax_template_types;
+import syntax_types;
 import syntax_version_types;
 import .library.vector;
 import .library.work_budget_types;
@@ -28,7 +31,7 @@ import node_data;
 extern fn entity_retain(node: void*): usize;
 extern fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32;
 extern fn syntax_template_product_dispose(product: SyntaxTemplateProduct*): void;
-extern fn syntax_run_render(version: SyntaxVersion*, rule: SyntaxExpansionRule*, site: void*, trace: void*, values: void**, count: usize,
+extern fn syntax_run_render(version: SyntaxVersion*, rule: SyntaxExpansionRule*, site: void*, trace: void*, values: void**, own: bool*, count: usize,
     normalize: bool, origins: vector(SyntaxPiece)*, result: SyntaxExpansionResult*): bool;
 extern fn interpreter_syntax_locate(invocation: IMInvocation*, kind: void*, identity: u64, located: SyntaxCaptureEntity*): bool;
 extern fn interpreter_syntax_supply(invocation: IMInvocation*, entity: SyntaxCaptureEntity*): bool;
@@ -39,6 +42,7 @@ struct RunQuotePlan {
     syntax: SyntaxTemplateProduct;
     rule: SyntaxExpansionRule;
     captures: vector(SyntaxExpansionCapture);
+    returned: void*; // The function that returns this quotation at once. Until the run ends, its template stands for it: nobody can look inside.
 }
 
 // A run owns its constructed parser trees. Their high-half handles never
@@ -51,10 +55,13 @@ struct RunQuoteValue {
     inputs: vector(SyntaxCaptureEntity);
     origins: vector(SyntaxPiece);
     code: void*;
+    uses: u32; // In how many holes of the run's result it stands as a whole.
 }
 
 struct RunQuoteWork {
     trace: void*;
+    handler: void*;
+    parts: vector(RunPart);
     result_type: void*;
     depth: u32;
     lexical: SemanticBodyScope;
@@ -66,9 +73,13 @@ struct RunQuoteWork {
     replacements: usize;
 }
 
+// A capture that the result uses, and the tree that moves into it: the capture itself, or its copy.
+struct RunPart { from: SyntaxCaptureEntity; code: void*; }
+
 struct RunCheckedInput { identity: u64; typed: bool; requested_type: FoundationType; value: void*; }
 
 var RunSyntaxNamespace: u64 = 2147483648;
+var RunPartLimit: usize = 64; // A result with more captures copies them all.
 
 fn sem_run_quote_dispose(job: SemanticEvaluation*): void {
     var work = bits(RunQuoteWork*, job.run_work);
@@ -81,6 +92,8 @@ fn sem_run_quote_dispose(job: SemanticEvaluation*): void {
     }
     work.values.dispose();
     work.inspected.dispose();
+    for (var i = 0 .. work.parts.length) { var code = work.parts.data[i].code; if code != null { entity_release(code); } }
+    work.parts.dispose();
     syntax_trace_release(work.trace);
     job.run_work = null;
 }
@@ -151,8 +164,25 @@ fn sem_quote_plan(c: SemanticContext*, op: FoundationNode*): RunQuotePlan* {
     foreach (var uses in &plan.syntax.uses) { if uses != 1 { sem_fail(c, site, "A syntax hole did not match its grammar position"); return null; } }
     plan.rule = {tree: plan.syntax.tree, rule: wanted.name, category: wanted.name, start: span.start, end: span.start + span.length,
         captures: plan.captures.data, count: plan.captures.length, ..default};
+    plan.returned = sem_quote_returned(site, plan.syntax.tree);
     slot.value = bits(void*, plan);
     return plan;
+}
+
+fn sem_quote_hole(tree: void*): bool {
+    var m = sem_match(tree);
+    return m != null && m.id >= SyntaxTokenId.Hole && m.label.length != 0 && m.label.data[0] == b'$';
+}
+
+// A quotation that is nothing but a hole has the rule of its operand, which the caller looks at.
+fn sem_quote_returned(site: void*, tree: void*): void* {
+    var n = sem_quote_hole(tree) ? null : sem_parent(site);
+    while n != null && !sem_is(n, Rule.CoreReturn) { n = sem_is(n, Rule.Statement) ? null : sem_parent(n); }
+    // The grammar puts a value that may be missing into a list.
+    var value = n == null ? null : sem_child(sem_member(n, "value"), 0);
+    if value == null || sem_surface_unwrap(value) != site { return null; }
+    while n != null && !sem_function_syntax(n) { n = sem_parent(n); }
+    return n;
 }
 
 fn sem_run_make_syntax(c: SemanticContext*, job: SemanticEvaluation*): bool {
@@ -179,7 +209,10 @@ fn sem_run_make_syntax(c: SemanticContext*, job: SemanticEvaluation*): bool {
     }
     var raw: SyntaxExpansionResult = {generated_nodes: work.nodes, replacements: work.replacements, ..default};
     defer syntax_expansion_result_dispose(&raw);
-    if !syntax_run_render(plan.version, &plan.rule, job.run_site, work.trace, values.data, values.length, false, &v.origins, &raw) {
+    if plan.returned != null && plan.returned == work.handler {
+        raw.root = plan.rule.tree;
+        entity_retain(raw.root);
+    } else if !syntax_run_render(plan.version, &plan.rule, job.run_site, work.trace, values.data, null, values.length, false, &v.origins, &raw) {
         if raw.resource_error != WorkBudgetError.None { sem_type_resource(c, job.run_site, raw.resource_error); }
         else { sem_fail(c, job.run_site, raw.error.data ?? "Cannot construct syntax"); }
         return false;
@@ -332,7 +365,7 @@ fn sem_run_used_holes(c: SemanticContext*, source: void*, used: vector(bool)*, c
         var n = pending.data[--pending.length];
         var m = sem_match(n);
         if m == null { continue; }
-        if m.id >= SyntaxTokenId.Hole && m.label.length != 0 && m.label.data[0] == b'$' {
+        if sem_quote_hole(n) {
             var i = convert(usize, m.id - SyntaxTokenId.Hole);
             if i >= count { sem_fail(c, source, "Invalid projected syntax hole"); return false; }
             used.data[i] = true;
@@ -341,6 +374,61 @@ fn sem_run_used_holes(c: SemanticContext*, source: void*, used: vector(bool)*, c
         }
     }
     return true;
+}
+
+// The run has ended with this result. Count where its quotations stand in it: one that stands there once moves into its
+// place. A statement that another run made has no other reader than this run, so the captures that the result takes from
+// it move as well. Otherwise each step of a recursive rule would copy all that it leaves for the next ones.
+fn sem_run_settle(c: SemanticContext*, job: SemanticEvaluation*, result: SyntaxCaptureEntity*): void {
+    var work = bits(RunQuoteWork*, job.run_work);
+    var site = job.run_site;
+    var origin = bits(SyntaxOrigin*, compiler_node_get(site, CompilerSyntaxOrigin));
+    var own = origin != null && origin.generated && origin.expansion != null && origin.expansion.computed;
+    var pending: vector(RunQuoteValue*) = default;
+    var parts: vector(RunPart) = default;
+    defer { pending.dispose(); parts.dispose(); }
+    var first = sem_run_value(work, result);
+    if first == null || result.entity != first.capture.tree { return; }
+    first.uses = 1;
+    var stored = pending.push(first);
+    while stored && pending.length != 0 {
+        var v = pending.data[--pending.length];
+        for (var i = 0 .. v.inputs.length) {
+            var actual = syntax_original_piece(v.inputs.data[i]);
+            var inner = sem_run_value(work, &actual);
+            if inner == null { stored &&= actual.entity == site || !sem_run_within(actual.entity, site) || parts.push(init(RunPart){actual, null}); }
+            else if actual.entity != inner.capture.tree { own = false; } // What stands in its holes may stand in the result twice.
+            else if inner.uses++ == 0 { stored &&= pending.push(inner); }
+        }
+    }
+    if !stored { sem_type_resource(c, site, WorkBudgetError.Memory); return; }
+    if !own || parts.length > RunPartLimit { return; }
+    // A part of another one, and the second use of the same, is a copy. Make those while everything is still in its place.
+    for (var i = 0 .. parts.length) {
+        var part = &parts.data[i];
+        var inside = false;
+        for (var j: usize = 0; j < parts.length && !inside; j++) {
+            var other = parts.data[j].from.entity;
+            inside = other == part.from.entity ? j < i : sem_run_within(part.from.entity, other);
+        }
+        if inside {
+            part.code = sem_run_code(c, job, part.from, 0);
+            if part.code == null { break; }
+        }
+    }
+    for (var i = 0 .. parts.length) {
+        var part = &parts.data[i];
+        if part.code != null || !sem_ok(c) { continue; }
+        part.code = part.from.entity;
+        entity_retain(part.code);
+    }
+    work.parts = parts;
+    parts = default;
+}
+
+fn sem_run_within(node: void*, outer: void*): bool {
+    while node != null && node != outer { node = sem_parent(node); }
+    return node != null;
 }
 
 fn sem_run_code(c: SemanticContext*, job: SemanticEvaluation*, location: SyntaxCaptureEntity, depth: usize): void* {
@@ -353,6 +441,13 @@ fn sem_run_code(c: SemanticContext*, job: SemanticEvaluation*, location: SyntaxC
     defer syntax_expansion_result_dispose(&rendered);
     var ok = false;
     if v == null {
+        for (var i = 0 .. work.parts.length) {
+            var part = &work.parts.data[i];
+            if part.code == null || part.from.entity != actual.entity { continue; }
+            var code = part.code;
+            part.code = null;
+            return code;
+        }
         var forwarded = false;
         for (var n = actual.entity; n != null && !forwarded; n = sem_parent(n)) { forwarded = n == site; }
         var kind = compiler_world_type_existing(compiler_node_world(site), CompilerParserMatch);
@@ -367,27 +462,34 @@ fn sem_run_code(c: SemanticContext*, job: SemanticEvaluation*, location: SyntaxC
     } else {
         if actual.entity == v.capture.tree && v.code != null { entity_retain(v.code); return v.code; }
         var piece = syntax_capture_piece(&actual);
-        if piece == null || piece.hole != maxof(usize) { sem_fail(c, site, "Unknown generated syntax piece"); return null; }
+        var source = piece == null || piece.hole != maxof(usize) ? null : piece.source;
+        if actual.entity == v.plan.rule.tree { source = actual.entity; }
+        if source == null { sem_fail(c, site, "Unknown generated syntax piece"); return null; }
         var values: vector(void*) = default;
         defer { foreach (var node in &values) { entity_release(node); } values.dispose(); }
-        if !values.reserve(v.inputs.length) { sem_type_resource(c, site, WorkBudgetError.Memory); return null; }
+        var own: vector(bool) = default;
+        defer own.dispose();
+        if !values.reserve(v.inputs.length) || !own.reserve(v.inputs.length) { sem_type_resource(c, site, WorkBudgetError.Memory); return null; }
         var used: vector(bool) = default;
         defer used.dispose();
-        if piece.source != v.plan.rule.tree && !sem_run_used_holes(c, piece.source, &used, v.inputs.length) { return null; }
+        if source != v.plan.rule.tree && !sem_run_used_holes(c, source, &used, v.inputs.length) { return null; }
         for (var i = 0 .. v.inputs.length) {
             var input = &v.inputs.data[i];
             var child = input.entity;
             if used.length != 0 && !used.data[i] { entity_retain(child); }
             else { child = sem_run_code(c, job, *input, depth + 1); }
             if child == null { return null; }
+            var from = syntax_original_piece(*input);
+            var made = sem_run_value(work, &from);
+            own.data[values.length] = made == null || made.code != child;
             values.data[values.length++] = child;
         }
         var rule = v.plan.rule;
-        rule.tree = piece.source;
+        rule.tree = source;
         rendered.generated_nodes = work.nodes;
         rendered.replacements = work.replacements;
-        ok = syntax_run_render(v.plan.version, &rule, site, work.trace, values.data, values.length, true, null, &rendered);
-        if ok && actual.entity == v.capture.tree { v.code = rendered.root; entity_retain(v.code); }
+        ok = syntax_run_render(v.plan.version, &rule, site, work.trace, values.data, own.data, values.length, true, null, &rendered);
+        if ok && actual.entity == v.capture.tree && v.uses != 1 { v.code = rendered.root; entity_retain(v.code); }
     }
     if ok {
         work.nodes = rendered.generated_nodes + rendered.copied_nodes;

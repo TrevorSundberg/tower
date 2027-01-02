@@ -1,0 +1,13 @@
+import tower;
+
+// What a program can be written as from its instructions.
+enum OutputText: u8 { Instructions, C, BrightScript }
+
+// How operation_output writes it.
+struct OutputOptions {
+    text: OutputText;
+    pointer_bytes: u32;   // BrightScript has 4.
+    level: u32;           // 0 leaves the instructions as they are. 1 and 2 as everywhere.
+    comments: bool;       // C and BrightScript get those of the source.
+    workers: usize;
+}

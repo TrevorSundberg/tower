@@ -60,3 +60,14 @@ fn show_layout(T: type): void {
 }
 show_layout(u32);
 show_layout(u16);
+
+// Each step is what the run before it made. The captures stay whole for a second use and for a second type.
+fn walk(T: type, unit: T): void {
+    var visited: T = 0;
+    steps (1, 3) { visited += unit; print(visited); } finally { print(visited * 10); }
+    beside (4, 9) { framed { visited += unit; } visited; }
+    print(visited);
+}
+walk(u8, 1);
+walk(i32, 2);
+first_and_last [(4) (5) (6)];

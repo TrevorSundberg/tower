@@ -1,6 +1,6 @@
 import tower;
 
-// Programs that the compiler writes as C, all in one text. area_c.tower knows what they print.
+// Programs that the compiler writes as C and as BrightScript, all in one text. area_c.tower knows what they print.
 import numbers;
 import statements;
 import .language_enums;
@@ -15,3 +15,9 @@ import ..examples.memory;
 import ..examples.inference;
 import ..examples.templates;
 import ..examples.collections;
+import ..examples.match;
+import .narrow_scalar;
+import .narrow_output;
+import .backend_semantics;
+import calls;
+import choices;

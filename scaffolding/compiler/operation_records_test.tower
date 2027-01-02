@@ -1,0 +1,255 @@
+import tower;
+import .library.graph_components;
+import .library.testing;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .tests.operation_runs;
+import .tests.operation_walks;
+import foundation_memory;
+import operation_body;
+import operation_meaning;
+import operation_optimize;
+import operation_program;
+import operation_record_layout;
+import operation_record_meaning;
+import operation_record_view;
+import operation_records;
+import operation_relation;
+import operation_target;
+import operation_types;
+
+var walks: Walks;
+var optimizer: OpOptimizer;
+var tables: RecordTables;
+var writer: RecordRun;
+var reader: RecordRun;
+var history: vector(u8);
+var shape: RecordShape;
+// What has come up: records, bytes, rows and programs that have stopped in the middle. Then values that one record has read
+// for the next one, and how many of their places it has written before that began, and every form that bytes can have.
+var counts: usize[4]; var lent: usize[2]; var forms: usize[convert(u32, RecordForm.Reason) + 1];
+var looker: Looker;
+var answers: usize[convert(u32, ViewSource.Changed) + 1];      // So often somebody has asked for a value and got this answer.
+
+// Runs the program of the walks in the model, records it, and goes through the history.
+fn recorded_same(t: Walks*, fuel: usize): u8* {
+    var plain: Seen = default; defer plain.output.dispose();
+    walks_meaning(t, fuel, &plain);
+    if !record_tables(&tables, &t.program, shape) { return "There is no memory for the tables"; }
+    defer { record_tables_dispose(&tables); tables = default; }
+    record_all(t, &writer, false, fuel);
+    var seen: Seen = default; defer seen.output.dispose();
+    record_seen(&writer, fuel, &seen);
+    record_all(t, &reader, true, 0);
+    if reader.fault != null { return reader.fault; }
+    if !seen_same(&plain, &seen) { return "A program does something else when it is recorded"; }
+    if plain.rows != seen.rows { return "A recorded run has another number of rows"; }
+    counts[0] += convert(usize, writer.number); counts[1] += history.length; counts[2] += plain.rows;
+    if writer.stopped != 0 { counts[3]++; }
+    return listed_right(t, fuel);
+}
+// Lists the run from its history, and compares what the list says about each value with what the model has at that time.
+fn listed_right(t: Walks*, fuel: usize): u8* {
+    var view: RecordView = default; defer record_view_dispose(&view);
+    var memory = meaning_take_memory(&reader.meaning);
+    record_dispose(&reader);
+    reader = {tables: &tables, meaning: memory, reads: true, forgets: true, ..default};
+    record_start(&reader, &history, 0, 0);
+    if !record_view(&view, &reader, &history) { return "The run can't be listed"; }
+    // Every byte of the history belongs to one record, and there to one of its parts.
+    var size: usize = 0;
+    foreach (var &record in &view.records) {
+        if record.place != size { return "A record doesn't begin where the one in front of it ends"; }
+        var inside: usize = 0;
+        for (var i = record.fields .. record.fields + record.field_count) {
+            if convert(usize, view.fields.data[i].place) != inside { return "The parts of a record leave a gap"; }
+            forms[convert(u32, view.fields.data[i].form)]++;
+            inside += convert(usize, view.fields.data[i].bytes);
+        }
+        if inside != record.bytes { return "The parts of a record are longer or shorter than the record"; }
+        var fault = listed_record(&view, record);
+        if fault != null { return fault; }
+        size += inside;
+    }
+    if size != history.length { return "The records are longer or shorter than the history"; }
+    looker.stale.dispose();
+    looker = {view: &view, rest: 1 + view.rows.length / 5, every: 1 + view.rows.length / 5, ..default};
+    t.model.looks = looks; defer t.model.looks = null;
+    var seen: Seen = default; defer seen.output.dispose();
+    walks_meaning(t, fuel, &seen);
+    // Behind the end the calls are gone, but everything still has an answer.
+    if view.rows.length != 0 { look(&view, view.rows.length, null); }
+    return looker.fault ?? (view.rows.length < 600 ? written_right(&view) : null);
+}
+// What the plan and the layout say about a record before it runs has to be right.
+fn listed_record(view: RecordView*, record: ViewRecord*): u8* {
+    if record.row_count == 0 { return null; }
+    var rows = tables.plans.data[record.function].rows.data; var begins = tables.plans.data[record.function].begins.data;
+    var places = tables.layouts.data[record.function].rows.data; var body = tables.program.functions.data[record.function].body;
+    var before: u32 = 0;
+    // The end of a loop with a value counts as its first row.
+    var first = record.first > 1 && body.ops[record.first - 1].code == OpCode.End && body.ops[record.first - 1].type != 0 ? record.first - 1 : record.first;
+    for (var i = record.rows .. record.rows + record.row_count) {
+        var row = view.rows.data[i].row; var op = &body.ops[row];
+        if view.rows.data[i].given {
+            if !view.rows.data[i].inside && view.rows.data[i].step.state != RecordKnown && view.rows.data[i].reads.bytes == 0 { return "Nobody saves a value, and the list doesn't say where it stands"; }
+            continue;
+        }
+        if row <= before || places[row].loop_ != places[record.first].loop_ { return "A record has a loop or the end of one in it"; }
+        if row != record.last && op.code == OpCode.Call { return "A record has a call in it"; }
+        before = row;
+        if record.first != record.last && op.code != OpCode.Call && ((operation_facts(op.code).effects & (OpAllocates | OpOutside | OpTogether)) != 0 || (op.code == OpCode.Load || op.code == OpCode.Store) && op.c != 0 && body.accesses[op.c].order != OpOrder.None) { return "Something that others can notice is no record of its own"; }
+        // Whoever runs into the next part of an if or a switch goes on behind the end.
+        if op.code != OpCode.Else && op.code != OpCode.Case && first > begins[row] { return "The plan says that the record of a row has begun further in front than it can"; }
+    }
+    for (var i = record.fields .. record.fields + record.field_count) {
+        if view.fields.data[i].form == RecordForm.Way && view.numbers.data[i] >= shape.most_ways { return "A record has more ways than it may"; }
+    }
+    if !record.whole || (rows[record.first] & RecordAlone) != 0 { return null; }
+    // If a record of its own follows, that one's row says how long this one is.
+    var last = record.last;
+    if (rows[last] & RecordEnds) == 0 {
+        if record + 1 == view.records.data + view.records.length { return null; }
+        last = (record + 1).first;
+    }
+    return convert(usize, places[last].length) == record.bytes ? null : "The code moves the end of the history by another number of bytes";
+}
+// Who has written the bytes that a row reads or writes, and with which value: the row in front of it that did so last. What
+// one record has read for the next one may have been written again since. That doesn't count.
+fn written_right(view: RecordView*): u8* {
+    for (var i: usize = 0 .. view.rows.length) {
+        var row = &view.rows.data[i]; var access = row.reads.bytes != 0 ? &row.reads : &row.writes; var by: usize = 0;
+        if access.bytes == 0 { continue; }
+        var read = i;
+        if row.given {
+            var number = view_record_at(view, i) - 1; var from = row.from;
+            read = view_end(view, number);
+            loop {
+                read--;
+                if view.rows.data[read].row != from { continue; }
+                if view.rows.data[read].given { from = view.rows.data[read].from; } else if view_body(view, number).ops[from].code == OpCode.Bits { from = view_body(view, number).ops[from].a; } else { break; }
+            }
+            for (var k = read + 1 .. view_end(view, number)) { var other = &view.rows.data[k].writes; if other.bytes != 0 && other.at < access.at + access.bytes && access.at < other.at + other.bytes { lent[1]++; break; } }
+            lent[0]++;
+        }
+        for (var k = read; k > 0 && by == 0; k--) {
+            var other = &view.rows.data[k - 1];
+            if other.writes.bytes == 0 || other.writes.at >= access.at + access.bytes || access.at >= other.writes.at + other.writes.bytes { continue; }
+            by = view_record_at(view, k - 1);
+            if access != &row.reads || view_body(view, by).ops[other.row].code != OpCode.Store || view_body(view, view_record_at(view, read)).ops[view.rows.data[read].row].code != OpCode.Load { continue; }
+            if access.at < other.writes.at || access.at + access.bytes > other.writes.at + other.writes.bytes { continue; }
+            var value = other.step.b >> ((access.at - other.writes.at) * 8);
+            if access.bytes < 8 { value &= (convert(u64, 1) << (access.bytes * 8)) - 1; }
+            if value != row.step.value { return "A row reads something else than what was written there"; }
+        }
+        if by != access.by { return "The list says that another record has written these bytes"; }
+    }
+    return null;
+}
+// Goes through the rows of a list while the model runs them, and sometimes asks for every value of the function.
+struct Looker {
+    view: RecordView*; at: usize; every: usize; rest: usize; fault: u8*;
+    stale: vector(u8); depth: usize;      // For each call that is open and each of its rows: the value is from an earlier round.
+}
+var LookerRows: usize = 4096;             // So many rows a function has at most.
+var NobodyHasIt: u64 = 11936128518282651045;
+fn looks(r: OpModel*, function: OpFunction*, values: u64*, row: u32): void {
+    var body = function.body; var view = looker.view; var code = body.ops[row].code;
+    if row == 1 { for (var i = body.parameter_count + 1 .. body.op_count) { values[i] = NobodyHasIt; } }
+    if looker.fault != null { return; }
+    looker.depth = r.m.depth;
+    var stale = looks_stale(body, row);
+    if code == OpCode.Param || code == OpCode.Result { return; }
+    while looker.at < view.rows.length && view.rows.data[looker.at].given { looker.at++; }
+    // The list ends in front of a row that traps.
+    if looker.at == view.rows.length { return; }
+    if view.rows.data[looker.at].row != row || view_body(view, view_record_at(view, looker.at)) != body { looker.fault = "The list has other rows than the run"; return; }
+    looker.rest--;
+    if looker.rest == 0 { looker.rest = looker.every; look(view, looker.at, values); }
+    looker.at++;
+    // From here on they have new values.
+    stale[row] = 0; var op = &body.ops[row]; var to = op.code == OpCode.Leave ? body.ops[op.c].c : row;
+    if op.code != OpCode.Leave && op.code != OpCode.Call { return; }
+    stale[to] = 0;
+    while body.ops[to + 1].code == OpCode.Result { to++; stale[to] = 0; }
+}
+// What is stale in this call, in front of a row that runs.
+fn looks_stale(body: Body*, row: u32): u8* {
+    assert_done(looker.stale.reserve((looker.depth + 1) * LookerRows));
+    assert(convert(usize, body.op_count) <= LookerRows, "A function of a random program is small");
+    var stale = looker.stale.data + looker.depth * LookerRows; var head = &body.ops[row - 1];
+    if row == 1 { fill(stale, 0, LookerRows); }
+    if head.code == OpCode.Loop { for (var i = row .. head.c) { stale[i] = body.ops[i].code == OpCode.Param && i - row < head.b ? 0 : 1; } }
+    return stale;
+}
+// Without values nobody knows them.
+fn look(view: RecordView*, at: usize, values: u64*): void {
+    var number = view_record_at(view, at); var body = view_body(view, number); var record = &view.records.data[number];
+    for (var row: u32 = 1 .. body.op_count) {
+        var value = view_value(view, at, row); var has = convert(u8, value.source) < convert(u8, ViewSource.None);
+        answers[convert(u32, value.source)]++;
+        if (value.source == ViewSource.None) != (body.ops[row].type == 0) { looker.fault = "An instruction gives a value, and the list says that it doesn't"; }
+        if values != null && body.ops[row].type != 0 && (!has || value.number != values[row]) && !(values[row] == NobodyHasIt && !has) { looker.fault = "The list has another value than the run"; }
+        if values != null && has && value.earlier != (looker.stale.data[looker.depth * LookerRows + convert(usize, row)] != 0) { looker.fault = "The list says another round of the loop"; }
+        if value.source == ViewSource.Read && (tables.plans.data[view.records.data[value.record].function].rows.data[value.row] & RecordAlone) != 0 { looker.fault = "Nobody can read again what another thread may have changed"; }
+        if value.source == ViewSource.Saved && (value.place < view.records.data[value.record].place || value.place + convert(usize, value.bytes) > view.records.data[value.record].place + view.records.data[value.record].bytes) { looker.fault = "A saved value stands outside of its record"; }
+        if looker.fault != null { return; }
+    }
+    if optimizer.functions.length == 0 { return; }
+    // The same for everything that the function had before the compiler changed it.
+    var relation = &optimizer.functions.data[record.function].relation;
+    for (var old: u32 = 1 .. convert(u32, relation.fates.length)) {
+        var fate = relation.fates.data[old]; var value = view_old_value(view, relation, at, old);
+        answers[convert(u32, value.source)]++;
+        if (value.source == ViewSource.Changed) != (fate.now == 0) || value.why != fate.why { looker.fault = "The list doesn't say what became of an instruction"; }
+    }
+}
+fn record_all(t: Walks*, run: RecordRun*, reads: bool, fuel: usize): void {
+    var memory = meaning_take_memory(&run.meaning);
+    record_dispose(run);
+    *run = {tables: &tables, meaning: memory, reads: reads, forgets: true, ..default};
+    record_start(run, &history, 0, fuel);
+    while run.row != 0 { record_next(run, &history); }
+}
+fn record_seen(run: RecordRun*, fuel: usize, seen: Seen*): void {
+    var m = &run.meaning;
+    seen.outcome = m.outcome; seen.undefined = m.undefined != null; seen.result = m.result; seen.error = m.error; seen.offset = m.offset;
+    seen.rows = fuel - m.fuel;
+    assert_done(seen.output.reserve(m.output.length));
+    seen.output.length = m.output.length;
+    if m.output.length != 0 { copy(seen.output.data, m.output.data, m.output.length); }
+}
+fn recorded_clear(): void { looker.stale.dispose(); record_dispose(&writer); record_dispose(&reader); history.dispose(); writer = default; reader = default; }
+
+test() {
+    var t = &walks; defer { walks_dispose(t); recorded_clear(); }
+    walks_prepare(t);
+    for (var seed: u64 = 1 .. 1500) {
+        t.random.random.seed(seed, 1);
+        t.target.pointer_bytes = seed % 4 == 0 ? 4 : 8; t.random.pointer_bytes = t.target.pointer_bytes;
+        t.random.recorded = seed % 7 != 0; t.random.moves_addresses = seed % 2 == 0;
+        // Few ways, so that choices are saved themselves. And no value, one of a byte or any in place of the way.
+        shape = record_shape(t.target.pointer_bytes);
+        if seed % 5 < 2 { shape.most_ways = seed % 5 == 0 ? 3 : 1; }
+        shape.widest = seed % 3 == 0 ? 0 : seed % 3 == 1 ? 1 : 8;
+        run_program(&t.random, 1 + t.random.random.below(7), 20 + t.random.random.below(100));
+        for (var level: u32 = 0 .. 3) {
+            walks_program(t, false);
+            if level == 0 { walks_checked(t); }
+            t.target.limits = optimize_limits(level);
+            optimizer = {target: t.target, relates: true, ..default}; defer operation_optimizer_dispose(&optimizer);
+            assert(level == 0 || operation_optimize(&optimizer, &t.program) == WorkBudgetError.None, "the optimizer");
+            for (var turn: u32 = 0 .. 2) {
+                var fault = recorded_same(t, turn == 0 ? 30000 : 1 + convert(usize, t.random.random.below(300)));
+                if fault != null { print(seed); print(level); print(turn); print(reader.number); print(reader.function); print(reader.fault_row); print(looker.at); }
+                assert(fault == null, fault);
+            }
+        }
+    }
+    assert(counts[0] > 50000 && counts[3] > 500, "Long programs, and many that stop in the middle");
+    assert(counts[1] < counts[2], "A run saves less than a byte for each instruction");
+    assert(lent[0] > 500 && lent[1] > 100, "Many values are read for the next record, and their places often get another one before");
+    for (var i: usize = 0 .. countof(forms)) { assert(forms[i] > 100, "Every form comes up often"); }
+    for (var i: usize = 0 .. countof(answers)) { assert(answers[i] > 1000 || i == convert(usize, ViewSource.Begun), "Every answer comes up often"); }
+}

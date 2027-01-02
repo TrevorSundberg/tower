@@ -1,0 +1,11 @@
+import tower;
+
+// A struct goes from one place to another in one statement for each field. It goes over a third place only where the compiler doesn't
+// know that there are two places, as with *p = q. area_execution.tower looks at the instructions of this, and of statement_steps_kept.tower.
+struct Point { x: i32; y: i32; }
+export fn copied(p: Point*): i32 {
+    var q = *p;
+    q.x += 1;
+    *p = q;
+    return q.x;
+}

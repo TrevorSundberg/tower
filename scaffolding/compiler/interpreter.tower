@@ -515,7 +515,7 @@ fn ix_transfer_references(m: IMExecution*, target: void*, at: u64, size: usize, 
     if !ix_ok(m) || m.context.transfer_kind == null { return; }
     var transfer = bits(IMByteTransfer*, entity_component_data(entity_component_get(target, m.context.transfer_kind)));
     if transfer == null { return; }
-    var source = ix_read(m, transfer.source, offset);
+    var source = ix_address(m, transfer.source, offset);
     if !ix_ok(m) { return; }
     var from = ix_state_bytes(m, source, size);
     var to = ix_state_bytes(m, at, size);
@@ -1320,6 +1320,8 @@ fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
 }
 
 fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: usize): u64 {
+    // A value can stand in the statement that uses it. An error in a compile-time evaluation names its own place.
+    if ix_strict(m) && n.start < n.end { offset = n.start; }
     if !ix_strict_node(m, n, offset) {
         return 0;
     }
@@ -2004,7 +2006,7 @@ fn ix_store(m: IMExecution*, target: void*, value: u64, offset: usize, projectio
     if ix_ok(m) {
         ix_write(m, at, value, &n.type, offset);
         if !ix_strict(m) { return; }
-        if n.kind == KLoad { ix_transfer_references(m, target, at, im_type_size(&n.type), offset); }
+        if n.kind == KLoad || n.kind == KField { ix_transfer_references(m, target, at, im_type_size(&n.type), offset); }
         if n.type.scalar == SU8 && n.type.pointers == 0 { ix_projection_byte(m, at, projection); }
     }
 }
@@ -2806,11 +2808,8 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                 var place = n.kind == KField;
                 var test = n.kind == KIndex;
                 place = im_or(place, test);
-                if n.kind == KOperand {
-                    if !n.constant {
-                        place = true;
-                    }
-                }
+                // What another stage has published is a value without an address.
+                if n.kind == KOperand && !n.constant { place = !ix_strict(m) || ix_value_input(m, n, false) == null; }
                 if place {
                     ix_queue(m, task.node, 3, offset);
                 }

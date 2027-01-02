@@ -1,0 +1,7 @@
+import tower;
+// What the compiler in a page does when one of its checks fails. The unit needs --library --runtime.
+import host.memory_output_posix;
+import host.memory_trap;
+import library.link_name;
+
+[link_name("tower_trap")] export fn reactor_trap(message: u8*, offset: usize): void { compiler_runtime_trap(message, offset); }

@@ -1,9 +1,11 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
 import tower;
 import .library.hash_index;
 import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
 import operation_body;
+import operation_intervals;
 import operation_ranges;
 import operation_rules;
 import operation_rules_typed;
@@ -116,6 +118,11 @@ fn value_add(v: Values*, op: Op, origin: u32): u32 {
     var learned = r != null && r.older.length != 0;
     if learned { op.a = value_known(v, op.a); if op.code == OpCode.Select || range_compares(op.code) { op.b = value_known(v, op.b); } }
     var value = rules_apply(&v.rules, &op);
+    for (var turn: u32 = 0; turn < ValueTerms && value == 0 && value_joined(v, &op, origin, &value); turn++) {
+        if value != 0 { break; }
+        if learned { op.a = value_known(v, op.a); }
+        value = rules_apply(&v.rules, &op);
+    }
     if value != 0 || writer.error != WorkBudgetError.None { return value; }
     if (v.flags[convert(u32, op.code)] & ValueChecks) != 0 && op.code != OpCode.Index && value_never_traps(writer.types.data, writer.constants.data, &op, value_type(v, op.a), v.target.pointer_bytes) { op.c = 1; }
     if r != null {
@@ -131,6 +138,104 @@ fn value_add(v: Values*, op: Op, origin: u32): u32 {
     if writer.error != WorkBudgetError.None { return 0; }
     if gone { v.found.exchange(search, value); } else { writer.error = v.found.add(writer.budget, search, value); }
     return value;
+}
+
+// Two tests of one value with numbers as one, such as `x < 0 || x > 5`. The rows of both can be there for
+// others, so this may write some more in place of the And or Or. Returns false if there are no two such
+// tests. Else *value stands for the operation, or is 0 if the operation has become another one with one
+// test less.
+fn value_joined(v: Values*, op: Op*, origin: u32, value: u32*): bool {
+    if op.type != convert(u16, OpClass.Bool) || op.code != OpCode.And && op.code != OpCode.Or { return false; }
+    *value = value_pair(v, op.code, op.a, op.b, true, origin);
+    // One side may have two tests itself: `c == 32 || c == 9 || c == 10`.
+    for (var i: u32 = 0; i < 4 && *value == 0 && v.writer.error == WorkBudgetError.None; i++) {
+        var side = i < 2 ? op.a : op.b; var other = i < 2 ? op.b : op.a;
+        if (side & OpConstantBit) != 0 || v.writer.ops.data[side].code != op.code { continue; }
+        var inner = v.writer.ops.data[side];
+        // The one that was written last stands next to the other one in most programs.
+        var joined = value_pair(v, op.code, (i & 1) == 0 ? inner.b : inner.a, other, true, origin);
+        if joined != 0 { op.a = (i & 1) == 0 ? inner.a : inner.b; op.b = joined; return true; }
+    }
+    return *value != 0;
+}
+// A test that covers many others takes the place of so many at most. `a || b || c ...` can have as many as the
+// source likes, and each new one looks at those in front of it.
+var ValueTerms: u32 = 8;
+// The same for two values. `masks`: also if it takes a mask, which is no gain where both tests decide about a jump.
+fn value_pair(v: Values*, code: OpCode, left: u32, right: u32, masks: bool, origin: u32): u32 {
+    var one: Tested; var other: Tested; var joined: Interval = default;
+    if !interval_read(&v.rules, left, &one) || !interval_read(&v.rules, right, &other) || one.value != other.value { return value_bounds(v, code, left, right, origin); }
+    var mask = scalar_mask(operation_bytes(one.class, v.target.pointer_bytes));
+    // Both are false where neither of them is true.
+    var both = code == OpCode.And;
+    if both { one.inside = interval_outside(one.inside, mask); other.inside = interval_outside(other.inside, mask); }
+    var value = one.value;
+    var found = interval_join(one.inside, other.inside, mask, &joined);
+    if found == Truth.Yes { return value_number(v, convert(u16, OpClass.Bool), convert(u64, !both)); }
+    if found == Truth.No {
+        var bit = masks ? interval_bit(one.inside, other.inside) : 0;
+        if bit == 0 { return 0; }
+        joined = one.inside.first < other.inside.first ? one.inside : other.inside;
+        var type = value_type(v, value);
+        value = value_add(v, {code: OpCode.And, type: type, a: value, b: value_number(v, type, mask ^ bit), c: 0}, origin);
+    }
+    return value_within(v, value, both ? interval_outside(joined, mask) : joined, origin);
+}
+// Whether a value is below 0 or not less than another one, such as `x < 0 || x >= count`. If that one is known
+// not to be below 0, this is one comparison without a sign. The same for `x >= 0 && x < count`.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp InstCombinerImpl::simplifyRangeCheck adapted
+fn value_bounds(v: Values*, code: OpCode, left: u32, right: u32, origin: u32): u32 {
+    var ops = v.writer.ops.data; var outside = code == OpCode.Or;
+    for (var turn: u32 = 0; turn < 2 && v.ranges != null; turn++) {
+        var side = turn == 0 ? left : right; var other = turn == 0 ? right : left;
+        if ((side | other) & OpConstantBit) != 0 || !term_compares(ops[side].code) || !term_compares(ops[other].code) { return 0; }
+        var sign = ops[side]; var bound = ops[other]; var number: u64 = 0;
+        if bound.b == sign.a { bound.b = bound.a; bound.a = sign.a; bound.code = range_mirror(bound.code); }
+        var class = rule_class_of(&v.rules, sign.a);
+        if !typed_number(&v.rules, sign.b, &number) || bound.a != sign.a || operation_takes(class) != OpTakesInteger || !operation_signed(class) { continue; }
+        if outside ? bound.code != OpCode.Ge && bound.code != OpCode.Gt : bound.code != OpCode.Lt && bound.code != OpCode.Le { continue; }
+        var mask = scalar_mask(operation_bytes(class, v.target.pointer_bytes)); var top = interval_sign(class, mask);
+        var inside: Interval = default;
+        if interval_compare(sign.code, mask, top, number, &inside) != Truth.Open || inside.more != top - 1 || inside.first != (outside ? top : 0) { continue; }
+        if range_of(v.ranges, bound.b).low < top { continue; }
+        // Each class with a sign stands in front of the one without.
+        var type = convert(u16, class) + 1;
+        var value = value_add(v, {code: OpCode.Bits, type: type, a: bound.a, ..default}, origin);
+        var limit = value_add(v, {code: OpCode.Bits, type: type, a: bound.b, ..default}, origin);
+        return value_add(v, {code: bound.code, type: convert(u16, OpClass.Bool), a: value, b: limit, c: 0}, origin);
+    }
+    return 0;
+}
+// The test whether a value is one of these numbers.
+fn value_within(v: Values*, value: u32, inside: Interval, origin: u32): u32 {
+    var type = value_type(v, value); var class = rule_class_of(&v.rules, value);
+    var mask = scalar_mask(operation_bytes(class, v.target.pointer_bytes));
+    var sign = interval_sign(class, mask);
+    var code: OpCode; var number: u64;
+    if !interval_ends(inside, mask, sign, &code, &number) {
+        if sign == 0 || !interval_ends(inside, mask, 0, &code, &number) {
+            // x - first is at most `more`, without a sign. Or not, if that is the smaller number. Short
+            // numbers are as fast with 32 bits. They keep their order there, so those on both sides of the
+            // end of their type aren't side by side any more, but all others are.
+            var short = mask < maxof(u32);
+            var holds = short ? ((inside.first - sign) & mask) <= mask - inside.more : inside.more <= mask / 2;
+            if !holds { inside = interval_outside(inside, mask); }
+            var first = scalar_widen(class, inside.first);
+            if short {
+                class = sign == 0 ? OpClass.U32 : OpClass.I32; type = convert(u16, class); mask = maxof(u32);
+                value = value_add(v, {code: OpCode.Convert, type: type, a: value, ..default}, origin);
+            }
+            value = value_add(v, {code: OpCode.Add, type: type, a: value, b: value_number(v, type, (0 - first) & mask), c: 0}, origin);
+            code = holds ? OpCode.Le : OpCode.Gt; number = inside.more;
+        }
+        if sign != 0 {
+            // Each class with a sign stands in front of the one without.
+            type = convert(u16, class) + 1;
+            value = value_add(v, {code: OpCode.Bits, type: type, a: value, ..default}, origin);
+        }
+    }
+    return value_add(v, {code: code, type: convert(u16, OpClass.Bool), a: value, b: value_number(v, type, number), c: 0}, origin);
 }
 
 // What the search goes by. Of a row that only says what has to be tested first, c is left out.

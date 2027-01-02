@@ -29,8 +29,8 @@ import .library.vector;
 // own compiler writes the same text, and the tests of the website compare them. The bytes of its
 // objects differ, as long as it has another version of LLVM.
 
-// compiler-object-download.mjs refuses more than that.
-var ObjectLimit: usize = 4456448;
+// compiler-object-download.mjs refuses more than that, 5 MiB.
+var ObjectLimit: usize = 5242880;
 var ReadLimit: usize = 65536;
 
 fn file_digest(path: u8*, digest: Sha256Text*): bool {
@@ -217,7 +217,7 @@ fn package_first_edit(arguments: vector(ByteBuffer)*): bool {
     if !json_writer_close(json) { return project_fault(writer.error, "index.json"); }
     var line: TextBuilder = default; defer line.dispose();
     line.format("{} units, {} bytes of objects").value(count).value(edit.size);
-    if edit.size > ObjectLimit { return project_fault("The page takes at most 4456448 bytes of objects, and these are", line.c_text()); }
+    if edit.size > ObjectLimit { return project_fault("The page takes at most 5 MiB of objects, and these are", line.c_text()); }
     folder.text("/index.json");
     error = file_write_atomic(folder.c_text(), text.data, text.length);
     if error != 0 { return project_fault(file_error_text(error), folder.c_text()); }

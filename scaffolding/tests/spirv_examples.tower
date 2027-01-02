@@ -120,7 +120,7 @@ fn spirv_compute_example(out: TextBuilder*): TextBuilder* {
 }
 
 fn spirv_vertex_example(out: TextBuilder*): TextBuilder* {
-    var lines: u8*[27] = {
+    var lines: u8*[28] = {
         "OpCapability Shader  %math = OpExtInstImport \"GLSL.std.450\"  OpMemoryModel Logical GLSL450",
         "OpEntryPoint Vertex %main \"main\" %vertex %instance %corner %tint %position %color %kind",
         "OpDecorate %vertex BuiltIn VertexIndex  OpDecorate %instance BuiltIn InstanceIndex  OpDecorate %position BuiltIn Position",
@@ -141,7 +141,8 @@ fn spirv_vertex_example(out: TextBuilder*): TextBuilder* {
         "%log = OpExtInst %float2 %math Log %exp2  %log2 = OpExtInst %float2 %math Log2 %log  %pow = OpExtInst %float2 %math Pow %log2 %corner_value",
         "%floor = OpExtInst %float2 %math Floor %pow  %ceil = OpExtInst %float2 %math Ceil %floor  %trunc = OpExtInst %float2 %math Trunc %ceil",
         "%round = OpExtInst %float2 %math RoundEven %trunc  %abs = OpExtInst %float2 %math FAbs %round  %min = OpExtInst %float2 %math NMin %abs %corner_value",
-        "%max = OpExtInst %float2 %math NMax %min %corner_value  %x = OpCompositeExtract %float %max 0  %clamped = OpExtInst %float %math NClamp %x %0f %1f",
+        "%max = OpExtInst %float2 %math NMax %min %corner_value  %x = OpCompositeExtract %float %max 0  %x2 = OpExtInst %float %math FMin %x %1f",
+        "%x3 = OpExtInst %float %math FMax %x2 %0f  %clamped = OpExtInst %float %math NClamp %x3 %0f %1f",
         "%signed = OpBitcast %int %instance_value  %signed2 = OpCompositeConstruct %int2 %signed %signed  %signed_abs = OpExtInst %int2 %math SAbs %signed2",
         "%signed_min = OpExtInst %int2 %math SMin %signed_abs %signed2  %signed_max = OpExtInst %int2 %math SMax %signed_min %signed2",
         "%low = OpCompositeExtract %int %signed_max 1  %low_bits = OpBitcast %uint %low  %unsigned_min = OpExtInst %uint %math UMin %low_bits %vertex_value",

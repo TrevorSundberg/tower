@@ -1,0 +1,347 @@
+import tower;
+import .library.testing;
+import .library.work_budget_types;
+import .tests.operation_runs;
+import .tests.operation_walks;
+import foundation_memory;
+import operation_body;
+import operation_chains;
+import operation_relation;
+import operation_types;
+
+// The model runs each function with every number that a test could hold for, before and after the walk.
+var walks: Walks;
+var before: Seen; var after: Seen;
+var relation: OpRelation;
+var Whole: u16 = convert(u16, OpClass.I32); var Truth: u16 = convert(u16, OpClass.Bool);
+
+fn row(r: RunRandom*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return run_add(r, {code: code, type: type, a: a, b: b, c: c}); }
+fn whole(r: RunRandom*, number: i32): u32 { return run_number(r, OpClass.I32, convert(u64, bits(u32, number))); }
+fn row_list(r: RunRandom*, value: u32): u32 { return body_list(&r.writer, &value, 1); }
+fn show(r: RunRandom*, number: i32): void { row(r, OpCode.Print, 0, whole(r, number), 0, 0); }
+fn row_end(r: RunRandom*): void { row(r, OpCode.End, 0, 0, 0, 0); }
+fn row_return(r: RunRandom*, value: u32): void { row(r, OpCode.Return, 0, row_list(r, value), 1, 0); }
+
+// The program's own code calls it with one number, and prints what comes back.
+fn write_call(r: RunRandom*, class: OpClass, number: u64): void {
+    run_begin(r, true);
+    var gives = r.functions[0].gives; var value = run_number(r, class, number & run_mask(r, class));
+    var call = run_add(r, {code: OpCode.Call, type: gives.count == 1 ? convert(u16, gives.classes[0]) : 0, a: run_callee(r, 0), b: row_list(r, value), c: 1});
+    for (var i: u32 = 0; i < gives.count && gives.count != 1; i++) { run_add(r, {code: OpCode.Result, type: convert(u16, gives.classes[i]), a: i, ..default}); }
+    for (var i: u32 = 0 .. gives.count) { run_add(r, {code: OpCode.Print, a: gives.count == 1 ? call : call + 1 + i, ..default}); }
+    row_return(r, run_number(r, OpClass.U32, 0));
+    run_finish(r);
+}
+// Sends the function through the walk, and calls both with so many numbers.
+fn switched_same(t: Walks*, how: u32, class: OpClass, first: i64, end: i64): void {
+    var r = &t.random;
+    assert(walks_function(t, &r.functions[0].body, how, 0), t.fault);
+    for (var x = first .. end) {
+        write_call(r, class, bits(u64, x));
+        assert(walks_function(t, &r.functions[1].body, 0, 1), t.fault);
+        walks_run(t, false, 30000, &before);
+        walks_run(t, true, 30000, &after);
+        assert(before.outcome != MeaningOutcome.Unsupported && before.outcome != MeaningOutcome.Resource && !before.undefined, "The model can't run a program of the test");
+        assert(before.outcome == MeaningOutcome.Running || seen_same(&before, &after), "A program does something else after the walk");
+        r.count = 1;
+        body_dispose(&r.functions[1].body);
+    }
+}
+fn rows_of(t: Walks*, code: OpCode): u32 {
+    var count: u32 = 0; var body = &t.bodies[0];
+    for (var i: u32 = 1 .. body.op_count) { if body.ops[i].code == code { count++; } }
+    return count;
+}
+
+// A function with one number of this class, and a chain of tests of it.
+fn write_chain(r: RunRandom*, class: OpClass): void {
+    var function = run_begin(r, false);
+    run_kinds(r, &function.gives);
+    var value = run_add(r, {code: OpCode.Param, type: convert(u16, class), ..default});
+    r.values.push(value);
+    for (var i = r.random.below(4); i != 0; i--) { run_variable(r, run_shape(r)); }
+    if r.random.below(3) == 0 { run_rows(r, 2); }
+    run_chain(r, class, value);
+    if !r.writer.left { foreach (var &place in &r.places) { if r.random.below(3) == 0 { run_print_all(r, place); } } run_return(r); }
+    run_finish(r);
+}
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer before.output.dispose(); defer after.output.dispose();
+    walks_prepare(t);
+    var r = &t.random; var ways: u32[2] = {WalksChains, WalksSimplify | WalksUnused | WalksRanges | WalksChains};
+    for (var seed: u64 = 1 .. 1500) {
+        r.random.seed(seed, 7);
+        run_clear(r);
+        r.place = 1; r.rows = 40 + r.random.below(160);
+        var class = run_whole(r);
+        write_chain(r, class);
+        switched_same(t, ways[seed % 2], class, -5, 15);
+    }
+    assert(t.chains.found > 500, "Many chains become a switch");
+}
+
+// How a test stands in its chain: what belongs to its number leads away or comes back, or the next test stands in
+// its other part, which can also be the first one.
+enum Form: u8 { Away, Falls, Divided, Others, OthersDivided }
+var FormCount: u32 = convert(u32, Form.OthersDivided) + 1;
+// And what follows each }. With RowNext, only the last one leads to the next round.
+enum Behind: u8 { Nothing, Row, Leave, Next, RowNext, Values }
+var BehindCount: u32 = convert(u32, Behind.Values) + 1;
+
+fn write_arm(r: RunRandom*, i: u32, form: Form, hands: u32): void {
+    show(r, 100 + bits(i32, i));
+    if form == Form.Away { row_return(r, whole(r, bits(i32, i))); }
+    if hands != 0 { row(r, OpCode.Leave, 0, row_list(r, whole(r, 10 + bits(i32, i))), 1, hands); }
+}
+fn write_forms(r: RunRandom*, forms: Form*, count: u32, behind: Behind): void {
+    var function = run_begin(r, false);
+    function.gives = {count: 1, classes: {OpClass.I32, OpClass.None, OpClass.None}};
+    var x = row(r, OpCode.Param, Whole, 0, 0, 0); var around: u32 = 0; var more: u32 = 0; var rounds = behind == Behind.Next || behind == Behind.RowNext;
+    if behind == Behind.Leave { around = row(r, OpCode.Block, 0, 0, 0, 0); }
+    if rounds {
+        // Two rounds, and the second one with the next number.
+        var first = row(r, OpCode.Add, Whole, x, whole(r, 1), 0);
+        around = row(r, OpCode.Loop, 0, row_list(r, x), 1, 0);
+        x = row(r, OpCode.Param, Whole, 0, 0, 0);
+        row(r, OpCode.If, 0, row(r, OpCode.Gt, Truth, x, first, 0), 0, 0); row_return(r, x); row_end(r);
+        more = row(r, OpCode.Add, Whole, x, whole(r, 1), 0);
+    }
+    var ifs: u32[4]; var inner: Form[4]; var depth: u32 = 0;
+    for (var i: u32 = 0 .. count) {
+        var form = forms[i]; var others = form == Form.Others || form == Form.OthersDivided;
+        ifs[depth] = row(r, OpCode.If, 0, row(r, others ? OpCode.Ne : OpCode.Eq, Truth, x, whole(r, bits(i32, 2 * i)), 0), 0, 0);
+        inner[depth] = form;
+        if others { depth++; continue; }
+        write_arm(r, i, form, behind == Behind.Values && form == Form.Divided ? ifs[depth] : 0);
+        if form == Form.Divided { row(r, OpCode.Else, 0, 0, 0, 0); depth++; } else { row_end(r); }
+    }
+    show(r, 99);
+    var value = x;
+    while depth != 0 {
+        depth--;
+        var gives = behind == Behind.Values && inner[depth] != Form.Others;
+        if gives { row(r, OpCode.Leave, 0, row_list(r, value), 1, ifs[depth]); }
+        if inner[depth] == Form.OthersDivided { row(r, OpCode.Else, 0, 0, 0, 0); write_arm(r, 5 + depth, Form.Falls, gives ? ifs[depth] : 0); }
+        value = row(r, OpCode.End, gives ? Whole : 0, 0, gives ? 1 : 0, 0);
+        if !gives { value = x; }
+        if behind == Behind.Row || behind == Behind.RowNext && depth != 0 { show(r, 200 + bits(i32, depth)); }
+        if behind == Behind.Leave { row(r, OpCode.Leave, 0, 0, 0, around); }
+        if behind == Behind.Next || behind == Behind.RowNext && depth == 0 { row(r, OpCode.Next, 0, row_list(r, more), 1, around); }
+    }
+    if rounds && !r.writer.left { row(r, OpCode.Next, 0, row_list(r, more), 1, around); }
+    if behind == Behind.Leave || rounds { row_end(r); }
+    if !r.writer.left { show(r, 300); row_return(r, value); }
+    run_finish(r);
+}
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer before.output.dispose(); defer after.output.dispose();
+    defer relation_dispose(&relation);
+    walks_prepare(t);
+    t.chains.relation = &relation; defer t.chains.relation = null;
+    var r = &t.random;
+    for (var kind: u32 = 0 .. FormCount * FormCount * FormCount * BehindCount) {
+        var behind = convert(Behind, kind % BehindCount); var number = kind / BehindCount;
+        var forms: Form[3] = {convert(Form, number % FormCount), convert(Form, number / FormCount % FormCount), convert(Form, number / FormCount / FormCount)};
+        run_clear(r);
+        r.place = 1; r.rows = 64;
+        write_forms(r, &forms[0], 3, behind);
+        var found = t.chains.found;
+        assert(walks_function(t, &r.functions[0].body, WalksChains, 0), t.fault);
+        // A jump was written for the old row that led there. If that is the } of an If, a } can stand for it, too. Only a case
+        // without rows has none of its own.
+        for (var at: u32 = 1 .. convert(u32, t.writers[0].ops.length)) {
+            var code = t.writers[0].ops.data[at].code; var asked = relation.asked.data[at];
+            if code == OpCode.Leave || code == OpCode.Next { assert(r.functions[0].body.ops[asked].code == OpCode.If || relation.fates.data[asked].why == OpWhy.Done, "A jump belongs to the row that asked for it"); }
+        }
+        switched_same(t, WalksChains, OpClass.I32, -1, 7);
+        assert(t.chains.found == found + 2 && rows_of(t, OpCode.Switch) == 1, "Three tests become a switch");
+        assert(rows_of(t, OpCode.If) == (behind == Behind.Next || behind == Behind.RowNext ? 1 : 0), "No test is left");
+        var falls = false; var goes: u32 = 0;
+        foreach (var form in &forms) { falls ||= form == Form.Falls; goes += convert(u32, form != Form.Falls && form != Form.Away); }
+        var blocks: u32 = behind == Behind.Leave ? 1 : 0;
+        // Only what comes back to another place than the rest needs a block.
+        if behind == Behind.Nothing || behind == Behind.Values { assert(rows_of(t, OpCode.Block) == (falls && goes != 0 ? 1 : 0), "A } of another test needs a block"); }
+        if behind == Behind.Leave { assert(rows_of(t, OpCode.Block) <= 1, "Whoever comes to a jump does it at once"); }
+        if behind == Behind.Next { assert(rows_of(t, OpCode.Block) == 0, "Whoever comes to the next round goes there at once"); }
+    }
+}
+
+// What stands between the first test and the second one, or what the second one looks at.
+enum Between: u8 { Nothing, TwoSums, ThreeSums, Load, Quotient, Trap, OfSum, OfOther }
+// Where the case of a test goes: away, on behind its }, or there only with some numbers.
+enum Goes: u8 { Away, On, Both }
+struct Line {
+    tests: u32; step: u32; from: i32;   // The first number of each test lies so far behind that of the one before.
+    parts: u32; wide: u32;              // A test has so many more parts, and each one so many more numbers behind its first one.
+    first: u32;                         // The first test has so many more parts than the others.
+    right: bool;                        // The parts are a || (b || c).
+    bit: i32;                           // This bit isn't looked at.
+    words: bool;                        // The numbers have no sign.
+    between: Between; goes: Goes;
+    switches: u32; left: u32;           // What becomes of them: so many switches, and so many tests stay.
+}
+fn line_number(r: RunRandom*, line: Line*, number: i32): u32 { return run_number(r, line.words ? OpClass.U32 : OpClass.I32, convert(u64, bits(u32, number))); }
+fn write_asks(r: RunRandom*, line: Line*, x: u32, number: i32, parts: u32): u32 {
+    var type = line.words ? convert(u16, OpClass.U32) : Whole; var all: u32[ChainNumbers + 1]; var count = parts + 1; var asks: u32 = 0;
+    for (var i: u32 = 0 .. count) {
+        var first = number + bits(i32, i * (line.wide + 1));
+        var tested = line.bit == 0 ? x : row(r, OpCode.And, type, x, line_number(r, line, ~line.bit), 0);
+        if line.wide == 0 { all[i] = row(r, OpCode.Eq, Truth, tested, line_number(r, line, first), 0); }
+        else {
+            var from = row(r, OpCode.Add, type, tested, line_number(r, line, -first), 0);
+            if !line.words { from = row(r, OpCode.Bits, convert(u16, OpClass.U32), from, 0, 0); }
+            all[i] = row(r, OpCode.Le, Truth, from, run_number(r, OpClass.U32, convert(u64, line.wide)), 0);
+        }
+        asks = asks == 0 || line.right ? all[i] : row(r, OpCode.Or, Truth, asks, all[i], 0);
+    }
+    for (var i = count - 1; line.right && i != 0; i--) { asks = row(r, OpCode.Or, Truth, all[i - 1], asks, 0); }
+    return asks;
+}
+// Prints the number of the test that holds.
+fn write_line(r: RunRandom*, line: Line*): void {
+    var function = run_begin(r, false); var type = line.words ? convert(u16, OpClass.U32) : Whole;
+    function.gives = {count: 1, classes: {OpClass.I32, OpClass.None, OpClass.None}};
+    r.writer.frame_bytes = 4;
+    var x = row(r, OpCode.Param, type, 0, 0, 0); var place = row(r, OpCode.Local, run_class_pointer(r, line.words ? OpClass.U32 : OpClass.I32), 0, 1, 0);
+    row(r, OpCode.Store, 0, place, x, 0);
+    var other = row(r, OpCode.Mul, type, x, line_number(r, line, 3), 0);
+    for (var i: u32 = 0 .. line.tests) {
+        var tested = x; var number = line.from + bits(i32, i * line.step);
+        if i == 1 {
+            match line.between {
+                Between.TwoSums | Between.ThreeSums => { for (var k: i32 = 0 .. line.between == Between.TwoSums ? 2 : 3) { other = row(r, OpCode.Add, type, other, line_number(r, line, k + 5), 0); } }
+                Between.Load => { other = row(r, OpCode.Load, type, place, 0, 0); }
+                Between.Quotient => { other = row(r, OpCode.Div, type, x, line_number(r, line, 7), 1); }
+                Between.Trap => { other = row(r, OpCode.Div, type, line_number(r, line, 1000), x, 0); }
+                Between.OfSum => { tested = row(r, OpCode.Add, type, x, line_number(r, line, 12), 0); number += 12; }
+                Between.OfOther => { tested = other; }
+                _ => {}
+            }
+        }
+        var first = row(r, OpCode.If, 0, write_asks(r, line, tested, number, line.parts + (i == 0 ? line.first : 0)), 0, 0);
+        show(r, bits(i32, i));
+        if line.goes == Goes.Both { row(r, OpCode.If, 0, row(r, OpCode.Gt, Truth, other, line_number(r, line, 7), 0), 0, 0); row(r, OpCode.Leave, 0, 0, 0, first); row_end(r); }
+        if line.goes != Goes.On { row_return(r, whole(r, 200)); }
+        row_end(r);
+    }
+    row(r, OpCode.Print, 0, other, 0, 0);
+    row_return(r, whole(r, 300));
+    run_finish(r);
+}
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer before.output.dispose(); defer after.output.dispose();
+    walks_prepare(t);
+    var r = &t.random; var many = ChainAll / ChainMost;
+    var lines: Line[39] = {
+        {tests: 2, step: 1, switches: 0, left: 2, ..default}, {tests: 3, step: 1, switches: 1, ..default},
+        // Three numbers in at most 24 places. Those below 0 are next to 0 only if there is a sign.
+        {tests: 3, step: 11, switches: 1, ..default}, {tests: 3, step: 12, switches: 0, left: 3, ..default},
+        {tests: 3, step: 1, from: -1, switches: 1, ..default}, {tests: 3, step: 1, from: -1, words: true, switches: 0, left: 3, ..default},
+        {tests: 7, step: 1000, switches: 0, left: 7, ..default}, {tests: 8, step: 1000, switches: 1, ..default},
+        // How many numbers a comparison can have, and how many a test.
+        {tests: 3, step: 8, wide: 7, switches: 1, ..default}, {tests: 3, step: 9, wide: 8, switches: 0, left: 3, ..default},
+        {tests: 3, step: 32, parts: 31, switches: 1, ..default}, {tests: 3, step: 33, parts: 32, switches: 0, left: 3, ..default},
+        {tests: 3, step: 32, parts: 3, wide: 7, switches: 1, ..default}, {tests: 3, step: 40, parts: 4, wide: 7, switches: 0, left: 3, ..default},
+        {tests: 3, step: 32, parts: 31, right: true, switches: 1, ..default}, {tests: 3, step: 33, parts: 32, right: true, switches: 0, left: 3, ..default},
+        {tests: 9, step: 33, first: 31, switches: 1, ..default}, {tests: 9, step: 33, first: 32, switches: 1, left: 1, ..default}, {tests: 9, step: 33, first: 32, right: true, switches: 1, left: 1, ..default},
+        {tests: many, step: ChainMost, wide: ChainMost - 1, switches: 1, ..default}, {tests: many + 3, step: ChainMost, wide: ChainMost - 1, switches: 2, ..default},
+        // A bit that nobody looks at. With it, 2 and 3 are 6 and 7, and 4 and 5 can't be.
+        {tests: 4, step: 1, bit: 4, switches: 1, ..default}, {tests: 3, step: 8, from: 2, wide: 3, bit: 4, switches: 1, ..default},
+        {tests: 3, step: 4, bit: 4, switches: 0, left: 3, ..default}, {tests: 3, step: 1, bit: 24, switches: 0, left: 3, ..default},
+        // Each number has a test already, and the first one holds. If its case can come back, the second one can hold, too.
+        {tests: 9, step: 0, switches: 0, left: 9, ..default}, {tests: 6, step: 2, wide: 3, switches: 1, ..default},
+        {tests: 4, step: 2, wide: 1, goes: Goes.On, switches: 1, ..default}, {tests: 4, step: 1, wide: 1, goes: Goes.On, switches: 0, left: 4, ..default},
+        {tests: 4, step: 2, wide: 1, goes: Goes.Both, switches: 1, left: 4, ..default}, {tests: 4, step: 1, wide: 1, goes: Goes.Both, switches: 0, left: 8, ..default},
+        // Up to two rows can stand between the tests. None of them may be noticed.
+        {tests: 4, step: 1, between: Between.TwoSums, switches: 1, ..default}, {tests: 4, step: 1, between: Between.ThreeSums, switches: 1, left: 1, ..default},
+        {tests: 4, step: 1, between: Between.Load, switches: 1, left: 1, ..default}, {tests: 4, step: 1, between: Between.Quotient, switches: 1, ..default},
+        {tests: 4, step: 1, from: 1, between: Between.Trap, switches: 1, left: 1, ..default}, {tests: 4, step: 1, between: Between.OfSum, switches: 1, ..default},
+        {tests: 5, step: 1, between: Between.OfOther, switches: 1, left: 2, ..default}, {tests: 5, step: 1, words: true, goes: Goes.On, between: Between.OfOther, switches: 1, left: 2, ..default},
+    };
+    for (var way: u32 = 0 .. 3) {
+        t.target.leaves_blocks = way != 0; t.target.limits.switch_tests = way == 1 ? 0 : 3;
+        foreach (var &line in &lines) {
+            run_clear(r);
+            r.place = 1; r.rows = 64;
+            write_line(r, line);
+            var found = t.chains.found;
+            switched_same(t, WalksChains, line.words ? OpClass.U32 : OpClass.I32, -2, line.tests > 9 ? 9 : 34);
+            if way != 2 { assert(t.chains.found == found, "An output whose cases can't leave a block gets no switch, and neither does one that wants none"); continue; }
+            assert(t.chains.found == found + line.switches, "So many tests become a switch");
+            assert(rows_of(t, OpCode.If) == line.left, "So many tests are left");
+        }
+    }
+}
+
+// Each row says what became of it. What comes out of a } goes along with the jump that stands behind it, so that is
+// where it comes out now.
+fn write_handed(r: RunRandom*, results: u32, next: bool): u32 {
+    var function = run_begin(r, false); var ifs: u32[3];
+    function.gives = {count: 1, classes: {OpClass.I32, OpClass.None, OpClass.None}};
+    var x = row(r, OpCode.Param, Whole, 0, 0, 0); var values: u32[2]; var around: u32;
+    if next {
+        for (var k: u32 = 0 .. results) { values[k] = whole(r, 50 + bits(i32, k)); }
+        around = row(r, OpCode.Loop, 0, body_list(&r.writer, &values[0], results), results, 0);
+        for (var k: u32 = 0 .. results) { values[k] = row(r, OpCode.Param, Whole, k, 0, 0); }
+        show(r, 40);
+        row(r, OpCode.If, 0, row(r, OpCode.Ne, Truth, values[0], whole(r, 50), 0), 0, 0); row_return(r, row(r, OpCode.Sub, Whole, values[results - 1], values[0], 0)); row_end(r);
+    } else { around = row(r, OpCode.Block, 0, 0, 0, 0); }
+    for (var i: u32 = 0 .. 3) {
+        ifs[i] = row(r, OpCode.If, 0, row(r, OpCode.Eq, Truth, x, whole(r, bits(i32, i)), 0), 0, 0);
+        for (var k: u32 = 0 .. results) { values[k] = whole(r, bits(i32, 10 * i + k)); }
+        row(r, OpCode.Leave, 0, body_list(&r.writer, &values[0], results), results, ifs[i]);
+        row(r, OpCode.Else, 0, 0, 0, 0);
+    }
+    for (var k: u32 = 0 .. results) { values[k] = row(r, OpCode.Mul, Whole, x, whole(r, 3 + bits(i32, k)), 0); }
+    for (var i: u32 = 3; i != 0; i--) {
+        row(r, OpCode.Leave, 0, body_list(&r.writer, &values[0], results), results, ifs[i - 1]);
+        var end = row(r, OpCode.End, results == 1 ? Whole : 0, 0, results, 0);
+        for (var k: u32 = 0 .. results) { values[k] = results == 1 ? end : row(r, OpCode.Result, Whole, k, 0, 0); }
+    }
+    row(r, next ? OpCode.Next : OpCode.Leave, 0, body_list(&r.writer, &values[0], results), results, around);
+    var end = row(r, OpCode.End, !next && results == 1 ? Whole : 0, 0, next ? 0 : results, 0);
+    if !next {
+        for (var k: u32 = 0 .. results) { values[k] = results == 1 ? end : row(r, OpCode.Result, Whole, k, 0, 0); }
+        row_return(r, row(r, OpCode.Sub, Whole, values[results - 1], values[0], 0));
+    }
+    run_finish(r);
+    return around;
+}
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer before.output.dispose(); defer after.output.dispose();
+    defer relation_dispose(&relation);
+    walks_prepare(t);
+    t.chains.relation = &relation; defer t.chains.relation = null;
+    var r = &t.random;
+    for (var way: u32 = 0 .. 4) {
+        var next = way < 2; var results = way % 2 + 1;
+        run_clear(r);
+        r.place = 1; r.rows = 64;
+        var around = write_handed(r, results, next);
+        assert(walks_function(t, &r.functions[0].body, WalksChains, 0), t.fault);
+        var ops = r.functions[0].body.ops; var fates = relation.fates.data; var now = t.writers[0].ops.data;
+        assert(rows_of(t, OpCode.Switch) == 1 && rows_of(t, OpCode.Result) == (next || results == 1 ? 0 : results), "Nobody hands a result from one } to the next one");
+        // Every old test is the switch now.
+        var choice: u32 = 0; var tests: u32 = 0; var jumps: u32 = 0;
+        for (var at: u32 = 1 .. r.functions[0].body.op_count) {
+            var op = &ops[at]; var fate = fates[at];
+            if op.code == OpCode.If && ops[op.a].code == OpCode.Eq {
+                if tests++ == 0 { choice = fate.now; }
+                assert(fate.now == choice && now[choice].code == OpCode.Switch && fate.why == (tests == 1 ? OpWhy.Done : OpWhy.Shared), "The switch stands for all tests");
+            }
+            var number = op.code == OpCode.Result ? op.a : 0; var value = op.code == OpCode.Result || op.code == OpCode.End && op.type != 0;
+            var end = op.code == OpCode.Result ? at - 1 - number : at;
+            if value && end < ops[around].c {
+                var out = next ? fates[around].now + 1 + number : fates[ops[around].c].now + (results == 1 ? 0 : 1 + number);
+                assert(fate.now == out && fate.why == OpWhy.Carried && now[out].type == op.type, "What comes out of a } comes out behind the jump");
+            }
+            if op.code == OpCode.Leave && fate.now != 0 { jumps++; assert(now[fate.now].code == (next ? OpCode.Next : OpCode.Leave), "Each jump goes to the end at once"); }
+        }
+        assert(jumps == 4, "Three cases and the rest jump by themselves");
+        switched_same(t, WalksChains, OpClass.I32, -1, 5);
+    }
+}

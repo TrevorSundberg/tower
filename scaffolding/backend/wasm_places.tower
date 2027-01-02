@@ -1,5 +1,6 @@
 import tower;
 import .compiler.operation_body;
+import .compiler.operation_places;
 import .compiler.operation_types;
 import .compiler.operation_uses;
 import .compiler.scalar_arithmetic;
@@ -10,21 +11,24 @@ import wasm_object_types;
 
 // Decides where WebAssembly keeps each value of a function: on its stack of operands or in a local.
 // docs/webassembly-rows.md has the rules. No row ever moves. A value stays on the stack if its only
-// user finds it in the right place there. Everything else gets a local, and values that are never
-// needed at the same time share one.
+// user finds it in the right place there. Everything else gets a local. Values that become each other
+// share one, such as a variable of a loop and what each round makes of it, and so do values that are
+// never needed at the same time.
 
 // What `where` of a place can be.
 var WasmNowhere: u32 = 0;    // The row has no value, or nobody needs it.
 var WasmOnStack: u32 = 1;    // It stays on the stack until its user takes it.
 var WasmInFrame: u32 = 2;    // An address in the memory of this call. Its row has no code, and its users compute it.
 var WasmInModule: u32 = 3;   // The same for an address in a variable of the module or in a text.
-var WasmLocal: u32 = 4;      // This plus the number of a local.
+var WasmSame: u32 = 4;       // It is another value, which its users read instead. The row has no code, or only a test.
+var WasmLocal: u32 = 5;      // This plus the number of a local.
 
 struct WasmPlace {
     where: u32;
     // How many of the values that the row takes are on the stack when it comes. It pushes the
     // others itself. With WasmSwapped, a and b lie there in the other order. For an address in the
     // frame or in the module, its distance from the start of the frame, of the variable or of the text.
+    // For WasmSame, the other value. For the end of a part, whether every way to it stores the result.
     ready: u32;
     early: u32;   // The first entry of `early` for what is pushed in front of this row. 0 for none.
 }
@@ -45,6 +49,8 @@ struct WasmPlaces {
     taken: u32*;                      // Set by wasm_taken.
     fields: u32[3];
     uses: work_vector(OpUse);
+    shared: Places;
+    shares: bool;                     // Whether some value is handed on, so that `shared` knows something.
     stack: work_vector(WasmOperand);
     open: work_vector(WasmOpen);
     ends: work_vector(WasmEnd);
@@ -63,6 +69,7 @@ struct WasmEnd { first: u32; next: u32; }
 
 fn wasm_places_dispose(p: WasmPlaces*): void {
     p.places.dispose(); p.early.dispose(); p.locals.dispose(); p.uses.dispose(); p.stack.dispose(); p.open.dispose(); p.ends.dispose();
+    places_dispose(&p.shared);
 }
 
 // As what WebAssembly stores a value of this class.
@@ -87,7 +94,9 @@ fn wasm_places(p: WasmPlaces*, body: Body*): bool {
     operation_uses(body.ops, body.op_count, body.list, &p.shapes[0], p.uses.data);
     for (var row: u32 = 1; row < body.op_count && p.error == WorkBudgetError.None; row++) { wasm_choose(p, row); }
     wasm_cut(p, 0);
+    if p.error == WorkBudgetError.None { wasm_share(p); }
     if p.error == WorkBudgetError.None { wasm_number(p); }
+    if p.error == WorkBudgetError.None && p.shares { wasm_ways(p); }
     return p.error == WorkBudgetError.None;
 }
 fn wasm_places_prepare(p: WasmPlaces*): void {
@@ -124,11 +133,29 @@ fn wasm_known(p: WasmPlaces*, value: u32): u64 {
 }
 // The number with the sign of its type in all upper bits, as an index or the case of a switch needs it.
 fn wasm_extended(p: WasmPlaces*, constant: OpConstant*): u64 { return scalar_widen(operation_class(p.body.types, constant.type), constant.bits); }
-// `a == 0` is one instruction for whole numbers.
+// `a == 0` is one instruction for whole numbers, and `a != 0` the same one twice.
 fn wasm_is_zero(p: WasmPlaces*, op: Op*): bool {
-    if op.code != OpCode.Eq || wasm_known(p, op.b) != 0 { return false; }
+    if op.code != OpCode.Eq && op.code != OpCode.Ne || wasm_known(p, op.b) != 0 { return false; }
     var type = wasm_type(wasm_class(p, op.a), p.pointer_bytes);
     return type == WasmValueType.I32 || type == WasmValueType.I64;
+}
+
+// The value whose place this one has.
+fn wasm_meant(p: WasmPlaces*, value: u32): u32 { return value < OpConstantBit && p.places.data[value].where == WasmSame ? p.places.data[value].ready : value; }
+// Whether the row gives its operand back: the start of an area, or a whole number as another type that has the same bits here.
+// A conversion may have to test it first.
+fn wasm_same(p: WasmPlaces*, op: Op*): bool {
+    if op.code == OpCode.Field { return op.c == 0; }
+    if op.code == OpCode.Index || op.code == OpCode.Back {
+        var number = wasm_constant(p, op.b);
+        return number != null && number.bits == 0;
+    }
+    if op.code != OpCode.Convert && op.code != OpCode.Bits { return false; }
+    var from = wasm_class(p, op.a); var to = operation_class(p.body.types, op.type);
+    var type = wasm_type(from, p.pointer_bytes);
+    if type != wasm_type(to, p.pointer_bytes) || type == WasmValueType.F32 || type == WasmValueType.F64 { return false; }
+    if op.code == OpCode.Convert { return to != OpClass.Bool || from == OpClass.Bool; }
+    return operation_bytes(to, p.pointer_bytes) >= 4 || operation_signed(from) == operation_signed(to);
 }
 
 // The values that a row takes from the stack, in the order in which its code wants them. `taken`
@@ -203,6 +230,12 @@ fn wasm_choose(p: WasmPlaces*, row: u32): void {
         wasm_cut(p, open.height);
         if code == OpCode.End { p.open.length--; begin = open.begin; }
     } else { begin = wasm_take(p, row, op); }
+    if wasm_same(p, op) && !wasm_on_stack(p, op.a) && (p.uses.data[row].count != 0 || wasm_again(p, op) == 0) {
+        var from = wasm_meant(p, op.a); var uses = p.uses.data;
+        p.places.data[row] = {where: WasmSame, ready: from, ..default};
+        if from < OpConstantBit && uses[from].last < uses[row].last { uses[from].last = uses[row].last; }
+        return;
+    }
     if code == OpCode.Block || code == OpCode.Loop || code == OpCode.If || code == OpCode.Switch {
         wasm_push(p, &p.open, init(WasmOpen) {height: p.stack.length, begin: begin});
     }
@@ -231,7 +264,8 @@ fn wasm_known_address(p: WasmPlaces*, row: u32, op: Op*): bool {
     var places = p.places.data;
     var where = WasmInFrame; var distance: u64 = op.a;
     if op.code != OpCode.Local {
-        if op.code != OpCode.Field && op.code != OpCode.Index || !wasm_is_free(p, op.a) { return false; }
+        var same = (op.code == OpCode.Bits || op.code == OpCode.Convert) && wasm_same(p, op) && wasm_again(p, op) == 0;
+        if op.code != OpCode.Field && op.code != OpCode.Index && !same || !wasm_is_free(p, op.a) { return false; }
         if op.a < OpConstantBit { where = places[op.a].where; distance = places[op.a].ready; }
         else {
             var kind = p.body.constants[op.a & ~OpConstantBit].kind;
@@ -239,7 +273,7 @@ fn wasm_known_address(p: WasmPlaces*, row: u32, op: Op*): bool {
             where = WasmInModule; distance = 0;
         }
         if op.code == OpCode.Field { distance += op.c; }
-        else {
+        else if !same {
             var number = wasm_constant(p, op.b);
             if number == null { return false; }
             // A negative index leads back from the middle of an area.
@@ -314,7 +348,7 @@ fn wasm_fit(p: WasmPlaces*, count: u32): u32 {
     var moved: u32 = 0;
     for (var i = count; i > 0;) {
         i--;
-        var value = p.taken[i];
+        var value = wasm_meant(p, p.taken[i]);
         if wasm_is_free(p, value) { continue; }
         while top > base && !wasm_on_stack(p, stack[top - 1].row) { top--; }
         if top > base && stack[top - 1].row == value { top--; continue; }
@@ -331,8 +365,32 @@ fn wasm_fit(p: WasmPlaces*, count: u32): u32 {
     return moved;
 }
 
-// Gives every value a local that wants one. A local is free again behind the last row that needs its
-// value. So there are as many as values that are needed at the same time, and not one more.
+// Finds the values that become each other, if there are any.
+fn wasm_share(p: WasmPlaces*): void {
+    var body = p.body; var places = p.places.data;
+    p.shares = false;
+    for (var row: u32 = 1; row < body.op_count && !p.shares; row++) {
+        var op = &body.ops[row];
+        if op.code == OpCode.Leave && op.b == 1 { p.shares = places[body.ops[op.c].c].where == WasmLocal; }
+        else if op.code == OpCode.Loop || op.code == OpCode.Leave || op.code == OpCode.Next { p.shares = op.b != 0; }
+    }
+    if !p.shares { return; }
+    p.shared.budget = p.budget;
+    if !places_begin(&p.shared, body.op_count) { p.error = p.shared.error; return; }
+    for (var row: u32 = 1 .. body.op_count) {
+        var shared = &p.shared.rows.data[row];
+        // If such a row tests the value first, that is a read, too. Nobody has to know about it, because someone in the same { } reads the value behind it.
+        if places[row].where == WasmLocal { shared.kind = PlaceKind.Free; }
+        else if places[row].where == WasmSame { shared.kind = PlaceKind.Folded; shared.first = places[row].ready; }
+    }
+    if !places_find(&p.shared, body, &p.shapes[0], p.uses.data) { p.error = p.shared.error; }
+}
+// The first of all values that are in one local together, and the last row that needs any of them.
+fn wasm_first(p: WasmPlaces*, value: u32): u32 { return p.shares && p.shared.rows.data[value].place != 0 ? p.shared.rows.data[value].place : value; }
+fn wasm_until(p: WasmPlaces*, first: u32): u32 { return p.shares && p.shared.rows.data[first].place == first ? p.shared.rows.data[first].last : p.uses.data[first].last; }
+
+// Gives every value a local that wants one. A local is free again behind the last row that needs what
+// is in it. So there are as many as groups of values that are needed at the same time, and not one more.
 // Upstream: llvm@23.1.8 llvm/lib/Target/WebAssembly/WebAssemblyRegColoring.cpp WebAssemblyRegColoring::runOnMachineFunction idea
 fn wasm_number(p: WasmPlaces*): void {
     var body = p.body;
@@ -344,23 +402,22 @@ fn wasm_number(p: WasmPlaces*): void {
         places[row].where = WasmLocal + convert(u32, p.locals.length);
         wasm_push(p, &p.locals, type);
         if uses[row].count == 0 { wasm_free(p, &free[0], row, type); }
-        else { wasm_ends(ends, row, uses[row].last); }
+        else { wasm_ends(ends, row, wasm_until(p, row)); }
     }
     if p.frame != WasmNoLocal {
         p.frame = convert(u32, p.locals.length);
         wasm_push(p, &p.locals, wasm_type(OpClass.Pointer, p.pointer_bytes));
     }
-    var loop_end: u32 = 0;
     for (var row = body.parameter_count + 1; row < body.op_count && p.error == WorkBudgetError.None; row++) {
         for (var value = ends[row].first; value != 0;) {
             var next = ends[value].next;
             wasm_free(p, &free[0], value, p.locals.data[places[value].where - WasmLocal]);
             value = next;
         }
-        var op = &body.ops[row];
-        if op.code == OpCode.Loop { loop_end = op.c; }
         if places[row].where != WasmLocal { continue; }
         var type = wasm_type(wasm_class(p, row), p.pointer_bytes);
+        var first = wasm_first(p, row);
+        if first != row { places[row].where = places[first].where; continue; }
         var from = free[wasm_type_number(type)];
         if from != 0 {
             places[row].where = places[from].where;
@@ -369,8 +426,8 @@ fn wasm_number(p: WasmPlaces*): void {
             places[row].where = WasmLocal + convert(u32, p.locals.length);
             wasm_push(p, &p.locals, type);
         }
-        // Every round writes the parameters of its loop again.
-        wasm_ends(ends, row, op.code == OpCode.Param ? loop_end : uses[row].last);
+        // What takes the local of a loop's parameter before the next round begins is over by then, because nothing else gets there.
+        wasm_ends(ends, row, wasm_until(p, row));
     }
     if p.error == WorkBudgetError.None { wasm_sort(p); }
 }
@@ -402,5 +459,37 @@ fn wasm_sort(p: WasmPlaces*): void {
         var type: u32 = 0;
         while i >= next[type] { type++; }
         locals[i] = convert(WasmValueType, convert(u32, WasmValueType.I32) - type);
+    }
+}
+
+// The row that gets value number `operand` of a row which hands values on, or 0.
+fn wasm_getter(p: WasmPlaces*, row: u32, op: Op*, operand: u32): u32 {
+    if op.code == OpCode.Loop { return row + 1 + operand; }
+    if op.code == OpCode.Next { return op.c + 1 + operand; }
+    if op.code != OpCode.Leave { return 0; }
+    var end = p.body.ops[op.c].c;
+    return op.b != 1 ? end + 1 + operand : p.places.data[end].ready != 0 ? end : 0;
+}
+// Whether nothing has to be done for that: the value is in the local of its getter, or nobody needs it there.
+fn wasm_in_place(p: WasmPlaces*, value: u32, getter: u32): bool {
+    value = wasm_meant(p, value);
+    if getter == 0 || wasm_on_stack(p, value) { return false; }
+    var where = p.places.data[getter].where;
+    return where == WasmNowhere || value < OpConstantBit && p.places.data[value].where == where;
+}
+// Whether a jump has to push or store something first.
+fn wasm_moves(p: WasmPlaces*, row: u32, op: Op*): bool {
+    for (var i: u32 = 0 .. op.b) { if !wasm_in_place(p, p.body.list[op.a + i], wasm_getter(p, row, op, i)) { return true; } }
+    return false;
+}
+// A part can leave its result on the stack, and one instruction behind its end stores it. Or each way to
+// the end does. If a way has it in the right local already, that is shorter: `if c { x += 1; }` needs no second half.
+fn wasm_ways(p: WasmPlaces*): void {
+    var body = p.body; var places = p.places.data;
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &body.ops[row];
+        if op.code != OpCode.Leave || op.b != 1 { continue; }
+        var end = body.ops[op.c].c;
+        if wasm_in_place(p, body.list[op.a], end) { places[end].ready = 1; }
     }
 }

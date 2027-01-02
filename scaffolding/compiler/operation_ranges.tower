@@ -206,6 +206,24 @@ fn range_product(x: u64, y: u64): u64 {
     return product.high == 0 ? product.low : maxof(u64);
 }
 
+// Whether no sum, difference or product of two such numbers is too large or too small for their type.
+fn range_fits(code: OpCode, mask: u64, sign: u64, a: Range, b: Range): bool {
+    if code == OpCode.Mul {
+        var left: Range[2]; var right: Range[2];
+        var left_count = range_halves(a, sign, &left[0]); var right_count = range_halves(b, sign, &right[0]);
+        for (var i: u32 = 0 .. left_count) {
+            for (var j: u32 = 0 .. right_count) {
+                var high = range_product(range_size(left[i], sign).high, range_size(right[j], sign).high);
+                if high > ((left[i].high < sign) != (right[j].high < sign) ? sign : mask - sign) || high == maxof(u64) { return false; }
+            }
+        }
+        return true;
+    }
+    // How far the second number moves the first one up and down, at most.
+    var above = b.high > sign ? b.high - sign : 0; var below = b.low < sign ? sign - b.low : 0;
+    return a.high <= mask - (code == OpCode.Add ? above : below) && a.low >= (code == OpCode.Add ? below : above);
+}
+
 // The bits of numbers that all have the same sign. These limits are exact.
 fn range_bits(code: OpCode, mask: u64, a: Range, b: Range): Range {
     var not_a = range_mirrored(a, mask); var not_b = range_mirrored(b, mask);
@@ -468,8 +486,17 @@ fn range_narrow(r: Ranges*, value: u32, range: Range): void {
         body_push(r.writer, &r.older, init(RangeFact) {range: known, row: value, zero: 0});
         r.rows.data[value] = range;
         var op = r.writer.ops.data[value];
+        var to = range_order(r, op.type);
+        if op.code == OpCode.Add && to.exists {
+            // So is the number to which another one was added.
+            var number = range_of(r, op.b);
+            if !range_single(number) { return; }
+            range = range_operation(OpCode.Sub, to.mask, to.sign, range, number);
+            value = op.a;
+            continue;
+        }
         if op.code != OpCode.Convert && op.code != OpCode.Bits { return; }
-        var to = range_order(r, op.type); var from = range_order(r, range_value_type(r, op.a));
+        var from = range_order(r, range_value_type(r, op.a));
         if !from.exists || to.mask == 1 { return; }
         if op.code == OpCode.Bits { range = range_turned(range, &to, &from); }
         else {

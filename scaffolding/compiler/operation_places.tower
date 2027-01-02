@@ -1,0 +1,262 @@
+// Origin: tower
+import tower;
+import operation_body;
+import operation_types;
+import operation_uses;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// Finds values that can have one place together, such as a register or a local of WebAssembly. One variable of the source
+// is many values: a parameter of each loop that changes it, what every round makes of it, and the result of an `if` that
+// changes it on one way only. If all of them have the same place, nothing is moved when one becomes the next.
+//
+// Two values can't have one place if one begins while the other one is still needed. Only the ways that go on from there
+// count. In the first { } of an `if`, nobody needs what only the second one reads. In a { } that ends with the next round of
+// a loop, nobody needs what only the rows behind it read.
+//
+// Three walks, and none of them looks at a row more often than its values are read:
+//
+//     forward    where the ways out of each { } lead
+//     back       for each value, the rows that read it, each with the one behind it
+//     forward    each value that becomes another one gets the place of that, if what stands there is over
+//
+// In the last walk it is enough to ask for the one value that stands in a place now. All before it were over when it came.
+//
+// Upstream: boissinot-out-of-ssa@2009 section 4 idea
+//   Differs: { } take the place of the tree of dominators, and a value is asked for when it begins, not two whole sets at once
+// Upstream: regalloc2@0.15.3 src/ion/merge.rs Env::merge_bundles idea
+//   Differs: nothing is known about other registers yet, so only needs that overlap keep two values apart
+struct Places {
+    budget: WorkBudget*;              // Set before. It outlives this.
+    rows: work_vector(PlaceRow);      // One for each row. The caller fills `kind`, `first` and `second`.
+    parts: work_vector(PlacePart);    // Every { } in the order in which they begin. Entry 0 is the function.
+    links: work_vector(u32);          // For each value that a row reads: the next row that reads the same one.
+    changes: work_vector(PlaceChange);
+    loops: work_vector(u32);          // Those around the row, from the outer one on.
+    error: WorkBudgetError;
+}
+enum PlaceKind: u8 {
+    None,      // No value, or one whose place is known already.
+    Free,      // A value that somebody needs, and that can be anywhere.
+    Folded     // Nothing happens here. Whoever uses the value reads `first` and `second` instead, where 0 is none.
+}
+struct PlaceRow {
+    kind: PlaceKind;
+    first: u32; second: u32;
+    place: u32;      // The first one of all values that have this place. 0 if it has its place alone.
+    last: u32;       // For that first value: the last row that needs one of them,
+    now: u32;        // and the one that stands there.
+    read: u32;       // The next row that reads this value. 0 for none.
+    until: u32;      // It's needed until this row, because a loop comes back to a row that reads it.
+    becomes: u32;    // The value that gets this one in the last row that needs it.
+    from: u32;       // The first value that this one gets.
+    gives: bool;     // Some value gets this one.
+}
+struct PlacePart {
+    outer: u32;      // The { } around it.
+    end: u32;        // The row behind its last one.
+    after: u32;      // Where it leads if it just ends.
+    nearest: u32; farthest: u32;     // Of all rows outside where it can lead. The next round of a loop counts as the loop's end.
+    changes: u32;
+}
+// What stood in a place before, for the end of a { }.
+struct PlaceChange { place: u32; before: u32; }
+struct PlacePair { first: u32; second: u32; }
+struct PlaceTurn { ends: u32; begins: bool; }
+
+// So many { } and values are followed. Behind them nothing is shared.
+var PlaceSteps: u32 = 8;
+
+fn places_dispose(p: Places*): void { p.rows.dispose(); p.parts.dispose(); p.links.dispose(); p.changes.dispose(); p.loops.dispose(); }
+fn place_push(T: type, p: Places*, column: work_vector(T)*, element: T): void {
+    if p.error == WorkBudgetError.None { p.error = column.push_result(p.budget, element); }
+}
+
+// A new entry for every row.
+fn places_begin(p: Places*, count: u32): bool {
+    p.rows.length = 0; p.error = p.rows.reserve_result(p.budget, count);
+    if p.error != WorkBudgetError.None { return false; }
+    p.rows.length = count; fill(p.rows.data, 0, convert(usize, count) * sizeof(PlaceRow));
+    return true;
+}
+// Fills `place`, and `last` for the first value of each place. `uses` has to know what folded rows make longer.
+fn places_find(p: Places*, body: Body*, shapes: OpShape*, uses: OpUse*): bool {
+    p.parts.length = 0; p.links.length = 0; p.changes.length = 0; p.loops.length = 0;
+    place_ways(p, body, shapes);
+    if p.error != WorkBudgetError.None { return false; }
+    place_reads(p, body, shapes, uses);
+    if p.error != WorkBudgetError.None { return false; }
+    place_values(p, body, shapes, uses);
+    return p.error == WorkBudgetError.None;
+}
+
+// Which { } end and begin at a row.
+fn place_turn(ops: Op*, i: u32): PlaceTurn {
+    var code = ops[i].code;
+    if code == OpCode.If || code == OpCode.Loop || code == OpCode.Block || code == OpCode.Switch { return {ends: 0, begins: true}; }
+    if code == OpCode.Else { return {ends: 1, begins: true}; }
+    // All cases stand in the { } of their switch.
+    if code == OpCode.Case { return {ends: ops[i - 1].code == OpCode.Switch ? 0 : 1, begins: true}; }
+    return {ends: code != OpCode.End ? 0 : ops[ops[i].a].code == OpCode.Switch ? 2 : 1, begins: false};
+}
+fn place_leads(part: PlacePart*, row: u32): void {
+    if row < part.nearest { part.nearest = row; }
+    if row > part.farthest { part.farthest = row; }
+}
+fn place_ways(p: Places*, body: Body*, shapes: OpShape*): void {
+    var ops = body.ops; var count = body.op_count; var part: u32 = 0;
+    place_push(p, &p.parts, init(PlacePart) {end: count, after: count, nearest: count, ..default});
+    for (var i: u32 = 1; i < count && p.error == WorkBudgetError.None; i++) {
+        var op = &ops[i]; var row = &p.rows.data[i];
+        if row.kind == PlaceKind.Folded { place_fold(p, row); continue; }
+        if (shapes[convert(u32, op.code)].effects & (OpRegion | OpLeaves)) == 0 { continue; }
+        if op.code == OpCode.Leave || op.code == OpCode.Next { place_leads(&p.parts.data[part], ops[op.c].c); }
+        // Nothing is known about a way back.
+        if op.code == OpCode.Jump { place_leads(&p.parts.data[part], op.c > i ? op.c : 0); }
+        var turn = place_turn(ops, i);
+        for (var k: u32 = 0 .. turn.ends) {
+            var inner = &p.parts.data[part]; var outer = &p.parts.data[inner.outer];
+            if (shapes[convert(u32, ops[i - 1].code)].effects & OpLeaves) == 0 { place_leads(inner, inner.after); }
+            // Of several ways out, the nearest one may end in the outer { } already. All others end behind it.
+            if inner.farthest >= outer.end { place_leads(outer, inner.nearest >= outer.end ? inner.nearest : outer.after); place_leads(outer, inner.farthest); }
+            part = inner.outer;
+        }
+        if !turn.begins { continue; }
+        place_push(p, &p.parts, init(PlacePart) {outer: part, end: op.code == OpCode.If && op.b != 0 ? op.b : op.c,
+            after: op.code == OpCode.Case ? p.parts.data[part].end : op.c, nearest: count, ..default});
+        part = convert(u32, p.parts.length) - 1;
+    }
+}
+
+// What a row reads if it has this value.
+fn place_pair(p: Places*, value: u32): PlacePair {
+    if (value & OpConstantBit) != 0 || value == 0 { return default; }
+    var row = &p.rows.data[value];
+    return row.kind == PlaceKind.Folded ? {first: row.first, second: row.second} : {first: value, second: 0};
+}
+fn place_fold(p: Places*, row: PlaceRow*): void {
+    var one = place_pair(p, row.first); var other = place_pair(p, row.second);
+    if one.first == 0 { one = other; other = default; }
+    if other.first != 0 && (one.second != 0 || other.second != 0) { trap("A folded row reads more than two values", 0); }
+    row.first = one.first; row.second = one.second != 0 ? one.second : other.first;
+}
+
+fn place_reads(p: Places*, body: Body*, shapes: OpShape*, uses: OpUse*): void {
+    for (var i = body.op_count; i > 1 && p.error == WorkBudgetError.None;) {
+        i--;
+        var op = &body.ops[i]; var shape = &shapes[convert(u32, op.code)];
+        if p.rows.data[i].kind == PlaceKind.Folded { continue; }
+        var hands = op.code == OpCode.Loop || op.code == OpCode.Leave || op.code == OpCode.Next || op.code == OpCode.Jump;
+        for (var k: u32 = 0 .. operation_operands(shape, op)) {
+            var pair = place_pair(p, *operation_operand(shape, op, body.list, k));
+            if pair.first == 0 { continue; }
+            place_read(p, pair.first, i);
+            if pair.second != 0 { place_read(p, pair.second, i); continue; }
+            var ends = uses[pair.first].last == i;
+            if hands { place_gives(p.rows.data, pair.first, place_getter(body, i, k), ends); }
+            // A select with one of its values in place only has to copy the other one.
+            if op.code == OpCode.Select && k != 0 && ends { place_gives(p.rows.data, pair.first, i, true); }
+        }
+    }
+}
+fn place_read(p: Places*, value: u32, i: u32): void {
+    place_push(p, &p.links, p.rows.data[value].read);
+    p.rows.data[value].read = i;
+}
+// The value that gets number k of the list of this row.
+fn place_getter(body: Body*, i: u32, k: u32): u32 {
+    var op = &body.ops[i];
+    if op.code == OpCode.Loop { return i + 1 + k; }
+    if op.code != OpCode.Leave { return op.c + 1 + k; }
+    var end = body.ops[op.c].c;
+    return op.b == 1 ? end : end + 1 + k;
+}
+fn place_gives(rows: PlaceRow*, value: u32, getter: u32, ends: bool): void {
+    if value == getter || rows[value].kind != PlaceKind.Free || rows[getter].kind != PlaceKind.Free { return; }
+    rows[value].gives = true;
+    if ends && rows[value].becomes == 0 { rows[value].becomes = getter; }
+    if rows[getter].from == 0 || value < rows[getter].from { rows[getter].from = value; }
+}
+
+fn place_values(p: Places*, body: Body*, shapes: OpShape*, uses: OpUse*): void {
+    var ops = body.ops; var rows = p.rows.data; var part: u32 = 0; var begun: u32 = 0;
+    for (var i: u32 = 1; i < body.op_count && p.error == WorkBudgetError.None; i++) {
+        var op = &ops[i]; var shape = &shapes[convert(u32, op.code)];
+        if rows[i].kind == PlaceKind.Folded { continue; }
+        // The other way around than before, so each finds its own link.
+        for (var k = operation_operands(shape, op); k > 0;) {
+            k--;
+            var pair = place_pair(p, *operation_operand(shape, op, body.list, k));
+            if pair.second != 0 { place_go_on(p, ops, pair.second, i); }
+            if pair.first != 0 { place_go_on(p, ops, pair.first, i); }
+        }
+        if (shape.effects & OpRegion) != 0 {
+            var turn = place_turn(ops, i);
+            for (var k: u32 = 0 .. turn.ends) {
+                while p.changes.length > p.parts.data[part].changes { var change = p.changes.data[--p.changes.length]; rows[change.place].now = change.before; }
+                part = p.parts.data[part].outer;
+            }
+            if turn.begins { part = ++begun; p.parts.data[part].changes = convert(u32, p.changes.length); }
+            if op.code == OpCode.Loop { place_push(p, &p.loops, i); }
+            if op.code == OpCode.End && ops[op.a].code == OpCode.Loop { p.loops.length--; }
+        }
+        if rows[i].kind == PlaceKind.Free { place_value(p, uses, i, part, i <= body.parameter_count); }
+    }
+}
+// This row reads the value.
+fn place_go_on(p: Places*, ops: Op*, value: u32, i: u32): void {
+    var row = &p.rows.data[value];
+    row.read = p.links.data[--p.links.length];
+    if p.loops.length == 0 || value > p.loops.data[p.loops.length - 1] || row.until > i { return; }
+    // The next round of every loop around this row needs it again, as far as the value comes from outside.
+    var low: usize = 0; var high = p.loops.length - 1;
+    while low < high { var middle = (low + high) / 2; if p.loops.data[middle] > value { high = middle; } else { low = middle + 1; } }
+    row.until = ops[p.loops.data[low]].c;
+}
+// Whether nobody needs this value on the ways that go on behind row i.
+fn place_over(p: Places*, uses: OpUse*, value: u32, i: u32, part: u32): bool {
+    var row = &p.rows.data[value]; var last = uses[value].last;
+    if last <= i { return true; }
+    if row.until > i || row.read == 0 { return false; }
+    for (var steps: u32 = 0; part != 0 && steps < PlaceSteps; steps++) {
+        var around = &p.parts.data[part];
+        if row.read < around.end { return false; }
+        if last < around.nearest { return true; }
+        part = around.outer;
+    }
+    return false;
+}
+fn place_enter(p: Places*, uses: OpUse*, place: u32, value: u32, part: u32): bool {
+    var first = &p.rows.data[place];
+    if first.now != 0 && !place_over(p, uses, first.now, value, part) { return false; }
+    place_push(p, &p.changes, init(PlaceChange) {place: place, before: first.now});
+    first.now = value;
+    if first.last < uses[value].last { first.last = uses[value].last; }
+    p.rows.data[value].place = place;
+    return true;
+}
+fn place_value(p: Places*, uses: OpUse*, value: u32, part: u32, parameter: bool): void {
+    var rows = p.rows.data; var row = &rows[value];
+    if !row.gives && row.from == 0 { return; }
+    // Somebody who becomes this one may have a place for it already.
+    var given = row.place; var later: u32 = 0; var place: u32 = 0;
+    row.place = 0;
+    if !parameter {
+        // The place of a loop's parameter goes first, because that saves something in every round.
+        var at = value;
+        for (var steps: u32 = 0; place == 0 && steps < PlaceSteps && rows[at].becomes != 0; steps++) {
+            at = rows[at].becomes;
+            if at < value { place = rows[at].place; }
+            else if later == 0 { later = rows[at].place != 0 ? rows[at].place : rows[at].from < value ? rows[rows[at].from].place : 0; }
+        }
+        if place != 0 && !place_enter(p, uses, place, value, part) { place = 0; }
+        if given == 0 && row.from < value { given = rows[row.from].place; }
+        if place == 0 && given != 0 && place_enter(p, uses, given, value, part) { place = given; }
+        if place == 0 && later != 0 && place_enter(p, uses, later, value, part) { place = later; }
+    }
+    if place == 0 { place = value; place_enter(p, uses, value, value, part); }
+    // The values that this one becomes look here first.
+    var at = row.becomes;
+    for (var steps: u32 = 0; steps < PlaceSteps && at != 0 && rows[at].place == 0; steps++) { rows[at].place = place; at = rows[at].becomes; }
+}
