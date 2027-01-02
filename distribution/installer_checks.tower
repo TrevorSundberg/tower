@@ -156,15 +156,12 @@ fn release(tag: u8*, revision: u8*, native: bool, first: bool): void {
 }
 // Publishes this archive for every system, as the publisher does, and makes it the latest release.
 fn publish(tag: u8*, revision: u8*, archive: ByteSpan, first: bool): void {
-    var state: Sha256; sha256_init(&state);
-    sha256_update(&state, archive.data, archive.length);
-    var digest = sha256_finish(&state);
-    var hex: u8[64]; sha256_hex(&digest, &hex[0]);
+    var digest = sha256_text(archive.data, archive.length);
     var sums: TextBuilder = default; defer sums.dispose();
     write_file(web(tag, own.archive), archive);
     foreach (var name in &Archives) {
         if name != own.archive && file_link(web(tag, own.archive), web(tag, name)) != 0 { stop("Cannot give the archive another name", name); }
-        sums.text({data: &hex[0], length: 64}).text("  ").text(name).text("\n");
+        sums.text(&digest.digits[0]).text("  ").text(name).text("\n");
     }
     write_file(web(tag, "SHA256SUMS"), sums.span());
     var record = joined(name_and_revision(tag, revision), "\n");

@@ -362,7 +362,7 @@ tools=$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)
   "$PWD/build/offline-debian12-check" offline_debian12
 ```
 
-The packager follows the ELF dependencies of Tower and Clang, copies the Debian package notices and records the installed versions. The host SDK includes the startup objects for both source compilation and `--link-executable`. The guest provides the x86-64 glibc loader, libc, libdl and libm. The Jenkins native lane exercises this profile on compatible Debian executors and reports it as unrun on other build hosts.
+The packager follows the compiler's ELF dependencies, copies the Debian package notices and records the installed versions. The guest provides the x86-64 glibc loader, libc, libdl, libm, libpthread and librt. Tower uses the corresponding link symbols in `share/tower/targets/glibc_x86_64.txt`. Bundling Debian 12's pthread compatibility library would hide entries such as `pthread_once` from this list when linking a program with a dynamic import. The Jenkins native lane exercises this profile on compatible Debian executors and reports it as unrun on other build hosts.
 
 On December 11, two builds using the native compiler from `9b30164a7` produced the same archive with SHA-256 `33fb571b79b97e5a4e4b0674c645450a8bca81162dabcbdada0f8973ecc8db41`. UID 1001 verified the archive and its members, moved the compiler to a path with spaces and compiled the memory example with an empty tool path. The native executable matched the expected output. The direct object link printed `42`. Removing the packaged `crti.o` produced the missing-SDK-input diagnostic and no executable.
 
@@ -374,7 +374,7 @@ LLVM may need additional shared libraries that a minimal host doesn't have. If t
 
 For the Debian 12 test package, build the native compiler with `bash playground/scripts/build-native.sh` and copy `build/native/tower` and its adjacent `share` directory to a fresh prefix.
 
-Collect the resolved non-glibc dependencies from `ldd` on the compiler into the package's `lib` directory, naming each file by its SONAME. With the package as the working directory, set its loader path using `patchelf --force-rpath --set-rpath '$ORIGIN/lib' tower`. The original candidate also needed Clang in its `tools` directory. The compiler now links ready-built runtimes and starts no other tool. The tested runtime baseline provided the amd64 glibc 2.36 loader, libc, libdl and libm.
+Collect the resolved non-glibc dependencies from `ldd` on the compiler into the package's `lib` directory, naming each file by its SONAME. With the package as the working directory, set its loader path using `patchelf --force-rpath --set-rpath '$ORIGIN/lib' tower`. The original candidate also needed Clang in its `tools` directory. The compiler now links ready-built runtimes and starts no other tool. The original test used an amd64 glibc 2.36 guest. Keep the [system libraries listed above](#offline-linux-x64-compiler-candidate) on the guest.
 
 Move the package to a path containing spaces in a fresh guest. The guest needs procfs for executable discovery, a writable temporary directory, and GNU env and timeout for the verifier. Run the Linux verifier with the tracked distribution fixtures as an ordinary user:
 

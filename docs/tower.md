@@ -2760,7 +2760,11 @@ Unknown type constructor 'vector'; 'vector' is declared in library/vector.tower;
 ```tower
 import tower;
 enum State: u32 { Idle, Busy = 4, Done }
-var state: State = State.Done;
+var StateAlias: type = State;
+var StatePointer: type = pointer_type(State);
+var state: State = StateAlias.Done;
+var current: StatePointer = &state;
+print(*current == State.Done);
 ```
 
 An enum is a nominal type with an explicit built-in integer representation.
@@ -2771,6 +2775,12 @@ type. An enum converts implicitly to its representation and to wider integers,
 including as an index (see [implicit conversions](#implicit-conversions));
 arithmetic and integer-to-enum conversion stay explicit. Members are values,
 not addressable variables.
+
+A type alias such as `StateAlias` selects the same members as `State`.
+`StatePointer` names `State*`, so `StatePointer.Done` is an error. Dereference
+a stored pointer to compare its value with `State.Done` as above. A local
+value or an explicit module alias keeps its own fields or declarations
+when an open import supplies an enum type of the same name.
 
 Foundation preserves the enum's identity, representation and members with explicit
 discriminants. Tower adds omitted discriminants above that spelling. Explicit

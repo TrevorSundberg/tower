@@ -119,19 +119,31 @@ fn sem_enum_operand(c: SemanticContext*, n: void*): bool {
     var identifier = sem_name_node(base);
     var name = sem_identifier(c, identifier);
     if !sem_ok(c) { return default; }
-    // Most member accesses are ordinary fields. Reject those before walking
-    // lexical scopes; only a matching enum type needs the shadowing check.
-    var definition = sem_enum_name_binding(c, base, field, name, false);
-    if !sem_ok(c) { return true; }
-    if definition == null {
-        return false;
-    }
-    var type = sem_get(definition);
-    if !semantic_enum(&type.type) {
-        return false;
+    // Rule out ordinary fields by spelling alone. Resolving a type here
+    // could report two open imports before a closer receiver gets a say.
+    var target = sem_member(identifier, "field");
+    if target == null {
+        if sem_text_owners(c.types, name, null, 0) == 0 && sem_owned(c.types, null, name) == null { return false; }
+        if sem_namespace(c, n) != null { return false; }
+        if !sem_ok(c) { return true; }
+        target = identifier;
     }
     if sem_enum_name_binding(c, base, field, name, true) != null { return false; }
     if !sem_ok(c) { return true; }
+    var definition = sem_enum_name_binding(c, base, field, name, false);
+    if !sem_ok(c) { return true; }
+    if definition == null { return false; }
+    var type = sem_get(definition);
+    if !semantic_enum(&type.type) { return false; }
+    // Pointers retain the nominal record of their pointee. Only the enum
+    // itself can supply a discriminant as a value or a completion.
+    if type.type.pointers != 0 {
+        var alias = sem_tokens(c, target);
+        if !sem_ok(c) { return true; }
+        sem_fail(c, target, sem_cat(c, "Cannot select enum members on pointer type '",
+            sem_cat(c, alias, "'. Use the enum type instead")));
+        return true;
+    }
     if sem_editor_capture(c, field, EditorEnumMembers, &type.type) {
         return true;
     }

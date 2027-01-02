@@ -620,23 +620,45 @@ fn sem_declaration_callee_waiting(c: SemanticContext*, result: SemanticDeclarati
     return query;
 }
 
+// Discovery records the function dependency. Both declaration passes must
+// visit the same receiver and classify the same type and value arguments.
+fn sem_declaration_scan_call(c: SemanticContext*, node: void*, scan: vector(DeclarationScan)*, inputs: SemanticDeclaration*): void {
+    var name_node = sem_member(node, "name");
+    var name = sem_identifier(c, name_node);
+    if !sem_ok(c) { return; }
+    var builtin = semantic_builtin_kind(name);
+    var definition = sem_resolve(c, c.templates, name_node, name);
+    if sem_call_uses_value(c, name_node) { sem_declaration_scan_push(c, scan, name_node, false); }
+    if inputs != null {
+        var function = sem_resolve(c, c.functions, name_node, name);
+        var prepared = sem_prepared_call(c, node);
+        if prepared != null { function = prepared.instance; }
+        var input = sem_declaration_query(c, function);
+        if input != 0 { sem_declaration_input(c, inputs, input); }
+    }
+    var args = sem_type_arguments(c, node);
+    if !sem_ok(c) { return; }
+    // Omitted generic type arguments leave only value arguments.
+    for (var i: usize = 0; i < args.length; i++) {
+        var type_argument = semantic_builtin_type_argument(builtin, i);
+        if definition != null && args.length == generic_parameter_count(c.generics, definition) {
+            type_argument = generic_type_parameter(c.generics, definition, i);
+        }
+        sem_declaration_scan_push(c, scan, args.data[i], type_argument);
+    }
+}
+
 fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, layout: void**): usize {
     result.callee = null;
     var conversion = sem_declaration_conversions_waiting(c, result);
     if conversion != 0 { return conversion; }
     var subject = result.subject;
     *layout = null;
+    var waiting: usize = 0;
     // A contextual aggregate initializer can inspect its destination fields
     // even without a type spelling in the expression itself.
     if result.expression && result.expected_type != null && semantic_aggregate(result.expected_type) {
-        var record = result.expected_type.record;
-        var waiting = sem_declaration_layout_waiting(c, record);
-        if waiting != 0 { return waiting; }
-        var query = work_find(&c.queries, record, SemanticQuery.Layout, 0);
-        if query == 0 || work_task(&c.queries, query).state != WorkState.Succeeded {
-            *layout = record;
-            return 0;
-        }
+        if !sem_declaration_layout_ready(c, result.expected_type.record, &waiting, layout) { return waiting; }
     }
     if result.constructor == null && sem_function_syntax(subject) {
         // Value parameters need frame storage while their header is checked.
@@ -644,13 +666,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
         foreach(var parameter in &sem_get(subject).parameters) {
             var type = &sem_get(parameter).type;
             if semantic_aggregate(type) {
-                var waiting = sem_declaration_layout_waiting(c, type.record);
-                if waiting != 0 { return waiting; }
-                var query = work_find(&c.queries, type.record, SemanticQuery.Layout, 0);
-                if query == 0 || work_task(&c.queries, query).state != WorkState.Succeeded {
-                    *layout = type.record;
-                    return 0;
-                }
+                if !sem_declaration_layout_ready(c, type.record, &waiting, layout) { return waiting; }
             }
         }
     }
@@ -658,7 +674,6 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
     vector_init(DeclarationScan, &scan);
     defer vector_dispose(DeclarationScan, &scan);
     sem_declaration_roots(c, result, &scan);
-    var waiting: usize = 0;
     while scan.length != 0 && waiting == 0 && *layout == null {
         scan.length--;
         var node = scan.data[scan.length].node;
@@ -693,11 +708,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             var expression = sem_member(node, "value");
             var result_type = sem_declaration_location(c, expression, &waiting, layout, 0);
             if waiting == 0 && *layout == null && result_type != null && semantic_aggregate(result_type) {
-                waiting = sem_declaration_layout_waiting(c, result_type.record);
-                var query = work_find(&c.queries, result_type.record, SemanticQuery.Layout, 0);
-                if waiting == 0 && (query == 0 || work_task(&c.queries, query).state != WorkState.Succeeded) {
-                    *layout = result_type.record;
-                }
+                sem_declaration_layout_ready(c, result_type.record, &waiting, layout);
             }
             sem_declaration_scan_push(c, &scan, expression, false);
             continue;
@@ -710,9 +721,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             // before admitting that declaration to a pinned worker.
             var destination = sem_declaration_location(c, sem_member(node, "left"), &waiting, layout, 0);
             if waiting == 0 && *layout == null && destination != null && semantic_aggregate(destination) {
-                waiting = sem_declaration_layout_waiting(c, destination.record);
-                var query = work_find(&c.queries, destination.record, SemanticQuery.Layout, 0);
-                if waiting == 0 && (query == 0 || work_task(&c.queries, query).state != WorkState.Succeeded) { *layout = destination.record; }
+                sem_declaration_layout_ready(c, destination.record, &waiting, layout);
             }
         }
         if rule == Rule.TowerStorageFill || rule == Rule.TowerInitializer {
@@ -725,18 +734,14 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
                         var binding = sem_resolve(c, c.types, annotation, sem_identifier(c, annotation));
                         if !sem_ok(c) { return 0; }
                         if binding != null {
-                            var producer = sem_declaration_query(c, binding);
-                            if producer != 0 && work_task(&c.queries, producer).state != WorkState.Succeeded { return producer; }
+                            if !sem_signature_ready(c, binding, &waiting) { return waiting; }
                             prepared = &sem_get(binding).type;
                         }
                     }
                     // The constructed type or alias supplies the actual record.
                     // Array length and element layout live on that identity.
                     if prepared != null && semantic_aggregate(prepared) {
-                        var record = prepared.record;
-                        waiting = sem_declaration_layout_waiting(c, record);
-                        var query = work_find(&c.queries, record, SemanticQuery.Layout, 0);
-                        if waiting == 0 && (query == 0 || work_task(&c.queries, query).state != WorkState.Succeeded) { *layout = record; }
+                        sem_declaration_layout_ready(c, prepared.record, &waiting, layout);
                     }
                 }
                 sem_declaration_scan_push(c, &scan, sem_member(node, "fields"), false);
@@ -758,29 +763,15 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             waiting = sem_declaration_callee_waiting(c, result, sem_member(node, "name"));
             if waiting != 0 { return waiting; }
             sem_declaration_location(c, node, &waiting, layout, 0);
-            var name_node = sem_member(node, "name");
-            var name = sem_identifier(c, name_node);
-            if !sem_ok(c) { return default; }
-            var builtin = semantic_builtin_kind(name);
-            var definition = sem_resolve(c, c.templates, name_node, name);
-            if sem_call_uses_value(c, name_node) { sem_declaration_scan_push(c, &scan, name_node, false); }
-            var args = sem_collect(c, sem_member(node, "args"), rule == Rule.CoreType ? Rule.CoreTypeArgument : Rule.CoreCallArgument);
-            if !sem_ok(c) { return default; }
-            var argument: usize = 0;
-            while argument < args.length {
-                var type_argument = semantic_builtin_type_argument(builtin, argument);
-                // Omitted generic type arguments leave only value arguments.
-                // Match ordinary call admission before classifying their nodes.
-                if definition != null && args.length == generic_parameter_count(c.generics, definition) {
-                    type_argument = generic_type_parameter(c.generics, definition, argument);
-                }
-                sem_declaration_scan_push(c, &scan, args.data[argument], type_argument);
-                argument++;
-            }
+            sem_declaration_scan_call(c, node, &scan, null);
+            if !sem_ok(c) { return 0; }
             continue;
         }
         if !type && (rule == Rule.CoreLocation || rule == Rule.TowerNullAccess || sem_declaration_operator(c, node)) {
             sem_declaration_location(c, node, &waiting, layout, 0);
+            // The projection already resolved both parts of a qualified name.
+            // Its module alias is not a separate value or type dependency.
+            if rule == Rule.CoreLocation && sem_namespace(c, node) != null { continue; }
         }
         var index: usize = 0;
         while index < sem_child_count(node) {
@@ -855,30 +846,8 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             continue;
         }
         if !type && sem_value_call_syntax(node) {
-            var name_node = sem_member(node, "name");
-            var name = sem_identifier(c, name_node);
+            sem_declaration_scan_call(c, node, &scan, result);
             if !sem_ok(c) { return; }
-            var builtin = semantic_builtin_kind(name);
-            var definition = sem_resolve(c, c.templates, name_node, name);
-            if sem_call_uses_value(c, name_node) { sem_declaration_scan_push(c, &scan, name_node, false); }
-            var function = sem_resolve(c, c.functions, name_node, name);
-            var prepared = sem_prepared_call(c, node);
-            if prepared != null { function = prepared.instance; }
-            if function != null {
-                var input = sem_declaration_query(c, function);
-                if input != 0 { sem_declaration_input(c, result, input); }
-            }
-            var args = sem_collect(c, sem_member(node, "args"), rule == Rule.CoreType ? Rule.CoreTypeArgument : Rule.CoreCallArgument);
-            if !sem_ok(c) { return; }
-            var index: usize = 0;
-            while index < args.length {
-                var type_argument = semantic_builtin_type_argument(builtin, index);
-                if definition != null && args.length == generic_parameter_count(c.generics, definition) {
-                    type_argument = generic_type_parameter(c.generics, definition, index);
-                }
-                sem_declaration_scan_push(c, &scan, args.data[index], type_argument);
-                index++;
-            }
             continue;
         }
         if !type && rule == Rule.CoreLocation {
@@ -894,7 +863,9 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
                     dependency = sem_local(c, name, sem_identifier(c, name));
                     if dependency == null { dependency = sem_resolve(c, c.globals, name, sem_identifier(c, name)); }
                 }
-            } else {
+            } else if sem_value_binding(c, base) == null {
+                // A real receiver contributes its own dependency below, even
+                // when several open imports supply a type with that spelling.
                 var nominal = sem_resolve(c, c.types, base, sem_identifier(c, base));
                 if !sem_ok(c) { return; }
                 if nominal != null && (sem_get(nominal).global || semantic_enum(&sem_get(nominal).type)) {

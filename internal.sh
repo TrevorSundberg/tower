@@ -419,7 +419,8 @@ if (( budget >= 12 )); then
     # Native inputs include the driver that creates the Node link fixtures.
     # None of those fixtures are produced by CTest or the sanitizer lanes.
     node_jobs=6
-    node_deps='site-inputs compiler-project script-image threaded'
+    # Node checks the finished site against its deployment manifest.
+    node_deps=site
     # Keep the browser and handoffs ahead of both differential suites.
     # The recorder only needs native inputs.
     release_goals=(reactors browser native-language handoffs core opcode-targets node-exports platforms generic-targets ide-tests)
@@ -433,10 +434,6 @@ if (( budget >= 12 )); then
     if (( memory_bytes < 32 * 1024 ** 3 )); then
       echo "Running browser checks after Node exports ($memory_bytes bytes available to the build host)"
       browser_dep=node-exports
-    elif (( release_lanes == 6 )); then
-      # Leave the site boundary's first slots to the browser, handoffs
-      # and Node. The recorder can already use native inputs.
-      node_deps=site
     fi
     # One recorder compiler peaked at 1.2 GiB. Allow three on hosts
     # with room for the concurrent lanes, at lower priority than core

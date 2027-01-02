@@ -29,8 +29,12 @@ fn debian_dependencies(patchelf: u8*, path: u8*, libraries: vector(u8*)*): bool 
         output.data[end] = 0;
         // A DT_NEEDED path containing a slash bypasses the package's RPATH.
         for (var i = start; i < end; i++) { if output.data[i] == *"/" { puts(name); return false; } }
+        // Leave the glibc libraries in targets/glibc_x86_64.txt to the system.
+        // A bundled compatibility library takes precedence over that list by
+        // SONAME, hiding symbols such as pthread_once when linking a live program.
         if strcmp(name, "ld-linux-x86-64.so.2") != 0 && strcmp(name, "libc.so.6") != 0
             && strcmp(name, "libdl.so.2") != 0 && strcmp(name, "libm.so.6") != 0
+            && strcmp(name, "libpthread.so.0") != 0 && strcmp(name, "librt.so.1") != 0
             && !debian_keep_once(libraries, name) { return false; }
         start = end + 1;
     }

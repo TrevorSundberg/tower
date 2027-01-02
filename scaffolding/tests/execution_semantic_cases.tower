@@ -105,6 +105,9 @@ export fn execution_semantic_invalid(index: usize): u8* {
     if index == 76 { return "import tower; import library.operand_type; var n = type_layout(inspect_operand(u8[2]).resolved_type).max;"; }
     if index == 77 { return "import tower; enum Mode: u8 { Off, On } var n = type_layout(Mode*).min;"; }
     if index == 78 { return "import tower; struct Box { x: u32; } var b: Box; var n = type_layout(inspect_operand(b).static_type).max;"; }
+    if index == 79 { return "import tower; enum Mode: u8 { Idle, Busy } var P: type = pointer_type(Mode); var x = P.Busy;"; }
+    if index == 80 { return "import tower; enum Mode: u8 { Idle, Busy } var P: type = Mode*; var Q: type = P*; var x = &Q.Idle;"; }
+    if index == 81 { return "import tower; enum Mode: u8 { Idle, Busy } var a: Mode* = null; var b: Mode* = null; var x = a > b;"; }
     return null;
 }
 
@@ -187,6 +190,9 @@ export fn execution_semantic_message(index: usize): u8* {
     if index == 76 { return "Only integer types have a max; u8[2] is not an integer type"; }
     if index == 77 { return "Only integer types have a min; Mode* is not an integer type"; }
     if index == 78 { return "Only integer types have a max; Box is not an integer type"; }
+    if index == 79 { return "Cannot select enum members on pointer type 'P'. Use the enum type instead"; }
+    if index == 80 { return "Cannot select enum members on pointer type 'Q'. Use the enum type instead"; }
+    if index == 81 { return "This operation requires integer operands"; }
     return null;
 }
 export fn execution_semantic_offset(index: usize): usize {
@@ -265,6 +271,9 @@ export fn execution_semantic_offset(index: usize): usize {
     if index == 76 { return 65; }
     if index == 77 { return 46; }
     if index == 78 { return 71; }
+    if index == 79 { return 71; }
+    if index == 80 { return 77; }
+    if index == 81 { return 79; }
     return 0;
 }
 

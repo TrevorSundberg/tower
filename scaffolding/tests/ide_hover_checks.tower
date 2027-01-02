@@ -140,6 +140,14 @@ fn ide_hover_checks(): void {
     q_document(&f, "import foundation;\nenum State:u32 { Idle = 0, Busy = 4 } var state:State = State.Busy;");
     var member = q_tail(&f, "Busy"); q_expect(member, "signature", "State.Busy"); q_expect(member, "kind", "enum member"); q_expect(member, "type", "State"); q_num(member, "size", 4);
     q_expect(q_get(&f, "Busy", 1), "signature", "State.Busy");
+    q_file(&f, "modes.tower", "import tower; enum Mode: u8 { Idle, Busy } var P: type = Mode*; var E: type = Mode;");
+    q_file(&f, "second.tower", "import tower; enum Other: u8 { Off, On } var P: type = Other*;");
+    q_file(&f, "values.tower", "import tower; var Busy: u16 = 42;");
+    q_document(&f, "import tower; import modes; import second; import values as P; var a = E.Busy; var b = P.Busy;");
+    q_expect(q_get(&f, "E.Busy", 3), "signature", "Mode.Busy");
+    q_expect(q_tail(&f, "Busy"), "type", "u16");
+    q_document(&f, "import tower; import modes; import second; struct Box { Busy: u32; } fn read(P: Box): u32 { return P.Busy; }");
+    q_expect(q_tail(&f, "Busy"), "type", "u32");
     q_case(&f, "hover: explicit target widths and invalid input");
     q_document(&f, "import foundation;\nvar pointer:i32*;"); q_num(q_tail(&f, "pointer"), "size", convert(usize, QueryPointerBytes));
     f.width = QueryWidePointerBytes; q_document(&f, "import foundation;\nvar pointer:i32*;"); q_num(q_tail(&f, "pointer"), "size", convert(usize, QueryWidePointerBytes));

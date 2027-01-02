@@ -116,6 +116,9 @@ fn ide_completion_checks(): void {
         var b = q_join(source.data, "\nvar state: St|"); defer bytes_dispose(&b); q_offer(&f, b.data, "State", true);
         var c = q_join(source.data, "\n|"); defer bytes_dispose(&c); q_offer(&f, c.data, "Busy", false);
         var d = q_join(source.data, "\nvar state: State = State.Idle; state.|"); defer bytes_dispose(&d); q_labels(&f, d.data, "");
+        q_labels(&f, "import tower; enum State: u8 { Idle, Busy } var E: type = State; E.|", "Idle|Busy");
+        q_labels(&f, "import tower; enum State: u8 { Idle, Busy } var P: type = State*; P.|", "");
+        q_labels(&f, "import tower; enum State: u8 { Idle, Busy } var P: type = State*; struct Box { value: State; } fn read(P: Box): void { P.| }", "value");
     }
     q_case(&f, "completion: imported declarations and argument roles");
     q_file(&f, "lib/helper.tower", "import tower; fn helper(secret: i32): void {} struct Point { x: i32; } var shared: i32 = 1;");

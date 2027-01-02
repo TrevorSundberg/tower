@@ -860,7 +860,7 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
         sem_surface_integer(c, value.right);
         sem_surface_pointee(c, n, input);
     } else if op != OEq && op != ONe {
-        if semantic_enum(input) {
+        if input.pointers == 0 && semantic_enum(input) {
             sem_fail(c, n, "Enum operations require equality or inequality");
         } else if !semantic_numeric_binary(input, op) {
             sem_surface_integer(c, value.left);

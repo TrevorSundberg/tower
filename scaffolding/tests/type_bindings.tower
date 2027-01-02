@@ -39,6 +39,7 @@ var PairAlias: type = Pair;
 var Bytes: type = u8[4];
 enum Choice: Word { First, Second }
 var ChoiceAlias: type = Choice;
+var ChoicePointer: type = pointer_type(ChoiceAlias);
 
 var staged_pair = comptime(make_pair());
 fn make_pair(): Pair { return { first: 19, second: 23 }; }
@@ -90,6 +91,12 @@ fn verify(): i32 {
     if sizeof(Bytes) != 4 || bytes[3] != 7 { failures++; }
     var choice: ChoiceAlias = ChoiceAlias.Second;
     if choice != Choice.Second { failures++; }
+    var address: ChoicePointer = &choice;
+    if *address != Choice.Second { failures++; }
+    {
+        var ChoicePointer: PairAlias = pair;
+        if ChoicePointer.second != 7 { failures++; }
+    }
     return failures;
 }
 print(verify());

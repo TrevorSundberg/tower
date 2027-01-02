@@ -418,7 +418,14 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
             && sem_member(node, "args") == null && sem_member(node, "base") == null
             && sem_value_binding(c, node) == null {
             var declaration = generic_lookup(c.generics, node, node);
-            if declaration == null { declaration = sem_resolve(c, c.types, node, sem_identifier(c, node)); }
+            if declaration == null {
+                var spelling = sem_identifier(c, node);
+                // Discovery has no lexical scope. Let the continuation resolve
+                // competing type names after local receivers are visible.
+                var owner: void* = null;
+                if form == Rule.CoreLocation && sem_text_owners(c.types, spelling, &owner, 1) > 1 { return false; }
+                declaration = sem_resolve(c, c.types, node, spelling);
+            }
             if declaration != null {
                 var type = sem_get(declaration);
                 var query = work_find(&c.queries, declaration, SemanticQuery.Declaration, 0);
