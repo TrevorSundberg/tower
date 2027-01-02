@@ -1056,6 +1056,13 @@ in the owner suite. `open` has no credited equivalent.
   compares the original CSS parser and emitter on every declaration.
   All 25 rejected inputs match the source patterns. Their full error
   text differs.
+- [x] Resolve grid line declarations in order in the fixture reader.
+  A later `grid-area: auto` replaces `grid-row-end: 0`. Reversing
+  those declarations leaves an invalid line. Reject extra separators
+  and priority syntax immediately, even when the next declaration
+  would replace them. Preserve setter order after automatic and named
+  areas. Treat form feed as CSS whitespace and preserve vertical tab.
+  The ten placement checks supplement the 41 generator inputs.
 - [x] Expand counted grid repeats in the fixture reader. Compare the
   setters for two repeated minmax tracks with the explicit pair.
   Require a separator after a minmax track, including inside a repeat.
@@ -2990,6 +2997,13 @@ in the owner suite. `open` has no credited equivalent.
   26,738,382 node comparisons per arithmetic mode. The parent panel and
   occupied row can have different widths. Keep the maximum on the offer
   separate from the minimum on the resulting box, including cache hits.
+- [x] Replay the resize and reordering cases that failed with width
+  floors on cf30f0ce. In 89 of the first 16,384 histories the layout,
+  callbacks or visits disagreed. Check that a three-point wrapping panel
+  keeps its child's layout across a width-only resize and updates it
+  after the offered height changes. A nested row with a sole flexible
+  child can assign the final width without an extra measurement visit.
+  Check the visit stream even when the final boxes agree.
 - [x] Check [measured row widths](../scaffolding/tests/flexbox/width_minimums.tower)
   with percentage peers, fractional margins, a minimum alone and a
   simultaneous maximum. The 27,648 histories include 165,888 layouts,
@@ -3660,11 +3674,30 @@ in the owner suite. `open` has no credited equivalent.
   The 2,160 layouts check 6,480 nodes and 632 measurements. At scale
   one a box of width 6.25 at absolute left −2 rounds to width 6.
   Text rounds to 7 whether measured or marked manually.
-- [ ] Reconcile the measured cache when the authored width is 6,
-  the minimum is 12 and the maximum is 7. In a 100-point column
-  aligned to the start, both engines call the label once and lay
-  it out at width 12. Tower reports two layouts while Yoga reports
-  one layout and one cached layout. Width 8 agrees.
+- [x] Keep an exact cross size of 6 in the measured cache even when
+  a minimum of 12 and maximum of 7 yield a box of size 12. The first
+  pass has one callback, one layout, one cached layout and a peak
+  cache size of one. Check the clean pass too, in all four axes with
+  both points and percentages in a 100-point owner.
+- [x] Resolve a measured column child's 6% width against the parent's
+  100-point maximum when transferring a ratio of 1.5. Its raw size
+  is 6 by 4 without calling the label. For a separate RTL label, cap
+  the outer width before removing its physical margins. Reversing
+  the left and right margins changes the exact callback width from
+  9 to 5 and the box width from 7 to 12. Check both across a resize.
+- [x] Check loose and exact width limits for RTL labels. A 7% limit
+  on a 12-point line with five points of logical margins and three
+  physical points leaves a raw width of 2.84. The fitted row rounds
+  to 8, the label to 3. No extra cached visit or overflow occurs.
+- [x] Keep the measured basis for shrink weights when the hypothetical
+  size has already reached a conflicting bound. Test a 100-point row
+  with two growing and shrinking children. After resizing to 24, the
+  second child's raw width is 9, 7 or 20.5 depending on direction,
+  ratio and the first child's limits. Recheck after restoring width.
+- [x] Check the case where padding equals a conflicting maximum. The
+  basis is 8, the maximum and padding are 7, and the minimum is 12.
+  A measured child with ratio 1.5 uses 7 to calculate its height.
+  Its width is 12 and its height rounds to 5.
 - [ ] Combine the two-label grid and ratio comparisons with reversed
   containing axes, changes to child lists and nonzero pixel scales.
   Vary percentage minima and ratios beyond the six row shapes.
@@ -3880,22 +3913,22 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 394 library tests, the 296 checks in the
+Run the 408 library tests, the 302 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 68 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
-eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
-executable example without Yoga. The observer suite groups
-102 lifecycle tests, 38 distribution tests, 102 event tests, 49 style tests
+and eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower)
+without Yoga. Run the executable example separately. The observer suite groups
+102 lifecycle tests, 38 distribution tests, 108 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 786 declarations with one and
+compiler's semantic memory budget. CTest runs these 795 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
-  and 346 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 162 style, configuration and event checks
+  and 349 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 168 style, configuration and event checks
   and 151 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.

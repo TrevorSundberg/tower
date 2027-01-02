@@ -157,6 +157,7 @@ struct GeneratorCases { names: u8*[3]; }
 fn generator_cases(source: u8*, tap: u8*): GeneratorCases {
     generator_signed_lengths();
     generator_repeated_tracks();
+    generator_placement_order();
     var result: GeneratorCases = default;
     var groups: usize = 0;
     while source != null {
@@ -269,5 +270,45 @@ fn generator_signed_lengths(): void {
     if rows.count != 1 || rows.data[0].min.unit != FlexTrackUnit.Points || rows.data[0].min.value != 0 ||
         left.unit != FlexUnit.Points || left.value != -1 || top.unit != FlexUnit.Percent || top.value != -2 {
         trap("Incorrect signed lengths", 0);
+    }
+}
+
+// Area replacement discards invalid line values, but cannot repair
+// malformed shorthand or priority syntax.
+fn generator_placement_order(): void {
+    var rules: u8*[10] = {
+        "grid-row-end: 0; grid-area: auto",
+        "grid-area: auto; grid-row-end: 0",
+        "grid-column: 1 / 2 / 3; grid-area: auto",
+        "grid-column-start: 3 !important; grid-area: auto",
+        "grid-area: AUTO; grid-column: 2; grid-row: 1",
+        "grid-area: header; grid-column: 2; grid-row: 1",
+        "grid-row-end~: 2 !important; grid-area: auto",
+        "grid-row-end~: 2 !important; grid-area: auto",
+        "grid-area:~AUTO; grid-column: 2",
+        "grid-area:~AUTO; grid-column: 2"
+    };
+    // Null marks a rejected input. Only auto has already inserted
+    // all four lines, so its row start precedes the column start.
+    var setters: u8*[countof(rules)] = {
+        "", null, null, null,
+        "YGNodeStyleSetGridRowStart(item, 1);\nYGNodeStyleSetGridColumnStart(item, 2);",
+        "YGNodeStyleSetGridColumnStart(item, 2);\nYGNodeStyleSetGridRowStart(item, 1);",
+        null, "", "YGNodeStyleSetGridColumnStart(item, 2);", null
+    };
+    // The two pairs contrast form feed (CSS whitespace) with vertical tab.
+    var spacing: u8[countof(rules)] = {0, 0, 0, 0, 0, 0, 12, 11, 12, 11};
+    for (var i: usize = 0; i < countof(rules); i++) {
+        var input: GeneratorText = default;
+        generator_append(&input, rules[i]);
+        if spacing[i] != 0 { *strchr(&input.bytes[0], 126) = spacing[i]; }
+        var output: GeneratorText = default;
+        var grid: FixtureGrid = default;
+        var result = generator_emit(&output, &grid, &input.bytes[0]);
+        var want = setters[i] == null ? FlexErrorKind.Argument : FlexErrorKind.None;
+        if result.kind != want || !same_text(&output.bytes[0], setters[i] == null ? "" : setters[i]) {
+            puts(rules[i]);
+            trap("Unexpected grid placement order", 0);
+        }
     }
 }

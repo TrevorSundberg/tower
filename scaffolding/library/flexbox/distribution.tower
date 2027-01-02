@@ -5,6 +5,16 @@ import pixels;
 import sizing;
 import minimum;
 
+// Return on an exceeded maximum instead of feeding it into a larger
+// minimum. A later layout can still grow to the size of the frame.
+fn flex_share_bound(node: FlexNode*, row: bool, target: f32, owner: f32, measured: bool): f32 {
+    if row && measured && node.style.ratio > 0 && flex_width_conflict(&node.style, owner) {
+        var upper = flex_maximum(node, true, owner);
+        if target > upper { return flex_max(upper, flex_frame(node, true)); }
+    }
+    return flex_bound(node, row, target, owner);
+}
+
 // Distinguish an empty pool from a zero denominator. An item with
 // zero basis can still shrink from a positive hypothetical size.
 struct FlexWeights { total: f32; active: bool; }
@@ -82,14 +92,14 @@ fn flex_pending_share(tree: FlexTree*, id: usize, flow: FlexFlow*, target: f32, 
     // Use the public frame only when it is already exactly +0.
     if (!minimum || node.item.minimum == node.item.minimum) && !flex_has_frame(&node.style) &&
         bits(u32, flex_frame(node, flow.row)) == 0 {
-        var bounded = flex_bound(node, flow.row, target, owner);
+        var bounded = flex_share_bound(node, flow.row, target, owner, node.measure != null);
         if !minimum { return bounded; }
         if final && bounded != bounded { bounded = 0; }
         return flex_max(node.item.minimum, bounded);
     }
     var view: FlexNode = { style: node.style, config: node.config, ..default };
     flex_prepare(&view, flex_basis_width(flow), flow.direction);
-    var fitted = flex_bound(&view, flow.row, target, owner);
+    var fitted = flex_share_bound(&view, flow.row, target, owner, node.measure != null);
     if !minimum { return fitted; }
     if final && fitted != fitted { fitted = flex_frame(&view, flow.row); }
     if node.item.minimum != node.item.minimum {
@@ -114,7 +124,7 @@ fn flex_estimate(tree: FlexTree*, id: usize, flow: FlexFlow*, start: f32, owner:
     var target = flex_share_target(tree, start, part, space, weight);
     var pending = flex_pending_edges(flow, node);
     var bounded = pending ? flex_pending_share(tree, id, flow, target, owner, !grow, false) :
-        flex_bound(node, flow.row, target, owner);
+        flex_share_bound(node, flow.row, target, owner, node.measure != null);
     if !pending && !grow { bounded = flex_allocate(tree, id, flow, bounded); }
     if target == bounded || target != target || bounded != bounded { return 0; }
     node.item.main = bounded;
@@ -132,7 +142,7 @@ fn flex_final_share(tree: FlexTree*, id: usize, flow: FlexFlow*, start: f32, own
     var empty = budget.weight <= 0 || (!budget.fractional && budget.weight < 0.000001);
     var target = !grow && empty ? start - part : flex_share_target(tree, start, part, budget.space, budget.weight);
     if flex_pending_edges(flow, node) { return flex_pending_share(tree, id, flow, target, owner, true, true); }
-    var fitted = flex_bound(node, flow.row, target, owner);
+    var fitted = flex_share_bound(node, flow.row, target, owner, node.measure != null);
     if fitted != fitted { fitted = flex_frame(node, flow.row); }
     return flex_allocate(tree, id, flow, fitted);
 }

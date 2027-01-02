@@ -40,8 +40,8 @@ fn generator_line(out: GeneratorText*, name: u8*, line: FlexLineIndex): void {
     generator_append(out, ");");
 }
 
-// Placement setters follow author order, even when a shorthand replaces
-// several earlier declarations. The resolved grid supplies the values.
+// Placement setters keep the first insertion order of surviving lines.
+// The resolved grid supplies the values.
 fn generator_placement(out: GeneratorText*, grid: FlexGrid*, declarations: u8*): void {
     if grid.area != null {
         generator_setter(out, "Area(item, \"");
@@ -52,11 +52,20 @@ fn generator_placement(out: GeneratorText*, grid: FlexGrid*, declarations: u8*):
     var order: usize[4];
     var count: usize = 0;
     while declarations != null {
-        var item = trim(take(&declarations, 59));
+        var item = css_trim(take(&declarations, 59));
         if *item == 0 { continue; }
-        var name = trim(take(&item, 58));
-        for (var p = name; *p != 0; p++) { *p = css_lower(*p); }
-        if same_text(name, "grid-area") { count = 0; continue; }
+        var name = css_key(take(&item, 58));
+        if name == null { continue; }
+        if same_text(name, "grid-area") {
+            count = 0;
+            // Auto inserts both starts before both ends, row first.
+            // A named area leaves all four slots for later declarations.
+            if css_keyword(css_trim(item), "auto") {
+                order = {0, 2, 1, 3};
+                count = countof(order);
+            }
+            continue;
+        }
         var key: usize = 0;
         if starts(name, "grid-column") { name += 11; key = 2; }
         else if starts(name, "grid-row") { name += 8; }

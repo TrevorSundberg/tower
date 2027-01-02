@@ -7352,3 +7352,71 @@ test() {
     assert(trace.height.mode == FlexMode.AtMost && trace.height.value == 7);
     for (var id: usize = 1; id <= 4; id++) { label_rect(&t, id, 0, 0, 14, 7); }
 }
+
+// The row counts Start + Right as five points. Its RTL label subtracts
+// Left + Start, three points, from the capped outer offer on each fit.
+test() {
+    var t: LabelTrial = default;
+    var row = label_begin(&t, FlexUndefined, FlexUndefined);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.max_width = flex_points(100);
+    t.tree.scale = 1;
+    t.response.width = 8;
+    var label = label_add(&t, 1);
+    label.direction = FlexDirection.Rtl;
+    label.max_width = flex_percent(7);
+    label.height = flex_points(4);
+    flex_set(&label.margin, FlexEdge.Start, flex_percent(2));
+    flex_set(&label.margin, FlexEdge.Left, flex_percent(1));
+    flex_set(&label.margin, FlexEdge.Right, flex_percent(3));
+    var events: FlexEvents = default;
+    t.tree.events = &events;
+    flex_layout(&t.tree, 1, FlexUndefined, 100, FlexDirection.Ltr);
+    assert(t.calls == 1 && t.first_width.mode == FlexMode.AtMost && t.first_width.value == 9);
+    // 7% of the occupied line (7 + 5), plus five points, minus three.
+    assert(bits(u32, t.nodes[1].layout.raw.width) == 0x4035c290);
+    assert(t.nodes[1].layout.size.width == 3 && t.nodes[0].layout.size.width == 8);
+    assert(!t.nodes[0].layout.overflow && events.current.cached_layouts == 0);
+}
+
+// A row assigns the exact width of a wrapped panel's padding.
+// A width-only resize keeps the panel's height offer and child layout.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.wrap = FlexWrap.Wrap;
+    flex_set(&panel.padding, FlexEdge.Start, flex_points(3));
+    flex_edit(&tree, flex_add(&tree, 2)).height = flex_points(5);
+    flex_layout(&tree, 1, 86, 139, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 3 && nodes[2].new_layout);
+    nodes[2].new_layout = false;
+    flex_layout(&tree, 1, 74, 139, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 3 && !nodes[2].new_layout);
+    flex_layout(&tree, 1, 74, 117, FlexDirection.Ltr);
+    assert(nodes[2].new_layout);
+}
+
+// Padding equal to the maximum must not apply the minimum a second
+// time. Transfer the ratio from seven points before the box grows.
+test() {
+    var t: LabelTrial = default;
+    var row = label_begin(&t, FlexUndefined, FlexUndefined);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    t.tree.scale = 1;
+    var label = label_add(&t, 1);
+    label.basis = flex_points(8);
+    label.min_width = flex_points(12);
+    label.max_width = flex_points(7);
+    label.ratio = 1.5;
+    flex_set(&label.padding, FlexEdge.Left, flex_points(7));
+    flex_layout(&t.tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(t.calls == 0 && t.nodes[1].layout.raw.width == 12);
+    assert(bits(u32, t.nodes[1].layout.raw.height) == 0x40955555);
+    assert(t.nodes[1].layout.size.height == 5);
+}

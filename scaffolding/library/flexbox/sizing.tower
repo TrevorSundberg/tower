@@ -388,14 +388,20 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
     // key. Apply authored caps to the result after testing for a hit.
     if reason != FlexReason.Initial && reason != FlexReason.AbsoluteChild &&
         reason != FlexReason.Absolute && reason != FlexReason.LineStretch {
-        if max_w >= 0 && size.width > max_w { size.width = max_w + margin.width - margin.width; }
-        if max_h >= 0 && size.height > max_h { size.height = max_h + margin.height - margin.height; }
-        // Cap the outer offer before removing margins. With fractional
-        // limits the order of the two operations can change a low bit.
-        if max_w >= 0 && margin.width == margin.width && !(outer.width <= max_w + margin.width) {
-            outer.width = max_w + margin.width;
-            space.width = outer.width - margin.width;
+        if max_w >= 0 {
+            // The line budgets logical margins for both exact and loose
+            // offers. The measured child subtracts its physical edges.
+            var line = flex_margin_span(node, true, owner.width);
+            var upper = max_w + line;
+            if line == margin.width ? size.width > max_w : size.width > upper - margin.width {
+                size.width = upper - margin.width;
+            }
+            if margin.width == margin.width && !(outer.width <= upper) {
+                outer.width = upper;
+                space.width = outer.width - margin.width;
+            }
         }
+        if max_h >= 0 && size.height > max_h { size.height = max_h + margin.height - margin.height; }
         if max_h >= 0 && margin.height == margin.height && !(outer.height <= max_h + margin.height) {
             outer.height = max_h + margin.height;
             space.height = outer.height - margin.height;
@@ -463,7 +469,11 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
         var width = flex_or(size.width, content.width + w);
         var height = flex_or(size.height, content.height + h);
         result = { width: flex_bound(node, true, width, owner.width), height: flex_bound(node, false, height, owner.height) };
-        // Bound the raw measurement at the first limit it exceeds.
+        // The occupied line limits the offer. Resolve the first bound
+        // exceeded by the raw result against the actual parent width.
+        if node.style.max_width.unit == FlexUnit.Percent && !flex_same(maximum_owner, owner.width) {
+            max_w = flex_maximum(node, true, owner.width);
+        }
         if max_w >= 0 && width > max_w { result.width = flex_max(max_w, flex_frame(node, true)); }
         if max_h >= 0 && height > max_h { result.height = flex_max(max_h, flex_frame(node, false)); }
     }

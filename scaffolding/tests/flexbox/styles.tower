@@ -91,7 +91,7 @@ var FixtureTrackCapacity: usize = 32;
 // Keep explicitly written defaults until the fixture has compared them
 // to the recorded setters. They need no extra state in the layout library.
 struct FixtureGrid {
-    value: FlexGrid; cells: FlexTrack[FixtureTrackCapacity]; used: usize; names: FlexArea[32]; lines: u8;
+    value: FlexGrid; cells: FlexTrack[FixtureTrackCapacity]; used: usize; names: FlexArea[32];
     normal_content: bool; self_auto: bool; authored_ratio: bool; authored_order: bool;
     authored_content: bool; authored_justify: bool; authored_self: bool;
 }
@@ -241,6 +241,28 @@ fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, valu
 
 fn css_lower(ch: u8): u8 { return ch >= 65 && ch <= 90 ? ch + 32 : ch; }
 
+// CSS trims space, tab, line feed, form feed and carriage return.
+fn css_space(ch: u8): bool {
+    return ch == 32 || ch == 9 || ch == 10 || ch == 12 || ch == 13;
+}
+
+fn css_trim(text: u8*): u8* {
+    while css_space(*text) { text++; }
+    var n = strlen(text);
+    while n > 0 && css_space(text[n - 1]) { n--; text[n] = 0; }
+    return text;
+}
+
+fn css_key(text: u8*): u8* {
+    var key = css_trim(text);
+    for (var p = key; *p != 0; p++) {
+        // Control bytes left in the name make the property unrecognized.
+        if *p < 32 && !css_space(*p) { return null; }
+        *p = css_lower(*p);
+    }
+    return key;
+}
+
 fn css_keyword(text: u8*, key: u8*): bool {
     while *key != 0 && css_lower(*text) == *key { text++; key++; }
     return *key == 0 && *text == 0;
@@ -267,7 +289,7 @@ fn css_area(name: u8*, ok: bool*): u8* {
 // A line is a signed integer. Do not route it through a rounded length
 // or let a unit, fractional suffix or non-breaking space pass as a part.
 fn css_index(text: u8*, ok: bool*): FlexLineIndex {
-    text = trim(text);
+    text = css_trim(text);
     for (var p = text; *p != 0; p++) {
         if *p == 9 || *p == 10 || *p == 12 || *p == 13 { *p = 32; }
     }
@@ -275,7 +297,7 @@ fn css_index(text: u8*, ok: bool*): FlexLineIndex {
     var part = take(&text, 32);
     var span = text != null;
     if span {
-        text = trim_start(text);
+        text = css_trim(text);
         if css_keyword(part, "span") { part = text; }
         else if !css_keyword(text, "span") { *ok = false; return default; }
     }
@@ -294,7 +316,12 @@ fn css_index(text: u8*, ok: bool*): FlexLineIndex {
     return { value: convert(i32, negative ? -magnitude : magnitude), span: span, ..default };
 }
 
-fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
+// Line names borrow the mutable declaration buffer until the last
+// shorthand has been expanded. A later declaration may replace an
+// invalid line, but cannot repair priority or an extra separator.
+struct FixturePlacement { area: u8*; lines: u8*[4]; }
+
+fn css_grid(pool: FixtureGrid*, pending: FixturePlacement*, name: u8*, value: u8*, ok: bool*): void {
     var grid = &pool.value;
     if same_text(name, "grid-auto-flow") {
         grid.by_column = starts(value, "column");
@@ -307,12 +334,9 @@ fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
         pool.self_auto = grid.justify_self == FlexAlign.Auto;
     }
     else if same_text(name, "grid-area") {
-        grid.area = css_area(value, ok);
-        grid.rows.start = default;
-        grid.rows.end = default;
-        grid.columns.start = default;
-        grid.columns.end = default;
-        pool.lines = 0;
+        if strchr(value, 33) != null { *ok = false; return; }
+        *pending = default;
+        if !css_keyword(value, "auto") { pending.area = value; }
     }
     else if same_text(name, "grid-template-areas") {
         grid.areas = default;
@@ -332,23 +356,22 @@ fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
         if !same_text(value, "auto") { css_tracks(pool, &axis.automatic, null, value, ok); }
     }
     else {
-        var axis = &grid.rows;
-        if starts(name, "grid-column") { axis = &grid.columns; name += 11; }
+        if strchr(value, 33) != null { *ok = false; return; }
+        var start: usize = 0;
+        if starts(name, "grid-column") { start = 2; name += 11; }
         else if starts(name, "grid-row") { name += 8; }
         else { *ok = false; return; }
-        var bit: u8 = axis == &grid.rows ? 1 : 4;
-        if same_text(name, "-start") { axis.start = css_index(value, ok); pool.lines |= bit; }
-        else if same_text(name, "-end") { axis.end = css_index(value, ok); pool.lines |= bit * 2; }
+        if same_text(name, "-start") { pending.lines[start] = value; }
+        else if same_text(name, "-end") { pending.lines[start + 1] = value; }
         else if *name == 0 {
-            pool.lines |= bit * 3;
-            axis.end = default;
-            axis.start = css_index(take(&value, 47), ok);
-            if value != null { axis.end = css_index(value, ok); }
+            pending.lines[start] = take(&value, 47);
+            if value != null && strchr(value, 47) != null { *ok = false; return; }
+            pending.lines[start + 1] = value == null ? "auto" : value;
         } else { *ok = false; }
     }
 }
 
-fn css_property(style: FlexStyle*, pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
+fn css_property(style: FlexStyle*, pool: FixtureGrid*, pending: FixturePlacement*, name: u8*, value: u8*, ok: bool*): void {
     if same_text(name, "fit-tolerance") && same_text(value, "0") { return; }
     // The generated C++ fixture uses an ordinary horizontal callback.
     if same_text(name, "writing-mode") && same_text(value, "vertical-lr") { return; }
@@ -356,7 +379,7 @@ fn css_property(style: FlexStyle*, pool: FixtureGrid*, name: u8*, value: u8*, ok
         same_text(name, "justify-self") || same_text(name, "align-self")) { return; }
     if starts(name, "grid-") || same_text(name, "justify-items") || same_text(name, "justify-self") {
         style.grid = &pool.value;
-        css_grid(pool, name, value, ok);
+        css_grid(pool, pending, name, value, ok);
         return;
     }
     if same_text(name, "background-color") || same_text(name, "background") ||
@@ -457,13 +480,14 @@ fn css_property(style: FlexStyle*, pool: FixtureGrid*, name: u8*, value: u8*, ok
 
 fn css_rules(style: FlexStyle*, pool: FixtureGrid*, value: u8*): bool {
     var ok = true;
+    var pending: FixturePlacement = default;
     while value != null {
-        var rule = trim(take(&value, 59));
+        var rule = css_trim(take(&value, 59));
         if *rule == 0 { continue; }
-        var key = trim(take(&rule, 58));
+        var key = css_key(take(&rule, 58));
         if rule == null { return false; }
-        for (var p = key; *p != 0; p++) { *p = css_lower(*p); }
-        css_property(style, pool, key, trim(rule), &ok);
+        if key == null { continue; }
+        css_property(style, pool, &pending, key, css_trim(rule), &ok);
         if !ok { return false; }
     }
     // Resolve normal only after reading display, even when it follows
@@ -471,8 +495,19 @@ fn css_rules(style: FlexStyle*, pool: FixtureGrid*, value: u8*): bool {
     if pool.normal_content && style.display_grid { style.content = FlexAlign.Auto; }
     // An area is atomic. A later shorthand can clear it, or later
     // declarations can replace all the lines it supplies.
-    if pool.lines == 15 { pool.value.area = null; }
-    return pool.value.area == null || pool.lines == 0;
+    var grid = &pool.value;
+    var lines: FlexLineIndex*[4] = { &grid.rows.start, &grid.rows.end, &grid.columns.start, &grid.columns.end };
+    var written: usize = 0;
+    for (var i: usize = 0; i < countof(lines); i++) {
+        if pending.lines[i] == null { continue; }
+        *lines[i] = css_index(pending.lines[i], &ok);
+        written++;
+    }
+    if pending.area != null && written != countof(lines) {
+        if written != 0 { return false; }
+        grid.area = css_area(pending.area, &ok);
+    }
+    return ok;
 }
 
 fn css_node(style: FlexStyle*, pool: FixtureGrid*, tag: u8*): bool {

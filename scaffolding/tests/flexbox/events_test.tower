@@ -3198,3 +3198,204 @@ test() {
     assert(events.current.callbacks == 2 && events.current.cached_measures == 8);
     assert(nodes[1].layout.size.height == 13 && nodes[2].layout.size.height == 0);
 }
+
+// A measured child with conflicting bounds occupies 12 points. The
+// cache still sees the six-point cross size from the basis request.
+test() {
+    for (var key: usize = 0; key < 8; key++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = convert(FlexAxis, key % 4);
+        root.items = FlexAlign.Start;
+        var row = root.axis == FlexAxis.Row || root.axis == FlexAxis.RowReverse;
+        var item = flex_edit(tree, flex_add(tree, 1));
+        var cross = key < 4 ? flex_points(6) : flex_percent(6);
+        if row {
+            item.height = cross;
+            item.min_height = flex_points(12);
+            item.max_height = flex_points(7);
+        } else {
+            item.width = cross;
+            item.min_width = flex_points(12);
+            item.max_width = flex_points(7);
+        }
+        flex_set_measure(tree, 2, 0, event_stretch_label);
+        var first = event_layout(&run, 100, 100);
+        var size = run.nodes[1].layout.raw;
+        assert((row ? size.height : size.width) == 12);
+        assert(first.callbacks == 1 && first.measures == 1);
+        assert(first.layouts == 1 && first.cached_layouts == 1 && first.max_cache == 1);
+        var clean = event_layout(&run, 100, 100);
+        assert(clean.layouts == 0 && clean.cached_layouts == 1 && clean.callbacks == 0);
+    }
+}
+
+// The column's maximum supplies a percentage owner for the basis.
+// Its 6-point width transfers to a 4-point height before measurement.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    tree.scale = 2.5;
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.items = FlexAlign.Start;
+    root.max_width = flex_points(100);
+    var item = flex_edit(tree, flex_add(tree, 1));
+    item.width = flex_percent(6);
+    item.min_width = flex_points(5);
+    item.max_width = flex_points(7);
+    item.ratio = 1.5;
+    flex_set_measure(tree, 2, 0, event_stretch_label);
+    var first = event_layout(&run, FlexUndefined, 100);
+    assert(first.callbacks == 0);
+    assert(run.nodes[0].layout.raw.width == 6);
+    assert(run.nodes[1].layout.raw.width == 6 && run.nodes[1].layout.raw.height == 4);
+}
+
+// The column budgets Start plus Right. The RTL label subtracts
+// Left plus Start after applying the maximum to the outer width.
+test() {
+    for (var side = 0; side < 2; side++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.items = FlexAlign.Start;
+        root.axis = FlexAxis.Row;
+        var panel = flex_edit(tree, flex_add(tree, 1));
+        panel.items = FlexAlign.Start;
+        panel.width = flex_percent(100);
+        panel.height = flex_percent(100);
+        var label = flex_edit(tree, flex_add(tree, 2));
+        label.direction = FlexDirection.Rtl;
+        label.width = flex_percent(8);
+        label.min_width = flex_points(12);
+        label.max_width = flex_points(7);
+        flex_set(&label.margin, FlexEdge.Start, flex_points(2));
+        flex_set(&label.margin, FlexEdge.Left, flex_points(side == 0 ? 1 : 3));
+        flex_set(&label.margin, FlexEdge.Right, flex_points(side == 0 ? 3 : 1));
+        flex_set_measure(tree, 3, 0, event_stretch_label);
+        for (var pass = 0; pass < 4; pass++) {
+            run.log.count = 0;
+            var stats = event_layout(&run, pass == 2 ? 137 : 100, 100);
+            assert(run.nodes[2].layout.raw.width == (side == 0 ? 7 : 12));
+            assert(stats.layouts == (pass == 1 ? 0 : 2) && stats.cached_layouts == 1);
+            assert(stats.callbacks == (pass % 2 == 0 ? 1 : 0));
+            for (var i: usize = 0; i < run.log.count; i++) {
+                var e = &run.log.entries[i];
+                if e.kind == FlexEventKind.MeasureEnd {
+                    assert(e.id == 3 && e.x.mode == FlexMode.Exactly && e.x.value == (side == 0 ? 9 : 5));
+                }
+            }
+        }
+    }
+}
+
+// The outer maximum includes Start and Right, while the RTL label
+// removes Start and Left. This also applies to an AtMost request.
+fn event_limit_rtl(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    assert(x.mode == FlexMode.AtMost && x.value == 5);
+    return { width: x.value, height: 10 };
+}
+
+test() {
+    for (var axis = 0; axis < 2; axis++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = axis == 0 ? FlexAxis.Column : FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        var label = flex_edit(tree, flex_add(tree, 1));
+        label.direction = FlexDirection.Rtl;
+        label.max_width = flex_points(7);
+        label.ratio = 1.5;
+        flex_set(&label.margin, FlexEdge.Start, flex_points(2));
+        flex_set(&label.margin, FlexEdge.Left, flex_points(3));
+        flex_set(&label.margin, FlexEdge.Right, flex_points(1));
+        flex_set_measure(tree, 2, 0, event_limit_rtl);
+        var first = event_layout(&run, 100, 100);
+        var raw = run.nodes[1].layout.raw;
+        assert(first.callbacks == 1);
+        if axis == 0 {
+            assert(raw.width == 5 && raw.height == 10);
+            assert(first.layouts == 2 && first.cached_layouts == 0 && first.max_cache == 2);
+        } else {
+            // Ratio transfer uses the five-point basis. Removing the
+            // physical margins from the final offer leaves width 3.
+            assert(raw.width == 3 && bits(u32, raw.height) == 0x40555555);
+        }
+    }
+}
+
+// The first bound exceeded by the basis determines the width for
+// transferring the ratio. The final measured box has its own bounds.
+test() {
+    for (var key = 0; key < 4; key++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        var label = flex_edit(tree, flex_add(tree, 1));
+        label.direction = FlexDirection.Rtl;
+        label.min_width = flex_points(12);
+        label.max_width = flex_points(7);
+        label.height = flex_points(4);
+        label.ratio = 1.5;
+        if key >= 2 { label.basis = flex_points(8); }
+        flex_set(&label.margin, FlexEdge.Start, flex_points(2));
+        flex_set(&label.margin, FlexEdge.Left, flex_points(key % 2 == 0 ? 3 : 1));
+        flex_set(&label.margin, FlexEdge.Right, flex_points(key % 2 == 0 ? 1 : 3));
+        flex_set_measure(tree, 2, 0, event_stretch_label);
+        var first = event_layout(&run, 100, 100);
+        var raw = run.nodes[1].layout.raw;
+        assert(first.callbacks == 0 && raw.width == (key % 2 == 0 ? 12 : 7));
+        assert(bits(u32, raw.height) == (key == 1 ? 0x41000000 : 0x40955555));
+    }
+}
+
+fn event_pair_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 8, height: 10 };
+}
+
+// The measured basis weights shrinkage. The maximum can freeze the
+// proposed share while the eventual box still reaches its minimum.
+test() {
+    for (var key = 0; key < 3; key++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        tree.scale = 1;
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        var a = flex_edit(tree, flex_add(tree, 1));
+        a.grow = 1;
+        a.shrink = 1;
+        a.direction = key == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        a.max_width = key == 2 ? flex_percent(7) : flex_points(7);
+        if key != 2 { a.min_width = flex_points(12); }
+        a.ratio = key == 2 ? 0.625 : 1.5;
+        if key != 1 { a.height = flex_points(4); }
+        flex_set(&a.margin, FlexEdge.Start, flex_points(2));
+        flex_set(&a.margin, FlexEdge.Left, flex_points(key == 1 ? 1 : 3));
+        flex_set(&a.margin, FlexEdge.Right, flex_points(key == 1 ? 3 : 1));
+        flex_set_measure(tree, 2, 0, event_pair_label);
+        var b = flex_edit(tree, flex_add(tree, 1));
+        b.grow = 1;
+        b.shrink = 1;
+        b.width = flex_points(20);
+        b.height = flex_points(6);
+        for (var pass = 0; pass < 4; pass++) {
+            run.log.count = 0;
+            var narrow = pass == 2;
+            event_layout(&run, narrow ? 24 : 100, narrow ? 137 : 100);
+            var peer = run.nodes[2].layout.raw.width;
+            var label = run.nodes[1].layout.raw;
+            if !narrow {
+                assert(peer == (key == 1 ? 88 : 90));
+                if key == 0 { assert(label.width == 12 && bits(u32, label.height) == 0x40955555); }
+            } else if key == 0 { assert(peer == 9); }
+            else if key == 1 { assert(peer == 7 && label.height == 8); }
+            else { assert(peer == 20.5 && label.width == 0 && bits(u32, label.height) == 0x3f4ccccd); }
+        }
+    }
+}
