@@ -1040,6 +1040,13 @@ in the owner suite. `open` has no credited equivalent.
   compares the original CSS parser and emitter on every declaration.
   All 25 rejected inputs match the source patterns. Their full error
   text differs.
+- [x] Reject negative point, percent and fractional grid tracks
+  in the [fixture reader](../scaffolding/tests/flexbox/styles.tower).
+  The [generator regression](../scaffolding/tests/flexbox/generator.tower)
+  checks seven invalid inputs including fit-content, both sides of
+  minmax and a later invalid track. Reject the declaration before
+  emitting any text. Keep negative margins and signed zero valid.
+  These supplemental checks add no upstream registrations.
 - [x] Check the shared default, logger selection, copied arguments and
   benign config replacement in [config tests](../scaffolding/library/flexbox/config_test.tower)
   and [logging tests](../scaffolding/library/flexbox/logging_test.tower).
@@ -1331,7 +1338,9 @@ in the owner suite. `open` has no credited equivalent.
   histories previously differed on 2,330 layouts. All 1,620 histories
   now match over 12,960 layouts, 70,944 node observations, 22,039
   measurement requests, 122,289 node reads during callbacks and
-  210,079 visits. This includes the original 96 histories.
+  210,079 visits. Each callback checks dirty and new-layout flags
+  as well as geometry. Separate controls corrupt a saved coordinate,
+  dirty flag and new-layout flag. This includes the original 96 histories.
 - [x] Preserve the natural stretch order in a wrapped row even if
   both items fit on a single line. The [event checks](../scaffolding/tests/flexbox/events_test.tower)
   cover a cached empty child before a grid and a grid with ratio
@@ -1339,8 +1348,37 @@ in the owner suite. `open` has no credited equivalent.
   then at 11.5 and again at 31 after the sibling has laid out.
   A max-content basis also respects a definite main size before
   transferring a ratio, including 50% of a 56-point row.
-- [ ] Extend the repeated-child comparison to nested lane containers
-  and verify intermediate reads when a callback interrupts alignment.
+- [x] Compare [nested lane containers in repeated lists](../scaffolding/tests/flexbox/inner_slots.tower).
+  A lane panel holds two measured labels and can repeat the first.
+  A row or an outer set of lanes holds the panel and a measured peer.
+  Compare AB, ABA, AAB and BAA, with and without rounding, on cold
+  layout, repeats, resizes, two dirty edits and a direction change.
+  In both x64 modes the 32 histories originally differed in callback
+  reads or visits. Six of 256 layouts also had incorrect geometry.
+  The corrected version matches 1,280 final node observations, 480
+  measurements, 3,104 visits and 2,400 callback snapshots per mode.
+  The [three-node regression](../scaffolding/tests/flexbox/children_test.tower)
+  places a repeated box at 12 after a shorter measured sibling.
+  Resolve logical margins at the first intrinsic lane width query.
+  The 3,840 [lane offer histories](../scaffolding/tests/flexbox/lane_queries.tower)
+  cover both direct labels and nested labels.
+- [x] Toggle the attached panel configuration in the same 32 histories.
+  The two extra requests keep the root cached. A sibling edit exposes
+  the disabled feature. A wider RTL layout exposes the re-enable.
+  With lanes disabled the panel takes the ordinary column path. In
+  seed 6 its labels must finish their stretch before the measured
+  sibling. In seeds 5 and 21 the row fits. Its overflow comes from
+  the exact fit before layout changes the column’s overflow. The
+  next callback can read this flag before placement. Both x64 modes
+  matched 320 layouts, 1,600 final node states, 614 measurements,
+  3,626 visits and 3,070 callback-time node observations. Skipping
+  the re-enable changes both configuration and geometry.
+- [ ] Extend interrupted callbacks to more lines and arbitrary failures.
+  A Linux x64 diagnostic stopped at the third baseline in final
+  alignment. Both sides retained provisional tops 7.5 and 31.
+  A retry produced 8 and 16. The unchanged repeat made no baseline
+  calls. This checks one native logic error and retained state.
+  Java callback exceptions and general rollback remain open.
 - [x] Resolve [near ties across lanes](../scaffolding/tests/flexbox/lane_ties.tower).
   Three positions can each be close to the next while the first and
   last are too far apart to tie. Select in cursor order relative to
@@ -3645,15 +3683,15 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 390 library tests, the 290 checks in the
+Run the 390 library tests, the 291 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-97 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
+98 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 763 declarations with one and
+compiler's semantic memory budget. CTest runs these 764 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
@@ -4323,7 +4361,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns slot_directions callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns slot_directions inner_slots callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4380,9 +4418,23 @@ for mode in 0 1; do
     "$out"/{slot_directions,precision-host,text-util}.o "$lib" -o "$out/slot_directions-$mode" || exit 1
   FLEXBOX_FUSED_SIZES=$mode "$out/slot_directions-$mode" "$mode" || exit 1
   FLEXBOX_FUSED_SIZES=$mode "$out/slot_directions-$mode" "$mode" 1613 || exit 1
+  for control in --wrong --wrong-dirty --wrong-new; do
+    rc=0
+    FLEXBOX_FUSED_SIZES=$mode "$out/slot_directions-$mode" "$mode" "$control" > "$out/slots-$control-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -Fxq "TOTAL slots state=0 requests=0 events=0 reads=1 failed=1" "$out/slots-$control-$mode.log" || exit 1
+  done
+  clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE \
+    "$out"/{inner_slots,precision-host,text-util}.o "$lib" -o "$out/inner_slots-$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/inner_slots-$mode" "$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/inner_slots-$mode" "$mode" 4 || exit 1
   rc=0
-  FLEXBOX_FUSED_SIZES=$mode "$out/slot_directions-$mode" "$mode" --wrong > "$out/slots-negative-$mode.log" || rc=$?
-  test "$rc" = 1 && grep -Fxq "TOTAL slots state=0 requests=0 events=0 reads=1 failed=1" "$out/slots-negative-$mode.log" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/inner_slots-$mode" "$mode" --wrong > "$out/inner-negative-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -Fxq "TOTAL lanes state=0 calls=0 events=0 reads=1 failed=1" "$out/inner-negative-$mode.log" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/inner_slots-$mode" "$mode" --toggle || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=$mode "$out/inner_slots-$mode" "$mode" --toggle --wrong > "$out/toggle-negative-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -Fq 'local-lanes mismatch' "$out/toggle-negative-$mode.log" || exit 1
+  grep -Eq '^DIFF view seed=6 pass=8 .* (left|top|width|height) ' "$out/toggle-negative-$mode.log" || exit 1
   for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
     if [[ "$name" != basis_offers && "$name" != stretch_column && "$name" != signed_wrap ]]; then

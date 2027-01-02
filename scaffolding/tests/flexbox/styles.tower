@@ -127,6 +127,13 @@ fn css_areas(pool: FixtureGrid*, value: u8*, ok: bool*): void {
 }
 
 fn css_track(text: u8*, ok: bool*): FlexTrackSize {
+    // Negative lengths remain valid in other properties such as margins.
+    var size = css_track_value(text, ok);
+    if size.value < 0 { *ok = false; }
+    return size;
+}
+
+fn css_track_value(text: u8*, ok: bool*): FlexTrackSize {
     text = trim(text);
     if same_text(text, "auto") { return default; }
     if same_text(text, "max-content") { return { unit: FlexTrackUnit.MaxContent, value: 0 }; }

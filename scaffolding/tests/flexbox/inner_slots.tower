@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: MIT
+// A is a two-column lane panel. Its leaves are C,D or C,D,C.
+// The root is a wrapping row or three unequal lanes holding A and B.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.events;
+import ..library.flexbox.config;
+
+extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
+extern fn YGConfigIsExperimentalFeatureEnabled(config: ReferenceConfig*, feature: u32): bool;
+extern fn YGNodeSetChildren(parent: ReferenceNode*, children: ReferenceNode**, count: usize): void;
+extern fn YGNodeRemoveAllChildren(parent: ReferenceNode*): void;
+
+enum Order: u8 { AB, ABA, AAB, BAA }
+var RepeatLeaf: usize = convert(usize, Order.BAA) + 1;
+var OuterLanes: usize = RepeatLeaf * 2;
+var PixelScale: usize = OuterLanes * 2;
+var Histories: usize = PixelScale * 2;
+var LaneFeature: u32 = 2;
+var NativeMeasureStart: u32 = 5;
+
+struct AtMeasure { box: FlexLayout; dirty: bool; fresh: bool; }
+struct Moment { label: usize; nodes: AtMeasure[5]; }
+struct Watch {
+    tree: FlexTree*; local: Observed*; peer: Observed*;
+    saved: Moment[64]; reads: Comparison; perturb: bool;
+}
+struct Totals {
+    layouts: usize; nodes: usize; requests: usize; visits: usize; views: usize;
+    state: usize; calls: usize; events: usize; reads: usize; failed: usize;
+}
+
+// The listener sees the same public layout the measure function can read.
+// Use one sequence across all labels, including a second occurrence of C.
+fn save_view(context: usize, event: FlexEvent): void {
+    var w = bits(Watch*, context);
+    if event.kind == FlexEventKind.MeasureBegin {
+        var index = w.local.samples;
+        if index >= countof(w.saved) { trap("Measure view capacity", 0); }
+        var frame = &w.saved[index];
+        if countof(frame.nodes) != w.tree.count { trap("Snapshot size", 0); }
+        frame.label = event.id;
+        for (var i: usize = 0; i < w.tree.count; i++) {
+            var n = &w.tree.nodes[i];
+            frame.nodes[i] = {box: n.layout, dirty: n.dirty, fresh: n.new_layout};
+        }
+    }
+    capture(bits(usize, w.local), event);
+}
+
+fn check_view(context: usize, label: ReferenceNode*, kind: u32): void {
+    if kind != NativeMeasureStart { return; }
+    var w = bits(Watch*, context);
+    var index = w.peer.samples;
+    // inspect_events separately checks missing or surplus callbacks.
+    if index >= w.local.samples { return; }
+    var frame = &w.saved[index];
+    var c = &w.reads;
+    c.node = frame.label;
+    compare_flag(c, "measured-node", w.peer.refs[frame.label] == label);
+    for (var id: usize = 1; id <= w.tree.count; id++) {
+        var before = c.errors;
+        var saved = &frame.nodes[id - 1];
+        var box = &saved.box;
+        var ref = w.peer.refs[id];
+        c.node = id;
+        c.visits++;
+        if w.perturb && c.pass == 0 && index == 0 && id == 1 {
+            if !oracle_same_result(box.position.left, YGNodeLayoutGetLeft(ref)) {
+                trap("Control requires equal root edges", 0);
+            }
+            box.position.left += 1;
+        }
+        compare_number(c, "left", box.position.left, YGNodeLayoutGetLeft(ref));
+        compare_number(c, "top", box.position.top, YGNodeLayoutGetTop(ref));
+        compare_number(c, "right", box.position.right, YGNodeLayoutGetRight(ref));
+        compare_number(c, "bottom", box.position.bottom, YGNodeLayoutGetBottom(ref));
+        compare_number(c, "width", box.size.width, YGNodeLayoutGetWidth(ref));
+        compare_number(c, "height", box.size.height, YGNodeLayoutGetHeight(ref));
+        compare_number(c, "raw-width", box.raw.width, YGNodeLayoutGetRawWidth(ref));
+        compare_number(c, "raw-height", box.raw.height, YGNodeLayoutGetRawHeight(ref));
+        compare_flag(c, "direction", convert(u32, box.direction) == YGNodeLayoutGetDirection(ref));
+        compare_flag(c, "overflow", box.overflow == YGNodeLayoutGetHadOverflow(ref));
+        compare_flag(c, "dirty", saved.dirty == YGNodeIsDirty(ref));
+        compare_flag(c, "new-layout", saved.fresh == YGNodeGetHasNewLayout(ref));
+        for (var side: u32 = 0; side <= convert(u32, FlexEdge.Bottom); side++) {
+            var edge = convert(FlexEdge, side);
+            compare_number(c, "margin", flex_side(box.margin, edge, false), YGNodeLayoutGetMargin(ref, side));
+            compare_number(c, "padding", flex_side(box.padding, edge, false), YGNodeLayoutGetPadding(ref, side));
+        }
+        if c.verbose && c.errors != before {
+            printf("VIEW %s seed=%zu step=%zu node=%zu %s=%u ordinal=%u\n", c.name, c.seed,
+                c.pass, id, "label", convert(u32, frame.label), convert(u32, index));
+        }
+    }
+}
+
+fn install(tree: FlexTree*, refs: ReferenceNode**, parent: usize, a: usize, b: usize, order: Order): void {
+    var list: usize[3] = {a, b, a};
+    if order == Order.AAB { list[1] = a; list[2] = b; }
+    if order == Order.BAA { list[0] = b; list[1] = a; }
+    var count: usize = order == Order.AB ? 2 : countof(list);
+    var native: ReferenceNode*[countof(list)];
+    for (var i: usize = 0; i < count; i++) { native[i] = refs[list[i]]; }
+    if !flex_set_children(tree, parent, &list[0], count) { trap("Rejected slots", 0); }
+    YGNodeSetChildren(refs[parent], &native[0], count);
+    if flex_child_count(tree, parent) != count || YGNodeGetChildCount(refs[parent]) != count {
+        trap("Wrong slot count", 0);
+    }
+    for (var i: usize = 0; i < count; i++) {
+        if flex_child_at(tree, parent, i) != list[i] || YGNodeGetChild(refs[parent], i) != native[i] {
+            trap("Wrong slot identity", 0);
+        }
+    }
+}
+
+fn run_history(seed: usize, detail: bool, wrong: bool, toggle: bool, totals: Totals*): void {
+    var key = seed - 1;
+    var order = convert(Order, key % RepeatLeaf);
+    var inner = (key & RepeatLeaf) == 0 ? Order.AB : Order.ABA;
+    var lanes = (key & OuterLanes) != 0;
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[countof(nodes) + 1];
+    var links: FlexLink[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.grid_lanes = true;
+    tree.scale = (key & PixelScale) == 0 ? 0 : 1;
+    flex_share_storage(&tree, &links[0], countof(links));
+    var root = flex_add(&tree, 0);
+    var active = flex_config();
+    if toggle {
+        if !flex_config_scale(&active, tree.scale) { trap("Invalid scale", 0); }
+        flex_config_grid_lanes(&active, true);
+    }
+    var panel = toggle ? flex_add_configured(&tree, root, &active) : flex_add(&tree, root);
+    var labels: usize[3];
+    labels[0] = flex_add(&tree, panel);
+    labels[1] = flex_add(&tree, panel);
+    labels[2] = flex_add(&tree, root);
+
+    var outer: FlexGrid = default;
+    var tracks: FlexTrack[3] = default;
+    var line = flex_edit(&tree, root);
+    if lanes {
+        tracks[0].min = {unit: FlexTrackUnit.Percent, value: 25};
+        tracks[1].min = {unit: FlexTrackUnit.Percent, value: 31.25};
+        tracks[2].min = {unit: FlexTrackUnit.Percent, value: 43.75};
+        outer.columns.tracks = {data: &tracks[0], count: countof(tracks)};
+        line.display_lanes = true;
+        line.grid = &outer;
+    } else {
+        line.axis = FlexAxis.Row;
+        line.wrap = FlexWrap.Wrap;
+        line.items = FlexAlign.Stretch;
+        line.content = FlexAlign.Stretch;
+        flex_edit(&tree, panel).width = flex_points(22);
+        flex_edit(&tree, labels[2]).width = flex_points(16);
+    }
+    var grid: FlexGrid = default;
+    var columns: FlexTrack[2] = default;
+    columns[0].min = {unit: FlexTrackUnit.Percent, value: 37.5};
+    columns[1].min = {unit: FlexTrackUnit.Percent, value: 62.5};
+    grid.columns.tracks = {data: &columns[0], count: countof(columns)};
+    var stack = flex_edit(&tree, panel);
+    stack.display_lanes = true;
+    stack.grid = &grid;
+    var leaf = flex_edit(&tree, labels[0]);
+    flex_set(&leaf.margin, FlexEdge.Top, flex_percent(12.5));
+    flex_set(&leaf.padding, FlexEdge.Start, flex_percent(6.25));
+
+    var local: Trace[countof(labels)] = default;
+    var peer: Trace[countof(labels)] = default;
+    var sequence: u32 = 0;
+    var other: u32 = 0;
+    local[0].intrinsic = {width: 7, height: 11};
+    local[1].intrinsic = {width: 10, height: 7};
+    local[2].intrinsic = {width: 16, height: 10};
+    for (var i: usize = 0; i < countof(labels); i++) {
+        local[i].response = Response.Constrained;
+        peer[i] = local[i];
+        local[i].sequence = &sequence;
+        peer[i].sequence = &other;
+        flex_set_measure(&tree, labels[i], bits(usize, &local[i]), trace_measure);
+    }
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    var panel_config = config;
+    if toggle {
+        panel_config = YGConfigNew();
+        YGConfigSetPointScaleFactor(panel_config, tree.scale);
+        YGConfigSetExperimentalFeatureEnabled(panel_config, LaneFeature, true);
+        YGNodeSetConfig(refs[panel], panel_config);
+    }
+    for (var i: usize = 0; i < countof(labels); i++) {
+        YGNodeSetContext(refs[labels[i]], &peer[i]);
+        YGNodeSetMeasureFunc(refs[labels[i]], reference_measure);
+    }
+    install(&tree, &refs[0], panel, labels[0], labels[1], inner);
+    install(&tree, &refs[0], root, panel, labels[2], order);
+
+    var state: Comparison = {name: "state", seed: seed, verbose: detail, ..default};
+    var calls: Comparison = {name: "calls", seed: seed, verbose: detail, ..default};
+    var events: Comparison = {name: "events", seed: seed, verbose: detail, ..default};
+    var reasons: VisitFailures = default;
+    var own: Observed = default;
+    var native: Observed = default;
+    var watch: Watch = {tree: &tree, local: &own, peer: &native, perturb: wrong && !toggle, ..default};
+    watch.reads = {name: "view", seed: seed, verbose: detail || wrong, ..default};
+    var hook: VisitHook = {context: bits(usize, &watch), publish: check_view, log: &native};
+    YGConfigSetContext(config, &hook);
+    if toggle { YGConfigSetContext(panel_config, &hook); }
+    var listener: FlexListener = default;
+    var stream = flex_events(&listener, 1);
+    if !flex_listen(&stream, bits(usize, &watch), save_view) { trap("Missing listener", 0); }
+    tree.events = &stream;
+
+    var widths: f32[8] = {62, 62, 44, 44, 44, 44, 62, 62};
+    // Change the feature on two repeated requests. Only the panel has this
+    // configuration. A sibling edit and a wider RTL layout expose each change.
+    var phases: usize[10] = {0, 1, 2, 2, 3, 4, 5, 5, 6, 7};
+    var count = toggle ? countof(phases) : countof(widths);
+    for (var step: usize = 0; step < count; step++) {
+        var phase = toggle ? phases[step] : step;
+        var height: f32 = widths[phase] == 62 ? 34 : 23;
+        var dir = phase < 5 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        calls.pass = step;
+        events.pass = step;
+        watch.reads.pass = step;
+        var before = state.errors + calls.errors + events.errors + watch.reads.errors;
+        if toggle && (step == 3 || step == 7) {
+            var enabled = step == 7;
+            if !wrong || !enabled { flex_config_grid_lanes(&active, enabled); }
+            YGConfigSetExperimentalFeatureEnabled(panel_config, LaneFeature, enabled);
+            for (var n: usize = 1; n <= tree.count; n++) {
+                state.node = n;
+                var ref = YGNodeGetConfig(refs[n]);
+                var node = flex_node(&tree, n);
+                compare_flag(&state, "native-config", ref == (n == panel ? panel_config : config));
+                compare_flag(&state, "local-config", node.config == (n == panel ? &active : null));
+                compare_flag(&state, "native-lanes", YGConfigIsExperimentalFeatureEnabled(ref, LaneFeature) == (n != panel || enabled));
+                compare_flag(&state, "local-lanes", flex_uses_lanes(&tree, node) == (n != panel || enabled));
+                compare_flag(&state, "dirty-config", node.dirty == YGNodeIsDirty(refs[n]));
+            }
+        }
+        if phase == 3 || phase == 4 {
+            var change: usize = phase == 3 ? 2 : 0;
+            var id = labels[change];
+            local[change].intrinsic.height = phase == 3 ? 17 : 3;
+            peer[change].intrinsic = local[change].intrinsic;
+            if !flex_mark_dirty(&tree, id) { trap("Measured label rejected", 0); }
+            YGNodeMarkDirty(refs[id]);
+            for (var n: usize = 1; n <= tree.count; n++) {
+                state.node = n;
+                compare_flag(&state, "dirty-edit", flex_node(&tree, n).dirty == YGNodeIsDirty(refs[n]));
+            }
+        }
+        own = default;
+        native = {refs: &refs[0], nodes: tree.count, ..default};
+        sequence = 0;
+        other = 0;
+        flex_layout(&tree, root, widths[phase], height, dir);
+        if wrong && step == 0 {
+            if own.samples == 0 { trap("No callback for control", 0); }
+        }
+        YGNodeCalculateLayout(refs[root], widths[phase], height, convert(u32, dir));
+        compare_nodes(&tree, &refs[0], &state, true);
+        for (var i: usize = 0; i < countof(labels); i++) {
+            calls.node = labels[i];
+            compare_calls(&calls, &local[i], &peer[i]);
+            local[i].count = 0;
+            peer[i].count = 0;
+        }
+        if step == 0 { compare_flag(&calls, "cold-callback", native.samples != 0); }
+        compare_flag(&calls, "local-markers", own.samples == convert(usize, sequence));
+        compare_flag(&calls, "native-markers", native.samples == convert(usize, other));
+        inspect_events(&events, &own, &native, &reasons, detail);
+        totals.visits += native.count;
+        totals.requests += native.samples;
+        var diff = state.errors + calls.errors + events.errors + watch.reads.errors - before;
+        if detail || diff != 0 {
+            printf("STEP %s seed=%zu step=%zu errors=%zu %s=%u visits=%u\n", "lanes", seed,
+                step, diff, "calls", other, convert(u32, native.count));
+        }
+    }
+    totals.layouts += state.pass;
+    totals.nodes += state.visits;
+    totals.views += watch.reads.visits;
+    totals.state += state.errors;
+    totals.calls += calls.errors;
+    totals.events += events.errors;
+    totals.reads += watch.reads.errors;
+    if state.errors + calls.errors + events.errors + watch.reads.errors != 0 { totals.failed++; }
+
+    // Both lists may contain aliases. Detach all occurrences before freeing.
+    YGConfigSetContext(config, null);
+    if toggle { YGConfigSetContext(panel_config, null); }
+    flex_remove_children(&tree, root);
+    YGNodeRemoveAllChildren(refs[root]);
+    flex_remove_children(&tree, panel);
+    YGNodeRemoveAllChildren(refs[panel]);
+    for (var id: usize = 1; id <= tree.count; id++) {
+        if YGNodeGetOwner(refs[id]) != null || flex_node(&tree, id).parent != 0 { trap("Live owner", 0); }
+        YGNodeFreeRecursive(refs[id]);
+    }
+    if toggle { YGConfigFree(panel_config); }
+    YGConfigFree(config);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 || argc > 4 { return 2; }
+    var fused = strcmp(argv[1], "1") == 0;
+    if !fused && strcmp(argv[1], "0") != 0 { return 2; }
+    if fused != oracle_fused_sizes() { return 2; }
+    var toggle = argc >= 3 && strcmp(argv[2], "--toggle") == 0;
+    var arg: i32 = toggle ? 3 : 2;
+    if argc > arg + 1 { return 2; }
+    var single = argc > arg;
+    var wrong = single && strcmp(argv[arg], "--wrong") == 0;
+    var first: usize = wrong ? RepeatLeaf + convert(usize, Order.ABA) + 1 : 1;
+    if single && !wrong {
+        first = 0;
+        for (var p = argv[arg]; *p != 0; p++) {
+            if *p < 48 || *p > 57 { return 2; }
+            first = first * 10 + convert(usize, *p - 48);
+            if first > Histories { return 2; }
+        }
+        if first == 0 { return 2; }
+    }
+    var last = single ? first : Histories;
+    var total: Totals = default;
+    for (var seed = first; seed <= last; seed++) {
+        run_history(seed, single && !wrong, wrong, toggle, &total);
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", "lanes", last - first + 1,
+        total.layouts, total.nodes, "calls", convert(u32, total.requests), convert(u32, total.visits));
+    printf("TOTAL %s state=%zu calls=%zu events=%zu %s=%u failed=%u\n", "lanes", total.state,
+        total.calls, total.events, "reads", convert(u32, total.reads), convert(u32, total.failed));
+    printf("TOTAL %s views=%zu fused=%zu\n", "lanes", total.views, convert(usize, fused), 0, "", 0, 0);
+    return total.failed == 0 ? 0 : 1;
+}

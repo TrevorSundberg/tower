@@ -3998,3 +3998,25 @@ test() {
     branch_result(&b, label, 0, 80, 30);
     assert(!flex_has_new_layout(tree, label));
 }
+
+// Both slots of the taller box align on line two. Its measured peer
+// must retain the height assigned when they shared line one.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var root = branch_add(&b, 0);
+    var row = flex_edit(&b.tree, root);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.items = FlexAlign.Stretch;
+    row.content = FlexAlign.Stretch;
+    var box = branch_box(&b, root, 22, 12);
+    var label = branch_box(&b, root, 16, FlexUndefined);
+    var text: SlotLabel = { width: 16, height: 10, ..default };
+    flex_set_measure(&b.tree, label, bits(usize, &text), slot_label);
+    var ids: usize[3] = { label, box, box };
+    assert(flex_set_children(&b.tree, root, &ids[0], countof(ids)));
+    branch_layout_at(&b, root, 44, 23);
+    assert(flex_node(&b.tree, box).layout.position.top == 12, "line after measured peer");
+    assert(flex_node(&b.tree, label).layout.size.height == 12, "first stretch of measured peer");
+}

@@ -155,6 +155,7 @@ struct GeneratorCases { names: u8*[3]; }
 
 // Require the original TAP report and the actual source registrations.
 fn generator_cases(source: u8*, tap: u8*): GeneratorCases {
+    generator_signed_lengths();
     var result: GeneratorCases = default;
     var groups: usize = 0;
     while source != null {
@@ -186,4 +187,40 @@ fn generator_cases(source: u8*, tap: u8*): GeneratorCases {
     }
     if passed != groups { trap("Missing generator reports", 0); }
     return result;
+}
+
+// Signed tracks are additional cases outside the upstream test count.
+fn generator_signed_lengths(): void {
+    var invalid: u8*[7] = {
+        "grid-template-columns: -1px", "grid-template-rows: -2%",
+        "grid-auto-columns: -0.5fr", "grid-auto-rows: fit-content(-3px)",
+        "grid-template-columns: minmax(-4px, 1fr)",
+        "grid-template-rows: minmax(0px, -1fr)",
+        "grid-template-columns: 20px -1px"
+    };
+    foreach (var rule in &invalid) {
+        var input: GeneratorText = default;
+        generator_append(&input, rule);
+        var output: GeneratorText = default;
+        var grid: FixtureGrid = default;
+        var result = generator_emit(&output, &grid, &input.bytes[0]);
+        if result.kind != FlexErrorKind.Argument || output.bytes[0] != 0 {
+            puts(rule);
+            trap("Negative track must fail before emission", 0);
+        }
+    }
+
+    // Signed zero is a valid track. Negative margins retain their units.
+    var valid: GeneratorText = default;
+    generator_append(&valid, "grid-template-rows: -0px; margin-left: -1px; margin-top: -2%");
+    var style: FlexStyle = default;
+    var pool: FixtureGrid = default;
+    if !css_rules(&style, &pool, &valid.bytes[0]) { trap("Rejected signed lengths", 0); }
+    var rows = pool.value.rows.tracks;
+    var left = flex_get(&style.margin, FlexEdge.Left);
+    var top = flex_get(&style.margin, FlexEdge.Top);
+    if rows.count != 1 || rows.data[0].min.unit != FlexTrackUnit.Points || rows.data[0].min.value != 0 ||
+        left.unit != FlexUnit.Points || left.value != -1 || top.unit != FlexUnit.Percent || top.value != -2 {
+        trap("Incorrect signed lengths", 0);
+    }
 }
