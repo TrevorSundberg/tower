@@ -264,7 +264,7 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
     // A cast to a named record pointer can precede the record definition.
     // Its field use must wait on the same layout query as a typed variable.
     if sem_declaration_named_type(node) {
-        var binding = sem_resolve(c, c.types, node, sem_identifier(c, node));
+        var binding = sem_named_type_binding(c, node);
         if !sem_ok(c) || binding == null { return null; }
         var nominal = sem_get(binding);
         if nominal.global {
@@ -472,15 +472,15 @@ fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, la
     var module = sem_namespace(c, node);
     var base = sem_member(node, "base");
     if module != null || base == null {
-        var name = sem_member(node, module != null ? "field" : "name");
-        var declaration: void* = null;
-        if module != null { declaration = sem_owned(c.globals, module, sem_identifier(c, name)); }
-        else {
-            declaration = sem_local(c, name, sem_identifier(c, name));
-            if declaration == null { declaration = sem_resolve(c, c.globals, name, sem_identifier(c, name)); }
-        }
+        var declaration = sem_value_binding(c, node);
         var metatype = false;
         if declaration == null {
+            // Forwarding a type argument needs its identity before the
+            // specialized record's fields are necessarily complete.
+            if module == null {
+                var bound = generic_lookup(c.generics, node, node);
+                if bound != null { return sem_get(bound).kind == KType ? sem_type_new(c, SType, 0, null) : null; }
+            }
             declaration = sem_resolve(c, c.types, node, sem_identifier(c, node));
             if !sem_ok(c) { return default; }
             metatype = declaration != null;
@@ -551,6 +551,15 @@ fn sem_declaration_named_type(node: void*): bool {
     return (sem_is(node, Rule.CoreType) || sem_is(node, Rule.CoreLocation))
         && sem_member(node, "args") == null
         && (sem_member(node, "base") == null || sem_member(node, "field") != null);
+}
+
+// Module aliases and nominal enums publish their types through declaration
+// queries. A specialization can also supply an already complete type.
+fn sem_type_producer(c: SemanticContext*, node: void*): void* {
+    var binding = sem_named_type_binding(c, node);
+    if !sem_ok(c) || binding == null { return null; }
+    var value = sem_get(binding);
+    return value.global || semantic_enum(&value.type) ? binding : null;
 }
 
 // Wait for possible conversions before checking a value. Type bindings
@@ -691,9 +700,9 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
         // Admit their ordinary producers before checking the continuation,
         // including a ready producer whose read lease is new to this query.
         if type && sem_declaration_named_type(node) {
-            var binding = sem_resolve(c, c.types, node, sem_identifier(c, node));
+            var binding = sem_type_producer(c, node);
             if !sem_ok(c) { return 0; }
-            if binding != null && (sem_get(binding).global || semantic_enum(&sem_get(binding).type)) {
+            if binding != null {
                 var query = sem_declaration_query(c, binding);
                 if query != 0 && (sem_declaration_input(c, result, query)
                     || work_task(&c.queries, query).state != WorkState.Succeeded) { waiting = query; }
@@ -731,7 +740,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
                     var prepared = sem_declaration_type_projection(c, annotation, 0);
                     if !sem_ok(c) { return 0; }
                     if prepared == null {
-                        var binding = sem_resolve(c, c.types, annotation, sem_identifier(c, annotation));
+                        var binding = sem_named_type_binding(c, annotation);
                         if !sem_ok(c) { return 0; }
                         if binding != null {
                             if !sem_signature_ready(c, binding, &waiting) { return waiting; }
@@ -814,9 +823,9 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             }
         }
         if type && sem_declaration_named_type(node) {
-            var binding = sem_resolve(c, c.types, node, sem_identifier(c, node));
+            var binding = sem_type_producer(c, node);
             if !sem_ok(c) { return; }
-            if binding != null && (sem_get(binding).global || semantic_enum(&sem_get(binding).type)) {
+            if binding != null {
                 var input = sem_declaration_query(c, binding);
                 if input != 0 { sem_declaration_input(c, result, input); }
                 continue;
@@ -826,7 +835,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
         if rule == Rule.TowerStorageFill || rule == Rule.TowerInitializer {
             var annotation = sem_member(node, "type");
             if rule == Rule.TowerInitializer {
-                var nominal = annotation == null ? null : sem_resolve(c, c.types, annotation, sem_identifier(c, annotation));
+                var nominal = annotation == null ? null : sem_named_type_binding(c, annotation);
                 if !sem_ok(c) { return; }
                 if nominal != null {
                     var dependency = sem_declaration_query(c, nominal);
@@ -866,9 +875,9 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             } else if sem_value_binding(c, base) == null {
                 // A real receiver contributes its own dependency below, even
                 // when several open imports supply a type with that spelling.
-                var nominal = sem_resolve(c, c.types, base, sem_identifier(c, base));
+                var nominal = sem_type_producer(c, base);
                 if !sem_ok(c) { return; }
-                if nominal != null && (sem_get(nominal).global || semantic_enum(&sem_get(nominal).type)) {
+                if nominal != null {
                     var input = sem_declaration_query(c, nominal);
                     if input != 0 { sem_declaration_input(c, result, input); }
                     continue;
@@ -886,9 +895,11 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
                 }
             }
             if dependency == null {
-                var type_value = sem_resolve(c, c.types, node, sem_identifier(c, node));
-                if !sem_ok(c) { return; }
-                if type_value != null {
+                // Passing T to another constructor needs only the supplied
+                // identity. Its record may still be defining this very field.
+                if base != null || generic_lookup(c.generics, node, node) == null {
+                    var type_value = sem_resolve(c, c.types, node, sem_identifier(c, node));
+                    if !sem_ok(c) { return; }
                     var input = sem_declaration_query(c, type_value);
                     if input != 0 { sem_declaration_input(c, result, input); }
                 }

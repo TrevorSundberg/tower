@@ -2762,9 +2762,11 @@ import tower;
 enum State: u32 { Idle, Busy = 4, Done }
 var StateAlias: type = State;
 var StatePointer: type = pointer_type(State);
+fn done(T: type): T { return T.Done; }
 var state: State = StateAlias.Done;
 var current: StatePointer = &state;
 print(*current == State.Done);
+print(done(StateAlias) == State.Done);
 ```
 
 An enum is a nominal type with an explicit built-in integer representation.
@@ -2777,6 +2779,8 @@ arithmetic and integer-to-enum conversion stay explicit. Members are values,
 not addressable variables.
 
 A type alias such as `StateAlias` selects the same members as `State`.
+In `done(StateAlias)`, the type argument determines which enum supplies
+`T.Done`, even if a module also declares a type named `T`.
 `StatePointer` names `State*`, so `StatePointer.Done` is an error. Dereference
 a stored pointer to compare its value with `State.Done` as above. A local
 value or an explicit module alias keeps its own fields or declarations

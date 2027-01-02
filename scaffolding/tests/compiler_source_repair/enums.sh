@@ -13,8 +13,8 @@ root="$out/project/consumer.tower"
 lib="$out/project/enum_producer.tower"
 cp "$t/enum_consumer.tower" "$inputs/base"
 cp "$t/enum_producer.tower" "$inputs/initial"
-sed 's/Signal.Green/Signal.Amber/' "$inputs/base" > "$inputs/use"
-sed 's/Signal.Green/Signal.Black/' "$inputs/base" > "$inputs/unknown"
+sed 's/Choice\.Green/Signal.Amber/' "$inputs/base" > "$inputs/use"
+sed 's/Choice\.Green/Choice.Black/' "$inputs/base" > "$inputs/unknown"
 sed 's/Green = 3/Green = 5/' "$inputs/initial" > "$inputs/changed"
 sed 's/Green = 3, Amber = 7/Amber = 7, Green = 3/' "$inputs/initial" > "$inputs/moved"
 sed 's/Green = 3, Amber = 7/Green = 7, Amber = 3/' "$inputs/initial" > "$inputs/swapped"
@@ -38,7 +38,7 @@ for width in 1 4; do
                 args+=("$a" "$p" "$dir/$i.frame" ok)
             fi
         done
-        TRACE_BODIES=1 "$b/compiler-source-session" frame "$width" "$emit" "$root" "$lib" "${args[@]}" -- --library --emit "$emit" >"$dir/trace" 2>"$dir/frame.err"
+        TRACE_BODIES=1 "$b/compiler-source-session" frame "$width" "$emit" "$root" "$lib" "${args[@]}" -- --library >"$dir/trace" 2>"$dir/frame.err"
         cat "$dir/"[0-9].err > "$dir/cold.err"
         cmp "$dir/cold.err" "$dir/frame.err"
         "$b/checks" enum-edits "$dir/trace" "$emit"

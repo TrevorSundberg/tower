@@ -240,7 +240,7 @@ fn check_enum_edits(path: u8*, object: bool): i32 {
     var selected: usize = 0;
     var initial_member: usize = 0;
     var moved_member: usize = 0;
-    var type_binding = false;
+    var type_position: usize = 0;
     var local_shadow = false;
     var name_ops: usize = 0;
     var at = trace.data;
@@ -258,7 +258,7 @@ fn check_enum_edits(path: u8*, object: bool): i32 {
         }
         if strstr(at, "name_resolution ") == at && field(at, "binding=") != 0 {
             if field(at, "hashes=") == 0 || field(at, "comparisons=") == 0 { return 1; }
-            if field(at, "shadows=") == 0 { type_binding = true; }
+            if field(at, "shadows=") == 0 { type_position = field(at, "position="); }
             else { local_shadow = true; }
         }
         if strstr(at, "enum_probe ") == at {
@@ -270,6 +270,8 @@ fn check_enum_edits(path: u8*, object: bool): i32 {
             queries++;
         }
         if strstr(at, "enum use=") == at {
+            // Amber names Signal directly. Green and Black go through Choice.
+            if type_position == 0 || (type_position == field(at, "definition=")) != (save == 3 || save == 8) { return 1; }
             if field(at, "ordinal=") != ordinals[save] || field(at, "bits=") != wanted[save] { return 1; }
             var member = field(at, "member=");
             if save == 0 { initial_member = member; }
@@ -284,11 +286,11 @@ fn check_enum_edits(path: u8*, object: bool): i32 {
         }
         if strstr(at, "revision=") == at && field(at, "file=") == 1 {
             var missing = ordinals[save] == 0;
-            if !type_binding || name_ops == 0 || (!missing && !local_shadow) || probes != 1 || selected != 1 || queries != (missing ? 1 : 2)
+            if name_ops == 0 || (!missing && !local_shadow) || probes != 1 || selected != 1 || queries != (missing ? 1 : 2)
                 || constants != convert(usize, object && !missing) || field(at, "status=") != convert(usize, missing) {
                 puts("Incomplete checked enum edit receipt"); return 1;
             }
-            type_binding = false; local_shadow = false; name_ops = 0;
+            type_position = 0; local_shadow = false; name_ops = 0;
             save++; probes = 0; queries = 0; constants = 0; selected = 0;
         }
         at = next+1;

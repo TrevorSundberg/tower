@@ -1,2 +1,4 @@
 import tower;
 enum Signal: u32 { Green = 3, Amber = 7 }
+// Choice → Signal must preserve the ordered members after an edit.
+var Choice: type = Signal;

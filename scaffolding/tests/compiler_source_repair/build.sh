@@ -2,24 +2,25 @@
 # Private experimental link of the native Linux compiler. Caller owns both directories.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
+pin=$(bash "$repo/playground/scripts/build-bootstrap.sh")
+pin=$(realpath "$pin")
 if [[ ${1:-} == --clean ]]; then
     root=$(realpath -ms "${2:?new build directory}")
     mkdir "$root" "$root/units" "$root/link"
-    export SRC=$repo/scaffolding PIN=$repo/bootstrap/linux-x64
-    export TC=$PIN/tower SDK=${TOWER_SYSROOT:-/} OUTPUT=$root/distribution
+    export SRC=$repo/scaffolding
+    export TC=$pin SDK=${TOWER_SYSROOT:-/} OUTPUT=$root/distribution
     llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
     export CLANG=$llvm/bin/clang ARCHIVER=$llvm/bin/llvm-ar LLVM_CONFIG_DIR=$llvm/include/llvm/Config
     export LLVM_LIBRARY=$llvm/lib/libLLVM.so.19.1 LLVM_RUNPATH=-Wl,-rpath,$llvm/lib
     export LANES=${TOWER_BUILD_JOBS:-4} PATH="$llvm/bin:$PATH"
     unset LINUX_EDIT_MODE LINUX_EDIT_UNIT
-    (cd "$PIN" && sha256sum --quiet -c SHA256SUMS)
     cd "$root/units"
     mkdir package
     "$TC" "$SRC/tools/build_linux_x64.tower" --target x86_64-pc-linux-gnu --cc "$CLANG" --sysroot "$SDK" \
         --bedrock "$SRC/bedrock.tower" --foundation "$SRC/foundation.tower" --jobs 1 -o builder
     ./builder
     export TOWER_RESOURCE_ROOT=$OUTPUT/share
-    exec bash "$repo/scaffolding/tests/compiler_source_repair/build.sh" "$root/units" "$root/link"
+    set -- "$root/units" "$root/link"
 fi
 b=$(realpath "${1:?frozen build_linux_x64 object directory}")
 p=$(realpath "${2:?empty private object directory}")
@@ -27,7 +28,6 @@ llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
 export PATH="$llvm/bin:$PATH"
 sysroot=${TOWER_SYSROOT:-/}
 cd "$repo"
-pin=bootstrap/linux-x64/tower
 t=scaffolding/tests/compiler_source_repair
 flags=(--jobs 1 --foundation scaffolding/foundation.tower)
 # Select the complete exported Tower function, before LLVM optimization.
@@ -96,7 +96,8 @@ opt -passes='default<O2>' "$p/observed_backend.ll" -o "$p/backend.bc"
 llc -relocation-model=pic -filetype=obj "$p/backend.bc" -o "$p/backend.o"
 cd "$b"
 objects=()
-for file in tower-compiler-*.o tower-shared-*.o tower-backend-*.o tower-shader-emission.o; do
+for file in tower-compiler-*.o tower-shared-*.o tower-backend-*.o tower-shader-emission.o \
+    result-store.o tower-rows-output.o tower-machine-output.o tower-wasm-output.o; do
     case $file in tower-compiler-host.o|tower-compiler-parser-nodes.o|tower-compiler-semantics.o|tower-backend-native.o) continue;; esac
     objects+=("$file")
 done

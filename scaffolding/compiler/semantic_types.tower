@@ -995,12 +995,11 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
     if record != null { return &sem_get(record).type; }
     var bound: void* = generic_lookup(c.generics, n, n);
     if bound != null {
-        var step83 = sem_get(bound);
-        if step83.kind != KType {
+        var argument = sem_get(bound);
+        if argument.kind != KType {
             sem_fail(c, n, "Expected a type, got a compile-time integer value");
         }
-        var step85 = sem_get(bound);
-        return &step85.type;
+        return &argument.type;
     }
     if text == "type" {
         return sem_type_new(c, SType, 0, null);
@@ -1155,18 +1154,29 @@ fn sem_value_binding_named(c: SemanticContext*, n: void*, name: u8*): void* {
     return sem_resolve(c, c.globals, n, name);
 }
 
+// Discovery and checking must read the same declaration. Only an unqualified
+// name can denote a parameter of the current specialization.
+fn sem_named_type_binding(c: SemanticContext*, node: void*): void* {
+    if sem_only_token(node) != null {
+        var bound = generic_lookup(c.generics, node, node);
+        if bound != null { return sem_get(bound).kind == KType ? bound : null; }
+    }
+    return sem_resolve(c, c.types, node, sem_identifier(c, node));
+}
+
 fn sem_named_type_value(c: SemanticContext*, node: void*): bool {
     if sem_value_binding(c, node) != null { return false; }
-    var declaration = generic_lookup(c.generics, node, node);
-    if declaration == null { declaration = sem_resolve(c, c.types, node, sem_identifier(c, node)); }
-    if declaration == null || sem_get(declaration).kind != KType { return false; }
+    var declaration = sem_named_type_binding(c, node);
+    if declaration == null { return false; }
+    var binding = sem_get(declaration);
+    if binding.kind != KType { return false; }
     // A bound type parameter already supplies an immutable canonical type.
     // It has no declaration job to attach, particularly on a body worker.
-    if sem_get(declaration).global && !sem_declaration_type(c, declaration) { return true; }
+    if binding.global && !sem_declaration_type(c, declaration) { return true; }
     var value = sem_node_result(c, node, KTypeReference);
     if value == null { return true; }
     value.type = sem_type_value(c, SType, 0, null);
-    value.element = sem_get(declaration).type;
+    value.element = binding.type;
     return true;
 }
 

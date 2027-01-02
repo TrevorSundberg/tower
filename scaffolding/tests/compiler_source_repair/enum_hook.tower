@@ -46,8 +46,10 @@ export fn instrumented_enum_member(c: SemanticContext*, field: void*, type: Foun
     append_name(&input, raw);
     var names = bits(SemanticTable*, state.value);
     append_word(&input, names == null ? 0 : names.capacity);
-    append_word(&input, type.items.length);
-    foreach (var member in &type.items) {
+    // An alias has the nominal record but no member list of its own.
+    var members = &sem_get(type.type.record).items;
+    append_word(&input, members.length);
+    foreach (var member in members) {
         var item = sem_get(member);
         append_word(&input, sem_offset(c, member));
         append_word(&input, convert(usize, item.bits));
@@ -58,9 +60,9 @@ export fn instrumented_enum_member(c: SemanticContext*, field: void*, type: Foun
         sem_fail(c, field, "Temporal repair requires a new control path");
         return null;
     }
-    assert(words[0] == at && words[1] == definition && words[2] <= type.items.length);
+    assert(words[0] == at && words[1] == definition && words[2] <= members.length);
     if words[2] == 0 { return null; }
-    var selected = type.items.data[words[2]-1];
+    var selected = members.data[words[2]-1];
     assert(words[3] == sem_offset(c, selected));
     if session_enum_trace() {
         printf("enum_binding use=%zu binding=%zu nominal=%zu bits=%zu\n", at, bits(usize, selected), bits(usize, type.type.record), words[4], 0);

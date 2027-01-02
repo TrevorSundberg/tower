@@ -16,6 +16,8 @@ var Cells: type = array_type(Word, 3);
 var Rows: type = array_type(Cells, 2);
 
 fn same_type(T: type): type { return T; }
+fn link(T: type): type { return pointer_type(same_type(T)); }
+struct Chain { next: link(Chain); }
 fn fixed_array(T: type, N: usize): type { return array_type(T, N); }
 fn slot(T: type): type {
     struct Slot { align: u8; value: T align(16); }
@@ -28,7 +30,7 @@ var block: Block = comptime(make_block());
 fn make_block(): Block { return {7, 42}; }
 // Enum headers resolve before declaration queries. Intern the representation,
 // never an unrelated alias whose producer has not published its type yet.
-enum EarlyType: same_type(integer_type(32, 1)) { First }
+enum EarlyType: same_type(integer_type(32, 1)) { First = 8 }
 var EarlyAlias: type = same_type(integer_type(32, 1));
 
 fn identity(value: Word): Word { return value; }
@@ -40,6 +42,18 @@ var Bytes: type = u8[4];
 enum Choice: Word { First, Second }
 var ChoiceAlias: type = Choice;
 var ChoicePointer: type = pointer_type(ChoiceAlias);
+
+// The type parameter shadows the module enum even during inference.
+fn first(Choice: type): Choice {
+    var selected = Choice.First;
+    return selected;
+}
+
+struct Field { First: Word; }
+fn indexed_field(`data[0]`: type): Word {
+    var data: Field[1] = {{First: 9}};
+    return data[0].First;
+}
 
 var staged_pair = comptime(make_pair());
 fn make_pair(): Pair { return { first: 19, second: 23 }; }
@@ -61,6 +75,7 @@ fn verify(): i32 {
     scale /= 2.0;
     if step != 42 || scale != 21.0 || Step == i32 || Scale == f32 { failures++; }
     if sizeof(EarlyAlias) != 4 { failures++; }
+    if sizeof(Chain) != sizeof(void*) { failures++; }
     if staged_pair.first + staged_pair.second != 42 { failures++; }
     var value: Word = 65535;
     value++;
@@ -91,6 +106,8 @@ fn verify(): i32 {
     if sizeof(Bytes) != 4 || bytes[3] != 7 { failures++; }
     var choice: ChoiceAlias = ChoiceAlias.Second;
     if choice != Choice.Second { failures++; }
+    if first(EarlyType) != EarlyType.First || comptime(first(ChoiceAlias)) != Choice.First { failures++; }
+    if indexed_field(ChoiceAlias) != 9 { failures++; }
     var address: ChoicePointer = &choice;
     if *address != Choice.Second { failures++; }
     {

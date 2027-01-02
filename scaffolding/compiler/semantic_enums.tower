@@ -122,19 +122,32 @@ fn sem_enum_operand(c: SemanticContext*, n: void*): bool {
     // Rule out ordinary fields by spelling alone. Resolving a type here
     // could report two open imports before a closer receiver gets a say.
     var target = sem_member(identifier, "field");
+    var definition: void* = null;
     if target == null {
-        if sem_text_owners(c.types, name, null, 0) == 0 && sem_owned(c.types, null, name) == null { return false; }
+        // An indexed receiver such as data[0] is a value even if a quoted
+        // type parameter has the same text.
+        if sem_only_token(base) == null { return false; }
+        // A specialization supplies its own type even when no module declares
+        // this spelling. A non-enum argument also hides any unrelated enum.
+        definition = generic_lookup(c.generics, base, base);
+        if definition == null && sem_text_owners(c.types, name, null, 0) == 0 && sem_owned(c.types, null, name) == null { return false; }
         if sem_namespace(c, n) != null { return false; }
         if !sem_ok(c) { return true; }
         target = identifier;
     }
     if sem_enum_name_binding(c, base, field, name, true) != null { return false; }
     if !sem_ok(c) { return true; }
-    var definition = sem_enum_name_binding(c, base, field, name, false);
+    var specialized = definition != null;
+    if !specialized { definition = sem_enum_name_binding(c, base, field, name, false); }
     if !sem_ok(c) { return true; }
     if definition == null { return false; }
     var type = sem_get(definition);
-    if !semantic_enum(&type.type) { return false; }
+    if type.kind != KType { return false; }
+    if !semantic_enum(&type.type) {
+        if !specialized { return false; }
+        sem_fail(c, target, "Selecting a member on a type argument requires an enum");
+        return true;
+    }
     // Pointers retain the nominal record of their pointee. Only the enum
     // itself can supply a discriminant as a value or a completion.
     if type.type.pointers != 0 {

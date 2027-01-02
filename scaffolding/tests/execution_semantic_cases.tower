@@ -108,6 +108,7 @@ export fn execution_semantic_invalid(index: usize): u8* {
     if index == 79 { return "import tower; enum Mode: u8 { Idle, Busy } var P: type = pointer_type(Mode); var x = P.Busy;"; }
     if index == 80 { return "import tower; enum Mode: u8 { Idle, Busy } var P: type = Mode*; var Q: type = P*; var x = &Q.Idle;"; }
     if index == 81 { return "import tower; enum Mode: u8 { Idle, Busy } var a: Mode* = null; var b: Mode* = null; var x = a > b;"; }
+    if index == 82 { return "import tower; enum T: u32 { Green = 8 } fn code(T: type): u32 { return convert(u32, T.Green); } print(code(u32));"; }
     return null;
 }
 
@@ -193,6 +194,7 @@ export fn execution_semantic_message(index: usize): u8* {
     if index == 79 { return "Cannot select enum members on pointer type 'P'. Use the enum type instead"; }
     if index == 80 { return "Cannot select enum members on pointer type 'Q'. Use the enum type instead"; }
     if index == 81 { return "This operation requires integer operands"; }
+    if index == 82 { return "Selecting a member on a type argument requires an enum\nInstantiated by code(u32) at line 1, column 103."; }
     return null;
 }
 export fn execution_semantic_offset(index: usize): usize {
@@ -274,6 +276,7 @@ export fn execution_semantic_offset(index: usize): usize {
     if index == 79 { return 71; }
     if index == 80 { return 77; }
     if index == 81 { return 79; }
+    if index == 82 { return 70; }
     return 0;
 }
 

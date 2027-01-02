@@ -25,6 +25,7 @@ extern fn driver_write_file(path: u8*, data: u8*, size: usize): bool;
 extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
 extern fn getenv(key: u8*): u8*;
+extern fn setenv(key: u8*, value: u8*, overwrite: i32): i32;
 extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
 
 // Only live source owners can identify a decoder's borrowed input address.
@@ -524,6 +525,8 @@ fn history_bytes(doc: Document*): usize {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    // This process survives each driver call. Release its source loans before the next edit.
+    assert(setenv("TOWER_CHECK_CLOSE", "1", 1) == 0);
     var end: i32 = 6;
     while end < argc && strcmp(argv[end], "--") != 0 { end++; }
     if end < 10 || (end - 6) % 4 != 0 { return 2; }
