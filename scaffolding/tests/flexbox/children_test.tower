@@ -4115,9 +4115,10 @@ test() {
     }
 }
 
-// A one-step increase in row width still reuses A's measured size.
-// A larger change must refresh both its margin and B's response.
-test() {
+// The second label can read its peer during basis collection or line
+// fit. Giving B a width defers its height query to the fit. In a
+// wrapping row A can then reuse a layout or a stretch measurement.
+fn margin_during_fit(fixed: bool, stretch: bool): void {
     var b: Branch = default;
     branch_start(&b);
     b.config.scale = 0;
@@ -4125,17 +4126,75 @@ test() {
     var row = flex_edit(&b.tree, root);
     row.axis = FlexAxis.Row;
     row.items = FlexAlign.Start;
+    if fixed { row.wrap = FlexWrap.Wrap; }
     var first = branch_add(&b, root);
     var second = branch_add(&b, root);
+    if fixed { flex_edit(&b.tree, second).width = flex_points(10); }
+    if stretch { flex_edit(&b.tree, first).align = FlexAlign.Stretch; }
     var text: SlotLabel = default;
     var sample: MarginSample = default;
     margin_peers(&b, first, second, &text, &sample, 2.75);
-    var widths: f32[4] = { 22, 22, bits(f32, bits(u32, convert(f32, 22)) + 1), 24 };
+    var wider = bits(f32, bits(u32, convert(f32, 22)) + 1);
+    var widths: f32[4] = { 22, fixed ? wider : 22, wider, 24 };
     for (var pass: usize = 0; pass < countof(widths); pass++) {
         if pass != 0 { assert(flex_mark_dirty(&b.tree, second)); }
         branch_layout_at(&b, root, widths[pass], 34);
-        assert(text.calls == (pass == 3 ? 2 : 1) && sample.label.calls == pass + 1);
-        assert(sample.seen == (pass == 3 ? 3 : 2.75), "last measured margin during basis collection");
+        var calls: usize = stretch ? 2 : 1;
+        if pass == 3 { calls *= 2; }
+        assert(text.calls == calls && sample.label.calls == pass + 1);
+        if fixed { assert(sample.label.x.mode == FlexMode.Exactly && sample.label.x.value == 10); }
+        assert(sample.seen == (pass == 3 ? 3 : 2.75), "last measured margin during sibling measurement");
         assert(flex_node(&b.tree, second).layout.size.height == (pass == 3 ? 15 : 5));
+        if stretch && (pass == 1 || pass == 2) {
+            assert(sample.prior.layout.raw.height == 11 && sample.prior.layout.margin.top == 2.75);
+        }
     }
+}
+
+test() {
+    margin_during_fit(false, false);
+    margin_during_fit(true, false);
+    margin_during_fit(true, true);
+}
+
+fn slot_intrinsic(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return *bits(FlexSize*, context);
+}
+
+// The second slot uses one point of top padding. A measurement hit
+// can still expose the ten points resolved in the first slot.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    b.config.scale = 0;
+    b.config.grid_lanes = true;
+    var columns: FlexTrack[2] = default;
+    columns[0].min = { unit: FlexTrackUnit.Points, value: 80 };
+    columns[1].min = { unit: FlexTrackUnit.Points, value: 8 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: countof(columns) };
+    var root = branch_add(&b, 0);
+    var lanes = flex_edit(&b.tree, root);
+    lanes.display_lanes = true;
+    lanes.grid = &grid;
+    var panel = branch_add(&b, root);
+    var policy: FlexGrid = { justify_self: FlexAlign.Start, ..default };
+    flex_edit(&b.tree, panel).grid = &policy;
+    var first = branch_add(&b, panel);
+    var second = branch_add(&b, panel);
+    var text: FlexSize = { width: 16, height: 8 };
+    var peer: SlotLabel = { width: 17, height: 5, ..default };
+    flex_set(&flex_edit(&b.tree, first).padding, FlexEdge.Top, flex_percent(12.5));
+    flex_set_measure(&b.tree, first, bits(usize, &text), slot_intrinsic);
+    flex_set_measure(&b.tree, second, bits(usize, &peer), slot_label);
+    var slots: usize[2] = { panel, panel };
+    assert(flex_set_children(&b.tree, root, &slots[0], countof(slots)));
+
+    branch_layout_at(&b, root, 88, 40);
+    var box = &flex_node(&b.tree, panel).layout;
+    assert(box.size.width == 16 && box.size.height == 14);
+    text = { width: 12, height: 7 };
+    assert(flex_mark_dirty(&b.tree, first));
+    branch_layout_at(&b, root, 88, 40);
+    assert(box.size.width == 12 && box.size.height == 13);
 }

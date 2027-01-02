@@ -1402,6 +1402,22 @@ in the owner suite. `open` has no credited equivalent.
   line breaks, free space and placement. Both x64 modes matched C++
   on four grid histories and the row history, including the cold
   layout, the clean repeat, stretch and distinct-child controls.
+- [x] Give the second label a fixed width so that it reads its
+  sibling during line fit. [The row regression](../scaffolding/tests/flexbox/children_test.tower)
+  checks start and stretch alignment, including a second offer at
+  the same width. Use current margins when constructing the natural
+  wrapped offer and positioning the child. A cache hit preserves
+  the measured edges for callbacks. The eight layouts and 24 node
+  observations matched the C++ reference per mode. The resize and
+  scale windows below exercise different widths for those two roles.
+- [x] Reuse a measured column in 80 and 8 point slots. The
+  [two-label case](../scaffolding/tests/flexbox/children_test.tower)
+  checks that the narrow slot charges one point of top padding
+  even when the last measurement exposed ten. A cold panel measures
+  16 by 14. Changing the first label gives 12 by 13. Each x64 mode
+  matched C++ on 896 histories with 8,960 layouts and 128 smaller
+  histories with 256 layouts. The sibling histories also appear
+  in the custom corpus.
 - [ ] Extend interrupted callbacks to more lines and arbitrary failures.
   A Linux x64 diagnostic stopped at the third baseline in final
   alignment. Both sides retained provisional tops 7.5 and 31.
@@ -3522,6 +3538,21 @@ in the owner suite. `open` has no credited equivalent.
   an offer of 6.32 at scale 1. Repeating the query added a cache event.
   Each mode matched 49,152 histories, 344,064 layouts, 1,892,352 node
   observations, 3,069,000 visits and 166,490 calls.
+- [x] Run `intrinsic_rows --label-caps` with a measured row item
+  that has a point basis and a 7-point height limit. Change the
+  row size and wrapping, introduce percentage padding and switch
+  box sizing. In seed 579 an 18-point row leaves 9.2 for the label
+  after the other item and the Start margin. With top margin 0.9
+  the label stretches to 6.1. Seed 1046 checks the previous padding
+  on a hit. Both x64 modes matched 3,072 histories, 21,504 layouts,
+  107,520 node observations, 173,384 visits and 20,563 calls each.
+- [ ] Extend the same comparison to percentage height limits and a
+  label inside a second container. A wider probe also counts the
+  direct point cases above. Of 86,016 layouts per mode, 38,715
+  ordinary and 38,716 fused layouts still differ in state, callbacks
+  or events. Check when the row
+  uses its initial height offer for a percentage and when a nested
+  column needs another query before final placement.
 - [x] Leave a measured label's 10% Start margin unresolved in an
   automatic row with FlexLegacyPercentWidth. A single 10-point label
   fits without overflow. Removing that flag resolves the margin to 1
@@ -3561,6 +3592,15 @@ in the owner suite. `open` has no credited equivalent.
   measured and grid rows. The [grid comparison](../scaffolding/tests/flexbox/grid_overflow.tower)
   came from separately resizing those rows. See the journal for the
   timing protocol, allocation limits and sample results.
+- [x] Reuse a positive plain-row check in its immediate basis
+  preview. On the 1,057-node workload the two consecutive checks
+  inspected 2,048 children per regular edit and 2,050 per measured
+  edit. Reuse reduced these to 1,024 and 1,025. The result is local
+  to the query and expires before callbacks. In a separate timing
+  run, reusing the check reduced median paired CPU time per width
+  edit by 7.28% and 7.34% on regular and measured rows. Unchanged
+  calls cost roughly 1.4 ns more. These results compare two Tower
+  builds on this one tree.
 - [ ] Vary tree depth, numbers of measured cells and edits per frame.
   Measure allocation and throughput under simultaneous updates.
   After correctness, implement compute shaders and validate CPU and
@@ -3725,15 +3765,15 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 390 library tests, the 294 checks in the
+Run the 390 library tests, the 295 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 68 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-101 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
+102 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 769 declarations with one and
+compiler's semantic memory budget. CTest runs these 770 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
@@ -3741,7 +3781,7 @@ Add each new companion to exactly one group.
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
   and 331 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 161 style, configuration and event checks
-  and 150 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 151 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -4514,7 +4554,7 @@ for mode in 0 1; do
     fi
     clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
     cases=(default)
-    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled); fi
+    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled --label-caps); fi
     for selection in "${cases[@]}"; do
       args=()
       if [ "$selection" != default ]; then args=("$selection"); fi

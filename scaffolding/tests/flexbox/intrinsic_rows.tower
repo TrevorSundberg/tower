@@ -12,9 +12,15 @@ import ..library.flexbox.pixels;
 
 struct Totals { calls: usize; layouts: usize; nodes: usize; visits: usize; state: usize; events: usize; missed: usize; }
 
-fn nested(fixed: bool, resize: bool, scaled: bool, seed: usize, totals: Totals*, detail: bool, wrong: bool): void {
+fn nested(fixed: bool, resize: bool, scaled: bool, label_caps: bool, seed: usize,
+    totals: Totals*, detail: bool, wrong: bool): void {
     var key = seed % 1536;
     var options = seed / 1536 % 8;
+    if label_caps {
+        // Keep the six row shapes and skip the nested-label bit (128).
+        key = seed / 128 % 6 * 256 + seed % 128;
+        options = 7; // percentage margins, measurement and wrapping
+    }
     var profile = seed / 12288;
     var direction = profile % 2 == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
     var scales: f32[7] = {1, 2.5, 2.5, 1.5, 3, 1, 2};
@@ -54,6 +60,12 @@ fn nested(fixed: bool, resize: bool, scaled: bool, seed: usize, totals: Totals*,
     item.basis = flex_points(choice < 2 ? 6 : 36);
     if choice != 2 { item.grow = 1; }
     if choice != 0 { item.shrink = 1; }
+    if label_caps {
+        var variant = seed / 768;
+        item.max_height = flex_points(7);
+        if (variant & 1) != 0 { flex_set(&item.padding, FlexEdge.Top, flex_percent(12.5)); }
+        item.content_box = (variant & 2) != 0;
+    }
     if margins {
         flex_set(&item.margin, FlexEdge.Start, flex_percent(10));
         flex_set(&item.margin, FlexEdge.Top, flex_percent(5));
@@ -116,7 +128,8 @@ fn nested(fixed: bool, resize: bool, scaled: bool, seed: usize, totals: Totals*,
         reference.count = 0;
         own = default;
         remote = {refs: &refs[0], nodes: tree.count, ..default};
-        var c: Comparison = {name: scaled ? "scaled" : resize ? "resize" : fixed ? "fixed-cross" : "nested", seed: seed, pass: step, verbose: true, ..default};
+        var name = label_caps ? "label-caps" : scaled ? "scaled" : resize ? "resize" : fixed ? "fixed-cross" : "nested";
+        var c: Comparison = {name: name, seed: seed, pass: step, verbose: true, ..default};
         var ev = c;
         var failures: VisitFailures = default;
         flex_layout(&tree, 1, width, height, direction);
@@ -154,9 +167,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc < 2 || argc > 3 { return 2; }
     var fixed = strcmp(argv[1], "--fixed") == 0;
     var scaled = strcmp(argv[1], "--scaled") == 0;
-    var resize = scaled || strcmp(argv[1], "--resize") == 0;
+    var label_caps = strcmp(argv[1], "--label-caps") == 0;
+    var resize = label_caps || scaled || strcmp(argv[1], "--resize") == 0;
     if !fixed && !resize && strcmp(argv[1], "--auto") != 0 { return 2; }
-    var limit: usize = scaled ? 49152 : resize ? 12288 : 1536;
+    var limit: usize = label_caps ? 3072 : scaled ? 49152 : resize ? 12288 : 1536;
     var wrong = argc == 3 && strcmp(argv[2], "--wrong") == 0;
     var detail = argc == 3 && !wrong;
     var first: usize = 0;
@@ -172,8 +186,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var end: usize = detail ? first + 1 : limit;
     var counts: Totals = default;
-    for (var key = first; key < end; key++) { nested(fixed, resize, scaled, key, &counts, detail, wrong); }
-    var name = scaled ? "scaled" : resize ? "resize" : fixed ? "fixed-cross" : "nested";
+    for (var key = first; key < end; key++) {
+        nested(fixed, resize, scaled, label_caps, key, &counts, detail, wrong);
+    }
+    var name = label_caps ? "label-caps" : scaled ? "scaled" : resize ? "resize" : fixed ? "fixed-cross" : "nested";
     printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s state=%u events=%u\n",
         name, counts.layouts, counts.nodes, counts.visits, "pairs", convert(u32, counts.state), convert(u32, counts.events));
     if resize { printf("CALLS %s measures=%zu\n", name, counts.calls, 0, 0, "", 0, 0); }
