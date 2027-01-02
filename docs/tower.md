@@ -972,11 +972,26 @@ parser child as `comptime(r).name`. An index also works after
 `inspect_operand(e).staged_value`.
 
 Import `library.operand_type` for `inspect_operand(e).resolved_type`.
-It uses the same lexical lookup as `sizeof`. For a type name it returns
-the type that name denotes. For a value it returns the static type without
-running the expression. For example, `inspect_operand(u8).resolved_type`
-is `u8` and `inspect_operand(u8).static_type` is `type`. The
+It uses the same lexical lookup as `sizeof`. A type name or an explicit
+`type_value(T)` denotes the represented type. For an ordinary value the
+query returns its static type without running the expression. The
 `library.vector_lanes` module uses this projection to implement `lanesof`.
+
+```tower
+import tower;
+import library.operand_type;
+
+var T = type_value(u16);
+print(sizeof(T));                                        // 2
+print(sizeof(type_value(u16)));                          // 2
+print(sizeof(inspect_operand(type_value(u16)).resolved_type)); // 2
+print(bytesof(type_value(u16)));                         // 4
+```
+
+Here `inspect_operand(type_value(u16)).static_type` and
+`decltype(type_value(u16))` both give `type`. Its descriptor occupies
+four bytes. A captured expression and the same expression selected as a
+child both report the represented layout through `syntax_info`.
 
 A replacement keeps the identifier rule used to read its definition.
 If a caller changes that rule, names written inside the replacement and
@@ -3182,9 +3197,11 @@ var lowest = minof(i32);          // -2147483648
 var lanes: u8[convert(usize, maxof(u8)) + 1];  // 256 lanes
 ```
 
-Other types are reported at the layout query, as `Only integer types have a
-max; f32 is not an integer type` or, for an enum, `Mode is an enum; its
-members, not a range, are its values`.
+An enum defines its values through its members. Use
+`type_layout(storage_type(Mode)).max` for the upper bound of its
+underlying integer type. A pointer such as `Mode*` has no integer range.
+For `type_layout(inspect_operand(u8[2]).resolved_type).max`, the checker
+points to `u8[2]` and explains that it is not an integer type.
 
 For lowering uses the same shared Foundation entities as `while`. The usual case
 appends the update after the body. If the body can continue this loop, a generated

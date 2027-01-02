@@ -3,6 +3,7 @@ import semantic_context_types;
 import semantic_attributes;
 import semantic_check_builtins;
 import semantic_syntax_values;
+import syntax_reflection;
 import semantic_integer_literal;
 import semantic_shader_call;
 import semantic_work_ids;
@@ -388,7 +389,15 @@ fn sem_inspected_type(c: SemanticContext*, n: void*, operand: void*, type_input:
     if type_input { return sem_type(c, operand); }
     var expression = sem_query_expression(c, operand);
     if !sem_ok(c) || expression == null { return null; }
-    return &sem_get(expression).type;
+    var checked = sem_get(expression);
+    return sem_member(n, "operand") != null ? syntax_checked_layout(checked) : &checked.type;
+}
+
+// Point through an expression type query at the value or type it inspected.
+fn sem_layout_subject(operand: void*): void* {
+    while sem_is(operand, "CoreType") && sem_child_count(operand) == 1 { operand = sem_child(operand, 0); }
+    if sem_is(operand, "CoreExpressionType") { return sem_member(operand, "value") ?? sem_member(operand, "operand"); }
+    return operand;
 }
 
 fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
@@ -413,10 +422,11 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
     // type. A signed minimum is the two's complement bit pattern of the width.
     var max = name == "max";
     if max || name == "min" {
-        if !semantic_integer(type) || type.record != null {
+        var is_enum = type.pointers == 0 && semantic_enum(type);
+        if !semantic_integer(type) || is_enum {
             var spelled = sem_type_name(c, type);
-            var reason = type.record != null ? " is an enum; its members, not a range, are its values" : " is not an integer type";
-            if sem_ok(c) { sem_fail(c, operand, sem_cat(c, max ? "Only integer types have a max; " : "Only integer types have a min; ", sem_cat(c, spelled, reason))); }
+            var reason = is_enum ? " is an enum; its members, not a range, are its values" : " is not an integer type";
+            if sem_ok(c) { sem_fail(c, sem_layout_subject(operand), sem_cat(c, max ? "Only integer types have a max; " : "Only integer types have a min; ", sem_cat(c, spelled, reason))); }
             return n;
         }
         var mask = semantic_mask(type);
@@ -436,9 +446,7 @@ fn sem_type_property(c: SemanticContext*, n: void*, expected_type: FoundationTyp
     if extent && !is_array {
         var text = sem_cat(c, "Array extent requires a fixed-size array, got ", sem_type_name(c, type));
         if type.pointers != 0 { text = sem_cat(c, text, "; pass the element count with the pointer"); }
-        while sem_is(operand, "CoreType") && sem_child_count(operand) == 1 { operand = sem_child(operand, 0); }
-        if sem_is(operand, "CoreExpressionType") { operand = sem_member(operand, "value") ?? sem_member(operand, "operand"); }
-        if sem_ok(c) { sem_fail(c, operand, text); }
+        if sem_ok(c) { sem_fail(c, sem_layout_subject(operand), text); }
         return n;
     }
     var value = sem_node_result(c, n, KOperand);

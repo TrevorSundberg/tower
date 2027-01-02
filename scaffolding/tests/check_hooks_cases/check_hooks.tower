@@ -110,7 +110,17 @@ fn unused_word(T: type): usize {
     return sizeof(T);
 }
 
+// A check-only rule sees the same captured descriptor as syntax(Expression).
+parse TowerExpressionStatement |= 'require_halfword' $value:CoreCall ';'
+    => check {
+        if syntax_info(value).static_type != type_value(type) || syntax_info(value).layout_type != u16
+            || syntax_info(value).size != 2 {
+            report(value, "Expected a descriptor of a two-byte unsigned integer");
+        }
+    };
+
 fn run_check_hooks_smoke(): i32 {
+    require_halfword type_value(u16);
     tagged_pair total = 5, 7 : alpha beta;
     var f = cpu_factorial(5);
     var a = convert(i32, alt_valid_stage(3));

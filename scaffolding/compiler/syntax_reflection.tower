@@ -128,9 +128,21 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
     return syntax_typed_fact(&capture.expression_type, &capture.layout_type, capture.immediate, property, type, bits_value);
 }
 
+// A checked type reference has static type `type` and describes the layout
+// of its element. All other expressions describe their own storage.
+fn syntax_checked_layout(node: FoundationNode*): FoundationType* {
+    return node.kind == KTypeReference ? &node.element : &node.type;
+}
+
+fn syntax_checked_capture(row: CapturedSyntax*, node: FoundationNode*): void {
+    row.typed = true;
+    row.immediate = node.constant;
+    row.expression_type = node.type;
+    row.layout_type = *syntax_checked_layout(node);
+}
+
 fn syntax_checked_fact(node: FoundationNode*, property: SyntaxProperty, type: FoundationType**, bits_value: u64*): bool {
-    return syntax_typed_fact(&node.type, node.kind == KTypeReference ? &node.element : &node.type,
-        node.constant, property, type, bits_value);
+    return syntax_typed_fact(&node.type, syntax_checked_layout(node), node.constant, property, type, bits_value);
 }
 
 fn syntax_typed_fact(expression: FoundationType*, layout: FoundationType*, immediate: bool,

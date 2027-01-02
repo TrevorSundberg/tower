@@ -102,12 +102,7 @@ fn sem_check_register_capture(c: SemanticContext*, cap_entity: void*, root_base:
     row.source = c.source;
     row.grammar = revision;
     var checked = sem_get(cap_entity);
-    if checked != null {
-        row.typed = true;
-        row.immediate = checked.constant;
-        row.expression_type = checked.type;
-        row.layout_type = checked.type;
-    }
+    if checked != null { syntax_checked_capture(row, checked); }
     if !registered.push(row) {
         sem_resource_record(c.program, WorkBudgetError.Memory, root_base);
         return 0;

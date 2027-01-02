@@ -371,16 +371,14 @@ fn sem_capture_handle(c: SemanticContext*, node: void*, tree: void*, revision: F
         if sem_operand_denotes_type(c, expression) {
             var type = sem_type(c, expression);
             if !sem_ok(c) || type == null { return null; }
+            row.typed = true;
             row.layout_type = *type;
             row.expression_type = sem_type_value(c, SType, 0, null);
         } else {
             var checked = sem_query_expression(c, expression);
             if !sem_ok(c) || checked == null { return null; }
-            row.immediate = sem_get(checked).constant;
-            row.expression_type = sem_get(checked).type;
-            row.layout_type = row.expression_type;
+            syntax_checked_capture(row, sem_get(checked));
         }
-        row.typed = true;
         if !sem_checked_uses(c, sem_inspection(node), result, row) { return null; }
     }
     return result;

@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import library.operand_type;
 import library.reflection as reflection;
 import semantic_module_cases.layout_queries as queries;
 import semantic_layout_kernel as layout;
@@ -158,6 +159,20 @@ test() {
     assert(from_site.size == from_type.size && from_site.alignment == from_type.alignment);
     assert(reflection.expression_type(forwarded) == type_value(i32));
     assert(reflection.expression_layout(u8).size == 1 && reflection.expression_type(u8) == type_value(type));
+
+    var direct: syntax(Expression) = type_value(u16);
+    var comparison: syntax(TowerExpression) = type_value(u16) == u16;
+    var child: syntax(Expression) = comparison.left;
+    assert(sizeof(type_value(u16)) == 2 && sizeof(inspect_operand(type_value(u16)).resolved_type) == 2
+        && inspect_operand(type_value(LayoutTag)).resolved_type == LayoutTag,
+        "An explicit descriptor denotes its target in built-in and imported layout queries");
+    assert(reflection.expression_layout(direct).size == 2 && reflection.expression_layout(child).size == 2
+        && syntax_info(direct).layout_type == syntax_info(child).layout_type,
+        "Capturing a descriptor alone or as a child preserves the same layout");
+    assert(reflection.expression_type(direct) == type_value(type) && reflection.expression_type(child) == type_value(type)
+        && bytesof(type_value(u16)) == sizeof(type) && sizeof(decltype(type_value(u16))) == sizeof(type),
+        "Static type and value storage still describe the descriptor");
+
     var reflected: reflection.expression_type(++counter) = 42;
     assert(reflected == 42 && counter == 0 && comptime(reflection.expression_layout(++counter).size) == 4);
     var array: syntax(Expression) = lanes;

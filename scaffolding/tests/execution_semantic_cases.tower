@@ -102,6 +102,9 @@ export fn execution_semantic_invalid(index: usize): u8* {
     if index == 73 { return "import tower; var a: array_type(i32, 2, 3);"; }
     if index == 74 { return "import tower; fn make(): type { return pointer_type(); }"; }
     if index == 75 { return "import tower; var T: type = boolean_type(1);"; }
+    if index == 76 { return "import tower; import library.operand_type; var n = type_layout(inspect_operand(u8[2]).resolved_type).max;"; }
+    if index == 77 { return "import tower; enum Mode: u8 { Off, On } var n = type_layout(Mode*).min;"; }
+    if index == 78 { return "import tower; struct Box { x: u32; } var b: Box; var n = type_layout(inspect_operand(b).static_type).max;"; }
     return null;
 }
 
@@ -181,6 +184,9 @@ export fn execution_semantic_message(index: usize): u8* {
     if index == 73 { return "Wrong argument count for type constructor 'array_type': expected 2, got 3"; }
     if index == 74 { return "Wrong argument count for type constructor 'pointer_type': expected 1, got 0"; }
     if index == 75 { return "Wrong argument count for type constructor 'boolean_type': expected 0, got 1"; }
+    if index == 76 { return "Only integer types have a max; u8[2] is not an integer type"; }
+    if index == 77 { return "Only integer types have a min; Mode* is not an integer type"; }
+    if index == 78 { return "Only integer types have a max; Box is not an integer type"; }
     return null;
 }
 export fn execution_semantic_offset(index: usize): usize {
@@ -256,6 +262,9 @@ export fn execution_semantic_offset(index: usize): usize {
     if index == 70 || index == 73 { return 7; }
     if index == 71 || index == 75 { return 14; }
     if index == 72 || index == 74 { return 25; }
+    if index == 76 { return 65; }
+    if index == 77 { return 46; }
+    if index == 78 { return 71; }
     return 0;
 }
 
