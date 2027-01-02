@@ -317,10 +317,31 @@ fn generator_placement_order(): void {
 // Extra inputs shared with the live host, outside the registration count.
 // The standalone reader checks the relevant fragment of each error.
 struct GeneratorProbe { rule: u8*; setter: u8*; reason: u8*; }
-struct GeneratorExtras { inputs: GeneratorProbe[9]; }
+struct GeneratorExtras { inputs: GeneratorProbe[17]; }
 
 fn generator_extras(): GeneratorExtras {
     return { inputs: {
+        // Replacements keep the first position of both a line and a track list.
+        {rule: "grid-row: 1; grid-template-columns: minmax(1fr, 10px); grid-row-start: 2; grid-template-columns: 10px",
+            setter: "YGNodeStyleSetGridRowStart(item, 2);\nYGNodeStyleSetGridTemplateColumnsCount(item, 1);\nYGNodeStyleSetGridTemplateColumn(item, 0, YGGridTrackTypePoints, 10);", ..default},
+        {rule: "grid-template-rows: 2px; grid-column-start: 3; grid-template-columns: 4px; grid-template-rows: 5px",
+            setter: "YGNodeStyleSetGridTemplateRowsCount(item, 1);\nYGNodeStyleSetGridTemplateRow(item, 0, YGGridTrackTypePoints, 5);\nYGNodeStyleSetGridColumnStart(item, 3);\nYGNodeStyleSetGridTemplateColumnsCount(item, 1);\nYGNodeStyleSetGridTemplateColumn(item, 0, YGGridTrackTypePoints, 4);", ..default},
+        // Replacing the area removes and reinserts the area key, preserving track order.
+        {rule: "grid-area: old; grid-auto-rows: 10px; grid-area: badge; grid-auto-rows: 5px",
+            setter: "YGNodeStyleSetGridAutoRowsCount(item, 1);\nYGNodeStyleSetGridAutoRow(item, 0, YGGridTrackTypePoints, 5);\nYGNodeStyleSetGridArea(item, \"badge\");", ..default},
+        {rule: "grid-auto-columns: 5px; grid-area: auto; grid-template-rows: 1px; grid-column-start: 2; grid-auto-columns: auto",
+            setter: "YGNodeStyleSetGridColumnStart(item, 2);\nYGNodeStyleSetGridTemplateRowsCount(item, 1);\nYGNodeStyleSetGridTemplateRow(item, 0, YGGridTrackTypePoints, 1);", ..default},
+        // For bad surviving values, the first property wins regardless of the last update.
+        {rule: "grid-row-end: 2; grid-template-columns: minmax(1fr, 10px); grid-row-end: 0",
+            reason: "grid line \"0\"", ..default},
+        {rule: "grid-template-columns: 10px; grid-row-end: 0; grid-template-columns: minmax(1fr, 10px)",
+            reason: "grid track list \"minmax(1fr, 10px)\"", ..default},
+        // A partial area fails during parseStyleAttribute before track emission.
+        {rule: "grid-template-rows: minmax(1fr, 10px); grid-area: badge; grid-row: 1",
+            reason: "grid-row-start, grid-row-end", ..default},
+        // Only the final value of this track property reaches the emitter.
+        {rule: "grid-template-columns: minmax(1fr, 10px); grid-template-columns: minmax(10px, 1fr) fit-content(10px)",
+            setter: "YGNodeStyleSetGridTemplateColumnsCount(item, 2);\nYGNodeStyleSetGridTemplateColumnMinMax(item, 0, YGGridTrackTypePoints, 10, YGGridTrackTypeFr, 1);\nYGNodeStyleSetGridTemplateColumn(item, 1, YGGridTrackTypeFitContent, 10);", ..default},
         {rule: "grid-area: été", setter: "YGNodeStyleSetGridArea(item, \"été\");", ..default},
         // Priority wins during parsing, even before an area reset.
         {rule: "grid-row-end: 0; GRID-ROW: 4 !IMPORTANT; grid-area: auto",

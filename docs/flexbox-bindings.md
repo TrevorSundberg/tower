@@ -783,7 +783,7 @@ Use the existing Linux x64 setup, Tower compiler, `host.o`, Node 22.23.5 and pin
   node "$out/generator_host.node" --report > "$out/generator-host.log"
   grep -Fx 'generator JS cases=3 strings=16 caught_errors=25 mismatches=0' "$out/generator-host.log"
   grep -Fx 'live inputs=41 error_messages_differ=0' "$out/generator-host.log"
-  grep -Fx 'supplemental inputs=9 mismatches=0' "$out/generator-host.log"
+  grep -Fx 'supplemental inputs=17 mismatches=0' "$out/generator-host.log"
   "$out/jni_contracts" > "$out/jni-contracts.log"
   test "$(grep -c '^PASS' "$out/jni-contracts.log")" = 5
   for mode in wrong wrong-error wrong-message; do
@@ -804,7 +804,7 @@ Use the existing Linux x64 setup, Tower compiler, `host.o`, Node 22.23.5 and pin
 )
 ```
 
-All 16 successful strings and 25 rejection messages match exactly. Both implementations must also satisfy the original regular expressions. The `--wrong-message` control changes only the live error input from `0` to `+0`. The same regular expression still matches, and the full message comparison fails once. Nine extra probes check a non-ASCII area name, priority, overridden lines, slashes, repeat counts and track bounds. For `fit-content(1em)` compare the exact error for the inner value. These add no upstream registrations.
+All 16 successful strings and 25 rejection messages match exactly. Both implementations must also satisfy the original regular expressions. The `--wrong-message` control changes only the live error input from `0` to `+0`. The same regular expression still matches, and the full message comparison fails once. Seventeen extra probes check a non-ASCII area name, priority, overridden lines, slashes, repeat counts, track bounds and mixed declarations. Replacing a value keeps the key’s original position. Validate only the final value and preserve the order of placement and track setters. For `fit-content(1em)` compare the exact error for the inner value. These add no upstream registrations.
 
 The JNI driver uses controlled function tables and a separate process for each native result. The Linux C++ ABI alias identifies `YogaJniException` by its runtime type. The five checks cover initialization, pending and clean exceptions, a skipped check and a forced error without a pending exception. These outcomes supplement the existing registration counts. The standalone checks have no layout arithmetic mode.
 

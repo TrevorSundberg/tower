@@ -3745,6 +3745,19 @@ in the owner suite. `open` has no credited equivalent.
   offer. The row can measure under that limit before its final layout.
   Compare the tile's new-layout flag when a dirty label moves between
   two occurrences of the grid.
+- [x] At width 12, remove the last occurrence of the six-point grid
+  after a seven-point label. Finish the grid's cached stretch before
+  laying out the next line. Check those two visits and a row height
+  of 15 under default errata with WebFlexBasis.
+- [x] With all errata off, fit a wrapping row once at its specified
+  width. Keep the finite height offer separate from the reference
+  height for percentages. Stretch a grid with a ratio at its measured
+  height before line alignment. When the label returns between two
+  grids, it must see the row's overflow during measurement.
+- [x] Check six repeated child lists over ten steps, at automatic and
+  explicit widths, under seven combinations of row and tree errata.
+  Compare every visit and the flags observed by the label. Also check
+  the 130-point wrapping row and its 14 visits under strict sizing.
 - [ ] Vary percentage minima and ratios beyond the six row shapes.
   Exercise deeper shared grid occurrences with a changed child list.
 - [x] Leave a measured label's 10% Start margin unresolved in an

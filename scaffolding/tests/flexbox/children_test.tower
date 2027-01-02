@@ -4199,16 +4199,43 @@ test() {
     assert(box.size.width == 12 && box.size.height == 13);
 }
 
+fn repeated_grid_visit(context: usize, event: FlexEvent): void {
+    if event.kind != FlexEventKind.Visit { return; }
+    var seen = bits(usize*, context);
+    if event.id == 3 && event.visit == FlexVisit.CachedLayout {
+        assert(*seen == 0);
+        *seen = 1;
+    }
+    if event.id == 5 && event.visit == FlexVisit.Layout {
+        assert(*seen == 1, "grid stretch before next line");
+        *seen = 2;
+    }
+}
+
+struct GridFitSample {
+    row: FlexNode*;
+    calls: usize;
+    overflow: bool;
+}
+
+fn grid_fit_sample(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var sample = bits(GridFitSample*, context);
+    sample.calls++;
+    sample.overflow = sample.row.layout.overflow;
+    return { width: 7, height: 5 };
+}
+
 // The two occurrences of a capped grid share the same tile. A dirty
 // label can make the row stretch the grid again at unchanged final size.
-fn repeated_capped_grid(preserve: bool): void {
+fn repeated_capped_grid(policy: u32): void {
+    var preserve = policy == FlexDefaultErrata;
     var nodes: FlexNode[5];
     var tree = flex_tree(&nodes[0], countof(nodes));
     var links: FlexLink[8];
     flex_share_storage(&tree, &links[0], countof(links));
     tree.scale = 0;
     tree.web_basis = true;
-    if !preserve { tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth); }
+    tree.errata = policy;
     var outer = flex_edit(&tree, flex_add(&tree, 0));
     outer.axis = FlexAxis.Row;
     outer.items = FlexAlign.Start;
@@ -4218,6 +4245,7 @@ fn repeated_capped_grid(preserve: bool): void {
     row.axis = FlexAxis.Row;
     row.items = FlexAlign.Start;
     row.wrap = FlexWrap.Wrap;
+    if policy == 0 { row.width = flex_points(20); }
     flex_set(&row.padding, FlexEdge.Vertical, flex_points(4));
     var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 6 }, ..default };
     var grid: FlexGrid = default;
@@ -4235,9 +4263,34 @@ fn repeated_capped_grid(preserve: bool): void {
     tile.height = flex_points(10);
     var size: FlexSize = { width: 7, height: 5 };
     flex_edit(&tree, flex_add(&tree, 2)).basis = flex_points(7);
-    flex_set_measure(&tree, 5, bits(usize, &size), slot_intrinsic);
     var ids: usize[3] = {3, 5, 3};
     assert(flex_set_children(&tree, 2, &ids[0], countof(ids)));
+    if policy == 0 {
+        // The known row width needs no preliminary layout. The grid
+        // stretches first at its ratio height and then at line height.
+        var sample: GridFitSample = { row: &nodes[1], ..default };
+        flex_set_measure(&tree, 5, bits(usize, &sample), grid_fit_sample);
+        var events: FlexEvents = default;
+        tree.events = &events;
+        flex_layout(&tree, 1, 20, 16, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.height == 13 && nodes[2].layout.raw.height == 5);
+        assert(events.current.cached_layouts == 2, "one fit for a fixed-width row");
+        assert(sample.calls == 1 && !sample.overflow);
+        var label_first: usize[3] = {5, 3, 3};
+        flex_mark_layout_seen(&tree, 4);
+        assert(flex_set_children(&tree, 2, &label_first[0], 3));
+        flex_layout(&tree, 1, 20, 16, FlexDirection.Ltr);
+        assert(flex_has_new_layout(&tree, 4), "ratio grid stretches again after reorder");
+        var only: usize[2] = {3, 3};
+        assert(flex_set_children(&tree, 2, &only[0], 2));
+        flex_layout(&tree, 1, 20, 16, FlexDirection.Ltr);
+        assert(nodes[2].layout.raw.height == 3);
+        assert(flex_set_children(&tree, 2, &ids[0], 3));
+        flex_layout(&tree, 1, 20, 16, FlexDirection.Ltr);
+        assert(sample.calls == 2 && sample.overflow, "overflow during sibling fit");
+        return;
+    }
+    flex_set_measure(&tree, 5, bits(usize, &size), slot_intrinsic);
     flex_layout(&tree, 1, 20, 16, FlexDirection.Ltr);
     if preserve {
         // Reorder the same children at both widths. The narrow row
@@ -4257,6 +4310,17 @@ fn repeated_capped_grid(preserve: bool): void {
         }
         assert(!flex_has_new_layout(&tree, 4), "reordered grid reused tile");
         assert(nodes[1].layout.raw.width == 12 && nodes[1].layout.raw.height == 17);
+
+        // Drop the duplicate. The grid finishes its cached stretch
+        // before the label on the second line receives its layout.
+        assert(flex_set_children(&tree, 2, &ids[0], 2));
+        var seen: usize = 0;
+        var listener: FlexListener = default;
+        var stream = flex_events(&listener, 1);
+        assert(flex_listen(&stream, bits(usize, &seen), repeated_grid_visit));
+        tree.events = &stream;
+        flex_layout(&tree, 1, 12, 16, FlexDirection.Ltr);
+        assert(seen == 2 && nodes[1].layout.raw.height == 15);
         return;
     }
     assert(nodes[2].layout.raw.height == 2 && nodes[2].layout.overflow);
@@ -4280,6 +4344,7 @@ fn repeated_capped_grid(preserve: bool): void {
 }
 
 test() {
-    repeated_capped_grid(false);
-    repeated_capped_grid(true);
+    repeated_capped_grid(FlexDefaultErrata & ~(FlexStretchBasis | FlexPreserveRowWidth));
+    repeated_capped_grid(FlexDefaultErrata);
+    repeated_capped_grid(0);
 }

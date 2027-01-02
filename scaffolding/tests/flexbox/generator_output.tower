@@ -40,23 +40,6 @@ fn generator_line(out: GeneratorText*, name: u8*, line: FlexLineIndex): void {
     generator_append(out, ");");
 }
 
-// Placement setters keep the first insertion order of surviving lines.
-// The resolved grid supplies the values.
-fn generator_placement(out: GeneratorText*, grid: FlexGrid*, pending: FixturePlacement*): void {
-    if grid.area != null {
-        generator_setter(out, "Area(item, \"");
-        generator_append(out, grid.area);
-        generator_append(out, "\");");
-        return;
-    }
-    var names: u8*[4] = {"RowStart", "RowEnd", "ColumnStart", "ColumnEnd"};
-    var lines: FlexLineIndex[4] = {grid.rows.start, grid.rows.end, grid.columns.start, grid.columns.end};
-    for (var i: usize = 0; i < pending.count; i++) {
-        var index = pending.order[i];
-        generator_line(out, names[index], lines[index]);
-    }
-}
-
 // The pinned fixture lengths are nonnegative and have at most two
 // decimal places. Require an exact round trip to the parsed value.
 fn generator_breadth(out: GeneratorText*, size: FlexTrackSize): void {
@@ -114,6 +97,26 @@ fn generator_tracks(out: GeneratorText*, node: u8*, axis: FlexTrackAxis*, rows: 
     generator_append(out, ");");
 }
 
+// Emit surviving placements and track lists in the same order used to
+// validate their final values. Automatic lines and empty lists emit nothing.
+fn generator_grid(out: GeneratorText*, grid: FlexGrid*, pending: FixturePlacement*): void {
+    var names: u8*[4] = {"RowStart", "RowEnd", "ColumnStart", "ColumnEnd"};
+    var lines: FlexLineIndex[4] = {grid.rows.start, grid.rows.end, grid.columns.start, grid.columns.end};
+    for (var i: usize = 0; i < pending.count; i++) {
+        var k = pending.order[i];
+        if pending.values[k] == null { continue; }
+        if k < countof(lines) { generator_line(out, names[k], lines[k]); }
+        else if k == FixtureAreaKey {
+            generator_setter(out, "Area(item, \"");
+            generator_append(out, grid.area);
+            generator_append(out, "\");");
+        } else {
+            var rows = css_track_rows(k);
+            generator_tracks(out, "item", rows ? &grid.rows : &grid.columns, rows, k >= FixtureAutoColumnsKey);
+        }
+    }
+}
+
 // Recover the original bytes by offset after the parser splits declarations.
 fn generator_spelling(to: u8*, part: FixturePart, declarations: u8*, source: u8*): void {
     if part.text == null { return; }
@@ -140,7 +143,7 @@ fn generator_error(out: GeneratorText*, pending: FixturePlacement*, declarations
         var order: usize[4] = {0, 2, 1, 3};
         var separator: u8* = "";
         foreach (var index in &order) {
-            if pending.lines[index] == null { continue; }
+            if pending.values[index] == null { continue; }
             append_text(msg, capacity, separator);
             append_text(msg, capacity, keys[index]);
             separator = ", ";
@@ -198,10 +201,6 @@ fn generator_emit(out: GeneratorText*, pool: FixtureGrid*, declarations: u8*): F
     if !css_declarations(&style, pool, declarations, &pending) {
         return generator_error(out, &pending, declarations, &source[0]);
     }
-    generator_tracks(out, "item", &pool.value.columns, false, false);
-    generator_tracks(out, "item", &pool.value.rows, true, false);
-    generator_tracks(out, "item", &pool.value.columns, false, true);
-    generator_tracks(out, "item", &pool.value.rows, true, true);
-    if out.bytes[0] == 0 { generator_placement(out, &pool.value, &pending); }
+    generator_grid(out, &pool.value, &pending);
     return default;
 }

@@ -382,21 +382,28 @@ fn css_index(text: u8*, ok: bool*): FlexLineIndex {
     return { value: convert(i32, negative ? -magnitude : magnitude), span: span, ..default };
 }
 
-// Line names borrow the mutable declaration buffer until the last
-// shorthand has been expanded. A later declaration may replace an
-// invalid line, but cannot repair priority or an extra separator.
+// The line keys occupy 0..3. A property keeps its insertion position
+// when replaced. Defer both placement and track validation until then.
+var FixtureAreaKey: usize = 4;
+var FixtureColumnsKey: usize = 5;
+var FixtureRowsKey: usize = 6;
+var FixtureAutoColumnsKey: usize = 7;
+var FixtureAutoRowsKey: usize = 8;
+
 struct FixturePlacement {
-    area: u8*;
-    lines: u8*[4];
-    order: usize[4];
+    values: u8*[9];
+    order: usize[9];
     count: usize;
     issue: FixtureIssue;
 }
 
-// Updating a line preserves the order in which it was first supplied.
 fn css_put(pending: FixturePlacement*, index: usize, value: u8*): void {
-    if pending.lines[index] == null { pending.order[pending.count++] = index; }
-    pending.lines[index] = value;
+    if pending.values[index] == null { pending.order[pending.count++] = index; }
+    pending.values[index] = value;
+}
+
+fn css_track_rows(key: usize): bool {
+    return key == FixtureRowsKey || key == FixtureAutoRowsKey;
 }
 
 fn css_priority(pending: FixturePlacement*, name: u8*, value: u8*, ok: bool*): bool {
@@ -420,31 +427,30 @@ fn css_grid(pool: FixtureGrid*, pending: FixturePlacement*, name: u8*, value: u8
     }
     else if same_text(name, "grid-area") {
         if css_priority(pending, name, value, ok) { return; }
-        *pending = default;
+        // An area removes all four lines and the previous area. Keep
+        // the intervening track properties in their original order.
+        var keep: usize = 0;
+        for (var i: usize = 0; i < pending.count; i++) {
+            var key = pending.order[i];
+            if key <= FixtureAreaKey { pending.values[key] = null; }
+            else { pending.order[keep++] = key; }
+        }
+        pending.count = keep;
         if css_keyword(value, "auto") {
             css_put(pending, 0, "auto");
             css_put(pending, 2, "auto");
             css_put(pending, 1, "auto");
             css_put(pending, 3, "auto");
-        } else { pending.area = value; }
+        } else { css_put(pending, FixtureAreaKey, value); }
     }
     else if same_text(name, "grid-template-areas") {
         grid.areas = default;
         if !same_text(value, "none") && !same_text(value, "\"none\"") { css_areas(pool, value, ok); }
     }
-    else if same_text(name, "grid-template-columns") || same_text(name, "grid-template-rows") {
-        var axis = same_text(name, "grid-template-rows") ? &grid.rows : &grid.columns;
-        axis.tracks = default;
-        axis.repeat = default;
-        if !same_text(value, "none") { css_track_list(pool, &axis.tracks, &axis.repeat, value, ok, &pending.issue); }
-    }
-    else if same_text(name, "grid-auto-columns") || same_text(name, "grid-auto-rows") {
-        var axis = same_text(name, "grid-auto-rows") ? &grid.rows : &grid.columns;
-        // A singleton auto list is the generator's omitted default. A
-        // template auto or an auto within a longer pattern still emits.
-        axis.automatic = default;
-        if !same_text(value, "auto") { css_track_list(pool, &axis.automatic, null, value, ok, &pending.issue); }
-    }
+    else if same_text(name, "grid-template-columns") { css_put(pending, FixtureColumnsKey, value); }
+    else if same_text(name, "grid-template-rows") { css_put(pending, FixtureRowsKey, value); }
+    else if same_text(name, "grid-auto-columns") { css_put(pending, FixtureAutoColumnsKey, value); }
+    else if same_text(name, "grid-auto-rows") { css_put(pending, FixtureAutoRowsKey, value); }
     else {
         if css_priority(pending, name, value, ok) { return; }
         var property = name;
@@ -597,24 +603,41 @@ fn css_declarations(style: FlexStyle*, pool: FixtureGrid*, value: u8*, pending: 
     // declarations can replace all the lines it supplies.
     var grid = &pool.value;
     var lines: FlexLineIndex*[4] = { &grid.rows.start, &grid.rows.end, &grid.columns.start, &grid.columns.end };
-    if pending.area != null && pending.count != countof(lines) {
-        if pending.count != 0 {
+    if pending.values[FixtureAreaKey] != null {
+        var n: usize = 0;
+        for (var i: usize = 0; i < countof(lines); i++) {
+            if pending.values[i] != null { n++; }
+        }
+        if n == countof(lines) { pending.values[FixtureAreaKey] = null; }
+        else if n != 0 {
             pending.issue.kind = FixtureProblem.Partial;
             return false;
         }
-        grid.area = css_area(pending.area, &ok);
-        if !ok { pending.issue = { kind: FixtureProblem.Area, part: css_part(pending.area), ..default }; }
-        return ok;
     }
     for (var i: usize = 0; i < pending.count; i++) {
         var k = pending.order[i];
-        var text = css_trim(pending.lines[k]);
-        var part = css_part(text);
-        *lines[k] = css_index(text, &ok);
-        if !ok {
-            pending.issue = { kind: FixtureProblem.Line, part: part, ..default };
-            return false;
+        var text = pending.values[k];
+        if text == null { continue; }
+        if k < countof(lines) {
+            text = css_trim(text);
+            var part = css_part(text);
+            *lines[k] = css_index(text, &ok);
+            if !ok { pending.issue = { kind: FixtureProblem.Line, part: part, ..default }; }
+        } else if k == FixtureAreaKey {
+            grid.area = css_area(text, &ok);
+            if !ok { pending.issue = { kind: FixtureProblem.Area, part: css_part(text), ..default }; }
+        } else {
+            var axis = css_track_rows(k) ? &grid.rows : &grid.columns;
+            if k >= FixtureAutoColumnsKey {
+                axis.automatic = default;
+                if !same_text(text, "auto") { css_track_list(pool, &axis.automatic, null, text, &ok, &pending.issue); }
+            } else {
+                axis.tracks = default;
+                axis.repeat = default;
+                if !same_text(text, "none") { css_track_list(pool, &axis.tracks, &axis.repeat, text, &ok, &pending.issue); }
+            }
         }
+        if !ok { return false; }
     }
     return true;
 }
