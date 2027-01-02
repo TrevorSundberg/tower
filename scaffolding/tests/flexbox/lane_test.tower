@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
 import ..library.flexbox;
+import ..library.flexbox.children;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
@@ -349,6 +350,42 @@ test() {
             assert(box.size.width == (side == 0 ? 87.5 : 84.5));
             assert(box.position.left == (side == 0 ? width / 8 : width - 84.5 - width / 8));
             assert(box.position.top == width / 8);
+        }
+    }
+}
+
+// Both slots publish to the same node. The last placement must resolve
+// its own edges even when the first slot used a different column width.
+test() {
+    for (var variant = 0; variant < 3; variant++) {
+        var first: f32 = variant == 1 ? 80 : 40;
+        var last: f32 = variant == 0 ? 80 : 40;
+        var tracks: FlexTrack[2] = default;
+        tracks[0].min = { unit: FlexTrackUnit.Points, value: first };
+        tracks[1].min = { unit: FlexTrackUnit.Points, value: last };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: countof(tracks) };
+        var nodes: FlexNode[2];
+        var links: FlexLink[2];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        flex_share_storage(&tree, &links[0], countof(links));
+        tree.grid_lanes = true;
+        tree.scale = 0;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.grid = &grid;
+        root.display_lanes = true;
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.width = flex_points(10);
+        item.height = flex_points(8);
+        flex_set(&item.margin, FlexEdge.Top, flex_percent(12.5));
+        var ids: usize[2] = { 2, 2 };
+        assert(flex_set_children(&tree, 1, &ids[0], countof(ids)));
+        for (var pass = 0; pass < 3; pass++) {
+            var direction = pass == 2 ? FlexDirection.Rtl : FlexDirection.Ltr;
+            flex_layout(&tree, 1, first + last, 40, direction);
+            var box = &nodes[1].layout;
+            assert(box.position.left == (pass == 2 ? last - 10 : first));
+            assert(box.margin.top == last / 8 && box.position.top == last / 8);
         }
     }
 }

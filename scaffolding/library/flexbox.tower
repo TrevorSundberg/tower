@@ -5311,6 +5311,9 @@ fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*
         // Its children can need layout even when its own size is unchanged.
         child.item.bounded_column = child.first != 0;
         child.item.offered = FlexUndefined;
+        // Repeated slots share one layout. Stacking or placing a different
+        // occurrence may have resolved its edges for another column.
+        if horizontal && tree.order != null { flex_prepare(child, area.width, node.layout.direction); }
         // Stacking resolved margins for this area. A measured cache hit
         // can restore older edges before we position the child.
         var margins = horizontal ? child.layout.margin : flex_sides(&child.style.margin, area.width, rtl, true);

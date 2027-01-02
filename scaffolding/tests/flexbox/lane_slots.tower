@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+// A single child in two automatic columns retains the final slot's layout.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import trees;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.events;
+
+extern fn YGNodeSetChildren(parent: ReferenceNode*, list: ReferenceNode**, count: usize): void;
+extern fn YGNodeRemoveAllChildren(parent: ReferenceNode*): void;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+
+struct Totals {
+    histories: usize; failed: usize; passes: usize; nodes: usize;
+    calls: usize; visits: usize; state: usize; trace: usize; events: usize;
+}
+
+fn slot_case(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals*): void {
+    var tracks: FlexTrack[2] = default;
+    var widths: f32[7] = { 40, 80, 40, 25, 75, 5, 95 };
+    var slot = (seed - 1) % countof(widths);
+    var profile = (seed - 1) / countof(widths) % 8;
+    var a = widths[slot];
+    var b: f32 = slot == 0 ? 80 : slot < 3 ? 40 : 100 - a;
+    var unit = slot < 3 ? FlexTrackUnit.Points : FlexTrackUnit.Percent;
+    tracks[0].min = { unit: unit, value: a };
+    tracks[1].min = { unit: unit, value: b };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: countof(tracks) };
+    var nodes: FlexNode[2];
+    var links: FlexLink[2];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    flex_share_storage(&tree, &links[0], countof(links));
+    tree.grid_lanes = true;
+    tree.fused_sizes = fused;
+    tree.scale = seed > 56 ? 1 : 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_lanes = true;
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    var measured = profile == 2 || profile == 4 || profile == 5 || profile == 7;
+    var stretch = profile == 1 || profile == 2 || profile == 5 || profile == 6;
+    var padded = profile >= 3;
+    var policy: FlexGrid = { justify_self: stretch ? FlexAlign.Stretch : FlexAlign.Start, ..default };
+    if profile != 0 { item.grid = &policy; }
+    if !stretch && profile != 4 { item.width = flex_points(10); }
+    if !measured { item.height = flex_points(8); }
+    flex_set(&item.margin, FlexEdge.Top, flex_percent(12.5));
+    if padded {
+        flex_set(&item.padding, FlexEdge.Top, flex_percent(6.25));
+        flex_set(&item.padding, FlexEdge.Start, flex_percent(12.5));
+        flex_set(&item.padding, FlexEdge.End, flex_percent(6.25));
+    }
+    if profile == 1 || profile >= 5 {
+        flex_set(&item.margin, FlexEdge.Start, flex_percent(12.5));
+        flex_set(&item.margin, FlexEdge.End, flex_percent(6.25));
+    }
+    if profile == 6 || profile == 7 { item.direction = FlexDirection.Rtl; }
+    var local: Trace = { intrinsic: { width: 16, height: 8 },
+        response: stretch ? Response.FromWidth : Response.Constrained, ..default };
+    var remote = local;
+    if measured { flex_set_measure(&tree, 2, bits(usize, &local), trace_measure); }
+    var refs: ReferenceNode*[3];
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    if tree.fused_sizes != fused { trap("Inconsistent arithmetic mode", 0); }
+    if measured {
+        YGNodeSetContext(refs[2], &remote);
+        YGNodeSetMeasureFunc(refs[2], reference_measure);
+    }
+    var ids: usize[2] = { 2, 2 };
+    var copies: ReferenceNode*[2] = { refs[2], refs[2] };
+    if !flex_set_children(&tree, 1, &ids[0], 2) { trap("Duplicate list", 0); }
+    YGNodeSetChildren(refs[1], &copies[0], countof(copies));
+    var state: Comparison = { name: "slots", seed: seed, verbose: detail, ..default };
+    var calls: Comparison = { name: "labels", seed: seed, node: 2, verbose: detail, ..default };
+    var events: Comparison = { name: "visits", seed: seed, verbose: detail, ..default };
+    var reasons: VisitFailures = default;
+    var own: Observed = default;
+    var peer: Observed = default;
+    var listener: FlexListener = default;
+    var log = flex_events(&listener, 1);
+    if !flex_listen(&log, bits(usize, &own), capture) { trap("Missing listener", 0); }
+    tree.events = &log;
+    YGNodeSetContext(refs[1], bits(Trace*, &peer));
+    var width: f32 = slot == 2 ? 80 : 120;
+    for (var pass: usize = 0; pass < 8; pass++) {
+        var dir = pass >= 2 && pass <= 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        var owner: FlexSize = { width: pass == 3 || pass == 4 ? 87 : pass >= 6 ? width - 0.00006 : width,
+            height: pass >= 6 ? 41 : 40 };
+        if measured && pass == 4 {
+            local.intrinsic = { width: 12, height: 7 };
+            remote.intrinsic = local.intrinsic;
+            flex_dirty(&tree, 2);
+            YGNodeMarkDirty(refs[2]);
+        }
+        own = default;
+        peer = { refs: &refs[0], nodes: 2, ..default };
+        if tree.fused_sizes != fused { trap("Unexpected arithmetic mode", 0); }
+        flex_layout(&tree, 1, owner.width, owner.height, dir);
+        YGNodeCalculateLayout(refs[1], owner.width, owner.height, convert(u32, dir));
+        var box = &nodes[1].layout;
+        if wrong && pass == 0 { box.position.top += 1; }
+        compare_nodes(&tree, &refs[0], &state, true);
+        if wrong && pass == 0 { box.position.top -= 1; }
+        calls.pass = pass;
+        compare_calls(&calls, &local, &remote);
+        events.pass = pass;
+        inspect_events(&events, &own, &peer, &reasons, detail);
+        if detail || (seed <= 3 && pass < 3) {
+            printf("%s seed=%zu pass=%zu node=%zu %s tower=%08x yoga=%08x\n", state.name, seed, pass, 2,
+                "top", bits(u32, box.position.top), bits(u32, YGNodeLayoutGetTop(refs[2])));
+            printf("%s seed=%zu pass=%zu node=%zu %s tower=%08x yoga=%08x\n", state.name, seed, pass, 2,
+                "width", bits(u32, box.size.width), bits(u32, YGNodeLayoutGetWidth(refs[2])));
+            printf("%s seed=%zu pass=%zu node=%zu %s tower=%08x yoga=%08x\n", state.name, seed, pass, 2,
+                "margin", bits(u32, box.margin.top), bits(u32, YGNodeLayoutGetMargin(refs[2], 1)));
+            printf("%s seed=%zu pass=%zu node=%zu %s tower=%08x yoga=%08x\n", state.name, seed, pass, 2,
+                "padding", bits(u32, box.padding.top), bits(u32, YGNodeLayoutGetPadding(refs[2], 1)));
+            for (var i: usize = 0; i < local.count && i < remote.count; i++) {
+                printf("%s seed=%zu pass=%zu callback=%zu %s tower=%08x yoga=%08x\n", state.name, seed, pass, i,
+                    "width", bits(u32, local.calls[i].width.value), bits(u32, remote.calls[i].width.value));
+            }
+        }
+        totals.calls += remote.count;
+        totals.visits += peer.count;
+        local.count = 0;
+        remote.count = 0;
+    }
+    if state.errors + calls.errors + events.errors != 0 { totals.failed++; }
+    printf("CASE %s seed=%zu state=%zu calls=%zu %s=%u fused=%u\n", state.name, seed, state.errors, calls.errors,
+        "events", convert(u32, events.errors), convert(u32, tree.fused_sizes));
+    totals.state += state.errors;
+    totals.trace += calls.errors;
+    totals.events += events.errors;
+    totals.histories++;
+    totals.nodes += state.visits;
+    totals.passes += state.pass;
+    flex_remove_children(&tree, 1);
+    YGNodeRemoveAllChildren(refs[1]);
+    YGNodeFree(refs[2]);
+    YGNodeFree(refs[1]);
+    YGConfigFree(cfg);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 || argc > 3 { return 2; }
+    var fused = strcmp(argv[1], "1") == 0;
+    if !fused && strcmp(argv[1], "0") != 0 { return 2; }
+    var wrong = argc > 2 && strcmp(argv[2], "--wrong") == 0;
+    var low: usize = argc > 2 && !wrong ? convert(usize, seed_value(argv[2])) : 1;
+    var high: usize = argc > 2 ? low : 112;
+    if low > 112 { return 2; }
+    var total: Totals = default;
+    for (var seed = low; seed <= high; seed++) { slot_case(seed, fused, argc > 2 && !wrong, wrong, &total); }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", "slots", total.histories, total.passes, total.nodes,
+        "reference_calls", convert(u32, total.calls), convert(u32, total.visits));
+    printf("%s state=%zu calls=%zu events=%zu %s=%u fused=%u\n", "slots", total.state, total.trace, total.events, "failures",
+        convert(u32, total.failed), convert(u32, fused));
+    return total.failed == 0 ? 0 : 1;
+}
