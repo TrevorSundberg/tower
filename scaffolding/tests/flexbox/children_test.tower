@@ -4348,3 +4348,32 @@ test() {
     repeated_capped_grid(FlexDefaultErrata);
     repeated_capped_grid(0);
 }
+
+// Changing the reference on a detached leaf leaves the column clean.
+// Resizing only its peer must still use the replacement's baseline.
+test() {
+    for (var initial = 0; initial < 2; initial++) {
+        var b: Branch = default;
+        branch_start(&b);
+        assert(flex_config_scale(&b.config, 0));
+        var tree = &b.tree;
+        var root = branch_box(&b, 0, 20, 20);
+        flex_edit(tree, root).axis = FlexAxis.Row;
+        flex_edit(tree, root).items = FlexAlign.Baseline;
+        var column = branch_box(&b, root, 10, 20);
+        branch_box(&b, column, 10, 10);
+        var lower = branch_box(&b, column, 10, 10);
+        var peer = branch_box(&b, root, 10, 10);
+        flex_reference(tree, lower, initial != 0);
+        branch_layout_at(&b, root, 20, 20);
+        assert(flex_node(tree, peer).layout.position.top == (initial == 0 ? 0 : 10));
+
+        var copy = flex_clone(tree, lower);
+        flex_reference(tree, copy, initial == 0);
+        assert(flex_swap_child(tree, column, copy, 1));
+        flex_edit(tree, peer).height = flex_points(9);
+        assert(!flex_node(tree, column).dirty);
+        branch_layout_at(&b, root, 20, 20);
+        assert(flex_node(tree, peer).layout.position.top == (initial == 0 ? 11 : 1), "owned swap baseline");
+    }
+}

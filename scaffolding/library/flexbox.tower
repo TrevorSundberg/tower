@@ -2277,15 +2277,21 @@ fn flex_fitted_column_overflow(flow: FlexFlow*, node: FlexNode*): bool {
         node.item.bounded_column && node.item.auto_cross && !(node.style.ratio > 0);
 }
 
+// A disabled lane panel follows ordinary flex sizing. A grid or a
+// panel with layout children can expose its first stretch to siblings.
+fn flex_ratio_wrap_panel(tree: FlexTree*, node: FlexNode*): bool {
+    return flex_track_grid(node) || (node.measure == null && !node.style.contents && flex_has_layout_box(tree, node));
+}
+
 // A repeated item can finish placement twice. The parent observes
 // overflow during the earlier exact fit, before the natural layout.
 // Use the stable stretch policy here since placement consumes loose.
 fn flex_fitted_ratio_overflow(tree: FlexTree*, flow: FlexFlow*, node: FlexNode*): bool {
     if !node.item.stretch_fit || !(node.style.ratio > 0) || !flex_finite(node.style.ratio) ||
         !flow.row || flow.preview { return false; }
-    // Publish a wrapped grid's overflow to callbacks on later siblings
+    // Publish a wrapped panel's overflow to callbacks on later siblings
     // before stretching the first item to the largest height in its line.
-    if flow.wrap != FlexWrap.NoWrap && flex_track_grid(node) { return true; }
+    if flow.wrap != FlexWrap.NoWrap && (flex_track_grid(node) || (node.item.auto_cross && flex_ratio_wrap_panel(tree, node))) { return true; }
     return !node.item.auto_cross && (flex_ratio_column(tree, node) ||
         (flow.has_baseline && (node.first != 0 || flex_grid_enabled(tree, node))));
 }
@@ -2303,6 +2309,16 @@ fn flex_ratio_fit_width(node: FlexNode*, flow: FlexFlow*, budget: f32, physical:
 // Flex containers and measured leaves still remove the physical pair.
 fn flex_ratio_layout_margin(tree: FlexTree*, node: FlexNode*, budget: f32, physical: f32): f32 {
     return budget != physical && flex_grid_enabled(tree, node) ? budget : physical;
+}
+
+// Both first-stretch paths start with the fitted width and offer its
+// margin box. Flex panels then subtract their physical edge pair.
+fn flex_ratio_stretch_width(tree: FlexTree*, flow: FlexFlow*, node: FlexNode*): f32 {
+    var edges = flex_placement_margins(node, flow.inner.width, tree.order != null);
+    var budget = flex_margin_span_at(node, edges, true, flow.inner.width);
+    var physical = flex_span(edges, true);
+    var width = flex_ratio_fit_width(node, flow, budget, physical);
+    return width + budget - flex_ratio_layout_margin(tree, node, budget, physical);
 }
 
 // A hit can reuse the dimensions without publishing new
@@ -2379,16 +2395,23 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         // margin box. Preserve its float32 precision on both sides.
         var margins = flex_margin_span_at(node, margin, row, flow.inner.width);
         var physical = flex_span(margin, row);
-        var stretch_main = node.item.loose ? flex_along(node.layout.raw, row) : node.item.main;
-        var debit = ratio_stretch ? flex_ratio_layout_margin(tree, node, margins, physical) : physical;
+        var track = flex_track_grid(node);
+        var early_stretch = node.item.fitted && node.item.auto_cross;
+        var ratio_panel = row && preserve_cross && (track || (flow.wrap != FlexWrap.NoWrap &&
+            (early_stretch || node.style.display_lanes) &&
+            flex_ratio_wrap_panel(tree, node)));
+        // Line alignment starts with the width produced by the first
+        // stretch. An automatic cross margin skips that stretch.
+        var stretch_main = node.item.loose || (ratio_panel && early_stretch) ?
+            flex_along(node.layout.raw, row) : node.item.main;
+        var debit = (ratio_stretch || ratio_panel || (row && node.item.loose && node.style.display_lanes)) ?
+            flex_ratio_layout_margin(tree, node, margins, physical) : physical;
         var requested = flex_size(row, stretch_main + margins - debit, cross);
         if flex_direct_measure(parent, node) {
             if row { requested.height = FlexUndefined; }
             else { requested.width = FlexUndefined; }
         }
-        var track = flex_track_grid(node);
         var initial_main = flex_along(requested, row);
-        var early_stretch = node.item.fitted && node.item.auto_cross;
         var expanded = early_stretch || ((row || track) && flow.wrap != FlexWrap.NoWrap &&
             node.item.auto_cross && node.first != 0 && parent.style.content == FlexAlign.Stretch);
         var initial = node.item.cross;
@@ -2406,9 +2429,13 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         // alignment still queries the grid at the full line height.
         var capped_stretch = expanded && track && (!early_stretch || (row && preserve_cross)) && cross_room > cross &&
             !flex_near(stretch_extent, initial);
-        var outer_width = row && early_stretch && flow.wrap != FlexWrap.NoWrap &&
-            parent.style.content == FlexAlign.Stretch && !flow.has_baseline &&
-            !flex_near(node.layout.raw.width + margins, node.layout.raw.width);
+        // Alignment compares the grid's outer width with its measured
+        // width, even when the line height itself stays unchanged.
+        var align_grid = (track || ratio_panel) && (flow.wrap != FlexWrap.NoWrap || flow.has_baseline);
+        var outer_width = row && ((expanded && align_grid) ||
+            (early_stretch && flow.wrap != FlexWrap.NoWrap &&
+                parent.style.content == FlexAlign.Stretch && !flow.has_baseline)) &&
+            !flex_near(stretch_main + margins, stretch_main);
         if outer_width && cross_room > cross { capped_stretch = true; }
         expanded = expanded && (initial < cross || capped_stretch || outer_width);
         if capped_stretch || (row && ratio_stretch && track) {
@@ -2496,9 +2523,9 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             (ratio_stretch && (ordered_row || (tree.order != null && tree.order.split))) ||
             (node.item.fitted && !expanded) || (node.item.align == FlexAlign.Baseline &&
             node.visited && node.first == 0 && flex_same_size(requested, node.last_request));
-        // An automatic margin defers stretch while fitting a line. A
-        // wrapped line can still offer a different outer box afterwards.
-        if fitted && flow.wrap != FlexWrap.NoWrap && !ordered && !skipped &&
+        // Automatic cross margins defer the first stretch. Wrapped
+        // lines and baseline rows can still realign a fitted grid.
+        if fitted && (flow.wrap != FlexWrap.NoWrap || align_grid) && !ordered && !skipped &&
             (flex_margin_stretch(node, row) || (!preserve_cross && flex_ratio_margin(tree, node, row))) {
             var main_size = flex_along(node.layout.raw, row);
             var outer = main_size + (row ? margins : flex_span(margin, true));
@@ -3131,13 +3158,13 @@ fn flex_wrap_natural(tree: FlexTree*, flow: FlexFlow*, line: FlexLine*, policy: 
             flex_layout_ratio_peer(tree, flow, id, node, true, percent_height);
             if flex_invalid_offer(tree) { return; }
         }
-        // The first stretch of a wrapped ratio grid preserves its measured
+        // The first stretch of a wrapped ratio panel preserves its measured
         // cross size. Later line alignment uses the largest item in the line.
         // This pass runs once, either during line fit or at placement.
         if flow.row && node.item.auto_cross && node.item.stretch_fit &&
-            node.style.ratio > 0 && flex_track_grid(node) {
+            node.style.ratio > 0 && flex_ratio_wrap_panel(tree, node) {
             var owner = flex_stretch_owner(flow, node, percent_height);
-            var query = flex_size(true, node.item.main, node.item.cross);
+            var query = flex_size(true, flex_ratio_stretch_width(tree, flow, node), node.item.cross);
             if tree.order == null || !node.item.fitted { node.item.sampled_overflow = node.layout.overflow; }
             node.item.loose = false;
             flex_compute(tree, id, owner, query, flow.direction);
@@ -3152,7 +3179,8 @@ fn flex_wrap_natural(tree: FlexTree*, flow: FlexFlow*, line: FlexLine*, policy: 
         var natural = (flow.row && flow.has_baseline) || node.measure != null ||
             node.item.deferred || node.item.bounded_column ||
             (node.first == 0 && !flex_grid_enabled(tree, node)) ||
-            ((flow.exact_cross || !flow.row || tree.order != null) && flex_track_grid(node));
+            ((flow.exact_cross || !flow.row || tree.order != null) && flex_track_grid(node)) ||
+            (flow.row && flow.exact_cross && node.style.display_lanes && flex_grid_enabled(tree, node));
         if node.item.auto_cross && natural && !(node.style.ratio > 0) {
             var margin = flex_placement_margins(node, flow.inner.width, false);
             var margins = flex_span(margin, flow.row);
@@ -3842,13 +3870,15 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
         if (child.first != 0 && !(flow.row && flow.wrap == FlexWrap.NoWrap && item.auto_cross &&
             item.bounded_column && flex_panel_width(child))) || (!item.fitted && !item.auto_cross && !item.stretch_fit) { root_peers = false; }
         if fit_now {
-            var outer = item.main + flex_margin_span(child, flow.row, flow.inner.width);
-            var main = outer - flex_span(child.layout.margin, flow.row);
+            // This is a layout request. Grid removes the logical
+            // margin budget even when an automatic margin skips stretch.
+            var budget = flex_margin_span(child, flow.row, flow.inner.width);
+            var outer = item.main + budget;
+            var main = outer - flex_ratio_layout_margin(tree, child, budget, flex_span(child.layout.margin, flow.row));
             var direct = item.measure_cross && !(child.style.ratio > 0);
             var offer = direct ? FlexUndefined : flex_or(cross_offer, item.cross);
             if child.measure != null && item.measure_cross && child.style.ratio > 0 {
                 // Transfer the ratio before removing physical margins.
-                var budget = flex_margin_span(child, flow.row, flow.inner.width);
                 var across = flex_margin_span(child, !flow.row, flow.inner.width);
                 offer = flex_ratio(tree, child, flow.row, outer - budget) + across - flex_span(child.layout.margin, !flow.row);
             }
@@ -5074,9 +5104,15 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
                     // A wrapping column first assigns the width transferred from the
                     // fitted height. Its final line can still stretch an automatic width.
                     var ratio_column = stretch_lines && !flow.row && child.item.stretch_fit && child.style.ratio > 0;
-                    var ratio_row = stretch_rows && child.item.auto_cross && child.style.ratio > 0 &&
+                    // A grid on an earlier line stretches before a baseline
+                    // peer on the next line can inspect its box.
+                    var aligned_grid = wrapped_baselines && flex_track_grid(child);
+                    var ratio_row = (stretch_rows || aligned_grid) && child.item.auto_cross && child.style.ratio > 0 &&
                         child.first != 0 && !(child.style.display_lanes && flex_uses_lanes(tree, child));
-                    if !ratio_column && !ratio_row && (!child.item.auto_cross || child.style.ratio > 0) { continue; }
+                    // A single line stretches a ratio grid to its definite height
+                    // before baseline alignment recomputes the line from its children.
+                    var exact_grid = line.baseline && flow.wrap == FlexWrap.NoWrap && flow.exact_cross && flex_track_grid(child);
+                    if !ratio_column && !ratio_row && (!child.item.auto_cross || (child.style.ratio > 0 && !exact_grid)) { continue; }
                     var empty = child.first == 0 && child.measure == null;
                     var first_fit = child.item.measured || assigned || (stretch_rows && flow.wrap_overflow);
                     var panel = flow.row && (line.end != 0 || stretch_rows) && first_fit && child.item.bounded_column &&
@@ -5101,7 +5137,8 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
                     var room = flex_stretched_leaf(child, initial, margin);
                     var across = flex_bound(child, !flow.row, room, flow.cross);
                     if ratio_column || ratio_row { across = child.item.cross; child.item.auto_cross = true; }
-                    var request = flex_size(flow.row, flex_stretch_main(child, &flow), across);
+                    var main = ratio_row ? flex_ratio_stretch_width(tree, &flow, child) : flex_stretch_main(child, &flow);
+                    var request = flex_size(flow.row, main, across);
                     if !measured_grid || !child.item.fitted { child.item.sampled_overflow = child.layout.overflow; }
                     flex_compute(tree, id, flow.inner, request, flow.direction);
                     if flex_invalid_offer(tree) { return; }

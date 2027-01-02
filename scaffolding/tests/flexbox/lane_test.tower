@@ -425,3 +425,60 @@ test() {
         assert(visits.count == 1 && events.current.cached_layouts == 1 && events.current.layouts == 2);
     }
 }
+
+// In RTL the physical left margin and logical start both apply during
+// measurement. An automatic top margin skips the first stretch.
+enum LaneMarginCheck: u8 { Ratio, AutoMargin, Natural, Disabled, Flex }
+
+test() {
+    var checks: LaneMarginCheck[5] = {
+        LaneMarginCheck.Ratio, LaneMarginCheck.AutoMargin, LaneMarginCheck.Natural,
+        LaneMarginCheck.Disabled, LaneMarginCheck.Flex
+    };
+    for (var i: usize = 0; i < countof(checks); i++) {
+        var variant = checks[i];
+        var automatic = variant == LaneMarginCheck.AutoMargin;
+        var flex = variant == LaneMarginCheck.Disabled || variant == LaneMarginCheck.Flex;
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        tree.grid_lanes = !flex;
+        tree.errata = 0;
+        tree.scale = 0;
+        var events: FlexEvents = default;
+        tree.events = &events;
+        var row = flex_edit(&tree, flex_add(&tree, 0));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.items = FlexAlign.Stretch;
+        row.content = flex ? FlexAlign.Stretch : FlexAlign.Start;
+        row.width = flex_points(20);
+        row.height = flex_points(16);
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 6 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.display_lanes = variant != LaneMarginCheck.Flex;
+        panel.grid = &grid;
+        panel.align = FlexAlign.Stretch;
+        panel.width = flex_points(6);
+        if variant != LaneMarginCheck.Natural { panel.ratio = 2; }
+        flex_set(&panel.margin, FlexEdge.Start, flex_points(1));
+        flex_set(&panel.margin, FlexEdge.Left, flex_points(2));
+        if automatic { flex_set(&panel.margin, FlexEdge.Top, flex_auto()); }
+        var tile = flex_edit(&tree, flex_add(&tree, 2));
+        tile.width = flex_points(6);
+        tile.height = flex_points(10);
+        flex_layout(&tree, 1, 20, 16, FlexDirection.Rtl);
+        var box = &nodes[1].layout;
+        // With lanes disabled the first stretch and final alignment both
+        // subtract the physical margins. Ordinary flex uses the same path.
+        if flex {
+            assert(box.size.width == 0 && !nodes[0].layout.overflow);
+            assert(events.current.cached_layouts == 1);
+            continue;
+        }
+        assert(box.size.width == (automatic ? 6 : 4) && box.position.left == (automatic ? 13 : 15));
+        if variant == LaneMarginCheck.Natural { assert(box.size.height == 10, "lane height follows the tile"); }
+        assert(events.current.cached_layouts == (automatic ? 0 : 1), "wrapped lane alignment cache");
+    }
+}

@@ -689,9 +689,9 @@ fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): 
     node.parent = parent;
     node.displaced = false;
     if owner.baseline_child == pos.id { owner.baseline_child = child; }
-    // An unshared tree can swap a leaf without allocating any links.
-    // Keep its ordinary cached baseline valid through transparent groups.
-    if tree.link_count == 0 && (owner.style.contents || old.style.contents || node.style.contents) {
+    // Swapping a detached copy can change which child supplies the
+    // baseline without dirtying the box, even without a transparent group.
+    if tree.link_count == 0 {
         while owner.style.contents && !owner.displaced && owner.parent != 0 { owner = flex_node(tree, owner.parent); }
         if !owner.dirty { owner.baseline_child = flex_live_baseline(tree, owner); }
     }

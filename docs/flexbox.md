@@ -3786,6 +3786,23 @@ in the owner suite. `open` has no credited equivalent.
   histories, 1,280 layouts, 15,488 node checks, 5,280 visits and
   416 calls. In seed 64 a taller offer remeasures both labels but
   only the previously pending label stays flagged.
+- [x] Swap an owned, detached clone with a different reference baseline.
+  Leave its column clean, then resize only its peer. Both choices of
+  reference child and both after-insertion controls match Yoga. The
+  [portable check](../scaffolding/tests/flexbox/children_test.tower)
+  observes the peer at 1 or 11 points.
+- [x] Stretch a [ratio grid](../scaffolding/tests/flexbox/grid_test.tower)
+  before the baseline peer on the next line. Check its height on one
+  line and the deferred layout when the top margin is automatic.
+  In both x64 modes, 1,280 histories of ten calls matched 48,000
+  node observations and 90,384 visits after changes to margins,
+  direction and available width.
+- [x] Combine physical and logical margins in RTL. Check a
+  [lane panel](../scaffolding/tests/flexbox/lane_test.tower) with
+  and without a ratio. With Start 1 and Left 2 the first stretch
+  uses width 4. An automatic top margin bypasses it at width 6.
+  In a stretched row, disabling lanes uses the ordinary flex rules
+  and can reduce the final width to zero.
 - [ ] Extend baseline readers to other nested lines. Check
   child-list changes and callbacks with overlapping ownership. Proving
   the absence of external readers and discovering
@@ -3972,23 +3989,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 412 library tests, the 303 checks in the
+Run the 412 library tests, the 304 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 69 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 72 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
-and eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower)
+and twelve [lane tests](../scaffolding/tests/flexbox/lane_test.tower)
 without Yoga. Run the executable example separately. The observer suite groups
-103 lifecycle tests, 38 distribution tests, 108 event tests, 49 style tests
+104 lifecycle tests, 38 distribution tests, 108 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 801 declarations with one and
+compiler's semantic memory budget. CTest runs these 806 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 128 layout checks
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 131 layout checks
   and 353 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 168 style, configuration and event checks
-  and 152 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 169 style, configuration and event checks
+  and 153 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the

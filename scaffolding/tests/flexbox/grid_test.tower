@@ -2576,3 +2576,67 @@ test() {
     flex_layout(&tree, 1, 20, FlexUndefined, FlexDirection.Ltr);
     assert(nodes[2].layout.raw.height == 10 && !nodes[2].layout.overflow, "natural grid height");
 }
+
+// A baseline peer makes the row align its grid again after fitting it.
+// The first stretch, automatic margin and wrap order use the same tree.
+enum GridBaselineCheck: u8 { SingleLine, AutoMargin, Wrapped }
+
+fn grid_baseline_peer(check: GridBaselineCheck): void {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    if check != GridBaselineCheck.AutoMargin { tree.errata = 0; }
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.width = flex_points(20);
+    row.height = flex_points(16);
+    if check == GridBaselineCheck.Wrapped {
+        row.wrap = FlexWrap.Wrap;
+        row.content = FlexAlign.Stretch;
+    }
+    var track = flex_test_track(6);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &grid;
+    panel.align = FlexAlign.Stretch;
+    panel.width = flex_points(6);
+    panel.ratio = 2;
+    var tile = flex_edit(&tree, flex_add(&tree, 2));
+    tile.width = flex_points(6);
+    tile.height = flex_points(10);
+    var peer = flex_edit(&tree, flex_add(&tree, 1));
+    peer.align = FlexAlign.Baseline;
+    peer.width = flex_points(5);
+    peer.height = flex_points(5);
+    var trace: WrappedGridTrace = default;
+    var listener: FlexListener = { call: record_wrapped_grid, context: bits(usize, &trace) };
+    var events: FlexEvents = { listeners: &listener, capacity: 1, count: 1, ..default };
+    tree.events = &events;
+    flex_layout(&tree, 1, 20, 16, FlexDirection.Ltr);
+    if check == GridBaselineCheck.SingleLine {
+        assert(nodes[1].layout.raw.height == 16 && !nodes[1].layout.overflow, "stretch before baseline alignment");
+        return;
+    }
+    flex_set_edge(&tree, 2, FlexEdgeProperty.Margin, FlexEdge.Left, flex_percent(10));
+    flex_layout(&tree, 1, 20, 16, FlexDirection.Ltr);
+    flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(11));
+    trace.count = 0;
+    flex_layout(&tree, 1, 11, 16, FlexDirection.Ltr);
+    if check == GridBaselineCheck.Wrapped {
+        assert(trace.count == 11);
+        assert(trace.visits[1].id == 3 && trace.visits[1].visit == FlexVisit.CachedMeasure, "tile before next line");
+        assert(trace.visits[3].id == 3 && trace.visits[3].visit == FlexVisit.CachedLayout);
+        return;
+    }
+    flex_set_edge(&tree, 2, FlexEdgeProperty.Margin, FlexEdge.Top, flex_auto());
+    trace.count = 0;
+    flex_layout(&tree, 1, 11, 16, FlexDirection.Ltr);
+    assert(trace.count == 10 && events.current.cached_layouts == 3, "deferred grid stretch");
+    assert(nodes[1].layout.raw.height == 5);
+}
+
+test() { grid_baseline_peer(GridBaselineCheck.SingleLine); }
+test() { grid_baseline_peer(GridBaselineCheck.AutoMargin); }
+test() { grid_baseline_peer(GridBaselineCheck.Wrapped); }
