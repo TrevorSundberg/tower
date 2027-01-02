@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT
+// A fixed sibling and a measured label inside an auto or capped column.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import trees;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.events;
+
+extern fn YGNodeSetChildren(parent: ReferenceNode*, list: ReferenceNode**, count: usize): void;
+extern fn YGNodeRemoveAllChildren(parent: ReferenceNode*): void;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+
+struct Totals {
+    histories: usize; failed: usize; passes: usize; nodes: usize;
+    calls: usize; visits: usize; state: usize; trace: usize; events: usize;
+}
+
+fn slot_case(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals*): void {
+    var key = seed - 1;
+    var shape = key % 10;
+    var style = key / 10 % 8;
+    var flow = key / 80 % 4;
+    var widths: f32[4] = { 37, 13, 5, 0 };
+    var across = widths[key / 320 % 4];
+    var first = key / 1280 % 2 == 0;
+    var percent = key / 2560 % 2 == 1;
+    var nodes: FlexNode[5];
+    var links: FlexLink[2];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    if shape == 7 { flex_share_storage(&tree, &links[0], countof(links)); }
+    tree.scale = 0;
+    tree.grid_lanes = shape >= 6 && shape <= 8;
+    tree.fused_sizes = fused;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var tracks: FlexTrack[2] = default;
+    tracks[0].min = { unit: FlexTrackUnit.Points, value: 15 };
+    tracks[1].min = { unit: FlexTrackUnit.Points, value: 11 };
+    var grid: FlexGrid = default;
+    if shape >= 6 {
+        root.grid = &grid;
+        if shape == 9 { root.display_grid = true; }
+        else { root.display_lanes = true; }
+        if shape == 6 || shape == 7 {
+            grid.rows.tracks = { data: &tracks[0], count: shape == 7 ? 2 : 1 };
+        } else {
+            tracks[0].min = { unit: FlexTrackUnit.Percent, value: 100 };
+            grid.columns.tracks = { data: &tracks[0], count: 1 };
+        }
+    }
+    if shape == 1 || shape == 3 || shape == 4 { root.items = FlexAlign.Start; }
+    if shape == 2 || shape == 3 || shape == 4 { root.axis = FlexAxis.Row; }
+    if shape == 4 { root.wrap = FlexWrap.Wrap; }
+    var parent: usize = 1;
+    if shape == 5 {
+        parent = flex_add(&tree, 1);
+        var middle = flex_edit(&tree, parent);
+        middle.axis = FlexAxis.Row;
+        middle.items = FlexAlign.Start;
+        middle.max_width = flex_percent(80);
+    }
+    var id = flex_add(&tree, parent);
+    var panel = flex_edit(&tree, id);
+    if style == 1 { panel.width = flex_points(18); }
+    if style == 2 || style == 5 { panel.max_width = flex_points(15); }
+    if style == 3 || style == 6 { panel.max_width = flex_percent(62.5); }
+    if style == 4 || style == 5 { panel.max_height = flex_points(10); }
+    if style == 6 { panel.height = flex_points(10); }
+    if style == 7 { panel.grow = 1; panel.shrink = 1; panel.max_height = flex_points(12); }
+    if flow == 1 || flow == 3 { panel.wrap = FlexWrap.Wrap; }
+    if flow >= 2 { panel.axis = FlexAxis.ColumnReverse; }
+    var a = flex_add(&tree, id);
+    var b = flex_add(&tree, id);
+    var label = first ? a : b;
+    var peer_id = first ? b : a;
+    var fixed = flex_edit(&tree, peer_id);
+    fixed.width = flex_points(17);
+    fixed.height = flex_points(5);
+    if percent {
+        var leaf = flex_edit(&tree, label);
+        flex_set(&leaf.padding, FlexEdge.Top, flex_percent(12.5));
+        flex_set(&fixed.margin, FlexEdge.Start, flex_percent(6.25));
+    }
+    var local: Trace = { intrinsic: { width: 16, height: 8 }, response: Response.Constrained, ..default };
+    var remote = local;
+    flex_set_measure(&tree, label, bits(usize, &local), trace_measure);
+    var refs: ReferenceNode*[6];
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    if tree.fused_sizes != fused { trap("Inconsistent arithmetic mode", 0); }
+    YGNodeSetContext(refs[label], &remote);
+    YGNodeSetMeasureFunc(refs[label], reference_measure);
+    if shape == 7 {
+        var ids: usize[2] = { 2, 2 };
+        var copies: ReferenceNode*[2] = { refs[2], refs[2] };
+        if !flex_set_children(&tree, 1, &ids[0], 2) { trap("Duplicate list", 0); }
+        YGNodeSetChildren(refs[1], &copies[0], countof(copies));
+    }
+    var state: Comparison = { name: "columns", seed: seed, verbose: detail, ..default };
+    var calls: Comparison = { name: "labels", seed: seed, node: label, verbose: detail, ..default };
+    var events: Comparison = { name: "visits", seed: seed, verbose: detail, ..default };
+    var reasons: VisitFailures = default;
+    var own: Observed = default;
+    var peer: Observed = default;
+    var listener: FlexListener = default;
+    var log = flex_events(&listener, 1);
+    if !flex_listen(&log, bits(usize, &own), capture) { trap("Missing listener", 0); }
+    tree.events = &log;
+    YGNodeSetContext(refs[1], bits(Trace*, &peer));
+    for (var pass: usize = 0; pass < 6; pass++) {
+        var dir = pass >= 3 && pass <= 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        var owner: FlexSize = { width: pass >= 2 && pass <= 4 ? across + 3 : across,
+            height: pass >= 2 && pass <= 4 ? 11 : 26 };
+        if pass == 4 {
+            local.intrinsic = { width: 9, height: 13 };
+            remote.intrinsic = local.intrinsic;
+            flex_dirty(&tree, label);
+            YGNodeMarkDirty(refs[label]);
+        }
+        own = default;
+        peer = { refs: &refs[0], nodes: tree.count, ..default };
+        var was_state = state.errors;
+        var was_calls = calls.errors;
+        var was_events = events.errors;
+        flex_layout(&tree, 1, owner.width, owner.height, dir);
+        YGNodeCalculateLayout(refs[1], owner.width, owner.height, convert(u32, dir));
+        var box = &nodes[peer_id - 1].layout;
+        var previous = box.position.top;
+        if wrong && pass == 0 { box.position.top += 1; }
+        compare_nodes(&tree, &refs[0], &state, true);
+        if wrong && pass == 0 { box.position.top = previous; }
+        calls.pass = pass;
+        compare_calls(&calls, &local, &remote);
+        events.pass = pass;
+        inspect_events(&events, &own, &peer, &reasons, detail);
+        if was_state != state.errors || was_calls != calls.errors || was_events != events.errors || detail {
+            printf("PASS %s seed=%zu pass=%zu state=%zu %s=%u events=%u\n", state.name,
+                seed, pass, state.errors - was_state, "calls", convert(u32, calls.errors-was_calls),
+                convert(u32, events.errors-was_events));
+        }
+        totals.calls += remote.count;
+        totals.visits += peer.count;
+        local.count = 0;
+        remote.count = 0;
+    }
+    if state.errors + calls.errors + events.errors != 0 { totals.failed++; }
+    totals.state += state.errors;
+    totals.trace += calls.errors;
+    totals.events += events.errors;
+    totals.histories++;
+    totals.nodes += state.visits;
+    totals.passes += state.pass;
+    if shape == 7 {
+        flex_remove_children(&tree, 1);
+        YGNodeRemoveAllChildren(refs[1]);
+        YGNodeFreeRecursive(refs[2]);
+    }
+    oracle_close(cfg, &refs[0]);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 || argc > 3 { return 2; }
+    var fused = strcmp(argv[1], "1") == 0;
+    if !fused && strcmp(argv[1], "0") != 0 { return 2; }
+    var wrong = argc > 2 && strcmp(argv[2], "--wrong") == 0;
+    var low: usize = argc > 2 && !wrong ? convert(usize, seed_value(argv[2])) : 1;
+    var high: usize = argc > 2 ? low : 5120;
+    if low < 1 || low > 5120 { return 2; }
+    var total: Totals = default;
+    for (var seed = low; seed <= high; seed++) { slot_case(seed, fused, argc > 2 && !wrong, wrong, &total); }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", "columns", total.histories, total.passes, total.nodes,
+        "reference_calls", convert(u32, total.calls), convert(u32, total.visits));
+    printf("%s state=%zu calls=%zu events=%zu %s=%u fused=%u\n", "columns", total.state, total.trace, total.events, "failures",
+        convert(u32, total.failed), convert(u32, fused));
+    return total.failed == 0 ? 0 : 1;
+}

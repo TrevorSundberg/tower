@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+// Linux with the worker host, the pinned Yoga library and Node.cpp's inline setter.
+// Each engine may observe a different interleaving of valid owners.
+import tower;
+import oracle;
+import library.work_pool;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.owner;
+
+extern fn pthread_self(): usize;
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn _ZN8facebook4yoga4Node8setOwnerEPS1_(node: ReferenceNode*, owner: ReferenceNode*): void;
+
+struct Handoff { owner: usize; tower: usize; yoga: usize; }
+struct Samples { counts: usize[3]; unexpected: usize; }
+
+struct OwnerPair {
+    access: FlexOwnerAccess; child: ReferenceNode*; owners: ReferenceNode*[3];
+    published: void*; sampled: void*; cancelled: bool;
+    turns: Handoff[7]; tower: Samples; yoga: Samples;
+    steps: usize; writes: usize; rejected: bool;
+}
+
+struct Role { pair: OwnerPair*; writer: bool; thread: usize; }
+
+fn write_owner(p: OwnerPair*, owner: usize): void {
+    _ZN8facebook4yoga4Node8setOwnerEPS1_(p.child, p.owners[owner]);
+    if !flex_owner_set(&p.access, owner) { p.rejected = true; }
+}
+
+fn yoga_owner(p: OwnerPair*): usize {
+    var owner = YGNodeGetOwner(p.child);
+    for (var i: usize = 0; i < countof(p.owners); i++) {
+        if owner == p.owners[i] { return i; }
+    }
+    return countof(p.owners);
+}
+
+fn sample(s: Samples*, id: usize): void {
+    if id < countof(s.counts) { s.counts[id]++; }
+    else { s.unexpected++; }
+}
+
+fn exchange(payload: void*): void {
+    var role = bits(Role*, payload);
+    role.thread = pthread_self();
+    var p = role.pair;
+    // Sample the initial detached state. Acknowledge each change before
+    // the next write, ending detached for the unsynchronized loops below.
+    for (var i: usize = 0; i < countof(p.turns); i++) {
+        var turn = &p.turns[i];
+        if role.writer {
+            if i != 0 { write_owner(p, turn.owner); }
+            work_signal_post(p.published);
+            work_signal_wait(p.sampled);
+        } else {
+            work_signal_wait(p.published);
+            if p.cancelled { return; }
+            turn.yoga = yoga_owner(p);
+            turn.tower = flex_owner_get(&p.access);
+            work_signal_post(p.sampled);
+        }
+    }
+    if role.writer {
+        for (var i: usize = 0; i < p.steps; i++) {
+            write_owner(p, 1 + (i & 1));
+            p.writes++;
+        }
+    } else {
+        for (var i: usize = 0; i < p.steps; i++) {
+            sample(&p.yoga, yoga_owner(p));
+            sample(&p.tower, flex_owner_get(&p.access));
+        }
+    }
+}
+
+fn run_pair(p: OwnerPair*): bool {
+    p.published = work_signal_open();
+    if p.published == null { return false; }
+    defer work_signal_close(p.published);
+    p.sampled = work_signal_open();
+    if p.sampled == null { return false; }
+    defer work_signal_close(p.sampled);
+    var pool: WorkPool = default;
+    if !work_pool_open_kernel(&pool, 2, exchange) { return false; }
+    defer work_pool_close(&pool);
+    if !pool.threaded || pool.count != 2 { return false; }
+    var reader: Role = { pair: p, ..default };
+    var writer: Role = { pair: p, writer: true, ..default };
+    if !work_pool_submit(&pool, bits(void*, &reader)) { return false; }
+    if !work_pool_submit(&pool, bits(void*, &writer)) {
+        p.cancelled = true;
+        work_signal_post(p.published);
+        work_pool_receive(&pool, true);
+        return false;
+    }
+    work_pool_receive(&pool, true);
+    work_pool_receive(&pool, true);
+    return pool.running == 0 && pool.peak == 2 && reader.thread != writer.thread &&
+        reader.thread != pthread_self() && writer.thread != pthread_self();
+}
+
+fn allowed(engine: u8*, s: Samples*, steps: usize): bool {
+    printf("%s detached=%zu first=%zu second=%zu %s=%u\n", engine,
+        s.counts[0], s.counts[1], s.counts[2], "unexpected", convert(u32, s.unexpected), 0);
+    return s.unexpected == 0 && s.counts[0] + s.counts[1] + s.counts[2] == steps;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc != 1 && !wrong { return 2; }
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    for (var i: usize = 0; i < countof(nodes); i++) { flex_add(&tree, 0); }
+    var p: OwnerPair = { steps: 100000, turns: {
+        default, {owner: 1, ..default}, {owner: 2, ..default}, {owner: 1, ..default},
+        default, {owner: 2, ..default}, default
+    }, ..default };
+    p.owners[1] = YGNodeNew();
+    defer YGNodeFree(p.owners[1]);
+    p.owners[2] = YGNodeNew();
+    defer YGNodeFree(p.owners[2]);
+    p.child = YGNodeNew();
+    defer YGNodeFree(p.child);
+    if !flex_owner_open(&p.access, &tree, tree.count) { return 3; }
+    defer flex_owner_close(&p.access);
+    if !run_pair(&p) { return 4; }
+    var tower_end = flex_owner_get(&p.access);
+    var yoga_end = yoga_owner(&p);
+    _ZN8facebook4yoga4Node8setOwnerEPS1_(p.child, null);
+    flex_owner_close(&p.access);
+    if flex_node(&tree, tree.count).parent != 0 || YGNodeGetOwner(p.child) != null { return 5; }
+
+    var tower_ok = allowed("tower", &p.tower, p.steps);
+    var yoga_ok = allowed("yoga", &p.yoga, p.steps);
+    // Perturb an expectation alone, after the reader and writer have joined.
+    if wrong { p.turns[2].owner = 1; }
+    var failures: u32 = 0;
+    for (var i: usize = 0; i < countof(p.turns); i++) {
+        var turn = p.turns[i];
+        printf("%s phase=%zu expected=%zu tower=%zu %s=%u\n", "owner", i,
+            turn.owner, turn.tower, "yoga", convert(u32, turn.yoga), 0);
+        if turn.tower != turn.owner || turn.yoga != turn.owner { failures++; }
+    }
+    if p.rejected || p.writes != p.steps || !tower_ok || !yoga_ok || tower_end != 2 || yoga_end != 2 { failures++; }
+    printf("CASE %s workers=2 writes=%zu reads=%zu phases=%zu %s=%u\n",
+        "owner_is_read_while_another_thread_sets_it", p.writes, p.steps, countof(p.turns), "errors", failures, 0);
+    return failures == 0 ? 0 : 1;
+}

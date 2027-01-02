@@ -4,6 +4,7 @@
 // [--wrong] [case]. Cases follow the remaining rows in alphabetical name order
 // per file. 1-7 YGConfigTest, 8-12 YGLayoutableChildrenTest, 13-14 YGNodeOwnerTest,
 // 15 generated/YGDisplayContentsTest. Single cases print visits.
+// [--wrong] --default-log compares stderr for the four default logger paths.
 import tower;
 import event_subscriber;
 import oracle;
@@ -377,7 +378,7 @@ extern fn ffi_prep_cif_var(cif: Cif*, abi: u32, fixed: u32, count: u32, result: 
 extern fn ffi_call(cif: Cif*, method: function(void), dest: void*, values: void**): void;
 extern fn vsnprintf(bytes: u8*, size: usize, format: u8*, args: void*): i32;
 
-fn emit_error(config: ReferenceConfig*): void {
+fn emit_error(config: ReferenceConfig*, pattern: u8*, word: u8*): void {
     var arch = bits(u8*, getauxval(15));
     var abi: u32 = 0;
     if arch != null && strcmp(arch, "x86_64") == 0 { abi = 2; }
@@ -392,12 +393,98 @@ fn emit_error(config: ReferenceConfig*): void {
         trap("Unsupported log convention", 0);
     }
     var level: u8 = 0;
-    var pattern: u8* = "%s %d";
-    var word: u8* = "custom";
     var value: i32 = 42;
     var parameters: void*[5] = {bits(void*, &config), bits(void*, &level), bits(void*, &pattern),
         bits(void*, &word), bits(void*, &value)};
     ffi_call(&cif, _ZN8facebook4yoga3logEPKNS0_6ConfigENS0_8LogLevelEPKcz, null, &parameters[0]);
+}
+
+// Both debug archives export the constructor used by YGConfigNew and
+// the C++ setter. The public setter substitutes a non-null logger.
+// Arm64 spells the va_list suffix St9__va_listE in these two link names.
+extern fn _ZN8facebook4yoga6ConfigC2EPFiPK8YGConfigPK6YGNode10YGLogLevelPKcP13__va_list_tagE(
+    config: ReferenceConfig*, callback: function(i32, ReferenceConfig*, ReferenceNode*, u32, u8*, void*)): void;
+extern fn _ZN8facebook4yoga6Config9setLoggerEPFiPK8YGConfigPK6YGNode10YGLogLevelPKcP13__va_list_tagE(
+    config: ReferenceConfig*, callback: function(i32, ReferenceConfig*, ReferenceNode*, u32, u8*, void*)): void;
+extern fn pipe(fds: i32*): i32;
+extern fn dup(fd: i32): i32;
+extern fn dup2(from: i32, to: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn read(fd: i32, data: u8*, length: usize): i64;
+extern fn fflush(file: void*): i32;
+
+struct LogRecord { bytes: u8[64]; count: usize; }
+
+// Capture one short record from the actual default sink. Closing both
+// writer descriptors before reading makes missing and extra bytes visible.
+fn default_record(local: FlexConfig*, native: ReferenceConfig*, wrong: bool): LogRecord {
+    var stderr: i32 = 2;
+    var fds: i32[2];
+    if fflush(null) != 0 || pipe(&fds[0]) != 0 { trap("Cannot start stderr capture", 0); }
+    defer { close(fds[0]); }
+    var saved = dup(stderr);
+    if saved < 0 || dup2(fds[1], stderr) != stderr { trap("Cannot redirect stderr", 0); }
+    close(fds[1]);
+    var pattern: u8* = "default logger %s %d\n";
+    var reported: i32 = 0;
+    if native != null {
+        emit_error(native, pattern, "message");
+    } else {
+        var args: FlexLogArg[2] = default;
+        args[0].text = "message";
+        args[1].number = wrong ? 41 : 42;
+        reported = flex_log(local, 0, FlexLogLevel.Error, {format: pattern, args: &args[0], count: countof(args)});
+    }
+    var flushed = fflush(null);
+    if dup2(saved, stderr) != stderr || flushed != 0 { trap("Cannot restore stderr", 0); }
+    close(saved);
+    var record: LogRecord = default;
+    while record.count < countof(record.bytes) {
+        var n = read(fds[0], &record.bytes[record.count], countof(record.bytes) - record.count);
+        if n < 0 { trap("Cannot read stderr", 0); }
+        if n == 0 {
+            if native == null && reported != convert(i32, record.count) { trap("Wrong byte count", 0); }
+            return record;
+        }
+        record.count += convert(usize, n);
+    }
+    trap("Oversized default logger record", 0);
+    return record;
+}
+
+fn default_logs(wrong: bool): i32 {
+    var shared = _ZN8facebook4yoga6Config10getDefaultEv();
+    var duplicate = config_copy(shared);
+    defer YGConfigFree(duplicate);
+    var empty = YGConfigNew();
+    defer YGConfigFree(empty);
+    _ZN8facebook4yoga6ConfigC2EPFiPK8YGConfigPK6YGNode10YGLogLevelPKcP13__va_list_tagE(empty, null);
+    // YGConfigNew constructs Config with getDefaultLogger().
+    var reset = YGConfigNew();
+    defer YGConfigFree(reset);
+    _ZN8facebook4yoga6Config9setLoggerEPFiPK8YGConfigPK6YGNode10YGLogLevelPKcP13__va_list_tagE(reset, null);
+    var copy = comptime(*flex_default_config());
+    var fresh = flex_config();
+    var cleared = flex_config();
+    flex_set_logger(&cleared, flex_default_logger);
+    flex_set_logger(&cleared, null);
+    var native: ReferenceConfig*[4] = {shared, duplicate, empty, reset};
+    var local: FlexConfig*[4] = {flex_default_config(), &copy, &fresh, &cleared};
+    var names: u8*[4] = {"default", "copy", "null", "reset"};
+    var wanted: u8* = "default logger message 42\n";
+    var size = strlen(wanted);
+    var failed: usize = 0;
+    for (var i: usize = 0; i < countof(names); i++) {
+        var a = default_record(local[i], null, wrong && local[i] == &cleared);
+        var b = default_record(null, native[i], false);
+        var same = a.count == b.count && memcmp(&a.bytes[0], &b.bytes[0], a.count) == 0;
+        var ok = same && a.count == size && memcmp(&a.bytes[0], wanted, size) == 0;
+        if !ok { failed++; }
+        printf("LOG %s tower=%zu yoga=%zu expected=%zu %s=%u errors=%u\n", names[i], a.count, b.count,
+            size, "equal", convert(u32, same), convert(u32, !ok));
+    }
+    printf("CASE %s records=%zu errors=%zu\n", "null_logger_resolves_default_when_logging", countof(names), failed, 0, "", 0, 0);
+    return failed == 0 ? 0 : 1;
 }
 
 fn log_call(config: FlexConfig*, id: usize, level: FlexLogLevel, msg: FlexLogMessage): i32 {
@@ -457,7 +544,7 @@ fn logger(p: Pair*): void {
         var a = i == 0 ? &p.settings : &copy;
         var b = i == 0 ? p.config : other;
         var status = flex_log(a, 0, FlexLogLevel.Error, { format: "%s %d", args: &args[0], count: 2 });
-        emit_error(b);
+        emit_error(b, "%s %d", "custom");
         compare_flag(&p.c, "dispatch", status == 0 && p.local_calls == p.native_calls && p.native_calls == i + 1);
         compare_flag(&p.c, "logger-version", p.settings.version == 0 && copy.version == 0 &&
             copy.context == p.settings.context && _ZNK8facebook4yoga6Config10getVersionEv(p.config) == 0);
@@ -661,6 +748,7 @@ fn run(n: usize, wrong: bool, detail: bool, totals: Totals*): void {
 export fn main(argc: i32, argv: u8**): i32 {
     var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
     if wrong { argc--; argv++; }
+    if argc == 2 && strcmp(argv[1], "--default-log") == 0 { return default_logs(wrong); }
     var chosen: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 0;
     if argc > 2 || chosen > 15 { return 2; }
     var totals: Totals = default;

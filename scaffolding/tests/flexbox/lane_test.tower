@@ -389,3 +389,39 @@ test() {
         }
     }
 }
+
+// A row lane bounds height. An auto column's final width does not
+// supply a new percentage basis to the label it already measured.
+test() {
+    for (var variant = 0; variant < 4; variant++) {
+        var definite = variant % 2 == 1;
+        var inset = variant >= 2;
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        tree.grid_lanes = true;
+        tree.scale = 0;
+        var events: FlexEvents = default;
+        tree.events = &events;
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+        var grid: FlexGrid = default;
+        grid.rows.tracks = { data: &track, count: 1 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_lanes = true;
+        root.grid = &grid;
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        if definite { panel.width = flex_points(32); }
+        var label = flex_edit(&tree, flex_add(&tree, 2));
+        if inset {
+            panel.items = FlexAlign.Start;
+            flex_set(&label.margin, FlexEdge.Start, flex_percent(6.25));
+        } else { flex_set(&label.padding, FlexEdge.Top, flex_percent(12.5)); }
+        var visits: LaneVisits = { tree: &tree, ..default };
+        flex_set_measure(&tree, 3, bits(usize, &visits), lane_text);
+        flex_layout(&tree, 1, 40, 40, FlexDirection.Ltr);
+        var box = &nodes[2].layout;
+        assert(nodes[1].layout.size.width == (definite ? 32 : 16));
+        assert(box.padding.top == (definite && !inset ? 4 : 0));
+        assert(box.position.left == (definite && inset ? 2 : 0));
+        assert(visits.count == 1 && events.current.cached_layouts == 1 && events.current.layouts == 2);
+    }
+}

@@ -686,7 +686,10 @@ test recoverable Tower errors, diagnostics and state after failure.
 The stale buffer handle also checks C++ type identity on Linux with
 libstdc++. The [node diagnostic comparison](../scaffolding/tests/flexbox/node_diagnostics.tower)
 checks the exact type and message of native logic errors in isolated
-children on Linux x64. Portable unwinding, catching and resuming in Tower, and
+children on Linux x64. Its `--registered` run reports nine names
+individually. The terminate handler checks the failing process's node
+state and point scale before exiting. Checking the parent's copy alone
+would miss a mutation made before throwing. Portable unwinding, catching and resuming in Tower, and
 implementation-specific container messages remain outside the comparison.
 
 For 603 of the 673 companions the ledger cites both a Tower unit test
@@ -1114,7 +1117,12 @@ in the owner suite. `open` has no credited equivalent.
   also edit and relayout the moved branch.
   [owner_access.tower](../scaffolding/tests/flexbox/owner_access.tower)
   checks two distinct workers and 100,000 operations per worker. Ran ten
-  native trials, five with TSan and five with ASan. Concurrent layout
+  native trials, five with TSan and five with ASan.
+  The [paired owner test](../scaffolding/tests/flexbox/owner_pair.tower)
+  compares seven synchronized states with C++ on two workers, including
+  detach and reset. Then check 100,000 unsynchronized reads against the
+  allowed owners in each engine as a second thread alternates writes.
+  The two interleavings can differ. Concurrent layout
   and structural mutation of the same tree remain unsupported.
 - [x] Compare the inputs of all 22 benchmarks with
   [workloads.tower](../scaffolding/tests/flexbox/workloads.tower).
@@ -1246,6 +1254,21 @@ in the owner suite. `open` has no credited equivalent.
   Of 112 histories, 78 previously differed. Both x64 modes matched
   896 layouts, 1,792 node checks, 480 callbacks and 3,360 visits each.
   Pass the mode and then the seed to inspect a single history.
+- [x] Keep the original percentage width when a row lane only assigns
+  height. With 12.5% top padding on a 16-point label the reported
+  padding is zero in an auto column and four in a 32-point column.
+  The [portable test](../scaffolding/tests/flexbox/lane_test.tower)
+  checks the padding, a logical margin and the number of cache hits.
+- [x] Fit [a fixed sibling and a measured label](../scaffolding/tests/flexbox/fixed_peer.tower)
+  in either order, including shared grid slots, wrapping columns and
+  a row with a percentage maximum. Resize, change direction and dirty
+  the label. In both x64 modes the original 1,184 failing histories
+  fell to zero out of 5,120. Each mode compares 30,720 layouts, 125,952
+  node observations, 48,248 C++ measurements and 260,444 event visits.
+  Use seeds 155 and 156 to contrast a wrapping parent with a capped row.
+- [ ] Extend the column fit to parents without a definite height, multiple
+  flexible siblings and stretch alignment. Separate stress runs still
+  disagree with C++ on some layout flags, callback constraints and visits.
 - [x] Resolve [near ties across lanes](../scaffolding/tests/flexbox/lane_ties.tower).
   Three positions can each be close to the next while the first and
   last are too far apart to tie. Select in cursor order relative to
@@ -2535,8 +2558,10 @@ in the owner suite. `open` has no credited equivalent.
   axis and six pixel scales. Of 194,400 extra decisions, 44,627 allow
   reuse. Keep the original 1,296,000-decision sweep separate.
 - [x] Compare [44 internal value registrations](../scaffolding/tests/flexbox/internal_values.tower)
-  with 58,403 checks covering optional floats, edge iteration, word
-  storage and the style value pool. Detect four deliberate errors.
+  with 58,465 checks covering optional floats, edge iteration, word
+  storage and the style value pool. Read the earlier handles after
+  writing subsequent keywords and large numbers. Detect six deliberate
+  errors, including one overwrite of each kind.
   The original buffer test expects a `std::logic_error` on a handle
   added after copying. The pinned Linux C++ build throws the derived
   `std::out_of_range`. Call the native getter on the stale handle in
@@ -2904,6 +2929,14 @@ in the owner suite. `open` has no credited equivalent.
   in both modes. Compare the C++ exception type and message, custom
   logger calls, valid edge reads and node state on recovery. A wrong
   log and a wrong message each fail four histories independently.
+  The nine named cases on fresh state cover two conflicts between
+  measurement and children, two scale and logger checks, and all five
+  fatal assertion tests. The wrong scale fails exactly one case.
+  Compare the [default logger](../scaffolding/tests/flexbox/registered_ownership.tower)
+  on a shared config, a copy, a null logger and a cleared logger.
+  Both streams must equal the same 26-byte record in each case.
+  The [five child iterators](../scaffolding/tests/flexbox/native_children.tower)
+  each check the expected IDs, count and end in both engines.
 - [x] Exercise [49 numeric style slots](../scaffolding/tests/flexbox/signed_values.tower)
   through fractional values, small integers and signed zeros. Resolve
   negative percentage padding against zero width. The native comparison
@@ -3544,11 +3577,11 @@ Run the 373 library tests, the 282 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
-ten [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
+eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 94 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 737 declarations with one and
+compiler's semantic memory budget. CTest runs these 738 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
@@ -4218,7 +4251,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4243,6 +4276,12 @@ for mode in 0 1; do
   rc=0
   FLEXBOX_FUSED_SIZES=$mode "$out/lane_slots-$mode" "$mode" --wrong > "$out/lane_slots-negative-$mode.log" || rc=$?
   test "$rc" = 1 && grep -Fxq "slots state=1 calls=0 events=0 failures=1 fused=$mode" "$out/lane_slots-negative-$mode.log" || exit 1
+  clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE \
+    "$out"/{fixed_peer,precision-host,text-util}.o "$lib" -o "$out/fixed_peer-$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" --wrong > "$out/peer-negative-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -Fxq "columns state=1 calls=0 events=0 failures=1 fused=$mode" "$out/peer-negative-$mode.log" || exit 1
   for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
     if [[ "$name" != basis_offers && "$name" != stretch_column && "$name" != signed_wrap ]]; then
@@ -4353,6 +4392,10 @@ for mode in 0 1; do
     rc=0
     "$out/dirty_clone-$mode" --late > "$out/late-clone-$mode.log" || rc=$?
     test "$rc" = 1 && grep -q 'failed=56 errors=1452' "$out/late-clone-$mode.log" || exit 1
+    "$out/node_diagnostics-$mode" --registered || exit 1
+    rc=0
+    "$out/node_diagnostics-$mode" --wrong-scale > "$out/wrong-scale-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -q '^CASE config_point_scale_factor_negative_throws .* errors=1$' "$out/wrong-scale-$mode.log" || exit 1
     for field in log message; do
       rc=0
       "$out/node_diagnostics-$mode" --wrong-$field > "$out/wrong-$field-$mode.log" || rc=$?
@@ -4746,7 +4789,12 @@ clang++-19 -fuse-ld=lld "$out/event_contracts.o" "$out/host.o" \
 for name in native_style registered_ownership internal_values event_contracts; do
   FLEXBOX_FUSED_SIZES=0 "$out/$name" || exit 1
 done
+"$out/registered_ownership" --default-log || exit 1
+rc=0
+"$out/registered_ownership" --wrong --default-log > "$out/wrong-logger.log" || rc=$?
+test "$rc" = 1 && grep -q '^CASE null_logger_resolves_default_when_logging records=4 errors=1$' "$out/wrong-logger.log" || exit 1
 for control in 'native_style --wrong' 'registered_ownership --wrong' \
+  'internal_values --overwrite-keyword' 'internal_values --overwrite-number' \
   'internal_values --reverse' 'internal_values --stale' \
   'internal_values --truncate' 'internal_values --keyword' \
   'event_contracts -1' 'event_contracts -2' 'event_contracts -3' \
@@ -4781,6 +4829,13 @@ clang++-19 "${flags[@]}" -femit-all-decls -c "$y/yoga/YGNodeStyle.cpp" -o "$out/
 for unit in node/Node YGNode algorithm/grid/LinePlacement; do
   clang++-19 "${flags[@]}" -femit-all-decls -c "$y/yoga/$unit.cpp" -o "$out/${unit##*/}.o" || exit 1
 done
+"$tc" "$src/owner_pair.tower" --numeric-semantics deterministic --library --emit object --jobs 2 -o "$out/owner_pair.o" || exit 1
+clang++-19 -fuse-ld=lld -Wl,--gc-sections "$out"/{owner_pair,work_linux,work_dispatch,memory,worker-host,Node}.o \
+  "$out/release/libyogacore.a" -Wl,--export-dynamic-symbol=work_thread_entry -pthread -ldl -o "$out/owner_pair" || exit 1
+"$out/owner_pair" || exit 1
+rc=0
+"$out/owner_pair" --wrong > "$out/owner-negative.log" || rc=$?
+test "$rc" = 1 && grep -q 'phases=7 errors=1$' "$out/owner-negative.log" || exit 1
 for name in native_children native_edges native_grid_style native_predicates attached_layout clone_display root_caps; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 2 -o "$out/$name.o" || exit 1
   extra=()

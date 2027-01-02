@@ -12,6 +12,7 @@ import ..library.flexbox.errors;
 import ..library.flexbox.grid;
 import ..library.flexbox.logging;
 import ..library.flexbox.model;
+import ..library.flexbox.pixels;
 
 extern fn YGNodeReset(node: ReferenceNode*): void;
 extern fn YGNodeMarkDirty(node: ReferenceNode*): void;
@@ -41,11 +42,11 @@ extern fn dlsym(handle: void*, name: u8*): void*;
 extern fn _ZSt13set_terminatePFvvE(handler: function(void)): function(void);
 extern fn __cxa_current_exception_type(): void*;
 
-enum Operation: u8 { Dirty, Reset, Name, Index, Edge, Owned, Measure, Insert, Scale, Default, Message, Global, Node, Config }
+enum Operation: u8 { Dirty, Reset, Name, Index, Edge, Owned, Measure, Insert, Scale, Default, Message, Global, Node, Config, Passing }
 struct Check {
     tree: FlexTree*; local: FlexConfig*; refs: ReferenceNode**; config: ReferenceConfig*; id: usize; rejections: usize;
     operation: Operation; edge: FlexEdge; property: FlexEdgeProperty; calls: usize;
-    text: u8[192]; error: u8*; wrong_message: bool; comparisons: Comparison;
+    text: u8[192]; error: u8*; wrong_message: bool; wrong_scale: bool; comparisons: Comparison;
 }
 
 fn receive(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
@@ -60,6 +61,10 @@ fn receive(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLog
     return -1;
 }
 
+// Installed only in the forked process. The terminate handler takes no
+// arguments and must inspect the failing call's state before _exit.
+var FailingCall: Check* = null;
+
 fn missing_log(): void { _exit(71); }
 
 // On this ABI current_exception returns its one-pointer exception_ptr
@@ -68,6 +73,13 @@ fn missing_log(): void { _exit(71); }
 fn after_log(): void {
     var logic = dlsym(null, "_ZTISt11logic_error");
     if logic == null || __cxa_current_exception_type() != logic { _exit(72); }
+    var check = FailingCall;
+    if check == null { _exit(82); }
+    var scale = check.wrong_scale ? 1 : check.local.scale;
+    if YGConfigGetPointScaleFactor(check.config) != scale { _exit(83); }
+    var state: Comparison = { name: "throw-state", ..default };
+    compare_nodes(check.tree, check.refs, &state, false);
+    if state.errors != 0 { _exit(84); }
     var error: void* = null;
     _ZSt17current_exceptionv(&error);
     if error == null { _exit(78); }
@@ -122,7 +134,7 @@ fn invalid_call(check: Check*): void {
     else if op == Operation.Edge { read_native(node, check.property, check.edge); }
     else if op == Operation.Measure { YGNodeSetMeasureFunc(node, native_size); }
     else if op == Operation.Owned { YGNodeInsertChild(node, check.refs[3], 0); }
-    else if op == Operation.Insert { YGNodeInsertChild(node, check.refs[4], 0); }
+    else if op == Operation.Insert { YGNodeInsertChild(node, check.refs[check.tree.count], 0); }
     else if op == Operation.Scale { YGConfigSetPointScaleFactor(check.config, -1); }
     else if op == Operation.Default { YGConfigSetPointScaleFactor(check.config, -2); }
     else if op == Operation.Message { _ZN8facebook4yoga16fatalWithMessageEPKc("fatal message"); }
@@ -141,6 +153,7 @@ fn reject_native(check: Check*, message: u8*, custom: bool): i32 {
         close(descriptors[0]);
         if dup2(descriptors[1], 1) != 1 { _exit(70); }
         close(descriptors[1]);
+        FailingCall = check;
         if custom { _ZSt13set_terminatePFvvE(missing_log); }
         else { _ZSt13set_terminatePFvvE(after_log); }
         invalid_call(check);
@@ -176,7 +189,7 @@ fn reject_local(check: Check*): FlexError {
     if op == Operation.Global { return flex_require(false, "global failure"); }
     if op == Operation.Node { return flex_require_node(null, 0, false, "node failure"); }
     if op == Operation.Config { return flex_require_config(null, false, "config failure"); }
-    if op == Operation.Insert { return flex_try_insert_child(tree, id, 4, 0); }
+    if op == Operation.Insert { return flex_try_insert_child(tree, id, tree.count, 0); }
     if op == Operation.Measure { return flex_try_set_measure(tree, id, 1, local_size); }
     if op == Operation.Owned { return flex_try_insert_child(tree, id, 3, 0); }
     if op == Operation.Edge {
@@ -199,7 +212,7 @@ fn reject(check: Check*, id: usize, op: Operation, wrong: bool): void {
     c.node = id;
     check.rejections++;
     var error = reject_local(check);
-    var custom = id != 0 || op == Operation.Scale;
+    var custom = (id != 0 || op == Operation.Scale) && check.local.logger != null;
     compare_flag(c, "error", error.kind == FlexErrorKind.Logic && error.message != null &&
         (custom ? check.calls == 1 && check.error != null && strcmp(error.message, check.error) == 0 : check.calls == 0));
     if wrong { check.text[0] = b'!'; }
@@ -232,12 +245,87 @@ fn assertions(check: Check*): void {
     reject(check, 0, Operation.Global, false);
     reject(check, 0, Operation.Node, false);
     reject(check, 0, Operation.Config, false);
+    passing(c);
+}
+
+fn passing(c: Comparison*): void {
     _ZN8facebook4yoga11assertFatalEbPKc(true, "global success");
     _ZN8facebook4yoga19assertFatalWithNodeEPKNS0_4NodeEbPKc(null, true, "node success");
     _ZN8facebook4yoga21assertFatalWithConfigEPKNS0_6ConfigEbPKc(null, true, "config success");
     compare_flag(c, "passing-conditions", flex_require(true, "global success").kind == FlexErrorKind.None &&
         flex_require_node(null, 0, true, "node success").kind == FlexErrorKind.None &&
         flex_require_config(null, true, "config success").kind == FlexErrorKind.None);
+}
+
+// Replay each upstream contract on fresh state. The longer histories
+// below also exercise rejection on a partially dirty retained graph.
+fn registered_case(name: u8*, op: Operation, wrong_scale: bool): usize {
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.fused_sizes = oracle_fused_sizes();
+    var cfg = flex_config();
+    var config = YGConfigNew();
+    defer YGConfigFree(config);
+    var check: Check = { tree: &tree, local: &cfg, refs: &refs[0], config: config,
+        comparisons: { name: name, ..default }, ..default };
+    var c = &check.comparisons;
+    if op == Operation.Insert || op == Operation.Measure {
+        flex_add_configured(&tree, 0, &cfg);
+        refs[1] = YGNodeNewWithConfig(config);
+        defer YGNodeFreeRecursive(refs[1]);
+        var measured = op == Operation.Insert;
+        if measured {
+            compare_flag(c, "install", flex_try_set_measure(&tree, 1, 0, local_size).kind == FlexErrorKind.None);
+            YGNodeSetMeasureFunc(refs[1], native_size);
+        }
+        flex_add_configured(&tree, measured ? 0 : 1, &cfg);
+        refs[2] = YGNodeNewWithConfig(config);
+        if !measured { YGNodeInsertChild(refs[1], refs[2], 0); }
+        reject(&check, 1, op, false);
+        compare_flag(c, "unchanged", (nodes[0].measure != null) == measured &&
+            nodes[0].first == (measured ? 0 : 2) && nodes[1].parent == (measured ? 0 : 1));
+        if measured { YGNodeFreeRecursive(refs[2]); }
+    } else if op == Operation.Scale {
+        YGConfigSetPointScaleFactor(config, 0);
+        compare_flag(c, "scale-zero", flex_try_scale(&cfg, 0).kind == FlexErrorKind.None &&
+            cfg.scale == 0 && YGConfigGetPointScaleFactor(config) == 0);
+        check.wrong_scale = wrong_scale;
+        reject(&check, 0, op, false);
+        compare_flag(c, "retained-zero", cfg.scale == 0);
+    } else if op == Operation.Default {
+        cfg.context = bits(usize, &check);
+        flex_set_logger(&cfg, receive);
+        YGConfigSetContext(config, &check);
+        YGConfigSetLogger(config, receive_native);
+        flex_add_configured(&tree, 0, &cfg);
+        refs[1] = YGNodeNewWithConfig(config);
+        defer YGNodeFreeRecursive(refs[1]);
+        compare_tree(&tree, &refs[0], c, { width: FlexUndefined, height: FlexUndefined }, FlexDirection.Ltr);
+        reject(&check, 0, Operation.Scale, false);
+        compare_flag(c, "custom-log", check.calls == 1);
+        flex_set_logger(&cfg, null);
+        YGConfigSetLogger(config, null);
+        reject(&check, 0, Operation.Default, false);
+        compare_flag(c, "default-log", check.calls == 0);
+    } else if op == Operation.Passing { passing(c); }
+    else { reject(&check, 0, op, false); }
+    printf("CASE %s rejections=%zu visits=%zu errors=%zu\n", name, check.rejections, c.visits, c.errors, "", 0, 0);
+    return c.errors;
+}
+
+fn registrations(wrong_scale: bool): i32 {
+    var errors = registered_case("cannot_add_child_to_node_with_measure_func", Operation.Insert, false);
+    errors += registered_case("cannot_add_nonnull_measure_func_to_non_leaf_node", Operation.Measure, false);
+    errors += registered_case("config_point_scale_factor_negative_throws", Operation.Scale, wrong_scale);
+    errors += registered_case("config_set_logger_null_resets_to_default_logger", Operation.Default, false);
+    errors += registered_case("testFatalWithMessageThrowsLogicErrorMessage", Operation.Message, false);
+    errors += registered_case("testAssertFatalFalseThrowsLogicErrorMessage", Operation.Global, false);
+    errors += registered_case("testAssertFatalWithNodeFalseThrowsLogicErrorMessage", Operation.Node, false);
+    errors += registered_case("testAssertFatalWithConfigFalseThrowsLogicErrorMessage", Operation.Config, false);
+    errors += registered_case("testPassingConditionsDoNotThrow", Operation.Passing, false);
+    printf("TOTAL %s cases=%zu errors=%zu control=%zu\n", "registered", 9, errors, convert(usize, wrong_scale), "", 0, 0);
+    return errors == 0 ? 0 : 1;
 }
 
 fn history(seed: usize, wrong: bool, wrong_message: bool, rejections: usize*): Comparison {
@@ -313,6 +401,8 @@ fn history(seed: usize, wrong: bool, wrong_message: bool, rejections: usize*): C
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1], "--registered") == 0 { return registrations(false); }
+    if argc == 2 && strcmp(argv[1], "--wrong-scale") == 0 { return registrations(true); }
     var wrong = argc == 2 && strcmp(argv[1], "--wrong-log") == 0;
     var message = argc == 2 && strcmp(argv[1], "--wrong-message") == 0;
     if argc != (wrong || message ? 2 : 1) { return 2; }

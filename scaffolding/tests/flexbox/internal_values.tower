@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Linux x64 and Arm64, LP64 C++ ABI. Use the unmodified Yoga debug objects
 // and the four GTest objects for symbols only. No test body is called.
-// Usage: [--reverse | --stale | --truncate | --keyword]
+// Usage: [--reverse | --stale | --truncate | --keyword | --overwrite-keyword | --overwrite-number]
 import tower;
 import oracle;
 import ..library.libc;
@@ -10,7 +10,7 @@ import ..library.flexbox.pixels;
 import ..library.flexbox.values;
 import ..library.flexbox.errors;
 
-enum Fault: u8 { None, Reverse, Stale, Truncate, Keyword }
+enum Fault: u8 { None, Reverse, Stale, Truncate, Keyword, OverwriteKeyword, OverwriteNumber }
 struct Run {
     fault: Fault; name: u8*; index: usize; count: usize;
     errors: usize; total: usize; cases: usize; failed: usize;
@@ -374,11 +374,11 @@ fn length_check(r: Run*, p: Samples*, i: usize, value: FlexLength, dimension: bo
     check(r, (local.unit == FlexUnit.Auto) == _ZNK8facebook4yoga16StyleValueHandle6isAutoEv(handle), "auto");
     check(r, flex_value_equal(local, value) && unit_code(local.unit) == code, "unit");
     if local.unit == FlexUnit.Points || local.unit == FlexUnit.Percent {
-        check(r, local.value == bits(f32, convert(u32, read & 4294967295)), "value");
+        check(r, bits(u32, local.value) == convert(u32, read & 0xffffffff), "value");
     }
 }
 
-fn remember(r: Run*, p: Samples*, i: usize, value: FlexLength, dimension: bool): void {
+fn store_length(r: Run*, p: Samples*, i: usize, value: FlexLength, dimension: bool): void {
     var raw = native_value(value, dimension);
     if dimension {
         _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_15StyleSizeLengthE(&p.native, &p.remote[i], raw);
@@ -390,17 +390,57 @@ fn remember(r: Run*, p: Samples*, i: usize, value: FlexLength, dimension: bool):
         actual.unit = FlexUnit.FitContent;
     }
     check(r, flex_pack_length(&p.pool, &p.local[i], actual), "reserve");
+}
+
+fn remember(r: Run*, p: Samples*, i: usize, value: FlexLength, dimension: bool): void {
+    store_length(r, p, i, value, dimension);
     length_check(r, p, i, value, dimension);
 }
 
-fn number(r: Run*, p: Samples*, i: usize, n: f32): void {
-    if n == n {
-        _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_13FloatOptionalE(&p.native, &p.remote[i], n);
-        check(r, flex_pack_number(&p.pool, &p.local[i], n), "reserve");
-    }
+fn store_number(r: Run*, p: Samples*, i: usize, n: f32): void {
+    _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_13FloatOptionalE(&p.native, &p.remote[i], n);
+    check(r, flex_pack_number(&p.pool, &p.local[i], n), "reserve");
+}
+
+fn number_check(r: Run*, p: Samples*, i: usize, n: f32): void {
     var remote = _ZNK8facebook4yoga14StyleValuePool9getNumberENS0_16StyleValueHandleE(&p.native, p.remote[i]);
     var local = flex_unpack_number(&p.pool, p.local[i]);
     check(r, flex_same(local, n) && oracle_same_result(local, remote), "number");
+}
+
+// A later write can invalidate another handle. Also exercise the original
+// grouped writes in fresh pools, separate from the immediate reuse checks.
+fn deferred_keywords(r: Run*, units: FlexUnit*, count: usize): void {
+    var p: Samples = default;
+    _ZN8facebook4yoga14StyleValuePoolC1Ev(&p.native);
+    defer _ZN8facebook4yoga14StyleValuePoolD1Ev(&p.native);
+    for (var i: usize = 0; i < count; i++) {
+        store_length(r, &p, i, {unit: units[i], value: 0}, true);
+    }
+    if r.fault == Fault.OverwriteKeyword && !flex_pack_length(&p.pool, &p.local[0], {unit: FlexUnit.Stretch, value: 0}) {
+        trap("Cannot overwrite keyword", 0);
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var read = _ZNK8facebook4yoga14StyleValuePool7getSizeENS0_16StyleValueHandleE(&p.native, p.remote[i]);
+        var local = flex_unpack_length(&p.pool, p.local[i]);
+        // A keyword has no numeric component. Tower uses zero and Yoga uses NaN.
+        var payload = bits(f32, convert(u32, read & 0xffffffff));
+        check(r, local.unit == units[i] && unit_code(local.unit) == convert(u32, (read >> 32) & 255) &&
+            local.value == 0 && payload != payload, "deferred keyword");
+    }
+}
+
+fn deferred_values(r: Run*, n: f32, overwrite: bool): void {
+    var p: Samples = default;
+    _ZN8facebook4yoga14StyleValuePoolC1Ev(&p.native);
+    defer _ZN8facebook4yoga14StyleValuePoolD1Ev(&p.native);
+    store_length(r, &p, 0, flex_points(n), false);
+    store_length(r, &p, 1, flex_percent(n), true);
+    store_number(r, &p, 2, n);
+    if overwrite && !flex_pack_number(&p.pool, &p.local[2], -n) { trap("Cannot overwrite number", 0); }
+    length_check(r, &p, 0, flex_points(n), false);
+    length_check(r, &p, 1, flex_percent(n), true);
+    number_check(r, &p, 2, n);
 }
 
 fn styles(r: Run*): void {
@@ -415,7 +455,7 @@ fn styles(r: Run*): void {
         defer _ZN8facebook4yoga14StyleValuePoolD1Ev(&p.native);
         if id == 1 {
             length_check(r, &p, 0, default, false);
-            number(r, &p, 0, FlexUndefined);
+            number_check(r, &p, 0, FlexUndefined);
         } else if id == 2 {
             _ZN8facebook4yoga16StyleValueHandle7setTypeENS1_4TypeE(&p.remote[0], 1);
             check(r, flex_pack_length(&p.pool, &p.local[0], flex_auto()), "auto init");
@@ -427,7 +467,8 @@ fn styles(r: Run*): void {
             remember(r, &p, 0, flex_percent(large ? 262144 : 10), false);
             if id >= 7 { remember(r, &p, 0, flex_percent(large ? 10 : 262144), false); }
         } else if id == 9 {
-            number(r, &p, 0, 10);
+            store_number(r, &p, 0, 10);
+            number_check(r, &p, 0, 10);
         } else if id <= 12 {
             if id != 10 { remember(r, &p, 0, flex_points(id == 11 ? 10 : 262144), false); }
             remember(r, &p, 0, default, false);
@@ -435,11 +476,12 @@ fn styles(r: Run*): void {
             if id == 14 {
                 for (var i: usize = 0; i < 4; i++) { remember(r, &p, i, flex_points(262144), true); }
             }
-            for (var j: usize = 0; j < 3; j++) {
+            for (var j: usize = 0; j < countof(words); j++) {
                 var start: usize = id == 13 ? j : 0;
                 var stop: usize = id == 13 ? j + 1 : 4;
                 for (var i = start; i < stop; i++) { remember(r, &p, i, {unit: words[j], value: 0}, true); }
             }
+            if id == 13 { deferred_keywords(r, &words[0], countof(words)); }
         } else if id == 15 {
             for (var step: usize = 0; step <= 10000; step++) {
                 var x = flex_points(262144);
@@ -456,7 +498,9 @@ fn styles(r: Run*): void {
                     remember(r, &p, 0, flex_points(n), false);
                     remember(r, &p, 1, flex_percent(n), true);
                 }
-                number(r, &p, 2, n);
+                store_number(r, &p, 2, n);
+                number_check(r, &p, 2, n);
+                if id == 16 { deferred_values(r, n, i == first && r.fault == Fault.OverwriteNumber); }
             }
         }
         finish(r);
@@ -470,6 +514,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         else if strcmp(argv[1], "--stale") == 0 { run.fault = Fault.Stale; }
         else if strcmp(argv[1], "--truncate") == 0 { run.fault = Fault.Truncate; }
         else if strcmp(argv[1], "--keyword") == 0 { run.fault = Fault.Keyword; }
+        else if strcmp(argv[1], "--overwrite-keyword") == 0 { run.fault = Fault.OverwriteKeyword; }
+        else if strcmp(argv[1], "--overwrite-number") == 0 { run.fault = Fault.OverwriteNumber; }
         else { return 2; }
     } else if argc != 1 { return 2; }
     optionals(&run);
