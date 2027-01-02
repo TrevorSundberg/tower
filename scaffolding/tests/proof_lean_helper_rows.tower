@@ -16,7 +16,9 @@ extern fn sem_get(node: void*): FoundationNode*;
 // Each row is ⟨op,dst,ty,x,y⟩. Slot zero means absent. Signature order then
 // declaration order gives stable IDs even when reload changes frame indices.
 struct HelperRowSlot { block: FoundationNode*; id: usize; }
+enum HelperRole: u8 { Slice, Read }
 struct HelperRows {
+    role: HelperRole;
     frame: FoundationNode*;
     layout: FoundationNode*;
     width: u32;
@@ -35,6 +37,7 @@ fn helper_row(s: HelperRows*, op: u8*, dst: usize, tag: u8*, x: usize, y: usize)
 fn helper_row_type(s: HelperRows*, t: FoundationType*): u8* {
     if record_matches(t, &s.layout.type, 0) { return "span"; }
     if record_matches(t, &s.layout.type, 1) { return "spanPtr"; }
+    if owned_element_type(t, s.width, SU8, 0) { return "byte"; }
     if owned_element_type(t, s.width, SU8, 1) { return "bytes"; }
     if owned_element_type(t, s.width, SU8, 2) { return "bytesPtr"; }
     if owned_element_type(t, s.width, SUSize, 0) { return "size"; }
@@ -76,6 +79,16 @@ fn helper_row_value(s: HelperRows*, n: FoundationNode*, dst: usize, tag: u8*): b
     }
     var v = sem_get(n.value);
     if !byte_node(n, KDeclare) || v == null || !record_matches(&v.type, &n.type, n.type.pointers) { return false; }
+    if s.role == HelperRole.Read && byte_node(v, KIndex) {
+        // A byte index is indirect with unit stride and no fixed-array bound.
+        var x = helper_row_ref(s, v.left);
+        var y = helper_row_ref(s, v.right);
+        return x != 0 && y != 0 && v.byte_offset == 0
+            && owned_element_type(&v.type, s.width, SU8, 0)
+            && owned_element_type(&sem_get(v.left).type, s.width, SU8, 1)
+            && owned_element_type(&sem_get(v.right).type, s.width, SUSize, 0)
+            && helper_row(s, "index", dst, tag, x, y);
+    }
     if byte_node(v, KSizeOf) {
         return record_matches(&v.element, &s.layout.type, 0) && owned_element_type(&v.type, s.width, SUSize, 0)
             && helper_row(s, "sizeOfSpan", dst, tag, sem_get(v.element.record).size, 0);
@@ -111,6 +124,17 @@ fn helper_row_effect(s: HelperRows*, n: FoundationNode*): bool {
         return dst != 0 && x != 0 && record_matches(&sem_get(target.value).type, &target.type, target.type.pointers + 1)
             && record_matches(&sem_get(n.value).type, &target.type, target.type.pointers)
             && helper_row(s, "store", dst, helper_row_type(s, &target.type), x, 0);
+    }
+    if s.role == HelperRole.Read {
+        if !byte_node(n, KReturn) { return false; }
+        var value = sem_get(n.value);
+        if !byte_node(value, KOperand) || !owned_element_type(&value.type, s.width, SU8, 0) { return false; }
+        if value.constant {
+            return value.binding == null && value.bits <= maxof(u8)
+                && helper_row(s, "retLiteral", 0, "byte", convert(usize, value.bits), 0);
+        }
+        var x = helper_row_ref(s, n.value);
+        return x != 0 && helper_row(s, "retSlot", 0, "byte", x, 0);
     }
     if n.kind == KFill && record_base_edges(n) && !n.indirect && n.index_limit == 0 && n.binding == null
         && n.items.length == 0 && owned_element_type(&n.type, s.width, SVoid, 0) && array_literal(n.right, s.width, SU8) {
@@ -159,22 +183,24 @@ fn helper_row_block(s: HelperRows*, b: FoundationNode*, depth: usize): bool {
 
 // Emit (pointer bytes, record bytes, alignment, frame slot count, rows).
 // Only the completed text outlives this walk.
-fn helper_rows(call: FoundationNode*, width: u32, out: TextBuilder*): bool {
-    if width != 4 && width != 8 || !array_edges(call, KCall, false, 4) || call.binding == null
-        || !owned_element_type(&call.type, width, SVoid, 0) { return false; }
+fn helper_rows(call: FoundationNode*, record: void*, width: u32, role: HelperRole, out: TextBuilder*): bool {
+    var reader = role == HelperRole.Read;
+    var result = reader ? SU8 : SVoid;
+    if width != 4 && width != 8 || record == null { return false; }
+    if reader ? !byte_node(call, KCall) : !array_edges(call, KCall, false, 4) { return false; }
+    if call.binding == null || !owned_element_type(&call.type, width, result, 0) { return false; }
     var f = sem_get(call.binding);
-    var src = sem_get(call.items.data[0]);
-    if !byte_node(f, KFunction) || f.parameters.length != 4 || !owned_element_type(&f.type, width, SVoid, 0)
-        || src == null || src.type.record == null { return false; }
-    var layout = sem_get(src.type.record);
-    if layout == null || layout.kind != KType || layout.type.record != src.type.record || layout.type.scalar != SStruct
+    if !byte_node(f, KFunction) || f.parameters.length != call.items.length
+        || !owned_element_type(&f.type, width, result, 0) { return false; }
+    var layout = sem_get(record);
+    if layout == null || layout.kind != KType || layout.type.record != record || layout.type.scalar != SStruct
         || layout.type.pointer_bytes != width || layout.type.pointers != 0 || layout.items.length != 2 { return false; }
     for (var i: usize = 0 .. 2) {
         var field = sem_get(layout.items.data[i]);
         if field == null || field.kind != KFieldDeclaration || field.byte_offset != width * i
             || !owned_element_type(&field.type, width, i == 0 ? SU8 : SUSize, i == 0 ? 1 : 0) { return false; }
     }
-    var s: HelperRows = {frame:f, layout:layout, width:width, ..default};
+    var s: HelperRows = {role:role, frame:f, layout:layout, width:width, ..default};
     defer vector_dispose(&s.slots);
     defer s.rows.dispose();
     var empty: HelperRowSlot = default;

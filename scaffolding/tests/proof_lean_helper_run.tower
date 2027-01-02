@@ -2,8 +2,8 @@ import tower;
 
 extern fn puts(text: u8*): i32;
 
-// These operations model only the matched straight-line helper. Each of its
-// two conditional blocks has no nested control. A return discards the tail.
+// Each matched helper has flat conditional arms. A return discards the tail.
+// The branch table supplies a candidate path. The evaluator checks each test.
 fn lean_helper_execute(): void {
     puts("def actual (t : Trace) := t.2.2.2.2");
     puts("-- 0 is the input descriptor, 1 the result. Slots i in the fresh frame are i+2.");
@@ -11,6 +11,7 @@ fn lean_helper_execute(): void {
     puts("inductive Expr where");
     puts("  | hole | data | nilPtr | low | high | len");
     puts("  | num (n : Nat)");
+    puts("  | loaded (dst : Nat)");
     puts("  | ref (id off : Nat)");
     puts("  | plus (p amount : Expr)");
     puts("  | minus (x y : Expr)");
@@ -23,6 +24,8 @@ fn lean_helper_execute(): void {
     puts("  | fill (id count : Nat)");
     puts("  | compute (val : Expr)");
     puts("  | returned (ptr size : Expr)");
+    puts("  | fetch (dst : Nat) (ptr index : Expr)");
+    puts("  | byte (val : Expr)");
     puts("  | badAddress | inputWrite | badFill | badBranch | noReturn");
     puts("");
     puts("abbrev File := Nat → Nat → Expr");
@@ -31,14 +34,16 @@ fn lean_helper_execute(): void {
     puts("  fun j b => if i == j && a == b then v else f j b");
     puts("def slot (f : File) (i : Nat) : Expr := f (i+2) 0");
     puts("def setSlot (f : File) (i : Nat) (v : Expr) : File := put f (i+2) 0 v");
-    puts("def initial (w : Nat) : File :=");
+    puts("def arguments (w : Nat) : File :=");
     puts("  let f := put (put (fun _ _ => .hole) 0 0 .data) 0 w .len");
-    puts("  let f := setSlot (setSlot f 1 (.ref 0 0)) 2 .low");
+    puts("  setSlot (setSlot f 1 (.ref 0 0)) 2 .low");
+    puts("def initial (w : Nat) : File :=");
+    puts("  let f := arguments w");
     puts("  setSlot (setSlot f 3 .high) 4 (.ref 1 0)");
     puts("def atRef {α : Type} (p : Expr) (ok : Nat → Nat → α) (bad : α) : α :=");
     puts("  match p with");
     puts("  | .ref j off => ok j off");
-    puts("  | .hole | .data | .nilPtr | .low | .high | .len | .num _ | .plus _ _ |");
+    puts("  | .hole | .loaded _ | .data | .nilPtr | .low | .high | .len | .num _ | .plus _ _ |");
     puts("    .minus _ _ | .gt _ _ | .ge _ _ => bad");
     puts("");
     puts("def writeWord (f : File) (p v : Expr) (k : Tail) : List Act :=");
@@ -54,17 +59,18 @@ fn lean_helper_execute(): void {
     puts("      if a == 0 && byte == 0 && n == 2*w then");
     puts("        .fill j n :: k false (put (put f j 0 .nilPtr) j w (.num 0))");
     puts("      else [.badFill]");
-    puts("    | .hole | .data | .nilPtr | .low | .high | .len | .ref _ _ | .plus _ _ |");
+    puts("    | .hole | .loaded _ | .data | .nilPtr | .low | .high | .len | .ref _ _ | .plus _ _ |");
     puts("      .minus _ _ | .gt _ _ | .ge _ _ => [.badFill]) [.badAddress]");
     puts("");
     puts("def skipNext (op : Op) : Bool :=");
     puts("  match op with");
     puts("  | .leave => false");
-    puts("  | .param | .fresh | .copy | .addr | .field | .place | .load | .sizeOfSpan |");
+    puts("  | .index | .retLiteral | .retSlot |");
+    puts("    .param | .fresh | .copy | .addr | .field | .place | .load | .sizeOfSpan |");
     puts("    .gt | .ge | .add | .sub | .store | .fill | .branch | .enter | .ret => true");
     puts("");
     puts("-- Supply a candidate path, retaining each tested expression for validation.");
-    puts("def step (w : Nat) (c m : Bool) (r : Row) (k : Tail) (skip : Bool) (f : File) : List Act :=");
+    puts("def step (w : Nat) (path : Nat → Option Bool) (r : Row) (k : Tail) (skip : Bool) (f : File) : List Act :=");
     puts("  if skip then k (skipNext r.op) f else");
     puts("  let x := slot f r.x");
     puts("  let y := slot f r.y");
@@ -84,13 +90,20 @@ fn lean_helper_execute(): void {
     puts("  | .store => writeWord f (slot f r.dst) x k");
     puts("  | .fill => fillSpan w f (slot f r.dst) r.x y k");
     puts("  | .branch =>");
-    puts("    if r.x == 35 then .test x c :: k (!c) f");
-    puts("    else if r.x == 40 then .test x m :: k (!m) f else [.badBranch]");
+    puts("    match path r.x with");
+    puts("    | some b => .test x b :: k (!b) f");
+    puts("    | none => [.badBranch]");
+    puts("  | .index => .fetch r.dst x y :: assign (.loaded r.dst)");
+    puts("  | .retLiteral => [.byte (.num r.x)]");
+    puts("  | .retSlot => [.byte x]");
     puts("  | .ret => [.returned (f 1 0) (f 1 w)]");
     puts("");
-    puts("noncomputable def execute (w : Nat) (rows : List Row) (c m : Bool) : List Act :=");
+    puts("noncomputable def walk (w : Nat) (rows : List Row) (path : Nat → Option Bool) (f : File) : List Act :=");
     puts("  List.rec (motive := fun _ => Tail) (fun _ _ => [.noReturn])");
-    puts("    (fun r _ k => step w c m r k) rows false (initial w)");
+    puts("    (fun r _ k => step w path r k) rows false f");
+    puts("");
+    puts("noncomputable def execute (w : Nat) (rows : List Row) (c m : Bool) : List Act :=");
+    puts("  walk w rows (fun x => if x == 35 then some c else if x == 40 then some m else none) (initial w)");
     puts("");
     puts("def lastWord (c : Bool) : Expr := if c then .len else .high");
     puts("def firstWrites (w : Nat) (c : Bool) : List Act :=");
@@ -142,7 +155,7 @@ fn lean_helper_value(): void {
     puts("    let a ← scalar v lo hi x");
     puts("    let b ← scalar v lo hi y");
     puts("    if b ≤ a then some (a-b) else none");
-    puts("  | .hole | .data | .nilPtr | .ref _ _ | .plus _ _ | .gt _ _ | .ge _ _ => none");
+    puts("  | .hole | .loaded _ | .data | .nilPtr | .ref _ _ | .plus _ _ | .gt _ _ | .ge _ _ => none");
     puts("");
     puts("def address (v : Span) (lo hi : Nat) : Expr → Option (Option Member)");
     puts("  | .data => some v.data");
@@ -151,7 +164,7 @@ fn lean_helper_value(): void {
     puts("    let a ← address v lo hi p");
     puts("    let i ← scalar v lo hi n");
     puts("    some (a.map (fun q => ⟨q.owner,q.field+i⟩))");
-    puts("  | .hole | .low | .high | .len | .num _ | .ref _ _ | .minus _ _ | .gt _ _ | .ge _ _ => none");
+    puts("  | .hole | .loaded _ | .low | .high | .len | .num _ | .ref _ _ | .minus _ _ | .gt _ _ | .ge _ _ => none");
     puts("");
     puts("def testValue (v : Span) (lo hi : Nat) : Expr → Option Bool");
     puts("  | .gt a b => do");
@@ -162,7 +175,7 @@ fn lean_helper_value(): void {
     puts("    let x ← scalar v lo hi a");
     puts("    let y ← scalar v lo hi b");
     puts("    some (decide (y ≤ x))");
-    puts("  | .hole | .data | .nilPtr | .low | .high | .len | .ref _ _ | .num _ | .plus _ _ | .minus _ _ => none");
+    puts("  | .hole | .loaded _ | .data | .nilPtr | .low | .high | .len | .ref _ _ | .num _ | .plus _ _ | .minus _ _ => none");
     puts("");
     puts("def outcome (v : Span) (lo hi : Nat) : List Act → Option Span");
     puts("  | [] => none");
@@ -175,7 +188,7 @@ fn lean_helper_value(): void {
     puts("      let a ← address v lo hi p");
     puts("      let b ← scalar v lo hi n");
     puts("      some ⟨a,b⟩");
-    puts("    | .badAddress | .badFill | .inputWrite | .noReturn | .badBranch => none");
+    puts("    | .fetch _ _ _ | .byte _ | .badAddress | .badFill | .inputWrite | .noReturn | .badBranch => none");
     puts("");
     puts("def highTest (v : Span) (hi : Nat) := decide (v.length < hi)");
     puts("def missTest (v : Span) (lo hi : Nat) := decide (stop v.length hi ≤ lo)");

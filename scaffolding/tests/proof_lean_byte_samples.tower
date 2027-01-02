@@ -12,6 +12,7 @@ import proof_subrange_storage;
 import proof_lean_shifted_replay;
 import proof_lean_helper;
 import proof_lean_helper_rows;
+import proof_lean_reader;
 import proof_lean_holder_layout;
 import proof_shift_watch;
 import proof_lean_shift_watch;
@@ -120,13 +121,14 @@ fn packet_observation(p: ProofProgram*, audit: StrongholdByteAudit*, name: u8*, 
 
 enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift, Watch, Slice, Subrange, Shifted, Storage }
 
-// Keep the caller, helper and frame observations from each admission
+// Keep the caller, helper, reader and frame observations from each admission
 // together. No pointer into the compiled program survives its release.
 struct PacketMeasurements {
     scripts: PacketScripts;
     rows: TextBuilder;
     controls: TextBuilder;
     helper_samples: TextBuilder;
+    reader_samples: TextBuilder;
     frame_samples: TextBuilder;
     helper_count: usize;
 }
@@ -188,16 +190,19 @@ fn packet_admission(p: ProofProgram*, sample: PacketSample, reloaded: bool, data
     if cut {
         if !subrange_observation(p, &audit, shifted) { return false; }
         if !shifted { return true; }
-        // The caller walk matched all four cuts to their statements and
-        // checked that each uses the same callee binding as the first.
+        // The caller walk matched all four cuts and three reads to their
+        // statements. Each group shares one callee binding.
         var cuts = stronghold_subrange_data(&audit.subranges);
         if data.helper_count >= 4 || p.width != (data.helper_count < 2 ? 4 : 8)
             || reloaded != (data.helper_count % 2 != 0) { return false; }
         if data.helper_count != 0 {
             data.helper_samples.text(",\n");
+            data.reader_samples.text(",\n");
             data.frame_samples.text(",\n");
         }
-        if !helper_rows(cuts[0].call, p.width, &data.helper_samples)
+        var record = sem_get(cuts[0].input).type.record;
+        if !helper_rows(cuts[0].call, record, p.width, HelperRole.Slice, &data.helper_samples)
+            || !helper_rows(audit.ranges.data[0].call, record, p.width, HelperRole.Read, &data.reader_samples)
             || !lean_holder_layout(cuts, p.width, reloaded, &data.frame_samples) { return false; }
         data.helper_count++;
         return true;
@@ -294,8 +299,9 @@ fn packet_watch_samples(root: ProofRoot*, data: PacketMeasurements*): bool {
 
 fn packet_helper_samples(data: PacketMeasurements*): bool {
     var helpers = data.helper_samples.c_text();
+    var readers = data.reader_samples.c_text();
     var frames = data.frame_samples.c_text();
-    if data.helper_count != 4 || helpers == null || frames == null { return false; }
+    if data.helper_count != 4 || helpers == null || readers == null || frames == null { return false; }
     if puts("namespace SliceHelper") < 0 { return false; }
     lean_helper_schema();
     if puts("def samples : List Trace := [") < 0 || puts(helpers) < 0 || puts("]") < 0 { return false; }
@@ -306,6 +312,11 @@ fn packet_helper_samples(data: PacketMeasurements*): bool {
     lean_frame_proofs();
     if puts("end HolderLayout") < 0 { return false; }
     lean_helper_result();
+    if puts("namespace GuardByte") < 0 { return false; }
+    lean_reader_schema();
+    if puts("def samples : List Trace := [") < 0 || puts(readers) < 0 || puts("]") < 0 { return false; }
+    lean_reader_result();
+    if puts("end GuardByte") < 0 { return false; }
     return fflush(null) == 0;
 }
 
@@ -316,6 +327,7 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     defer data.rows.dispose();
     defer data.controls.dispose();
     defer data.helper_samples.dispose();
+    defer data.reader_samples.dispose();
     defer data.frame_samples.dispose();
     defer { for (var i: usize = 0 .. data.scripts.count) { data.scripts.views[i].scan.dispose(); } }
     puts("namespace FieldJoin");

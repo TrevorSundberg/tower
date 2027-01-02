@@ -12,8 +12,9 @@ fn lean_helper_schema(): void {
     puts("inductive Op where");
     puts("  | param | fresh | copy | addr | field | place | load | sizeOfSpan");
     puts("  | gt | ge | add | sub | store | fill | branch | enter | leave | ret");
+    puts("  | index | retLiteral | retSlot");
     puts("inductive Ty where");
-    puts("  | span | spanPtr | bytes | bytesPtr | size | sizePtr | flag | unit");
+    puts("  | span | spanPtr | bytes | bytesPtr | size | sizePtr | flag | unit | byte");
     puts("structure Row where");
     puts("  op : Op");
     puts("  dst : Nat");
@@ -27,7 +28,7 @@ fn lean_helper_schema(): void {
     puts("   ⟨.copy, i+2, .spanPtr, src, 0⟩, ⟨.place, i+3, ptr, i+2, off⟩,");
     puts("   ⟨.load, i+4, val, i+3, 0⟩, ⟨.store, i+1, val, i+4, 0⟩]");
     puts("");
-    puts("private def expectedCopy (w i dst src : Nat) : List Row :=");
+    puts("def expectedCopy (w i dst src : Nat) : List Row :=");
     puts("  expectedField i dst src 0 .bytesPtr .bytes ++");
     puts("  expectedField (i+5) dst src w .sizePtr .size");
     puts("");

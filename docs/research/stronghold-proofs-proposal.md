@@ -20,6 +20,12 @@ follows the callee's changes to a borrowed range through the caller's
 three reads. The [January 2 journal](../journal/2027-01-02.md#stronghold--the-body-of-a-borrowed-slice)
 records the checked claims, controls and remaining assumptions.
 
+The [guarded reader proof](stronghold-safety-goal.md#checking-an-indexed-byte-read)
+now follows those requests through the actual branch and indexed
+load. The [replay log](../journal/2027-01-02.md#stronghold--prove-which-byte-the-guarded-reader-loads)
+explains why slot types need an independent check even when the
+observed and expected operations match.
+
 ## Short answer
 
 Yes. Tower is already a language written as a library:

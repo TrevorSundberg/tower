@@ -583,6 +583,41 @@ and the modeled interpretation of the operations. The theorem covers
 these observations. A general simulation of Foundation, arbitrary
 callers, escaping references and concurrent changes remain open.
 
+### Checking an indexed byte read
+
+The [reader](../../scaffolding/tests/shifted_sample.tower) returns
+99 when the index is at least the length. The in-range byte could
+also equal 99. Comparing return values alone would miss an accidental
+load from an empty slice.
+
+The [proof](../../scaffolding/tests/proof_lean_reader.tower) includes
+the operations of the reader bound to all three calls. For each of the
+four admissions, `GuardByte.actions` reduces both candidate paths.
+Each writes just the two fields in each of two local descriptors
+before testing the index. On a miss the reader returns immediately.
+On a hit it loads from the actual pointer and index operands and
+returns that load's byte. `runAgreement` checks the choice against
+the comparison and `unique` rules out the opposite choice.
+
+[Slot checks](../../scaffolding/tests/proof_lean_reader_types.tower)
+distinguish a span from its first field even when both have the same
+address. They check signatures, scope, types and the layout used for
+field accesses. The action proof separately checks the effects.
+`GuardByte.linked` connects both checks to the caller's three
+requests, the slice helper and the writes preceding each read.
+It applies for arbitrary modeled endpoints, with target arithmetic
+interpreted on representable inputs. It proves the actual indices
+and recorded endpoints fit their target words. A hit names a live
+loan's initialized byte with a nonwrapping address. A miss has no
+payload access, including the empty suffix after the last write.
+
+The theorem still assumes that the captured operations and slot
+identities faithfully describe typed Foundation, the owner stays
+live and the call frames are placed and separated as modeled.
+Checking the proof term alone cannot authenticate the input.
+See the [journal](../journal/2027-01-02.md#stronghold--prove-which-byte-the-guarded-reader-loads)
+for the shared-expression regression and the replay results.
+
 ## Acceptance order
 
 1. **Enforce the profile from the build.** Check the final expanded
