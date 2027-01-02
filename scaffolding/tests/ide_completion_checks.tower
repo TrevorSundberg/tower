@@ -27,6 +27,18 @@ fn ide_completion_checks(): void {
     q_offer(&f, "import foundation;\nfn other(secret: i32): void { var private: i32 = 1; } |", "secret", false);
     q_offer(&f, "import foundation;\nfn demo(parameter: i32): void { var local: i32 = 1; loc|", "local", true);
 
+    q_case(&f, "completion: contextual type properties");
+    q_labels(&f, "import tower; var n: usize = sizeof(context_of().ex|);", "expected_type");
+    q_labels(&f, "import tower; fn f(): usize { return sizeof(context_of().re|); }", "return_type");
+    q_offer(&f, "import tower; var n = sizeof(inspect_operand(u16).res|);", "resolved_type", false);
+    q_labels(&f, "import tower; import library.operand_type; var n = sizeof(inspect_operand(u16).res|);", "resolved_type");
+    q_labels(&f, "import tower; struct Packet { extra: u8; } var p: Packet; print(p.ex|);", "extra");
+
+    q_case(&f, "completion: imported contextual keywords");
+    q_file(&f, "lib/paint.tower", "import tower; [contextual][keyword] token Blue = /sea_blue/; [contextual][keyword] token Tint = /sea_t.*/; parse Shade = Blue | Tint; parse Statement |= 'paint' Shade ';';");
+    q_labels(&f, "import tower; import lib.paint; paint sea_|", "sea_blue");
+    q_labels(&f, "import tower; import lib.paint; var sea_green = 1; print(sea_|);", "sea_green");
+
     q_case(&f, "completion: syntax properties");
     q_file(&f, "lib/inspection.tower", "import tower; parse CoreSyntaxProperty |= 'inspect' '[' $operand:TowerExpression ']' ':' $property:Identifier;");
     q_labels(&f, "import tower; var node: syntax(Expression) = syntax(Expression, 42); var width = syntax_info(node).si|", "size");

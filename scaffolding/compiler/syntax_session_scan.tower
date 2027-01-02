@@ -794,9 +794,26 @@ export fn syntax_completion_accepts(opaque: void*, text: u8*, literal: bool): bo
     if value.completion is null || value.resource_error != WorkBudgetError.None {
         return false;
     }
-    var id = literal ? syntax_emission_literal(bits(SyntaxEmission*, value.pins.completion_version.emission), text): syntax_completion_token(value, text);
+    var version = value.pins.completion_version;
+    var emission = bits(SyntaxEmission*, version.emission);
+    var id = literal ? syntax_emission_literal(emission, text) : syntax_completion_token(value, text);
     if literal && id == SyntaxTokenId.End {
-        return false;
+        // A contextual word can be an identifier elsewhere. Only offer its
+        // exact spelling where the active lexer selects that keyword token.
+        var length = syntax_text_length(text);
+        if !lexicon_word(text, length) { return false; }
+        id = syntax_completion_token(value, text);
+        if id < SyntaxTokenId.Token || id >= SyntaxTokenId.Literal {
+            return false;
+        }
+        var index = convert(usize, id - SyntaxTokenId.Token);
+        var grammar = version.grammar;
+        if grammar is null || index >= grammar.tokens.length { return false; }
+        var rule = syntax_revision_node(grammar.tokens.data[index], version.kinds.syntax);
+        if rule is null || !rule.contextual || rule.style.length == 0 || rule.style.data != "keyword"
+            || bytes_compare(rule.text.data, rule.text.length, text, length) != 0 {
+            return false;
+        }
     }
     var accepted = lr_completion_accepts(bits(LRCompletion*, value.completion), id);
     return !syntax_completion_failed(value) && accepted;

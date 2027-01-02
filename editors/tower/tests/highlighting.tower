@@ -135,6 +135,14 @@
 //               ^^^^^ support.function.tower
     var unary = sizeof lanes;
 //              ^^^^^^ support.function.tower
+    var word = sizeof(storage_type(context_of().return_type));
+//             ^^^^^^ support.function.tower
+//                    ^^^^^^^^^^^^ support.function.tower
+//                                 ^^^^^^^^^^ support.function.tower
+    var width: usize = sizeof(context_of().expected_type);
+//                            ^^^^^^^^^^ support.function.tower
+    var storage_type = 1;
+//      ^^^^^^^^^^^^ -support.function.tower
     var extent = type_layout(u8[4]).extent;
 //               ^^^^^^^^^^^ support.function.tower
     var width = operand_layout(lanes).size;

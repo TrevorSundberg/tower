@@ -116,6 +116,9 @@ export fn tw_complete(source: u8*, bytes: usize, cursor: usize, mode: u32, files
         var item = syntax_session_token(active, i);
         if item.kind != convert(u32, SyntaxKind.Skip) {
             completion_offer(query, item.name.data, "type", "token rule", 2);
+            if item.contextual && item.style.length != 0 && item.style.data == "keyword" {
+                completion_offer(query, item.text.data, "keyword", "active grammar", 0);
+            }
         }
     }
     var state = ide_state();
