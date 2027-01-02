@@ -1,0 +1,57 @@
+import tower;
+import proof_lean_slice;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.byte_span;
+import .library.text_builder;
+import .library.vector;
+import .stronghold.byte_reader;
+import .stronghold.profile;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn semantic_alignment(t: FoundationType*): usize;
+
+// The shifted sample has four admitted cuts. Read their common caller
+// while its bindings are live. Slots are one-based, byte offsets start
+// at zero and refer to the caller frame, including on Foundation reload.
+fn lean_holder_layout(cuts: StrongholdSubrange*, width: u32, reloaded: bool, out: TextBuilder*): bool {
+    if cuts == null || width != 4 && width != 8 { return false; }
+    var f = cuts[0].frame;
+    if f == null || !byte_slot(f, cuts[0].owner) || !byte_slot(f, cuts[0].input) { return false; }
+    var owner = sem_get(cuts[0].owner);
+    var size = semantic_size(&owner.type);
+    if owner.kind != KDeclare || owner.type.scalar != SArray || owner.type.pointers != 0 || size != 6 {
+        return false;
+    }
+    var layout = sem_get(cuts[0].input).type.record;
+    if layout == null { return false; }
+    out.format("({},{},{},({},{},{}),[").value(width).value(reloaded).value(f.frame_size)
+        .value(owner.index + 1).value(owner.byte_offset).value(size);
+    var count: usize = 0;
+    foreach (var raw in &f.locals) {
+        var slot = sem_get(raw);
+        if slot.type.record != layout || slot.type.pointers != 0 { continue; }
+        if !byte_slot(f, raw) || slot.kind != KDeclare || slot.value != null || slot.type.scalar != SStruct
+            || slot.type.pointer_bytes != width || semantic_size(&slot.type) != 2 * width
+            || semantic_alignment(&slot.type) != width { return false; }
+        if count != 0 { out.text(","); }
+        out.format("({},{})").value(slot.index + 1).value(slot.byte_offset);
+        count++;
+    }
+    if count != 18 { return false; }
+    out.text("],[");
+    for (var i: usize = 0 .. 4) {
+        var cut = &cuts[i];
+        if cut.frame != f || cut.owner != cuts[0].owner || cut.call == null || cut.call.items.length != 4
+            || cut.call.binding != cuts[0].call.binding || !byte_slot(f, cut.input)
+            || !byte_slot(f, cut.output) || cut.input == cut.output { return false; }
+        var args = cut.call.items.data;
+        var src = sample_descriptor(f, args[0], layout, true);
+        var dst = sample_descriptor(f, args[3], layout, true);
+        if src != sem_get(cut.input).index + 1 || dst != sem_get(cut.output).index + 1 { return false; }
+        if i != 0 { out.text(","); }
+        out.format("({},{})").value(src).value(dst);
+    }
+    return out.text("])").ok();
+}

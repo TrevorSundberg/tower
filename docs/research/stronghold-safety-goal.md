@@ -547,12 +547,41 @@ read. `replies` establishes the outputs for the three literal calls.
 The driver also exercises a maximum-word argument computed by
 complement. Its top-level computation is outside these captures.
 
-This proof assumes a single live owner. It still trusts typed
-lowering, helper recognition and complete extraction of all effects.
-The model reconstructs input descriptors and compares the recorded
-output and read watches. It does not certify every internal field in
-the analysis or every admitted caller. General escaping references
-and concurrent modification remain open.
+### Checking the body of the slice helper
+
+The [exporter](../../scaffolding/tests/proof_lean_byte_samples.tower)
+now records the caller, its [frame layout](../../scaffolding/tests/proof_lean_holder_layout.tower)
+and the [actual callee](../../scaffolding/tests/proof_lean_helper_rows.tower)
+in the same admission. The four cuts share that callee. Source and
+reloaded Foundation use different slot IDs. For example, the first
+input and output are slots 37 and 36 in source and 33 and 32 after
+reload. In all 16 calls the descriptors occupy disjoint, aligned
+two-word intervals inside the caller and outside the six-byte array.
+The returned data pointer can refer to the same array as its parent.
+
+The [symbolic evaluator](../../scaffolding/tests/proof_lean_helper_run.tower)
+works on the exact 101-row body in these observations. It distinguishes
+references from copies and a null pointer from an unwritten field.
+For example, with a five-byte parent and bounds 3 and 9 the first test
+changes the upper bound to 5. Both the second test and the subtraction
+must read 5 from the modified parameter, even though a copy still holds
+9. The result has length 2. With bounds 5 and 9 the helper initializes
+a null pointer and zero length, stores both and returns before any
+pointer addition or subtraction.
+
+The [combined theorems](../../scaffolding/tests/proof_lean_helper.tower)
+pin the row sequence, check both branch expressions against the
+latest writes and identify the unique successful path. `eachCut`
+uses the nested loan to justify the arithmetic of every nonempty
+step. `reads` composes the helper results and proves that all three
+reads match the checked request model for every choice of endpoints
+and index. `apart` separately proves storage separation at each call.
+
+This result assumes faithful typed lowering and extraction, a live
+owner, a correctly placed caller frame, fresh disjoint callee storage
+and the modeled interpretation of the operations. The theorem covers
+these observations. A general simulation of Foundation, arbitrary
+callers, escaping references and concurrent changes remain open.
 
 ## Acceptance order
 

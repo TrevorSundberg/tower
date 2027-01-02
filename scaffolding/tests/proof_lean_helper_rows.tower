@@ -1,0 +1,199 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.byte_span;
+import .library.text_builder;
+import .library.vector;
+import .stronghold.array_owner;
+import .stronghold.byte_reader;
+import .stronghold.record_access;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Project the admitted call's actual binding. Admission supplies a registered
+// frame and layout. The rows describe the operations without predicting their
+// order, the branches taken or the value returned by either path.
+// Each row is ⟨op,dst,ty,x,y⟩. Slot zero means absent. Signature order then
+// declaration order gives stable IDs even when reload changes frame indices.
+struct HelperRowSlot { block: FoundationNode*; id: usize; }
+struct HelperRows {
+    frame: FoundationNode*;
+    layout: FoundationNode*;
+    width: u32;
+    slots: vector(HelperRowSlot);
+    count: usize;
+    rows: TextBuilder;
+}
+
+fn helper_row(s: HelperRows*, op: u8*, dst: usize, tag: u8*, x: usize, y: usize): bool {
+    if op == null || tag == null { return false; }
+    if s.rows.buffer.length != 0 { s.rows.text(","); }
+    s.rows.format("⟨.{},{},.{},{},{}⟩").value(op).value(dst).value(tag).value(x).value(y);
+    return s.rows.ok();
+}
+
+fn helper_row_type(s: HelperRows*, t: FoundationType*): u8* {
+    if record_matches(t, &s.layout.type, 0) { return "span"; }
+    if record_matches(t, &s.layout.type, 1) { return "spanPtr"; }
+    if owned_element_type(t, s.width, SU8, 1) { return "bytes"; }
+    if owned_element_type(t, s.width, SU8, 2) { return "bytesPtr"; }
+    if owned_element_type(t, s.width, SUSize, 0) { return "size"; }
+    if owned_element_type(t, s.width, SUSize, 1) { return "sizePtr"; }
+    if owned_element_type(t, s.width, SBool, 0) { return "flag"; }
+    return null;
+}
+
+fn helper_row_ref(s: HelperRows*, raw: void*): usize {
+    var n = sem_get(raw);
+    if !byte_node(n, KOperand) || n.constant || !byte_slot(s.frame, n.binding) { return 0; }
+    var slot = sem_get(n.binding);
+    if !record_matches(&n.type, &slot.type, slot.type.pointers) { return 0; }
+    return s.slots.data[slot.index].id;
+}
+
+// Field and place use x for the base and y for the measured byte offset.
+// A different record with an equal offset cannot supply the field.
+fn helper_row_field(s: HelperRows*, v: FoundationNode*, dst: usize, tag: u8*): bool {
+    var address = v.kind == KAddress;
+    var n = address ? sem_get(v.value) : v;
+    if !record_edges(n) || n.kind != KField || n.indirect != address || n.items.length != 0 { return false; }
+    var x = helper_row_ref(s, n.left);
+    if x == 0 || !record_matches(&sem_get(n.left).type, &s.layout.type, address ? 1 : 0) { return false; }
+    foreach (var raw in &s.layout.items) {
+        if n.binding != raw { continue; }
+        var field = sem_get(raw);
+        return field.byte_offset == n.byte_offset && record_matches(&n.type, &field.type, field.type.pointers)
+            && record_matches(&v.type, &field.type, field.type.pointers + (address ? 1 : 0))
+            && helper_row(s, address ? "place" : "field", dst, tag, x, n.byte_offset);
+    }
+    return false;
+}
+
+fn helper_row_value(s: HelperRows*, n: FoundationNode*, dst: usize, tag: u8*): bool {
+    if n.value == null {
+        return record_edges(n) && !n.indirect && n.binding == null && n.left == null && n.items.length == 0
+            && record_matches(&n.type, &s.layout.type, 0) && helper_row(s, "fresh", dst, tag, 0, 0);
+    }
+    var v = sem_get(n.value);
+    if !byte_node(n, KDeclare) || v == null || !record_matches(&v.type, &n.type, n.type.pointers) { return false; }
+    if byte_node(v, KSizeOf) {
+        return record_matches(&v.element, &s.layout.type, 0) && owned_element_type(&v.type, s.width, SUSize, 0)
+            && helper_row(s, "sizeOfSpan", dst, tag, sem_get(v.element.record).size, 0);
+    }
+    if byte_node(v, KBinary) {
+        var x = helper_row_ref(s, v.left);
+        var y = helper_row_ref(s, v.right);
+        var op: u8* = null;
+        if v.op == OGt { op = "gt"; }
+        if v.op == OGe { op = "ge"; }
+        if v.op == OAdd { op = "add"; }
+        if v.op == OSub { op = "sub"; }
+        return x != 0 && y != 0 && helper_row(s, op, dst, tag, x, y);
+    }
+    var address = byte_node(v, KAddress);
+    if v.kind == KField || address && sem_get(v.value).kind == KField {
+        return helper_row_field(s, v, dst, tag);
+    }
+    var copy = v.kind == KOperand;
+    if !copy && !address && !byte_node(v, KLoad) { return false; }
+    var x = helper_row_ref(s, copy ? n.value : v.value);
+    return x != 0 && helper_row(s, copy ? "copy" : address ? "addr" : "load", dst, tag, x, 0);
+}
+
+// Both writes identify the actual address slot. Store names the value
+// slot in x. Fill records the byte literal in x and the count slot in y.
+fn helper_row_effect(s: HelperRows*, n: FoundationNode*): bool {
+    if byte_node(n, KAssign) {
+        var target = sem_get(n.target);
+        if !byte_node(target, KLoad) { return false; }
+        var dst = helper_row_ref(s, target.value);
+        var x = helper_row_ref(s, n.value);
+        return dst != 0 && x != 0 && record_matches(&sem_get(target.value).type, &target.type, target.type.pointers + 1)
+            && record_matches(&sem_get(n.value).type, &target.type, target.type.pointers)
+            && helper_row(s, "store", dst, helper_row_type(s, &target.type), x, 0);
+    }
+    if n.kind == KFill && record_base_edges(n) && !n.indirect && n.index_limit == 0 && n.binding == null
+        && n.items.length == 0 && owned_element_type(&n.type, s.width, SVoid, 0) && array_literal(n.right, s.width, SU8) {
+        var dst = helper_row_ref(s, n.left);
+        var y = helper_row_ref(s, n.value);
+        var value = sem_get(n.right).bits;
+        return dst != 0 && y != 0 && value <= 255 && helper_row(s, "fill", dst, "unit", convert(usize, value), y);
+    }
+    return n.kind == KReturn && record_edges(n) && !n.indirect && n.binding == null && n.left == null
+        && n.items.length == 0 && helper_row(s, "ret", 0, "unit", 0, 0);
+}
+
+// Enter carries statement and local counts. A branch immediately precedes
+// its taken block. Clear only IDs on exit so expired slots cannot be reused.
+fn helper_row_block(s: HelperRows*, b: FoundationNode*, depth: usize): bool {
+    if depth >= 3 || !byte_node(b, KBlock) || !helper_row(s, "enter", 0, "unit", b.items.length, b.locals.length) { return false; }
+    foreach (var raw in &b.locals) {
+        if !byte_slot(s.frame, raw) || sem_get(raw).kind != KDeclare { return false; }
+        var slot = &s.slots.data[sem_get(raw).index];
+        if slot.block != null { return false; }
+        slot.block = b;
+    }
+    foreach (var raw in &b.items) {
+        var n = sem_get(raw);
+        if n == null { return false; }
+        if n.kind == KDeclare {
+            if !byte_slot(s.frame, raw) { return false; }
+            var slot = &s.slots.data[n.index];
+            if slot.block != b || slot.id != 0 || !helper_row_value(s, n, s.count + 1, helper_row_type(s, &n.type)) { return false; }
+            slot.id = ++s.count;
+        } else if n.kind == KBlock {
+            if !helper_row_block(s, n, depth + 1) { return false; }
+        } else if byte_node(n, KIf) {
+            var x = helper_row_ref(s, n.value);
+            if x == 0 || !helper_row(s, "branch", 0, "unit", x, 0)
+                || !helper_row_block(s, sem_get(n.body), depth + 1) { return false; }
+        } else if !helper_row_effect(s, n) { return false; }
+    }
+    foreach (var raw in &b.locals) {
+        var slot = &s.slots.data[sem_get(raw).index];
+        if slot.id == 0 { return false; }
+        slot.id = 0;
+    }
+    return helper_row(s, "leave", 0, "unit", 0, 0);
+}
+
+// Emit (pointer bytes, record bytes, alignment, frame slot count, rows).
+// Only the completed text outlives this walk.
+fn helper_rows(call: FoundationNode*, width: u32, out: TextBuilder*): bool {
+    if width != 4 && width != 8 || !array_edges(call, KCall, false, 4) || call.binding == null
+        || !owned_element_type(&call.type, width, SVoid, 0) { return false; }
+    var f = sem_get(call.binding);
+    var src = sem_get(call.items.data[0]);
+    if !byte_node(f, KFunction) || f.parameters.length != 4 || !owned_element_type(&f.type, width, SVoid, 0)
+        || src == null || src.type.record == null { return false; }
+    var layout = sem_get(src.type.record);
+    if layout == null || layout.kind != KType || layout.type.record != src.type.record || layout.type.scalar != SStruct
+        || layout.type.pointer_bytes != width || layout.type.pointers != 0 || layout.items.length != 2 { return false; }
+    for (var i: usize = 0 .. 2) {
+        var field = sem_get(layout.items.data[i]);
+        if field == null || field.kind != KFieldDeclaration || field.byte_offset != width * i
+            || !owned_element_type(&field.type, width, i == 0 ? SU8 : SUSize, i == 0 ? 1 : 0) { return false; }
+    }
+    var s: HelperRows = {frame:f, layout:layout, width:width, ..default};
+    defer vector_dispose(&s.slots);
+    defer s.rows.dispose();
+    var empty: HelperRowSlot = default;
+    for (var i: usize = 0 .. f.locals.length) {
+        if !vector_push(&s.slots, empty) { return false; }
+    }
+    for (var i: usize = 0 .. f.parameters.length) {
+        var raw = f.parameters.data[i];
+        var n = sem_get(raw);
+        var arg = sem_get(call.items.data[i]);
+        if !byte_slot(f, raw) || !byte_node(n, KParameter) || !byte_node(arg, KOperand)
+            || !record_matches(&arg.type, &n.type, n.type.pointers) || s.slots.data[n.index].id != 0 { return false; }
+        if i == 0 || i == 3 {
+            if !record_matches(&n.type, &layout.type, 1) { return false; }
+        } else if !owned_element_type(&n.type, width, SUSize, 0) { return false; }
+        s.slots.data[n.index].id = ++s.count;
+        if !helper_row(&s, "param", s.count, helper_row_type(&s, &n.type), 0, 0) { return false; }
+    }
+    if !helper_row_block(&s, sem_get(f.body), 0) || s.count != f.locals.length { return false; }
+    out.format("({},{},{},{},[{}])").value(width).value(layout.size).value(layout.alignment).value(s.count).text(s.rows.span());
+    return out.ok();
+}

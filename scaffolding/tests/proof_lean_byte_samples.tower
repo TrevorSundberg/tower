@@ -10,6 +10,9 @@ import proof_lean_slice_bounds;
 import shifted_sample;
 import proof_subrange_storage;
 import proof_lean_shifted_replay;
+import proof_lean_helper;
+import proof_lean_helper_rows;
+import proof_lean_holder_layout;
 import proof_shift_watch;
 import proof_lean_shift_watch;
 import proof_lean_byte_returns;
@@ -117,9 +120,16 @@ fn packet_observation(p: ProofProgram*, audit: StrongholdByteAudit*, name: u8*, 
 
 enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift, Watch, Slice, Subrange, Shifted, Storage }
 
-// Keep the prefix trace and the two parallel lists for the copied pointer
-// separate. Only numbers survive release of a compiled program.
-struct PacketMeasurements { scripts: PacketScripts; rows: TextBuilder; controls: TextBuilder; }
+// Keep the caller, helper and frame observations from each admission
+// together. No pointer into the compiled program survives its release.
+struct PacketMeasurements {
+    scripts: PacketScripts;
+    rows: TextBuilder;
+    controls: TextBuilder;
+    helper_samples: TextBuilder;
+    frame_samples: TextBuilder;
+    helper_count: usize;
+}
 
 // Both readers use the same result on the same array. Expand the
 // recorded watch only for this tiny sample, independently of the
@@ -166,7 +176,7 @@ fn prefix_observation(p: ProofProgram*, audit: StrongholdByteAudit*, scripts: Pa
     return false;
 }
 
-fn packet_admission(p: ProofProgram*, sample: PacketSample, data: PacketMeasurements*): bool {
+fn packet_admission(p: ProofProgram*, sample: PacketSample, reloaded: bool, data: PacketMeasurements*): bool {
     if sample == PacketSample.Storage { return cut_pressure(p); }
     var shifted = sample == PacketSample.Shifted;
     var cut = sample == PacketSample.Subrange || shifted;
@@ -175,7 +185,23 @@ fn packet_admission(p: ProofProgram*, sample: PacketSample, data: PacketMeasurem
     var at: usize = 0;
     var problem = stronghold_admit_observed(&p.program, p.width, &p.budget, &at, null, null, null, null, &audit);
     if problem != null { puts(problem); return false; }
-    if cut { return subrange_observation(p, &audit, shifted); }
+    if cut {
+        if !subrange_observation(p, &audit, shifted) { return false; }
+        if !shifted { return true; }
+        // The caller walk matched all four cuts to their statements and
+        // checked that each uses the same callee binding as the first.
+        var cuts = stronghold_subrange_data(&audit.subranges);
+        if data.helper_count >= 4 || p.width != (data.helper_count < 2 ? 4 : 8)
+            || reloaded != (data.helper_count % 2 != 0) { return false; }
+        if data.helper_count != 0 {
+            data.helper_samples.text(",\n");
+            data.frame_samples.text(",\n");
+        }
+        if !helper_rows(cuts[0].call, p.width, &data.helper_samples)
+            || !lean_holder_layout(cuts, p.width, reloaded, &data.frame_samples) { return false; }
+        data.helper_count++;
+        return true;
+    }
     if sample == PacketSample.Slice { return slice_observation(p, &audit); }
     if sample == PacketSample.Table { return table_observation(p, &audit, TableRead.Direct); }
     if sample == PacketSample.Offset { return table_observation(p, &audit, TableRead.Address); }
@@ -203,7 +229,7 @@ fn packet_pair(root: ProofRoot*, path: u8*, source: ByteBuffer*, width: u32, sam
     var initial = proof_compile(root, path, source.data, source.length, width);
     if initial == null { return false; }
     defer proof_release(initial);
-    if initial.error != null || !packet_admission(initial, sample, data) { return false; }
+    if initial.error != null || !packet_admission(initial, sample, false, data) { return false; }
     var formatted: FormatResult = default;
     defer format_dispose(&formatted);
     format_entity(&formatted, initial.program.root, null, null, null);
@@ -211,7 +237,7 @@ fn packet_pair(root: ProofRoot*, path: u8*, source: ByteBuffer*, width: u32, sam
     var reload = proof_compile(root, path, formatted.text.data, formatted.text.length, width);
     if reload == null { return false; }
     defer proof_release(reload);
-    return reload.error == null && packet_admission(reload, sample, data);
+    return reload.error == null && packet_admission(reload, sample, true, data);
 }
 
 fn packet_capture(root: ProofRoot*, file: u8*, sample: PacketSample, data: PacketMeasurements*): bool {
@@ -266,12 +292,31 @@ fn packet_watch_samples(root: ProofRoot*, data: PacketMeasurements*): bool {
     return true;
 }
 
+fn packet_helper_samples(data: PacketMeasurements*): bool {
+    var helpers = data.helper_samples.c_text();
+    var frames = data.frame_samples.c_text();
+    if data.helper_count != 4 || helpers == null || frames == null { return false; }
+    if puts("namespace SliceHelper") < 0 { return false; }
+    lean_helper_schema();
+    if puts("def samples : List Trace := [") < 0 || puts(helpers) < 0 || puts("]") < 0 { return false; }
+    lean_helper_semantics();
+    if puts("end SliceHelper") < 0 || puts("namespace HolderLayout") < 0 { return false; }
+    lean_frame_schema();
+    if puts("def samples : List Frame := List.map decode [") < 0 || puts(frames) < 0 || puts("]") < 0 { return false; }
+    lean_frame_proofs();
+    if puts("end HolderLayout") < 0 { return false; }
+    lean_helper_result();
+    return fflush(null) == 0;
+}
+
 // Compare the compiler's completed summaries with independently written
 // effect trees. These examples check finite observations only.
 fn lean_packet_samples(root: ProofRoot*): bool {
     var data: PacketMeasurements = default;
     defer data.rows.dispose();
     defer data.controls.dispose();
+    defer data.helper_samples.dispose();
+    defer data.frame_samples.dispose();
     defer { for (var i: usize = 0 .. data.scripts.count) { data.scripts.views[i].scan.dispose(); } }
     puts("namespace FieldJoin");
     puts("abbrev PacketFacts := Nat × Bool × List (Bool × Bool × Bool)");
@@ -347,5 +392,5 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     if !packet_capture(root, "/tests/shifted_sample.tower", PacketSample.Shifted, &data) { return false; }
     lean_shifted_replay();
     lean_shifted_proofs();
-    return true;
+    return packet_helper_samples(&data);
 }
