@@ -697,8 +697,8 @@ backend/compiler units and support archives. It checks explicit Tower dispatch,
 absence of a temporary output file, unsupported-option failure without fallback,
 and byte-identical retry output. Run it through the same `host-wasi.mjs` binding.
 In the browser, `compiler-first-edit.spec.mjs` links the whole compiler with this
-linker. The compiler that comes out of it compiles and links itself again, and has to
-make the same objects and reactors. TLS and actual linker-kernel overlap have separate
+linker. The compiler that comes out of it compiles and links all of itself again. The
+result has to work and to write the same LLVM text for each of its units. TLS and actual linker-kernel overlap have separate
 fixtures above; compilation worker counts do not establish parallel execution
 inside one link request. Actual SDK34 thread-runtime compatibility is validated;
 dynamic linking, memory64 and wider object profiles remain separate work.

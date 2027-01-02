@@ -82,7 +82,7 @@ fn embed(native: bool, path: u8*, manifest: u8*, entry: u8*, output: u8*): i32 {
             && shader_field(&module, ", capacity: length, offset: 0, size: length, format: ShaderArtifact.BrowserWgsl, stage: WordShaderStage.");
     }
     ok = ok && shader_field(&module, vertex ? "Vertex" : "Fragment")
-        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, !native, graphics))
+        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, !native, &graphics))
         && shader_field(&module, "\", graphics: {")
         && shader_field(&module, rgb ? "flat_rgb: true, location: " : "position_only: true")
         && (!rgb || shader_coordinate_text(&module, graphics.location))

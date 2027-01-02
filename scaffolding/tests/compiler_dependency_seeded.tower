@@ -2,6 +2,7 @@ import tower;
 import compiler_dependency_units;
 import compiler_dependency_observations;
 import frontend_units;
+import units_open;
 import meeting;
 import utility_checks;
 import .library.vector;
@@ -88,6 +89,7 @@ fn seed_trial(root: u8*, bedrock: u8*, foundation: u8*, seed: u32, workers: usiz
     var batch = frontend_units_create_bounded(count, workers, DependencyUnitByteLimit, 8,
         revision, DependencyUnitProfile, bedrock, foundation, root);
     units_check(batch != null && frontend_units_observer(batch, bits(void*, &observation), seed_event), "Seeded bounded units/observer");
+    if workers == 1 { units_know_language(batch, count, bedrock, foundation, root); }
     for(var i: usize = 0; i < count; i++) {
         seed_input(&inputs[i], seed, i + 1, failure);
         units_check(frontend_units_source(batch, i + 1, "dependency_seed_unit.tower", inputs[i].source.text.data,

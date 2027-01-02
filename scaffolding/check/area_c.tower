@@ -70,7 +70,7 @@ fn area_c(check: Check*): void {
 // small ones are only read. This stands behind area_execution, which makes execution/services.
 fn area_c_helpers(check: Check*): void {
     native_test_rows(check, {name: "c/helpers", folder: "{scaffolding}", ..default}, "tests/c_output/helpers_test.tower", "", 2,
-        "execution/services core/frontend core/backend-checks core/interpreter core/threads");
+        "execution/services workers/no-language-worlds core/frontend core/backend-checks core/interpreter core/threads");
 }
 fn c_listed(check: Check*, row: Step, command: u8*, words: TextBuilder*): void {
     var line: TextBuilder = default; defer line.dispose();
@@ -172,7 +172,7 @@ fn c_expected(check: Check*, wide: bool): void {
     set(check, "pointer", wide ? "0x0000000000001234" : "0x00001234");
     var programs: u8*[14] = {
         "253 247 238 83 1 2 251 249 208 31 5 6 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 120 -3 16 17 false true true true false false 1 65531 65530 21844 2 2 65535 65533 65520 8191 1 2 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 -136 -3 16 17 false true true true false false 1 4294967291 4294967290 1431655764 2 2 4294967295 4294967293 4294967280 536870911 1 2 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 -136 -3 16 17 false true true true false false 1 18446744073709551611 18446744073709551610 6148914691236517204 2 2 18446744073709551615 18446744073709551613 18446744073709551600 2305843009213693951 1 2 false true false false true true -4999999997 -5000000003 -15000000000 -1666666666 -2 0 -4999999997 -4999999997 -40000000000 -625000000 4999999999 5000000000 false true true true false false",
-        "4294967295 -1 -9223372036854775808 true -1 42 42 42 12 7 2 18446744073709551361 16 8 0 32 123456789 123456789 42 43 2 42 17 5 7 {nothing} {pointer} 120 5 -2 -5 2 -2147483648 -9223372036854775808",
+        "4294967295 -1 -9223372036854775808 true -1 42 42 42 12 7 2 18446744073709551361 16 8 0 32 123456789 123456789 42 43 2 42 17 5 7 110 {nothing} {pointer} 120 5 -2 -5 2 -2147483648 -9223372036854775808",
         "0", "0", "0", "0",             // language_enums and the three of backend_
         "0",                            // shifts
         "15 16", "720 721", "42 22 7",  // examples: execution, functions, structs

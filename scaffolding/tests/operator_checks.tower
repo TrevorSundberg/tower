@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import units_open;
 import execution_support;
 import execution_core;
 import struct_value_checks;
@@ -46,8 +47,7 @@ fn operator_workers(root: u8*, bedrock: vector(u8)*, foundation: vector(u8)*, pr
     defer { foreach (var &text in &serial) { format_dispose(text); } }
     execution_check(count <= countof(serial), "Places for the operator programs");
     for (var workers: usize = 1; workers <= 4; workers += 3) {
-        var batch = frontend_units_create(count, workers, 8, 81, 23, bedrock.data, foundation.data, root);
-        execution_check(batch != null, "Operator programs as one batch");
+        var batch = units_open(count, workers, 8, workers == 4, 81, 23, bedrock.data, foundation.data, root);
         defer frontend_units_close(batch);
         for (var i: usize = 0 .. count) {
             var source: vector(u8) = default; defer vector_dispose(&source);

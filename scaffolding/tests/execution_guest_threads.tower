@@ -1,0 +1,66 @@
+import tower;
+import bytecode_text;
+import execution_bytecode;
+import execution_support;
+import frontend_units;
+import .compiler.execution_session;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+
+// Programs with threads of their own, in the graph interpreter and from bytecode. Both let one thread run at a
+// time and choose the next one by the same rules. So they print the same, stop at the same place and
+// leave the same memory.
+struct GuestThreads { name: u8*; output: u8*; error: u8*; }   // Without an error, it ends by itself.
+
+fn execution_guest_threads_tests(modules: void*, root: u8*): void {
+    var programs: GuestThreads[18] = {
+        {"begins_at_once", "5\n6\n60\n6\n", null},
+        {"in_turns", "4\n13\n40\n", null},
+        {"signals_count", "0\n1\n0\n", null},
+        {"one_after_the_other", "1\n2\n3\n0\n11\n12\n13\n", null},
+        {"inside_of_each_other", "1\n2\n3\n12\n11\n10\n23\n22\n21\n", null},
+        {"as_many_as_possible", "127\n127\n0\n127\n127\n0\n", null},
+        {"deep_in_turns", "35350\n35350\n", null},
+        {"shared_memory", "999\n", null},
+        {"ends_before_its_thread", "1\n3\n", null},
+        {"nobody_goes_on", "1\n", "Every guest thread is waiting: the program deadlocks"},
+        {"trap_in_a_thread", "7\n", "A thread has failed"},
+        {"too_many_calls", "4\n", "Tower call stack limit exceeded"},
+        {"calls_with_many_variables", "5050\n820\n", "Tower call stack limit exceeded"},
+        {"too_many_variables", "5\n", "Tower call stack limit exceeded"},
+        {"no_such_signal", "1\n", "Invalid guest thread, signal or gate handle"},
+        {"a_gate_is_no_signal", "1\n", "Invalid guest thread, signal or gate handle"},
+        {"no_function", "1\n", "Cannot call a null function"},
+        {"", "", null}   // All functions, and nobody calls them.
+    };
+    var functions: vector(u8) = default; defer vector_dispose(&functions);
+    units_read(root, "/tests/guest_threads.tower", &functions);
+    var ran: u64 = 0;
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
+        foreach (var &program in &programs) {
+            var source: ByteBuffer = default; defer bytes_dispose(&source);
+            code_text(&source, functions.data);
+            if program.name[0] != 0 { code_text(&source, "\n"); code_text(&source, program.name); code_text(&source, "();\n"); }
+            bytes_append(&source, "", 1);
+            var session: ExecutionSession = default;
+            execution_compile(&session, source.data, width, modules);
+            execution_drive(&session, 1000, GuestThreadsSteps);
+            if !session.machine.done || !execution_text(&session.output, program.output)
+                || session.machine.failed != (program.error != null) || program.error != null && !execution_text(&session.error, program.error) {
+                execution_error("A program with threads: ", program.name);
+                execution_error(session.output.data ?? "no output", session.error.data ?? "no message");
+                execution_check(false, "A program with threads does what it should");
+            }
+            execution_bytecode(&session, GuestThreadsSteps);
+            execution_session_close(&session);
+            ran++;
+        }
+    }
+    var line: ByteBuffer = default; defer bytes_dispose(&line);
+    code_number_text(&line, "", ran); code_text(&line, " programs with threads do the same in the graph interpreter and from bytecode.");
+    bytes_append(&line, "", 1);
+    puts(line.data);
+}
+var GuestThreadsSteps: usize = 10000000;

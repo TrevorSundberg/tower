@@ -34,6 +34,8 @@ extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
 
+extern fn bytecode_engine_sizes(run: void*, instructions: usize*, code: usize*, registers: usize*): void;
+
 // Each execution owns its root, typed program indexes, cache and guest storage.
 // Destruction takes the handle first; a stale handle cannot reach freed state.
 fn ide_execution_close(session: ExecutionSession*): void {
@@ -123,17 +125,9 @@ fn ide_execution_capacity(): bool {
     return true;
 }
 
+// Before the first instruction: bytecode runs this program. It can't be recorded or traced then.
 fn ide_execution_fast(session: ExecutionSession*): bool {
-    if session.graph_temporal != null { return false; }
-    if session.machine.failed || session.program.resource.error != WorkBudgetError.None { return false; }
-    if session.machine.steps != 0 || session.machine.trace != null {
-        return false;
-    }
-    if session.fast == null {
-        session.fast = fast_interpreter_create(&session.machine);
-    }
-    var ready = session.fast != null;
-    return ready;
+    return session.machine.trace == null && execution_session_fast(session);
 }
 
 extern fn frontend_fixture_snapshot(parent: void*, selection: TestFileSelection*): void*;
@@ -401,13 +395,7 @@ fn ide_execution_step(session: ExecutionSession*, budget: u32): void {
         session.machine.done = true;
         return;
     }
-    var fast = session.fast != null;
-    if fast {
-        fast_interpreter_step(&session.machine, session.fast, convert(usize, budget));
-    }
-    else {
-        interpreter_step(&session.machine, convert(usize, budget));
-    }
+    execution_session_step(session, convert(usize, budget));
 }
 
 export fn tw_exec_step(handle: u32, budget: u32): u8* {
@@ -440,7 +428,7 @@ export fn tw_exec_step(handle: u32, budget: u32): u8* {
 
 export fn tw_exec_trace_enable(handle: u32, revision: u32, limit: u32): bool {
     var session = ide_execution(handle);
-    if session == null || session.graph_temporal != null || session.fast != null
+    if session == null || session.graph_temporal != null || session.bytecode != null || session.fast != null
         || session.machine.failed || session.machine.steps != 0 { return false; }
     var t = &bits(IdeExecution*, session).trace;
     if !im_trace_open(t, session.machine.budget, revision, convert(usize, limit)) { return false; }
@@ -479,12 +467,14 @@ export fn tw_exec_graph_opcode_enable(handle: u32, revision: u32): bool {
     return tw_exec_graph_temporal_enable(handle, revision);
 }
 
-// Select the packed Fast backend on the checked source or a prepared, unstarted package.
+// Select the interpreter that records, for the checked source or a package that hasn't run yet. A
+// package was prepared for bytecode, which nobody can record.
 export fn tw_exec_fast_opcode_enable(handle: u32, revision: u32): bool {
     var session = ide_execution(handle);
     if session == null { return false; }
     var request: TemporalOpcodeRequest = default;
     return temporal_opcode_request(&session.program, session.program.root, revision, &request)
+        && (session.bytecode == null || session.machine.steps != 0 || execution_session_restart(session))
         && execution_session_fast_opcode_enable(session, request);
 }
 
@@ -1116,31 +1106,16 @@ fn ide_source_trace_json(t: IMTrace*, out: ByteBuffer*): u8* {
     return ide_result(out);
 }
 
+// The bytecode of this program in numbers, see bytecode_engine_sizes.
 export fn tw_exec_fast_stats(handle: u32): u8* {
     var session = ide_execution(handle);
-    var missing = session == null;
-    if missing {
-        return "{}";
-    }
-    missing = session.fast == null;
-    if missing {
-        return "{}";
-    }
-    var state = ide_state();
-    var out = &state.execution;
-    ide_assign(out, "{");
-    var names: u8*[5];
-    names[0] = "codeBytes";
-    names[1] = "instructions";
-    names[2] = "wideInstructions";
-    names[3] = "registerCapacityBytes";
-    names[4] = "cacheCapacityBytes";
-    for(var i: usize = 0; i < 5; i++) {
-        ide_comma(out, i);
-        ide_quote(out, names[i]);
-        ide_text(out, ":");
-        ide_number(out, fast_interpreter_stat(session.fast, i));
-    }
+    if session == null || session.bytecode == null { return "{}"; }
+    var instructions: usize; var code: usize; var registers: usize;
+    bytecode_engine_sizes(session.bytecode, &instructions, &code, &registers);
+    var out = &ide_state().execution;
+    ide_assign(out, "{\"instructions\":"); ide_number(out, instructions);
+    ide_field(out, "codeBytes", code);
+    ide_field(out, "registerCapacityBytes", registers);
     ide_text(out, "}");
     return ide_result(out);
 }

@@ -2,8 +2,8 @@ import {compilerObjectTransfers} from './compiler-selection.mjs';
 import {getCompiler, loadCompilerWithBuiltins, useCompiler} from './compiler-runtime.mjs';
 import {fetchBytes, sha256} from './fetch-bytes.mjs';
 import {compilerResources, compileUnits, linkCompiler} from './compiler-build.mjs';
-import {compilerUnitMessages, loadUnitCompiler, maxReceiptBytes, objectHost} from './compiler-unit.mjs';
-import {receiptIndex, shippedObjectKey, downloadSparedObjects, limitReceipts, objectsFitTransferBudget} from './compiler-object-download.mjs';
+import {compilerUnitMessages, loadUnitCompiler, objectHost} from './compiler-unit.mjs';
+import {receiptIndex, objectKey, unitSources, downloadSparedObjects, objectsFitTransferBudget} from './compiler-object-download.mjs';
 // A single transferred object set. The page owns it only between Builds.
 const maxObjectCount = 64;
 const unitMessages = compilerUnitMessages((data,transfer) => postMessage(data,transfer ?? []));
@@ -59,7 +59,7 @@ self.onmessage = async ({data}) => {
     const generator = compiler?.llvm && compiler.revision === data.previousLinks?.revision
       ? data.previousLinks?.generator : undefined;
     const key = generator && objectHost && eligible && recipe.units.length <= maxObjectCount
-      ? await shippedObjectKey(objectHost,generator,recipeBytes) : undefined;
+      ? await objectKey(objectHost,generator,await sha256(recipeBytes)) : undefined;
     // A retained set covers the ordered recipe namespace. Only edited file
     // digests need to travel with the rows; the key identifies the originals.
     let prior = key && data.retained?.key === key ? data.retained : undefined;
@@ -92,7 +92,7 @@ self.onmessage = async ({data}) => {
     }
     const shipped = !compiler?.llvm && objectHost && eligible && recipe.units.length <= maxObjectCount;
     if (producing && !(shipped && packaged)) throw new Error('Publishing objects requires the shipped LLVM and exact packaged files');
-    let assets, shippedCompiler, shippedKey, sparedInputs;
+    let assets, shippedCompiler, sparedInputs;
     if (shipped && (producing || changedPaths.length)) {
       let response;
       try {
@@ -114,7 +114,6 @@ self.onmessage = async ({data}) => {
         if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('Missing shipped LLVM digest');
         const shippedBytes = await fetchBytes('./tower-llvm.wasm.gz',hash);
         const generator = await sha256(shippedBytes);
-        shippedKey = await shippedObjectKey(objectHost,generator,recipeBytes);
         shippedCompiler = await loadCompilerWithBuiltins(shippedBytes);
         linkInputs = {assets,host:objectHost,generator,selected:{}};
       }
@@ -132,11 +131,11 @@ self.onmessage = async ({data}) => {
       setupUnchanged = installed?.length > 0 && !installed.includes(mirror);
       differences.push(mirror);
     }
-    if (shippedKey && !producing) {
+    if (shippedCompiler && !producing) {
       builder.configureModules({entry:recipe.entry,files,library:'.'});
       try {
-        sparedInputs = await downloadSparedObjects({assets,key:shippedKey,units:recipe.units,
-          compiler:builder,paths:changedPaths});
+        sparedInputs = await downloadSparedObjects({assets,host:objectHost,generator:linkInputs.generator,
+          units:recipe.units,texts:originals,compiler:builder,paths:changedPaths});
       } catch (error) {
         reportOptionalFailure(id, error);
       }
@@ -147,15 +146,18 @@ self.onmessage = async ({data}) => {
     const unitStart = performance.now();
     if (prior && differences.length) builder.configureModules({entry:recipe.entry,files,library:'.'});
     const inputs = {}, priorObjects = new Map();
+    // Of each unit: the files that it was compiled from, and the SHA-256 of its LLVM text.
     const receipts = prior ? prior.receipts.slice() : new Array(recipe.units.length);
+    const texts = prior ? prior.texts.slice() : new Array(recipe.units.length);
     const slots = new Map(recipe.units.map(({object},i) => [object,i]));
     const units = recipe.units.filter(({object},i) => {
-      if (sparedInputs?.has(object)) inputs[object] = sparedInputs.get(object);
+      const spared = sparedInputs?.get(object);
+      if (spared) { inputs[object] = spared.object; texts[i] = spared.text; }
       else if (prior && setupUnchanged && (!differences.length || builder.sparesObject(receipts[i],differences,!samePaths)))
         inputs[object] = prior.objects[i];
       else {
-        if (prior && receipts[i]?.raw)
-          priorObjects.set(object,{raw:receipts[i].raw,object:prior.objects[i],host:objectHost});
+        if (prior?.texts[i])
+          priorObjects.set(object,{text:prior.texts[i],object:prior.objects[i],host:objectHost});
         return true;
       }
       return false;
@@ -166,12 +168,13 @@ self.onmessage = async ({data}) => {
     let retain = !!key && (samePaths || retainRoot);
     if (units.length) {
       const compiled = await compileUnits({...options,recipe:{units},workers:Math.min(workers,units.length),
-        priorObjects,collect:producing ? 'reads' : retain && samePaths,onObject({object},bytes,host,receipt) {
-          if (host !== objectHost) {
+        priorObjects,collect:producing || (retain && samePaths),onObject({object},result) {
+          if (result.objectHost !== objectHost) {
             if (producing || prior || sparedInputs) throw new Error('Compiler object host changed during build');
             retain = false;
           }
-          receipts[slots.get(object)] = receipt;
+          receipts[slots.get(object)] = result.receipt;
+          texts[slots.get(object)] = result.text;
         }});
       Object.assign(inputs,compiled.inputs);
       stats = compiled.stats;
@@ -179,20 +182,26 @@ self.onmessage = async ({data}) => {
     stats.unitMs = performance.now()-unitStart;
     stats.objectHits = recipe.units.length-units.length;
     const result = await linkCompiler({...options,inputs});
+    // The next build may keep these objects if the new compiler would make the same ones. It does if
+    // it has the same bytes as this one, or if its units have the same LLVM text. The bytes alone don't
+    // tell, because the objects of the site come from another version of LLVM than the page's.
+    const own = recipe.reactors.llvm.units.map(unit => texts[slots.get(unit+'.o')]);
+    if (generator && result.hashes.llvm === data.previousLinks.reactors?.llvm?.hash) result.program = generator;
+    else result.program = own.every(Boolean) ? await sha256(new TextEncoder().encode(own.join('\n'))) : result.hashes.llvm;
     let retained;
-    if (producing || (retain && generator === result.hashes.llvm && (!retainRoot || result.verification))) {
+    if (producing || (retain && generator === result.program && (!retainRoot || result.verification))) {
       const objects = recipe.units.map(({object}) => inputs[object]);
       if (producing) for (const [i,receipt] of receipts.entries()) {
         if (receipt?.lookupVersion !== 1) throw new Error('Missing observed reads for ' + recipe.units[i].object);
       }
-      limitReceipts(receipts, maxReceiptBytes);
       if (objectsFitTransferBudget(objects, producing)) {
         if (producing) {
-          const published = {key:shippedKey,objects,receipts};
+          const sources = await unitSources(recipe.units,receipts.map(receipt => receipt.reads),originals);
+          const published = {key:await objectKey(objectHost,linkInputs.generator,sources),objects,receipts,texts};
           postMessage({id,published,hashes:result.hashes,stats}, compilerObjectTransfers(published));
           return;
         }
-        retained = {key,edits,objects,receipts};
+        retained = {key,edits,objects,receipts,texts};
         if (retainRoot) {
           retained.addedRootIndex = addedRootIndex;
           retained.verificationKey = result.verification.key;

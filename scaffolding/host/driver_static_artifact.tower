@@ -186,7 +186,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
             }
         }
     } else {
-        if tools.validator == null && !driver_shader_tools(request, ShaderArtifact.VulkanSpirv, stage, tools) { return "Unavailable Vulkan artifact tools"; }
+        if !tools.found && !driver_shader_tools(request, ShaderArtifact.VulkanSpirv, stage, tools) { return "Unavailable Vulkan artifact tools"; }
         var path: ByteBuffer = default;
         defer bytes_dispose(&path);
         var output = options.output[0] == 0 ? driver_output_name(options.emit, false, false) : options.output;

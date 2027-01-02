@@ -19,6 +19,8 @@ let computeSession, fastLowering, graphInput, compiledInput, compiledMath, dynam
 // A dynamic program's native builds wait this long, so the program first runs
 // the edit in Fast before LLVM holds this worker.
 const dynamicBuildDelayMs = 60;
+// A program runs this long before messages get their turn. The pause between two turns takes up to 4 ms.
+const turnMs = 20;
 const compiledHosts = new Map();
 async function closeCompute() {
   const owner = computeSession; computeSession = undefined;
@@ -448,9 +450,9 @@ async function receive(event) {
         const start = streamHistory.output(data);
         if (displayStart !== undefined) writes.set(displayStart,{start, length:data.length});
       } : temporal ? programRecording.capture : streamHistory?.output;
-      let pending = '', lastUpdate = execution;
+      let pending = '', lastUpdate = execution, turnEnd = execution + turnMs;
       for (;;) {
-        const result = tower.execute(handle, 10000, capture, !!writes); pending += result.output;
+        const result = tower.execute(handle, backend === 'fast' ? 100000 : 10000, capture, !!writes); pending += result.output;
         const now = performance.now();
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
@@ -482,11 +484,13 @@ async function receive(event) {
             }
             streamResult.stream.outputChanges = changes;
           }
-          send({ graphicsFrame, ...streamResult, result: { ...finish(located), output: pending }, timings,
-            trace, ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
+          send({ graphicsFrame, ...streamResult, result: { ...finish(located), output: pending }, timings, trace });
+          pending = ''; lastUpdate = now;
         }
         if (result.status !== 'executing') break;
-        if (!gpu) await new Promise(resolve => setTimeout(resolve, 0));
+        if (gpu || now < turnEnd) continue;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        turnEnd = performance.now() + turnMs;
       }
     } else if (event.data.dynamic === true && !whole && !temporal && !testMode && !Object.keys(inputs).length && !formatted?.graphics) {
       // import dynamic: the program keeps running and reloads edited modules.

@@ -34,9 +34,11 @@ fn first_compiler_limits(check: Check*): void {
     foreach (var name in &libraries) {
         linux_library(check, name, {name: "parity/the first compiler for Linux takes {library}", shows: "takes this library", memory: 900, ..default});
     }
-    // What only the WebAssembly builds of the old check have. Ten larger libraries would take 90 s more.
+    // What only the WebAssembly builds of the old check have. Ten larger libraries would take 90 s more. The first
+    // two contain compiler/units/ide. They have 429 from templates, and one import more brought them above the limit.
     set(check, "library-target", "wasm32-unknown-unknown");
-    var reactors: u8*[12] = {"compiler/units/host_wasi", "compiler/units/work_browser", "compiler/units/work_browser_threads",
+    var reactors: u8*[14] = {"compiler/units/ide_checks", "compiler/units/ide_script",
+        "compiler/units/host_wasi", "compiler/units/work_browser", "compiler/units/work_browser_threads",
         "compiler/units/trap_posix", "compiler/units/runtime_wasi", "compiler/units/backend_wasi_wasm", "host/invocation_execution",
         "tests/work_pool_wasi", "tests/lr_budget", "tests/syntax_live", "tests/evaluation_query_checks", "tests/parser_integration"};
     foreach (var name in &reactors) {

@@ -14,18 +14,23 @@ import .tools.tool_failure;
 
 // The list of the code that the compiler makes of the programs in tests/engines, and of how many
 // instructions those of them take that are there to count. engines.tower, engines.mjs and
-// engines_linux.tower each make a part of it.
+// engines_linux.tower each make a part of it. A last part has whole programs, as the compiler and
+// Tower's linkers make them for other systems. They have the same bytes on every computer.
 //
 //     engines_list list LIST TRACKED FILE...      all parts as one. Counts that are as good as
 //                                those in TRACKED stay, see CountedWithin
 //     engines_list same LIST TRACKED              fails if LIST is not TRACKED
+//     engines_list programs LIST NAME TARGET FILE FILE NAME TARGET...    the part with whole programs:
+//                                for each target one without and one with optimizing
 //     engines_list object LIST PROGRAM TARGET LEVEL FILE    fails if FILE, which the driver has
 //                                made, is not what LIST says
 
 // The counts for Linux come from a machine whose clock counts. What the system does in between
-// is in them, a little more or less each time. So two of them are the same if they differ by less
-// than this part of them.
+// is in them, a little more or less each time: up to 40,000 instructions so far, however long the
+// program runs. So two of them are the same if they differ by less than this part of them, or by
+// less than this number.
 var CountedWithin: u64 = 100;
+var CountedNoise: u64 = 100000;
 // A line of the list: PROGRAM, TARGET, and for each level BYTES DIGEST, a number of instructions,
 // or why there is no code.
 struct CodeLine { program: ByteSpan; target: ByteSpan; code: ByteSpan[2]; }
@@ -65,11 +70,16 @@ fn find_line(lines: vector(CodeLine)*, line: CodeLine*): CodeLine* {
     return null;
 }
 
+fn write_list(path: u8*, out: TextBuilder*): void {
+    if out.c_text() == null { stop("Out of memory", "", ""); }
+    var error = file_write_atomic(path, out.buffer.data, text_length(out.buffer.data));
+    if error != 0 { stop("Cannot write", path, file_error_text(error)); }
+}
 // The parts come in the order of the names of the programs, and for each program in the same order.
 fn join_lists(words: vector(u8*)*): bool {
     var out: TextBuilder = default; var old_file: ByteBuffer = default; var old = read_list(words.data[2], &old_file);
     defer { out.dispose(); bytes_dispose(&old_file); vector_dispose(&old); }
-    out.text("# What the compiler makes of the programs in tests/engines, at level 0 and at level 2: bytes and the first half of their SHA-256, and how many instructions some of them take.\n");
+    out.text("# What the compiler makes of the programs in tests/engines, at level 0 and at level 2: bytes and the first half of their SHA-256, and how many instructions some of them take. The last lines are whole programs for other systems.\n");
     out.text("# Made by `sh .githooks/check --renew`. docs/ci/check.md explains it.\n");
     var uses: u64[16] = default;
     for (var i: usize = 3 .. words.length) {
@@ -81,16 +91,28 @@ fn join_lists(words: vector(u8*)*): bool {
                 for (var level: usize = 0 .. 2) {
                     var old_count = number_of(before.code[level]); var new_count = number_of(line.code[level]);
                     var difference = old_count > new_count ? old_count - new_count : new_count - old_count;
-                    if difference * CountedWithin < old_count { line.code[level] = before.code[level]; }
+                    if difference * CountedWithin < old_count || difference < CountedNoise { line.code[level] = before.code[level]; }
                 }
             }
             out.text(line.program).text("\t").text(line.target).text("\t").text(line.code[0]).text("\t").text(line.code[1]).text("\n");
         }
     }
-    if out.c_text() == null { stop("Out of memory", "", ""); }
-    var error = file_write_atomic(words.data[1], out.buffer.data, text_length(out.buffer.data));
-    if error != 0 { stop("Cannot write", words.data[1], file_error_text(error)); }
+    write_list(words.data[1], &out);
     return all_uses(&uses[0]);
+}
+fn list_programs(words: vector(u8*)*): bool {
+    var out: TextBuilder = default; defer out.dispose();
+    for (var i: usize = 2; i < words.length; i += 4) {
+        need(i + 4 <= words.length, "This program needs a target and two files:", words.data[i]);
+        out.text(words.data[i]).text("\t").text(words.data[i + 1]);
+        for (var level: usize = 2 .. 4) {
+            var file: ByteBuffer = default; var code = code_text(read_file(words.data[i + level], &file)); defer { bytes_dispose(&file); code.dispose(); }
+            out.text("\t").text(code.span());
+        }
+        out.text("\n");
+    }
+    write_list(words.data[1], &out);
+    return true;
 }
 // The line "# uses" has for the program which nodes and operations it uses. See engines.tower.
 fn note_uses(text: ByteSpan, uses: u64*): void {
@@ -104,10 +126,10 @@ fn note_uses(text: ByteSpan, uses: u64*): void {
 fn all_uses(uses: u64*): bool {
     var fine = lacks("a node of the kind ", uses[0], bit(KFunctionReference + 1) - 1);
     var integers: u32[9] = {SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize};
-    var all = bit(OGe + 1) - 1;
+    var all = bit(OShiftRight + 1) - 1;
     foreach (var type in &integers) { fine = lacks("integers, operation ", uses[convert(usize, type) + 1], all) && fine; }
     // Floating point numbers have no remainder and no bits.
-    all = all ^ bit(ORem) ^ bit(OAnd) ^ bit(OOr) ^ bit(OXor);
+    all = all ^ bit(ORem) ^ bit(OAnd) ^ bit(OOr) ^ bit(OXor) ^ bit(OShiftLeft) ^ bit(OShiftRight);
     fine = lacks("f32, operation ", uses[convert(usize, SF32) + 1], all) && fine;
     return lacks("f64, operation ", uses[convert(usize, SF64) + 1], all) && fine;
 }
@@ -181,8 +203,9 @@ fn run_list(): bool {
     }
     if words.length > 3 && words.data[0] == "list" { return join_lists(&words); }
     if words.length == 3 && words.data[0] == "same" { return same_lists(words.data[1], words.data[2]); }
+    if words.length > 2 && words.data[0] == "programs" { return list_programs(&words); }
     if words.length == 6 && words.data[0] == "object" { return same_object(&words); }
-    program_print("usage: engines_list list LIST TRACKED FILE..., engines_list same LIST TRACKED, or engines_list object LIST PROGRAM TARGET LEVEL FILE");
+    program_print("usage: engines_list list LIST TRACKED FILE..., engines_list same LIST TRACKED, engines_list programs LIST NAME TARGET FILE FILE..., or engines_list object LIST PROGRAM TARGET LEVEL FILE");
     return false;
 }
 program_exit(run_list() ? 0 : 1);

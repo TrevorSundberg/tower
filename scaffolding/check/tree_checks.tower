@@ -156,6 +156,13 @@ fn small_table(check: Check*, state: u8*): bool {
         step(check, {name: "t/2", run: "{first} child read {build}/x", shows: "x", ..default});
         step(check, {name: "t/x", run: "{first} child wait {state}/stop {build}/x", makes: "x", ..default});
     }
+    if text.data == "moved" {
+        // The first one has the longest chain, so it starts first and takes every thread.
+        step(check, {name: "t/holds", run: "{first} child wait {state}/stop {build}/x", makes: "x", threads: 3, ..default});
+        step(check, {name: "t/after", run: "{first} child read {build}/x", shows: "x", ..default});
+        step(check, {name: "t/goes-on", run: "{first} child wait {state}/../go", reads: "{repo}/sub/b.txt", shows: "waited", ..default});
+        step(check, {name: "t/repeats", run: "{first} child read {repo}/a.txt", shows: "text", ..default});
+    }
     return true;
 }
 
@@ -167,7 +174,7 @@ fn print_small_table(state: u8*, no_cards: bool): i32 {
     return 0;
 }
 
-struct Tester { me: u8*; base: u8*; clone: u8*; state: u8*; text: ByteBuffer; first: u8*; also: u8*; }
+struct Tester { me: u8*; base: u8*; clone: u8*; state: u8*; text: ByteBuffer; first: u8*; also: u8*; next: u8*; }
 fn Tester_put(tester: Tester*, name: u8*, text: u8*): void { assert(put_file(plain_text(tester.clone, name), text), "write a file"); }
 fn Tester_environment(tester: Tester*, environment: Environment*): void {
     var line: TextBuilder = default; defer line.dispose();
@@ -193,7 +200,7 @@ fn Tester_git(tester: Tester*, text: u8*): u8* {
     return check_copy({data: tester.text.data, length: tester.text.length});
 }
 fn Tester_start(tester: Tester*, option: u8*, value: u8*, output: u8*, process: ChildProcess*): void {
-    var words: u8*[6] = {tester.me, "files", option, value, null, null};
+    var words: u8*[6] = {tester.me, "files", option, value, tester.next, null};
     if tester.also != null { words[2] = tester.also; words[3] = option; words[4] = value; }
     var environment: Environment = default; defer environment.dispose();
     tester.environment(&environment);
@@ -367,12 +374,13 @@ fn check_edits(tester: Tester*): void {
     assert(file_remove(plain_text(tester.clone, "/table.txt")) == 0, "remove a file");
     // What runs and judges the steps is a part of every result. For the check program of these files
     // that is the program which somebody has started, and for all others these files say it.
-    // Files of another system have no part in results that count only here.
+    // Files of another system have no part in results that count only here. Each file gets a text of its
+    // own, because a declaration that only moves from one of them into another changes nothing.
     var judging: u8*[3] = {"/scaffolding/library/child_process.tower",
         on_windows() ? "/scaffolding/host/process_windows.tower" : "/scaffolding/host/process_posix.tower",
         on_windows() ? "/scaffolding/host/process_posix.tower" : "/scaffolding/host/process_windows.tower"};
     for (var i = 0 .. 3) {
-        tester.put(judging[i], "other");
+        tester.put(judging[i], i == 0 ? "first" : "other");
         tester.run(null, null, 0, i != 2 ? "Passed: 2 steps ran, 0 results were still valid" : "Passed: 0 steps ran, 2 results were still valid");
         assert(file_remove(plain_text(tester.clone, judging[i])) == 0, "remove a file");
         tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
@@ -594,12 +602,26 @@ fn check_several(tester: Tester*): void {
     tester.wants(&process, output, 0, "Passed: 1 step ran, 2 results were still valid");
     tester.wants(&second, other, 0, "Another check of this clone is running\nPassed: 1 step ran, 2 results were still valid");
 
-    // Main moves while a step runs. That one may end, and nothing new starts. No other clone is here.
+    // Main moves while a step runs, and nobody knows which files come next. That step may end, and nothing new starts.
+    // No other clone is here.
     tester.put("/table.txt", "stop");
     tester.git("git add -A");
     var tree = tester.git("git write-tree");
-    tester.run("--moved", tree, 3, "Stopped: 1 step ran, 2 results were still valid");
+    tester.run("--moved", tree, 3, "main has moved, so nothing new starts\nStopped: 1 step ran, 2 results were still valid");
     assert(!span_contains({data: tester.text.data, length: tester.text.length}, "nother clone"), "nobody else runs anything");
+    // Here a.txt is another one in the next files, and b.txt is not.
+    tester.put("/table.txt", "moved");
+    tester.put("/a.txt", "text 7");
+    tester.git("git add -A");
+    tree = tester.git("git write-tree");
+    tester.put("/a.txt", "text 8");
+    tester.git("git add -A");
+    tester.next = tester.git("git write-tree");
+    file_remove(tester.kept("/stop-runs"));
+    tester.run("--moved", tree, 3, "main has moved. Of the steps that are left, \n count for its files too and go on, and 2 do not\nStopped: 3 steps ran, 1 result was still valid");
+    tree = tester.next;
+    tester.next = null;
+    tester.run("--tree", tree, 0, "Passed: 2 steps ran, 4 results were still valid");
 
     // Somebody ends a check, because he wants other files next. There a.txt is another one, and b.txt is not.
     tester.also = "--stop";
@@ -620,7 +642,10 @@ fn check_several(tester: Tester*): void {
     tester.wants(&process, output, 3, "Ending what has to run again with the next files: t/reads\nStopped: 1 step ran, 2 results were still valid");
 }
 // The step that waits for the end of this check has begun.
-fn say_moved(context: void*): bool { return file_exists(bits(Tester*, context).kept("/stop-runs")); }
+fn say_moved(context: void*): u8* {
+    var tester = bits(Tester*, context);
+    return file_exists(tester.kept("/stop-runs")) ? tester.next : null;
+}
 
 fn tree_checks(): i32 {
     var words: vector(u8*) = default;
@@ -639,7 +664,8 @@ fn tree_checks(): i32 {
     if group == "files" {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
         words.length--;
-        if words.length != 2 || words.data[0] != "--moved" { return check_files(&words); }
+        if words.length < 2 || words.data[0] != "--moved" { return check_files(&words); }
+        tester.next = words.length == 2 ? "" : words.data[2];
         directory_scan(plain_text(tester.base, "/checks"), &tester, find_state_folder);
         var request: TreeRequest = {repository: find_repository(null, null), tree: words.data[1], moved: say_moved, context: &tester};
         match check_tree(&request) { TreeVerdict.Passed => { return 0; } TreeVerdict.Failed => { return 1; } TreeVerdict.Moved => { return 3; } _ => { return 2; } }

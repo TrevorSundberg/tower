@@ -3,11 +3,14 @@ import shader_interface;
 import spirv_compute;
 import wgsl;
 import shader_ir;
+import shader_attributes;
 import shader_entry;
 import shader_wgsl;
 import shader_spirv;
 import module_shader_emit;
 import spirv_assembler;
+import spirv_reader;
+import spirv_validator;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.graphics.word_grid;
@@ -47,6 +50,14 @@ export fn driver_emit_shader_entry(program: SemanticProgram*, modules: void*, na
 // Makes a module from what these functions have written for Vulkan.
 export fn driver_assemble_shader(text: ByteBuffer*, module: ByteBuffer*, word: ByteSpan*, line: usize*): u8* {
     return spirv_assemble({text.data, text.length}, module, word, line);
+}
+
+// Null if a graphics card may get this module. Otherwise what is wrong, and with which instruction.
+export fn driver_validate_shader(module: ByteBuffer*, instruction: ByteSpan*): u8* {
+    var at: usize;
+    var fault = spirv_validate(module, &at);
+    if fault != null { *instruction = spirv_instruction_at(module, at); }
+    return fault;
 }
 
 // Module shaders (--emit wgsl-module, --emit glsl-module): every entry of library.graphics.shader_modules.

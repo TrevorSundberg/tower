@@ -20,6 +20,7 @@ struct ByteProgram {
     kind: CompilerKernelKind;   // Under which the pool runs bytecode_kernel.
     host: IMHostMemory*;        // See ByteWriter, this one as well.
     crowd: u32;
+    functions_per_lane: usize;  // 0 for OpFunctionsPerLane.
     // In the order of the program of rows, so the first one is the program's own code.
     functions: work_vector(ByteFunction);
     lanes: work_vector(ByteLane);
@@ -51,7 +52,8 @@ fn bytecode_program(p: ByteProgram*, pool: WorkPool*, rows: OpProgram*): bool {
     if p.error != WorkBudgetError.None { return false; }
     for (var i: usize = 0 .. count) { p.functions.data[i] = {entity: rows.functions.data[i].entity, ..default}; }
     p.functions.length = count;
-    var wanted = (count + OpFunctionsPerLane - 1) / OpFunctionsPerLane;
+    var share = p.functions_per_lane == 0 ? OpFunctionsPerLane : p.functions_per_lane;
+    var wanted = (count + share - 1) / share;
     if wanted > pool.count { wanted = pool.count; }
     p.error = p.lanes.reserve_result(p.budget, wanted);
     var jobs: work_vector(ByteLane*) = default; defer jobs.dispose();

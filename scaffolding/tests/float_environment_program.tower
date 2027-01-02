@@ -1,0 +1,8 @@
+import tower;
+import float_environment_checks;
+import float_environment_posix;
+
+extern fn puts(text: u8*): i32;
+
+float_environment_checks();
+puts("The code rounds as everywhere, and its caller as before");

@@ -52,8 +52,8 @@ Do NOT modify todo.txt.
   `sh .githooks/check` runs it on your files, and `sh .githooks/check NAME`
   only the steps whose names begin so. `bash build.sh` runs it for Linux x64
   in Docker. What has passed counts in every clone on that computer, and it gets
-  its tools by itself. On Linux it needs glibc 2.34 and `apt-get install clang-19`.
-  The first check on a computer takes 5 to 8 hours of processor time, divided
+  its tools by itself. On Linux it needs glibc 2.34.
+  The first check on a computer takes 2 to 5 hours of processor time, divided
   by its threads, and 6 GB of room. Start that one in the background. It can be
   stopped at any time and goes on where it was. If Jenkins fails, repair `main`
   before anything else.
@@ -92,7 +92,8 @@ Do NOT modify todo.txt.
 - Before work, read relevant entries in `docs/journal/` and
   [the older project journal](docs/temporal-opcode-research-journal.md) and applicable
   design/handoff docs. Write new entries to `docs/journal/YYYY-MM-DD.md`, one
-  file per day. Maintain it throughout substantive work: sources,
+  file per day. Once it has 900 KB, go on in `YYYY-MM-DD-2.md`, because the
+  hooks refuse a file above 1 MiB. Maintain it throughout substantive work: sources,
   findings/root causes, approach, experiments (including failures), decisions,
   commands/environment, measurements, validation, limitations and next steps.
   Preserve history; explicitly distinguish proposals, implementation and evidence.
@@ -212,8 +213,9 @@ original output and stage timing. After success the archived site is under
   with hashes/provenance, then migrate compiler/build/tool sources. A private
   cache compiler is insufficient. Run a clean documented build with no private
   bootstrap override; repeat after rebasing onto changed compiler inputs.
-  The checked-in Linux x64 bootstrap/Docker path is canonical; distinguish this
-  development bootstrap from a validated portable release. See
+  The compilers that `bootstrap/first.txt` names are canonical, and those in Git
+  are the way back. Distinguish this development bootstrap from a validated
+  portable release. See
   [bootstrap distribution](docs/bootstrap-distribution.md) and
   [bootstrap resources](bootstrap/README.md).
 - When the release recipe reuses verified runtime assets for a documentation
@@ -267,6 +269,14 @@ differs, these apply:
   exact convergence, reader transfer, inspection, limits, traps and
   scheduling remain equivalent. Keep general repair for the rest. See
   [the checklist example](docs/temporal-opcode.md#private-scratch-and-independent-calls).
+- To show what happened inside a private helper, the inspector may run that
+  one call again from its recorded inputs (the owner, 1 January 2027). So keep
+  no value inside it that only an inspector would read. This holds for a call
+  that is proved to depend on its recorded inputs alone and to have no effects,
+  and for each recorded piece of code without a call or a loop.
+  The second run uses its own scratch, changes no history and has to give the
+  recorded result bit for bit. Nothing in front of the call is replayed, and
+  repair after an edit follows the rules below.
 - At the smallest external interface, specify what the provider observes,
   when an answer expires, and what can be prepared, published or cancelled.
   Account for new, moved and removed calls, retries, failure and resource
@@ -293,7 +303,10 @@ differs, these apply:
   its immediate post-dominator, reading earlier state from history. At that
   join, compare every byte either path wrote plus the region's live-ins, and
   continue only from the differences. Process work in occurrence order.
-  Never restart from an earlier point or move backward.
+  A repair restarts at the start of the recorded piece that holds the
+  changed operation, never earlier, and never moves backward from there
+  (the owner, 1 January 2027). A piece has no call and no loop in it, reads
+  only its recorded inputs and has no effect that anybody outside can see.
 - Reuse a shifted part of the old run only where its recorded inputs match.
   Search the old suffix, reuse contiguous stretches and derive input
   positions from order rather than absolute offsets. The cost of finding a

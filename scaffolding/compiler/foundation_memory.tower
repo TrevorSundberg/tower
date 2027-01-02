@@ -129,6 +129,7 @@ struct Meaning {
     stack: usize;
     frame: usize;
     depth: usize;
+    deepest: usize;   // How far the stack has reached.
     fuel: usize;
     memory: vector(u8);
     initialized: vector(u8);
@@ -731,6 +732,33 @@ fn meaning_heap_replay(m: Meaning*): bool {
 }
 
 fn meaning_align(size: usize): usize { return align_up_power_of_two(size, convert(usize, 16)); }
+
+// Begins the frame of a call behind that of its caller. What stood there counts as never written, except
+// in the first `kept` bytes.
+fn meaning_enter(m: Meaning*, size: usize, kept: usize): void {
+    m.depth++;
+    m.frame = m.stack;
+    m.stack += size;
+    if m.stack > m.deepest { m.deepest = m.stack; }
+    fill(m.initialized.data + m.frame + kept, 0, size - kept);
+}
+// Takes the memory of a machine that has finished, as empty as it was at the start. Only what the
+// program has used is cleared, because most programs are done long before the whole stack is.
+// The machine keeps its results.
+fn meaning_take_memory(m: Meaning*): Meaning {
+    var next: Meaning = {memory: m.memory, initialized: m.initialized, ..default};
+    m.memory = default; m.initialized = default;
+    if next.memory.length < MeaningStack { return next; }
+    next.memory.length = MeaningStack; next.initialized.length = MeaningStack;
+    fill(next.memory.data, 0, m.deepest); fill(next.initialized.data, 0, m.deepest);
+    fill(next.memory.data + meaning_stack_top(), 0, m.literals); fill(next.initialized.data + meaning_stack_top(), 0, m.literals);
+    return next;
+}
+// Gives it back, as the other machine has left it.
+fn meaning_give_memory(m: Meaning*, from: Meaning*): void {
+    m.memory = from.memory; m.initialized = from.initialized; m.deepest = from.deepest; m.literals = from.literals;
+    from.memory = default; from.initialized = default;
+}
 
 fn meaning_extend(m: Meaning*, end: usize): bool {
     if !m.memory.reserve(end) || !m.initialized.reserve(end) { meaning_resource(m); return false; }

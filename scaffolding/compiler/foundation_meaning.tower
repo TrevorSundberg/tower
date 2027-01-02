@@ -287,12 +287,9 @@ fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize, identity: u64*): u64
     // Keep the call that introduced a helper into a top-level test.
     // File capabilities attribute an error to that call, through wrappers.
     if m.depth == 2 { m.call_site = at; }
-    m.depth++;
-    m.frame = m.stack;
-    m.stack += size;
+    meaning_enter(m, size, 0);
     var mark = m.slots.length;
     defer { m.slots.length = mark; m.stack = m.frame; m.frame = caller; m.depth--; }
-    fill(m.initialized.data + m.frame, 0, size);
     for (var i = 0 .. arguments.length) {
         var parameter = sem_get(callee.parameters.data[i]);
         if m.checked_heap && parameter.type.pointers != 0 {
@@ -678,6 +675,7 @@ fn foundation_meaning(m: Meaning*, root: void*, width: usize, fuel: usize): void
     if m.stack > meaning_stack_top() {
         meaning_fail(m, MeaningOutcome.Trap, "Tower interpreter stack exhausted", 0); return;
     }
+    m.deepest = m.stack;
     // A test can prepare the memory, so that texts stand at known places.
     if m.memory.length == 0 && !meaning_extend(m, MeaningStack) { return; }
     var result = meaning_body(m, declaration.kind == KFunction ? declaration.body : root);

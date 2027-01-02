@@ -61,6 +61,11 @@ fn backend_import_overflow_tests(resource: u8*, selection: OverflowImportSelecti
     var widths: u32[5] = {1, 8, 16, 32, 64};
     var modes: u8*[3] = {"both", "product", "flag"};
     var ok = true;
+    if selection == OverflowImportSelection.All {
+        // Foundation has no numbers of 24, 40 and 63 bits.
+        var shifted: u32[8] = {1, 8, 16, 24, 32, 40, 63, 64};
+        foreach (var integer in &shifted) { if !overflow_fixture_trial(resource, 8, integer, "shifts", false) { ok = false; } }
+    }
     for(var width: u32 = 4; width <= 8; width *= 2) {
         if selection != OverflowImportSelection.Rejections {
             foreach(var integer in &widths) {

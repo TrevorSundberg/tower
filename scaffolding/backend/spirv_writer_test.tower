@@ -11,7 +11,7 @@ import .tests.device_model;
 import .tests.device_nests;
 import .tests.device_rows;
 import shader_stage;
-import spirv_reader;
+import spirv_text;
 import spirv_writer;
 
 // tests/device_rows.tower runs each of these functions as rows and as SPIR-V, and compares the two.
@@ -62,7 +62,7 @@ test() {
     }
     give_back(&h);
     finish(&h, 0);
-    assert(count == 102, "none is missing");
+    assert(count == 104, "none is missing");
     var input: u32[6] = {7, 3, 5, float(7.5), float(2.25), float(1.5)};
     for (var i: usize = 0 .. 6) { h.input[i] = input[i]; }
     runs(&h, null, 0);
@@ -90,13 +90,13 @@ test() {
     var group = takes(&h, 4, pointer(&h, OpClass.Struct, 8));
     var index = take(&h, &entry, 0); var lane = take(&h, &entry, 1);
     var element_at = element(&h, buffer, OpClass.Struct, 16, index, 0);
-    give(&h, &entry, 0, load(&h, OpClass.U32, field(&h, element_at, 16, OpClass.U32, 4, 8)));
+    give(&h, &entry, 0, load(&h, OpClass.U32, field(&h, element_at, 16, OpClass.U32, 4, 12)));
     give(&h, &entry, 1, load(&h, OpClass.U32, field(&h, record, 32, OpClass.U32, 4, 20)));
     give_back(&h);
     finish(&h, 0);
     h.input[0] = 2; h.input[1] = 3;
     runs(&h, null, 0);
-    gives(&h, 0, 110); gives(&h, 1, 205);
+    gives(&h, 0, 111); gives(&h, 1, 205);
     assert(count_of(&h, "OpBitwiseAnd") == 0, "a card reads a vector faster where the lane is known");
 
     // The lane is known only to the card. The index leads out of the buffer, so it is the last record.

@@ -10,6 +10,7 @@ import library.text_map;
 import library.vector;
 import order;
 import steps;
+import used_parts;
 
 // Follows what the files of this repository use, so that a row names only where to start.
 // A Tower module uses what it imports. A script uses the files and folders that it names
@@ -179,7 +180,6 @@ fn next_import(text: ByteSpan, at: usize*, name: ByteBuffer*): bool {
     }
     return false;
 }
-fn word_byte(c: u8): bool { return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_'; }
 
 // The next path in quotes that a script names relative to itself.
 fn next_relative(text: ByteSpan, at: usize*, name: ByteBuffer*): bool {

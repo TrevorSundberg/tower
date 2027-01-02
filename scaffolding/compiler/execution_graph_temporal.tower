@@ -27,7 +27,6 @@ extern fn interpreter_history_digest(h: TemporalOpcodeHistory*, rows: usize*): u
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
 extern fn strlen(text: u8*): usize;
-extern fn interpreter_storage_dispose(machine: IMState*): void;
 extern fn im_frame_assign(out: IMFrame*, input: IMFrame*, budget: WorkBudget*): bool;
 extern fn im_frame_dispose(frame: IMFrame*): void;
 extern fn im_frame_restore(m: IMState*, input: IMFrame*): bool;
@@ -54,7 +53,6 @@ extern fn interpreter_frame_count_call(machine: IMState*, node: void*, ordinal: 
 extern fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize;
 extern fn fast_interpreter_create_recording(machine: IMState*, prepared: void*): void*;
 extern fn fast_interpreter_step(machine: IMState*, fast: void*, budget: usize): void;
-extern fn fast_interpreter_dispose(fast: void*): void;
 extern fn fast_interpreter_region_create(): void*;
 extern fn fast_interpreter_region_start(fast: void*, region: void*, registers: usize, pc: usize, base: usize, decision: usize, previous: usize, call: bool): bool;
 extern fn fast_interpreter_region_set(region: void*, slot: usize, producer: usize, value: u64): void;
@@ -109,19 +107,10 @@ fn execution_session_graph_cancel(execution: ExecutionSession*): bool {
     execution.error.length = 0;
     if graph.accepted == null {
         if execution.fast != null {
-            fast_interpreter_dispose(execution.fast);
-            execution.fast = null;
             graph.observer.backend = null;
             graph.observer.scalar = null;
         }
-        var budget = machine.budget;
-        interpreter_storage_dispose(machine);
-        *machine = default;
-        machine.budget = budget;
-        machine.stack = InterpreterRootBase;
-        machine.heap = InterpreterStackBytes;
-        execution.started = false;
-        execution_session_start(execution);
+        execution_session_restart(execution);
     }
     graph_region_clear_bytes(&graph.region);
     checked_flow_close(&graph.checked_flow);

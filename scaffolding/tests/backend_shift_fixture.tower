@@ -1,0 +1,53 @@
+import tower;
+import .backend.bindings;
+import .backend.context;
+import .backend.lowering;
+
+extern fn LLVMBuildShl(builder: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMBuildLShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMBuildAShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+
+var ShiftNotEqual: u32 = 33;
+
+// LLVM has integers of every width, and Foundation only some. The function gets a number, a count and the three
+// results, and says how many of them are wrong.
+fn shift_fixture_probe(b: Backend*, type: void*): void* {
+    var parameters: void*[5] = {type, type, type, type, type};
+    var probe = LLVMAddFunction(b.module, "shift_probe", LLVMFunctionType(b.i32, &parameters[0], convert(u32, countof(parameters)), 0));
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, probe, "entry"));
+    var value = LLVMGetParam(probe, 0); var count = LLVMGetParam(probe, 1);
+    var results: void*[3];
+    results[0] = LLVMBuildShl(b.builder, value, count, "");
+    results[1] = LLVMBuildLShr(b.builder, value, count, "");
+    results[2] = LLVMBuildAShr(b.builder, value, count, "");
+    var errors = LLVMConstInt(b.i32, 0, 0);
+    for (var i: u32 = 0; i < 3; i++) {
+        var bad = LLVMBuildICmp(b.builder, ShiftNotEqual, results[i], LLVMGetParam(probe, i + 2), "");
+        errors = LLVMBuildAdd(b.builder, errors, LLVMBuildZExt(b.builder, bad, b.i32, ""), "");
+    }
+    LLVMBuildRet(b.builder, errors);
+    return probe;
+}
+
+// Calls it at the end of `entry`. What is right comes from doubling and halving, one step for each bit.
+fn shift_fixture_errors(b: Backend*, entry: void*, probe: void*, type: void*, width: u32): void* {
+    LLVMPositionBuilderAtEnd(b.builder, entry);
+    var top = convert(u64, 1) << (width - 1);
+    var mask = top - 1 + top;
+    var values: u64[6] = {0, 1, top, top + 5, mask, 11945212345678901991};
+    var counts: u32[4] = {0, 1, width / 2, width - 1};
+    var errors = LLVMConstInt(b.i32, 0, 0);
+    foreach (var number in &values) {
+        foreach (var count in &counts) {
+            if count >= width { continue; }
+            var value = number & mask;
+            var left = value; var right = value; var signed = value;
+            for (var i: u32 = 0; i < count; i++) { left = left * 2 & mask; right /= 2; signed = signed / 2 | signed & top; }
+            var wanted: u64[5] = {value, convert(u64, count), left, right, signed};
+            var arguments: void*[5];
+            for (var i: usize = 0 .. countof(wanted)) { arguments[i] = LLVMConstInt(type, wanted[i], 0); }
+            errors = LLVMBuildAdd(b.builder, errors, backend_call_values(b, probe, &arguments[0], convert(u32, countof(arguments))), "");
+        }
+    }
+    return errors;
+}

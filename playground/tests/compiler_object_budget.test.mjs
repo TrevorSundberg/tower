@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {limitReceipts, maxObjectBytes, objectsFitTransferBudget} from '../src/compiler-object-download.mjs';
+import {maxObjectBytes, objectsFitTransferBudget, unitSources} from '../src/compiler-object-download.mjs';
 
 test('first-edit objects use full backing buffers and may exactly fill the transfer budget', () => {
   const large = new Uint8Array(maxObjectBytes - 2).subarray(0, 1);
@@ -15,20 +15,16 @@ test('first-edit objects use full backing buffers and may exactly fill the trans
   });
 });
 
-test('retained texts that fill the budget never cost a later unit its list of files', () => {
-  const unit = (reads, raw) => ({reads:new Uint8Array(reads), readSize:reads, lookupVersion:1, raw:raw && new Uint8Array(raw)});
-  const sizes = receipts => receipts.map(receipt => receipt && [receipt.reads.byteLength, receipt.raw?.byteLength]);
-  // After the first two units, 4 bytes would be left for the 8 of the last list.
-  const full = [unit(4,60), unit(4,28), undefined, unit(8,10)], last = full[3];
-  limitReceipts(full, 100);
-  assert.deepEqual(sizes(full), [[4,60], [4,undefined], undefined, [8,10]]);
-  assert.equal(full[1].lookupVersion, 1);
-  assert.equal(full[1].readSize, 4);
-  assert.equal(full[3], last);
-  const exact = [unit(4,60), unit(4,28), unit(4)];
-  limitReceipts(exact, 100);
-  assert.deepEqual(sizes(exact), [[4,60], [4,28], [4,undefined]]);
-  const textless = [unit(4,60), unit(4,1)];
-  limitReceipts(textless, 8);
-  assert.deepEqual(sizes(textless), [[4,undefined], [4,undefined]]);
+test('shipped objects belong to the files that their units read', async () => {
+  const units = [{entry:'units/a.tower',object:'a.o',small:true},{entry:'units/b.tower',object:'b.o'}];
+  const lists = ['tower.tower\0units/a.tower\0units/tower.tower\0','tower.tower\0units/b.tower\0b.tower\0']
+    .map(names => new TextEncoder().encode(names));
+  const files = {'tower.tower':'t','units/a.tower':'a','units/b.tower':'b','b.tower':'','tests/other.tower':'o'};
+  const sources = (change = {}, which = units) => unitSources(which,lists,new Map(Object.entries({...files,...change})));
+  const shipped = await sources();
+  assert.equal(await sources({'tests/other.tower':'changed','tests/new.tower':''}),shipped);
+  // A file that two units read, one that an import looked for in vain, and a unit's switch.
+  assert.notEqual(await sources({'tower.tower':'T'}),shipped);
+  assert.notEqual(await sources({'units/tower.tower':''}),shipped);
+  assert.notEqual(await sources({},[units[0],{...units[1],small:true}]),shipped);
 });

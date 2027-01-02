@@ -74,7 +74,7 @@ fn llvm_registry_has_x86_parser(parsers: ByteBuffer*): bool {
 fn llvm_registry_source(targets: ByteBuffer*, printers: ByteBuffer*, disassemblers: ByteBuffer*, x86_parser: bool, out: ByteBuffer*): bool {
     var source: ByteBuffer = default; var calls: ByteBuffer = default;
     defer bytes_dispose(&source); defer bytes_dispose(&calls);
-    if !llvm_registry_text(&source, "import tower;\n// Generated Tower declarations from upstream configured target lists.\n")
+    if !llvm_registry_text(&source, "import tower;\nimport backend.instructions_native;\n// Generated Tower declarations from upstream configured target lists.\n")
         || !llvm_registry_list(targets, LlvmTargetList.Targets, &source, &calls)
         || !llvm_registry_list(printers, LlvmTargetList.Printers, &source, &calls)
         || !llvm_registry_list(disassemblers, LlvmTargetList.Disassemblers, &source, &calls)

@@ -21,16 +21,14 @@ fn shader_step(check: Check*, row: Step, command: u8*, options: u8*): void {
     step(check, row);
 }
 
-// An entry for WGSL and for SPIR-V. The compiler shows its SPIR-V to spirv-val as well, but
-// the third row does not depend on that.
+// An entry for WGSL and for SPIR-V. The compiler checks its SPIR-V by itself.
 fn shader_entry(check: Check*, name: u8*, source: u8*, entry: u8*): void {
     set(check, "shader", name); set(check, "source", source); set(check, "entry", entry);
     shader_step(check, {name: "shaders/wgsl-{shader}", makes: "shaders/{shader}.wgsl", depfile: "{build}/shaders/{shader}.wgsl.d", ..default},
         "{tower} {source} --target webgpu-wgsl --entry {entry}", "-o {build}/shaders/{shader}.wgsl --depfile {build}/shaders/{shader}.wgsl.d");
     shader_step(check, {name: "shaders/spirv-{shader}", makes: "shaders/{shader}.spv", depfile: "{build}/shaders/{shader}.spv.d", ..default},
-        "{tower} {source} --target vulkan1.1 --shader-tools {spirv} --entry {entry}", "-o {build}/shaders/{shader}.spv --depfile {build}/shaders/{shader}.spv.d");
-    step(check, {name: "shaders/valid-{shader}", silent: true,
-        run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {build}/shaders/{shader}.spv", ..default});
+        "{tower} {source} --target vulkan1.1 --entry {entry}", "-o {build}/shaders/{shader}.spv --depfile {build}/shaders/{shader}.spv.d");
+    khronos_accepts(check, "shaders/{shader}.spv");
 }
 
 fn shader_entries(check: Check*): void {
@@ -107,7 +105,7 @@ fn library_shader(check: Check*, source: u8*, entry: u8*): void {
 fn refused_shader(check: Check*, entry: u8*, message: u8*): void {
     set(check, "entry", entry);
     shader_step(check, {name: "shaders/refuses-{entry}", status: 1, shows: message, reads: "{scaffolding}/library", ..default},
-        "{tower} {cases}/refusals.tower --target vulkan1.1 --shader-tools {spirv} --entry {entry} -o refused.spv", "");
+        "{tower} {cases}/refusals.tower --target vulkan1.1 --entry {entry} -o refused.spv", "");
 }
 
 // Every form in which the compiler writes module shaders.
@@ -219,21 +217,21 @@ fn shader_packages(check: Check*): void {
     set(check, "cases", "{scaffolding}/examples");
     var count = "--shader-asset count --entry vertex_count";
     shader_package(check, "count.wgsl", "shader_indirect/shaders/count", count, "--target wasm32-unknown-unknown --webidl");
-    // The computer that compiles does not matter, only the one that will draw.
-    shader_package(check, "count-linux.spv", "shader_indirect/shaders/count", count, "--target x86_64-pc-linux-gnu --api vulkan --shader-tools {spirv}");
+    // The computer that compiles does not matter, only the one that will draw. The second one also
+    // asks spirv-val, which changes nothing.
+    shader_package(check, "count-linux.spv", "shader_indirect/shaders/count", count, "--target x86_64-pc-linux-gnu --api vulkan");
     shader_package(check, "count-windows.spv", "shader_indirect/shaders/count", count, "--target x86_64-pc-windows-msvc --api vulkan --shader-tools {spirv}");
-    step(check, {name: "shaders/package for Vulkan is valid", silent: true,
-        run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {build}/shader-packages/count-linux.spv", ..default});
+    khronos_accepts(check, "shader-packages/count-linux.spv");
     step(check, {name: "shaders/package for Vulkan is the same for Windows", silent: true,
         run: "{check} do same {build}/shader-packages/count-linux.spv {build}/shader-packages/count-windows.spv", ..default});
     refused_package(check, "tools for the browser", "count.wgsl", "WebIDL WGSL uses the Tower compiler; omit --shader-tools",
         "--target wasm32-unknown-unknown --webidl --shader-tools {spirv}");
     refused_package(check, "a wrong ending", "count.wgsl", "Selected provider requires output extension .spv",
-        "--target x86_64-pc-linux-gnu --api vulkan --shader-tools {spirv}");
+        "--target x86_64-pc-linux-gnu --api vulkan");
     refused_package(check, "no tool for Metal", "count.metal", "Supply --metal-translator with the Tower MSL translator executable",
-        "--target arm64-apple-macos11 --api metal --shader-tools {spirv}");
+        "--target arm64-apple-macos11 --api metal");
     refused_package(check, "a tool for Metal", "count.spv", "--metal-translator requires the Metal provider",
-        "--target x86_64-pc-linux-gnu --api vulkan --shader-tools {spirv} --metal-translator {tower}");
+        "--target x86_64-pc-linux-gnu --api vulkan --metal-translator {tower}");
     if !has_dxc(check) { return; }
     shader_package(check, "mix.dxil", "shader_compute/transforms", "--shader-asset transforms --entry mix_word",
         "--target x86_64-pc-windows-msvc --api d3d12 --shader-tools {spirv}");

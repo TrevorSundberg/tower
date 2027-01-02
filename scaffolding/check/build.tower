@@ -68,8 +68,8 @@ fn target_arm64(check: Check*): bool {
     return text_starts_with(triple, "aarch64") || text_starts_with(triple, "arm64");
 }
 
-// Compiles one module with the checked-in compiler, and gives its functions other names if
-// it asks for that.
+// Compiles one module with the first compiler, or the new one if it asks for that, and gives
+// its functions other names if it asks for that too.
 fn module_unit(check: Check*, unit: BuildPart): void {
     unit.name = placed(check, unit.name);
     set(check, "unit", unit.name);
@@ -94,10 +94,19 @@ fn module_unit(check: Check*, unit: BuildPart): void {
     line.text(" -c {build}/{unit}.ll -o {build}/{unit}.o");
     step(check, {name: "{unit}.o", run: line_text(&line), makes: "{unit}.o", ..default});
 }
+// The first compiler with the language of this tree in its memory. It writes that into a file once, and then
+// everything that compiles with it starts from there. {tower} has such a file in its folder: docs/modules.md.
+fn first_with_language(check: Check*): u8* {
+    step(check, {name: "core/first.image", makes: "core/first.image", silent: true,
+        run: "{first} --save-language-image {build}/core/first.image --foundation {scaffolding}/foundation.tower",
+        reads: "{scaffolding}/bedrock.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower", ..default});
+    return "{first} --language-image {build}/core/first.image";
+}
 fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
     set(check, "unit-file", file);
     var line: TextBuilder = default; defer line.dispose();
-    line.text(is_elsewhere(check) || (unit.newer && check.system == CheckSystem.Linux) ? "{tower}" : "{first}");
+    if unit.page { line.text("{check} do digest {build}/{unit-file}.text -- "); }
+    line.text(is_elsewhere(check) || unit.page || unit.newest ? "{tower}" : first_with_language(check));
     line.text(" {unit-source} --jobs 1 --target {triple}");
     if !unit.main { line.text(" --library"); }
     line.text(" --emit ").text(emit);
@@ -105,8 +114,9 @@ fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
     line.text(" -o {build}/{unit-file} --depfile {build}/{unit-file}.d");
     var here = place_now(check);
     if (unit.plain || in_words(here.plain, unit.name + text_length(here.place))) && span_equal(emit, "object") { line.text(" --no-optimize"); }
-    if unit.text { set(check, "raw-text", raw_text(unit)); line.text(" --raw-ir {build}/{raw-text}"); }
-    step(check, {name: "{unit-file}", run: line_text(&line), makes: unit.text ? "{unit-file} {raw-text}" : "{unit-file}",
+    if unit.small { line.text(" --optimize size"); }
+    if unit.text || unit.page { set(check, "raw-text", unit.page ? "{unit-file}.text" : raw_text(unit)); line.text(" --raw-ir {build}/{raw-text}"); }
+    step(check, {name: "{unit-file}", run: line_text(&line), makes: unit.text || unit.page ? "{unit-file} {raw-text}" : "{unit-file}",
         depfile: "{build}/{unit-file}.d", memory: 900, ..default});
 }
 fn raw_text(unit: BuildPart): u8* { return unit.names == null ? "text/{unit}.ll" : "text/{unit}.unbound.ll"; }
@@ -312,10 +322,18 @@ fn built_tool(check: Check*, name: u8*, source: u8*, options: u8*): void {
     set(check, "tool", name);
     set(check, "tool-source", source);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{first} {scaffolding}/{tool-source} -o {build}/{tool}{exe} --foundation {scaffolding}/foundation.tower");
+    line.text(first_with_language(check)).text(" {scaffolding}/{tool-source} -o {build}/{tool}{exe} --foundation {scaffolding}/foundation.tower");
     line.text(options).text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {build}/{tool}.d");
     if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
     step(check, {name: "{tool} (program)", run: line_text(&line), makes: "{tool}{exe}", depfile: "{build}/{tool}.d", ..default});
+}
+
+// The compiler shows a SPIR-V module to its own validator before it writes the file. This asks Khronos'
+// program as well, if somebody runs `check compare`. `module` is the file below {build}.
+fn khronos_accepts(check: Check*, module: u8*): void {
+    set(check, "spirv-module", module);
+    step(check, {name: "compare/spirv/spirv-val accepts {spirv-module}", silent: true,
+        run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {build}/{spirv-module}", ..default});
 }
 
 // Microsoft's compiler for the shaders of Direct3D 12, in {spirv}.
@@ -340,6 +358,15 @@ fn reading_step(check: Check*, row: Step): void {
     row.with = line_text(&line);
     row.depfile = "{build}/reads/{reading}.d";
     step(check, row);
+}
+// The same for tests that check many small programs. They get the file with the language that the compiler starts from,
+// if workers/language-worlds is among their parts: tests/units_open.tower.
+fn language_step(check: Check*, row: Step): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(row.with == null ? "" : row.with).text(" TOWER_LANGUAGE_IMAGE={language-image}");
+    row.with = line_text(&line);
+    row.reads = "{language-image}";
+    reading_step(check, row);
 }
 // Sets a value to the name of a step, in a form that a file and a word of a command can have.
 fn set_file_name(check: Check*, value: u8*, step_name: u8*): void {
@@ -507,8 +534,8 @@ fn instrumenter(check: Check*): void {
     if has_part(check, "tools/instrument-llvm") { return; }
     unit(check, "tools/instrument-llvm", "tools/instrument_llvm.tower");
     program(check, "tools/instrument-llvm", "tools/instrument-llvm core/runtime llvm");
-    module_unit(check, {name: "tools/race-checker", source: "race_checker/calls_{system}.tower", newer: true, ..default});
-    module_unit(check, {name: "tools/memory-checker", source: "memory_checker/calls_{system}.tower", newer: true, ..default});
+    unit(check, "tools/race-checker", "race_checker/calls_{system}.tower");
+    unit(check, "tools/memory-checker", "memory_checker/calls_{system}.tower");
 }
 
 // Everything that a list of parts brings into a program, each part once.

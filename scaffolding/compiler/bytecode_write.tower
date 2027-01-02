@@ -765,6 +765,16 @@ fn code_write_row(w: ByteWriter*, op: Op*, row: ByteRow*): void {
     }
     if code == OpCode.Free { code_mark(w); code_emit(w, ByteCode.Free, code_read(w, op.a), 0, 0); return; }
     if code == OpCode.MakeType { code_mark(w); code_emit(w, ByteCode.MakeType, code_result(w), 0, 0); return; }
+    if code_between(code, OpCode.Min, OpCode.Nearest) {
+        var class = code_class(w, op.a);
+        // So the engine doesn't have to know how wide an address is.
+        if class == OpClass.USize { class = w.pointer_bytes == 4 ? OpClass.U32 : OpClass.U64; }
+        var first = code_read(w, op.a);
+        var second = code_between(code, OpCode.Min, OpCode.Max) ? code_read(w, op.b) : 0;
+        code_emit(w, ByteCode.Compute, code_result(w), first, second);
+        code_emit(w, ByteCode.None, convert(u32, class), convert(u32, code), 0);
+        return;
+    }
     code_problem(w, "An instruction has no bytecode yet");
 }
 

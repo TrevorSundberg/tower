@@ -1,6 +1,6 @@
 import tower;
-import .compiler.foundation_tags;
-import .compiler.foundation_types;
+import foundation_tags;
+import foundation_types;
 import .library.vector;
 
 extern fn sem_get(node: void*): FoundationNode*;

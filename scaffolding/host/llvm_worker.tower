@@ -48,7 +48,6 @@ extern fn backend_worker_runtime_size(): usize;
 
 extern fn frontend_modules_allow_large(environment: void*): void;
 
-var LlvmWorkerObject: u32 = 1;
 var LlvmWorkerLibrary: u32 = 2;
 
 struct LlvmWorker {
@@ -267,14 +266,13 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
     return backend_session_response(backend);
 }
 
-// The coordinator holds the matching object, exact generator and object-host
-// identity. No checked pointer or LLVM context crosses the worker boundary.
-export fn tw_llvm_check_library_object(text: u8*, length: usize, environment: void*, previous_raw: u8*): u8* {
-    var state = llvm_worker();
-    var backend = state.source.backend;
-    backend.previous_raw = previous_raw;
-    defer { backend.previous_raw = null; }
-    return tw_llvm_compile_options(text, length, LlvmWorkerObject | LlvmWorkerLibrary, environment);
+// Compiles a unit of the compiler, unless the SHA-256 of its LLVM text is still `previous`. Then the
+// answer is "reuse-object", because the page has the object of the same text from the same compiler.
+export fn tw_llvm_check_library_object(text: u8*, length: usize, flags: u32, environment: void*, previous: u8*): u8* {
+    var backend = llvm_worker().source.backend;
+    backend.previous_text = previous;
+    defer { backend.previous_text = null; }
+    return tw_llvm_compile_options(text, length, flags, environment);
 }
 
 export fn tw_llvm_compile(text: u8*, length: usize): u8* {

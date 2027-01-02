@@ -408,6 +408,14 @@ fn check_conversions(model: Meaning*, from: OpClass, x: u64): void {
         }
     }
 }
+// The library's functions for the same without a trap. LLVM has an instruction for each of them.
+fn check_saturated(from: OpClass, x: u64): void {
+    var a = *bits(f32*, &x); var b = *bits(f64*, &x); var short = from == OpClass.F32;
+    var types: OpClass[4] = {OpClass.I32, OpClass.U32, OpClass.I64, OpClass.U64};
+    var compiled: u64[4] = {short ? raw(i32_trunc_sat_f32(a)) : raw(i32_trunc_sat_f64(b)), short ? raw(u32_trunc_sat_f32(a)) : raw(u32_trunc_sat_f64(b)),
+        short ? raw(i64_trunc_sat_f32(a)) : raw(i64_trunc_sat_f64(b)), short ? raw(u64_trunc_sat_f32(a)) : raw(u64_trunc_sat_f64(b))};
+    for (var i: u32 = 0 .. 4) { assert(scalar_saturated(from, types[i], 8, x) == compiled[i], "the nearest number, and 0 for a NaN"); }
+}
 
 test() {
     var model: Meaning = default;
@@ -427,8 +435,8 @@ test() {
     for (var place: usize = 10; place < 12; place++) {
         var class = NumberClasses[place];
         var layout = float_layout(operation_bytes(class, 8) * 8);
-        for (var i: u32 = 0; i < FloatEdges; i++) { check_conversions(&model, class, float_edge(layout, i)); }
-        for (var i: u32 = 0; i < 20000; i++) { check_conversions(&model, class, any_float(&random, layout)); }
+        for (var i: u32 = 0; i < FloatEdges; i++) { check_conversions(&model, class, float_edge(layout, i)); check_saturated(class, float_edge(layout, i)); }
+        for (var i: u32 = 0; i < 20000; i++) { var x = any_float(&random, layout); check_conversions(&model, class, x); check_saturated(class, x); }
         // -128.99 becomes -128, and -129 is too far for 8 bits. The same for 16 and 32.
         for (var width: u32 = 8; width <= 32; width *= 2) {
             var beyond = compiled_conversion(OpClass.I64, class, 0 - (convert(u64, 1) << (width - 1)) - 1);

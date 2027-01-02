@@ -54,7 +54,7 @@ fn order_steps(order: Order*): void {
     }
     order.places[0] = value_of(check, "repo");
     order.places[1] = value_of(check, "scaffolding");
-    for (var i: usize = 0 .. check.steps.length) { made_files(order, i); }
+    for (var i: usize = 0 .. check.steps.length) { add_made_files(order, i); }
     var scratch = alloc(MadeFile, order.made.length + 1);
     if scratch == null { no_memory(); }
     stable_sort(order.made.data, scratch, order.made.length);
@@ -120,7 +120,7 @@ fn plain_path(text: ByteSpan): u8* {
     while length > 1 && path[length - 1] == b'/' { length--; path[length] = 0; }
     return path;
 }
-fn made_files(order: Order*, index: usize): void {
+fn add_made_files(order: Order*, index: usize): void {
     var paths = vector_extend(&order.paths);
     if paths == null { no_memory(); }
     var planned = &order.check.steps.data[index];

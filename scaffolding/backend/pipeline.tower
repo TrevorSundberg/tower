@@ -9,7 +9,6 @@ import native_generic_support;
 import native_generic;
 import native_opcodes;
 import .library.vector;
-import counted_shift;
 import affine_scan;
 import narrowed_clamp;
 import ordered_bounds;
@@ -47,7 +46,6 @@ import unsigned_reduction;
 import private_counters;
 import observation_types;
 import return_values;
-import signed_shift;
 import small_copies;
 import text;
 
@@ -125,15 +123,6 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             error = LLVMRunPasses(b.module, "function(sroa,mem2reg,instsimplify,simplifycfg)", b.machine, options);
             if error == null {
                 fold_rounded_divisions(b.context, b.module);
-                fold_signed_shifts(b.context, b.module);
-                error = LLVMRunPasses(b.module, "function(instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
-            }
-        } else if b.execution_profile == BackendExecutionProfile.Ordinary && b.has_shift_bias {
-            // Splitting the function pipeline changes the order in which
-            // LLVM declares intrinsics. Keep it intact without a shift candidate.
-            error = LLVMRunPasses(b.module, "function(sroa,mem2reg)", b.machine, options);
-            if error == null {
-                fold_signed_shifts(b.context, b.module);
                 error = LLVMRunPasses(b.module, "function(instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
             }
         } else {
@@ -142,7 +131,6 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         if error == null {
             if b.execution_profile == BackendExecutionProfile.Ordinary {
                 if b.float_lowering == FloatLowering.Native { fold_ordered_bounds(b); }
-                fold_counted_shifts(b.context, b.module);
                 fold_affine_scans(b.context,b.module,b.x86_sse2);
                 var plan: ReductionPlan = default;
                 if reduce_unsigned_tests(b.context,b.module,b.baseline_avx2,&plan) {
@@ -175,7 +163,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                     vectorize_float_triples(b.context, b.module);
                 }
             }
-            if error == null { error = LLVMRunPasses(b.module, b.size_pipeline ? "default<Os>" : "default<O2>", b.machine, options); }
+            if error == null { error = LLVMRunPasses(b.module, "default<O2>", b.machine, options); }
             if error == null && pairs.length != 0 && !native_restore_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }

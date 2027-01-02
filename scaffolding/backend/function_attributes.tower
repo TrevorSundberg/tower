@@ -3,7 +3,7 @@ import bindings;
 import context;
 import text;
 import codegen_types;
-import attribute_text;
+import .compiler.attribute_text;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .library.vector;

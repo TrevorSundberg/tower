@@ -26,7 +26,7 @@ fn code_name(code: ByteCode): u8* {
         "SignedLessNumber32", "SignedGreaterNumber32", "SignedLessNumber64", "SignedGreaterNumber64", "JumpEqual", "JumpNotEqual", "JumpLess",
         "JumpLessEqual", "JumpSignedLess32", "JumpSignedLessEqual32", "JumpSignedLess64", "JumpSignedLessEqual64", "JumpEqualNumber",
         "JumpNotEqualNumber", "JumpLessNumber", "JumpGreaterNumber", "JumpSignedLessNumber32", "JumpSignedGreaterNumber32", "JumpSignedLessNumber64",
-        "JumpSignedGreaterNumber64", "Jump", "JumpIf", "JumpUnless", "Float", "Convert", "Fits", "Load8", "Load16", "Load32", "Load64", "LoadFrame8",
+        "JumpSignedGreaterNumber64", "Jump", "JumpIf", "JumpUnless", "Float", "Convert", "Fits", "Compute", "Load8", "Load16", "Load32", "Load64", "LoadFrame8",
         "LoadFrame16", "LoadFrame32", "LoadFrame64", "LoadVariable8", "LoadVariable16", "LoadVariable32", "LoadVariable64", "LoadElement8",
         "LoadElement16", "LoadElement32", "LoadElement64", "Store8", "Store16", "Store32", "Store64", "StoreFrame8", "StoreFrame16", "StoreFrame32",
         "StoreFrame64", "StoreVariable8", "StoreVariable16", "StoreVariable32", "StoreVariable64", "StoreElement8", "StoreElement16",

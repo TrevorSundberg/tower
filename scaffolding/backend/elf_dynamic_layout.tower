@@ -7,7 +7,6 @@ import elf_link_symbols;
 import wasm_bytes;
 import .library.vector;
 
-enum ElfDynamicRegion: u32 { Read, Execute, Init, Fini, Write, PreinitArray, InitArray, FiniArray, Zero }
 var ElfArrayDefaultPriority: u64 = 65535;
 struct ElfArrayEntry { section: ElfSection*; priority: u64; order: usize; }
 fn elf_array_less(left: ElfArrayEntry*, right: ElfArrayEntry*): bool {
@@ -21,18 +20,6 @@ fn elf_array_heap(values: vector(ElfArrayEntry)*, root: usize, count: usize): vo
         if !elf_array_less(&values.data[at], &values.data[child]) { break; }
         var swap = values.data[at]; values.data[at] = values.data[child]; values.data[child] = swap; at = child;
     }
-}
-fn elf_dynamic_region(section: ElfSection*): ElfDynamicRegion {
-    if section.kind == ElfSectionType.NoBits { return ElfDynamicRegion.Zero; }
-    if section.kind == ElfSectionType.PreinitArray { return ElfDynamicRegion.PreinitArray; }
-    if section.kind == ElfSectionType.InitArray { return ElfDynamicRegion.InitArray; }
-    if section.kind == ElfSectionType.FiniArray { return ElfDynamicRegion.FiniArray; }
-    if (section.flags & ElfFlagExecute) != 0 {
-        if wasm_bytes_text(section.name, ".init") { return ElfDynamicRegion.Init; }
-        if wasm_bytes_text(section.name, ".fini") { return ElfDynamicRegion.Fini; }
-        return ElfDynamicRegion.Execute;
-    }
-    return (section.flags & ElfFlagWrite) == 0 ? ElfDynamicRegion.Read : ElfDynamicRegion.Write;
 }
 fn elf_dynamic_region_layout(link: ElfLink*, kind: ElfDynamicRegion, cursor: u64*, bias: u64): bool {
     foreach (var & input in &link.objects) {
@@ -137,7 +124,9 @@ fn elf_dynamic_layout(link: ElfLink*, image: ElfDynamicImage*): bool {
     cursor = elf_align(cursor, ElfStackAlignment); image.stubs_at = cursor; image.stubs_address = cursor + link.page_size;
     if convert(u64, image.stubs.length) > (ElfImageLimit - cursor) / image.stub_bytes { return false; }
     cursor += convert(u64, image.stubs.length) * image.stub_bytes; link.execute_end = cursor;
-    cursor = elf_align(cursor, link.page_size); link.write_begin = cursor;
+    // First what is only written while the program starts, and then, from a page of its own, the data.
+    // The file has no gaps for pages: a place in it and its address are the same within a page.
+    cursor = elf_align(cursor, ElfStackAlignment); link.write_begin = cursor;
     var bias = link.page_size * ElfWritePageBias; link.write_address = cursor + bias;
     image.dynamic_at = cursor; image.dynamic_address = cursor + bias;
     cursor += convert(u64, image.dynamic.length) + ElfDynamicTrailerCapacity * ElfDynamicBytes;
@@ -151,7 +140,11 @@ fn elf_dynamic_layout(link: ElfLink*, image: ElfDynamicImage*): bool {
         link.constructors[0].value = image.init_array;
         link.constructors[1].value = image.init_array + image.init_size;
     }
-    cursor = elf_align(cursor, link.page_size); image.relro_end = cursor;
+    image.relro_end = cursor;
+    // Only whole pages can be closed.
+    image.relro_memory = elf_align(cursor + bias, link.page_size) - link.write_address;
+    bias += link.page_size;
+    cursor = elf_align(cursor, ElfStackAlignment); image.data_begin = cursor; image.data_address = cursor + bias;
     if !elf_dynamic_region_layout(link, ElfDynamicRegion.Write, &cursor, bias) { return false; }
     link.write_end = cursor;
     if !elf_dynamic_region_layout(link, ElfDynamicRegion.Zero, &cursor, bias) { return false; }

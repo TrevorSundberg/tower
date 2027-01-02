@@ -34,19 +34,32 @@ fn graphics_package_input(data: u8*, size: usize, stage: WordShaderStage): GpuGr
 }
 
 fn graphics_code_input(header: u8*, data: u8*, capacity: usize, offset: usize, stage: WordShaderStage): GpuGraphicsShaderInput {
+    var input: GpuGraphicsShaderInput = default;
+    graphics_code_read(&input, header, data, capacity, offset, stage);
+    return input;
+}
+
+// Fills an input that is `default`. It stays like that if this isn't such a package. Programs that draw call this one:
+// with its interface an input has more than fifty fields, and a copy of it is code for every one of them.
+fn graphics_code_read(input: GpuGraphicsShaderInput*, header: u8*, data: u8*, capacity: usize, offset: usize, stage: WordShaderStage): bool {
     if header == null || data == null || capacity <= offset || header[0] != GraphicsHeaderVersion ||
-        (stage != WordShaderStage.Vertex && stage != WordShaderStage.Fragment) { return default; }
+        (stage != WordShaderStage.Vertex && stage != WordShaderStage.Fragment) { return false; }
     var layout = convert(GraphicsPackageLayout, header[3]);
     var format = convert(ShaderArtifact, header[2]);
     if header[1] != convert(u8, stage) || header[3] > convert(u8, GraphicsPackageLayout.SmoothFloat) || layout == GraphicsPackageLayout.NativeCombined ||
         (layout == GraphicsPackageLayout.BoundWord && stage != WordShaderStage.Vertex) ||
-        (format != ShaderArtifact.BrowserWgsl && format != ShaderArtifact.VulkanSpirv) { return default; }
-    var graphics: PackageGraphicsInterface = {smooth_float: layout == GraphicsPackageLayout.SmoothFloat, flat_rgb: layout == GraphicsPackageLayout.FlatRgb, position_only: layout == GraphicsPackageLayout.Position,
-        flat_indices: layout == GraphicsPackageLayout.FlatWord || layout == GraphicsPackageLayout.BoundWord, bound_words: layout == GraphicsPackageLayout.BoundWord,
-        location: shader_little_word(header + 4), ..default};
-    return {data: data, capacity: capacity, offset: offset, size: capacity - offset,
-        stage: stage, format: format, graphics: graphics,
-        device_entry: package_device_entry(stage, format == ShaderArtifact.BrowserWgsl, graphics)};
+        (format != ShaderArtifact.BrowserWgsl && format != ShaderArtifact.VulkanSpirv) { return false; }
+    var graphics = &input.graphics;
+    graphics.smooth_float = layout == GraphicsPackageLayout.SmoothFloat;
+    graphics.flat_rgb = layout == GraphicsPackageLayout.FlatRgb;
+    graphics.position_only = layout == GraphicsPackageLayout.Position;
+    graphics.bound_words = layout == GraphicsPackageLayout.BoundWord;
+    graphics.flat_indices = graphics.bound_words || layout == GraphicsPackageLayout.FlatWord;
+    graphics.location = shader_little_word(header + 4);
+    input.data = data; input.capacity = capacity; input.offset = offset; input.size = capacity - offset;
+    input.stage = stage; input.format = format;
+    input.device_entry = package_device_entry(stage, format == ShaderArtifact.BrowserWgsl, graphics);
+    return true;
 }
 
 fn graphics_package_header(header: u8*, stage: WordShaderStage, graphics: PackageGraphicsInterface, browser: bool): void {
@@ -56,5 +69,5 @@ fn graphics_package_header(header: u8*, stage: WordShaderStage, graphics: Packag
     header[3] = convert(u8, graphics.volume_count != 0 ? GraphicsPackageLayout.NativeCombined
         : graphics.bound_words ? GraphicsPackageLayout.BoundWord : graphics.flat_indices ? GraphicsPackageLayout.FlatWord
         : graphics.flat_rgb ? GraphicsPackageLayout.FlatRgb : graphics.smooth_float ? GraphicsPackageLayout.SmoothFloat : GraphicsPackageLayout.Position);
-    for (var i: usize = 4; i < GraphicsHeaderBytes; i++) { header[i] = convert(u8, graphics.location >> convert(u32, (i - 4) * 8)); }
+    for (var i: usize = 4; i < GraphicsHeaderBytes; i++) { header[i] = convert(u8, (graphics.location >> convert(u32, (i - 4) * 8)) & 255); }
 }

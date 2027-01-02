@@ -308,7 +308,7 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
     ok &&= shader_field(out, "module=") && shader_field(out, asset.module)
         && shader_field(out, "\nentry=") && shader_field(out, asset.entry)
         && shader_field(out, "\ndeviceEntry=")
-        && shader_field(out, package_device_entry(stage, asset.format == ShaderArtifact.BrowserWgsl, graphics))
+        && shader_field(out, package_device_entry(stage, asset.format == ShaderArtifact.BrowserWgsl, &graphics))
         && shader_field(out, "\nstage=");
     match stage {
         WordShaderStage.Compute => {

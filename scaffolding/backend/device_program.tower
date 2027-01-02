@@ -1,0 +1,108 @@
+import tower;
+import .compiler.compiler_kernel;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_build;
+import .compiler.operation_program;
+import .compiler.semantic_program_types;
+import device_barriers;
+import device_fit;
+import device_numbers;
+import shader_attributes;
+import shader_stage;
+import shader_uniformity;
+import spirv_reader;
+import spirv_validator;
+import spirv_writer;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.entity_types;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_pool;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// An entry of library/graphics/shader.tower, from the checked program to a module for a graphics
+// card. docs/shader-rows.md has the steps. It needs neither text nor LLVM on the way.
+//
+//     var d: DeviceProgram = default; defer device_program_dispose(&d);
+//     var entry = shader_entry_entity(program, "sprite_pixel", &d.protocol);
+//     if !device_program(&d, program, entry, modules) || !device_program_spirv(&d, &out) { ... d.problem ... }
+struct DeviceProgram {
+    protocol: ShaderProtocol;
+    budget: WorkBudget;
+    stage: ShaderStage;
+    rows: OpProgram;
+    fit: DeviceFit;
+    // What is wrong, and where in the sources. `text` holds a message that had to be put together.
+    problem: u8*; place: usize;
+    text: ByteBuffer;
+}
+// More than any shader needs. It only ends a mistake that would take all memory.
+var DeviceProgramBytes: usize = 1073741824;
+
+fn device_program_dispose(d: DeviceProgram*): void {
+    device_fit_dispose(&d.fit); operation_program_dispose(&d.rows); bytes_dispose(&d.text);
+    work_budget_dispose(&d.budget);
+}
+fn device_wrong(d: DeviceProgram*, text: u8*, place: usize): bool { d.problem = text; d.place = place; return false; }
+fn device_failed(d: DeviceProgram*, error: WorkBudgetError, entry: void*): bool {
+    return device_wrong(d, error == WorkBudgetError.Capacity ? "This shader is too large" : "There is not enough memory for this shader", sem_get(entry).start);
+}
+
+// Makes rows that a card can run from an entry, which has a shader attribute. `modules` are the
+// files of the program, for a message that names two places.
+fn device_program(d: DeviceProgram*, program: SemanticProgram*, entry: void*, modules: void*): bool {
+    var reader: StageReader = {protocol: &d.protocol, stage: &d.stage, ..default};
+    if !shader_stage_read(&reader, sem_get(entry)) { return device_wrong(d, reader.problem, reader.place); }
+    if !work_budget_init(&d.budget, 1, DeviceProgramBytes, 1) { return device_failed(d, WorkBudgetError.Memory, entry); }
+
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, 1, device_rows) { return device_failed(d, WorkBudgetError.Memory, entry); }
+    defer work_pool_close(&pool);
+    d.rows = {budget: &d.budget, pointer_bytes: program.pointer_bytes, checks_indices: true, cards: true, intrinsics: d.protocol.intrinsics, ..default};
+    if !operation_program(&d.rows, &pool, entry) { return d.rows.problem != null ? device_wrong(d, d.rows.problem, d.rows.place) : device_failed(d, d.rows.error, entry); }
+
+    d.fit = {budget: &d.budget, stage: &d.stage, pointer_bytes: program.pointer_bytes, find: device_find, context: bits(void*, &d.rows), ..default};
+    if !device_fit(&d.fit, bits(Entity*, entry)) {
+        if d.fit.problem != null { return device_wrong(d, d.fit.problem, device_place(d.fit.place, d.fit.start)); }
+        return device_failed(d, d.fit.error != WorkBudgetError.None ? d.fit.error : d.fit.writer.error, entry);
+    }
+    return device_barriers_meet(d, entry, modules);
+}
+// One thread is enough for a shader.
+fn device_rows(payload: void*): void { operation_rows_kernel(bits(OpLane*, bits(CompilerKernel*, payload).payload)); }
+fn device_find(context: void*, function: Entity*): Body* {
+    var rows = bits(OpProgram*, context);
+    return bits(void*, function) == rows.functions.data[0].entity ? rows.functions.data[0].body : operation_program_body(rows, function);
+}
+// Places count from the start of the function. Those in front of it wrap around.
+fn device_place(function: Entity*, start: u32): usize { return convert(usize, convert(u64, sem_get(function).start + start) & 4294967295); }
+
+fn device_barriers_meet(d: DeviceProgram*, entry: void*, modules: void*): bool {
+    var check: BarrierCheck = {fit: &d.fit, ..default}; defer barrier_check_dispose(&check);
+    var mark = barrier_check(&check);
+    if check.u.failed { return device_failed(d, WorkBudgetError.Memory, entry); }
+    if check.strange { return device_wrong(d, "The check of workgroup_barrier() takes only rows of level 0", sem_get(entry).start); }
+    if mark == 0 { return true; }
+    var start: u32;
+    var cause = &check.u.causes.data[mark];
+    if cause.place != 0 { var function = barrier_place(&check, convert(u32, cause.place), &start); cause.place = device_place(function, start); }
+    var function = barrier_place(&check, check.lone, &start);
+    return device_wrong(d, uniformity_fault(&check.u, "reach workgroup_barrier() together", mark, modules, &d.text), device_place(function, start));
+}
+
+// Adds the module to `out`, which is empty. No module leaves the compiler that the validator refuses.
+fn device_program_spirv(d: DeviceProgram*, out: ByteBuffer*): bool {
+    var start = device_place(d.fit.functions.data[0].symbol, 0);
+    var fault = spirv_write(&d.fit, out);
+    if fault != null { return device_wrong(d, fault, start); }
+    var at: usize = 0;
+    fault = spirv_validate(out, &at);
+    if fault == null { return true; }
+    var ok = device_say(d, "The compiler wrote wrong SPIR-V. ") && device_say(d, fault) && device_say(d, ": ") && device_say(d, spirv_instruction_at(out, at)) && bytes_push(&d.text, 0);
+    return device_wrong(d, ok ? d.text.data : fault, start);
+}
+fn device_say(d: DeviceProgram*, text: ByteSpan): bool { return bytes_append(&d.text, text.data, text.length); }

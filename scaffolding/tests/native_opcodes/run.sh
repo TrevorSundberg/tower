@@ -29,7 +29,7 @@ fi
 # Rebuild both profiles for live_heap and borrowed_span on every invocation.
 reuse=false
 cache=
-products=(check.o check.ll serial.o interval.o span.o extension.o)
+products=(check.o check.ll serial.o span.o)
 driver=$(dirname "$tc")
 if [[ -n ${TOWER_NATIVE_BUILD:-} && $tc = "$(realpath -e "$TOWER_NATIVE_BUILD")/tower" &&
       -f $driver/libtower-driver-request-services.so && -f $driver/libtower-execution-services.so ]]; then
@@ -66,14 +66,12 @@ if ! $reuse; then
     # These independent recorders share no outputs. Make waits for every
     # started compiler even if one fails, before any guest can be linked.
     tc="$tc" f="$f" work="$work" MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-        make -rR -j"${TOWER_BUILD_JOBS:-1}" -f - check extension interval serial flags="${flags[*]}" <<'MAKE'
-.PHONY: check extension interval serial
+        make -rR -j"${TOWER_BUILD_JOBS:-1}" -f - check span serial flags="${flags[*]}" <<'MAKE'
+.PHONY: check span serial
 check:
-	@"$$tc" "$$f/check.tower" $(flags) --optimized-ir "$$work/check.ll" -o "$$work/check.o"
-extension:
-	@"$$tc" "$$f/extension_receipt.tower" $(flags) -o "$$work/extension.o"
-interval:
-	@"$$tc" "$$f/interval_receipt.tower" $(flags) -o "$$work/interval.o"
+	@"$$tc" "$$f/programs.tower" $(flags) --optimized-ir "$$work/check.ll" -o "$$work/check.o"
+span:
+	@"$$tc" "$$f/borrowed_span.tower" --library $(flags) -o "$$work/span.o"
 serial:
 	@"$$tc" "$$f/serial_receipt.tower" $(flags) -o "$$work/serial.o"
 MAKE
@@ -110,7 +108,7 @@ run_interval() {
         command=(node "$f/wasm_host.mjs" "$out.wasm")
     fi
     if [[ $timing == --time-after-join && $name == *.serial ]]; then return; fi
-    "${command[@]}" "$name"
+    "${command[@]}" $name
 }
 if [[ $suffix = wasm32 ]]; then
     "$tc" "$f/clock_growth.tower" "${flags[@]}" -o "$work/clock_growth.o"
@@ -141,32 +139,27 @@ run_case() {
         opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
         llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
     if [[ $suffix = host-linux-x64 ]]; then
-        "$tc" --sysroot "$sdk" --link-executable "$host" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
+        "$tc" --sysroot "$sdk" --link-executable "$host" --link "$work/span.o" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
         run=("$base")
     else
         wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \
-            "$host" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$base.wasm"
+            "$host" "$work/span.o" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$base.wasm"
         run=(node "$f/wasm_host.mjs" "$base.wasm")
     fi
     # The full release runs the timed serial checks after its parallel
     # lanes drain. A standalone invocation runs the same linked guests now.
     if [[ $timing == --time-after-join && $host == "$work/serial.o" ]]; then return 0; fi
     "${run[@]}" "${args[@]}" > "$base.trace"
-    if [[ $fixture = live_heap ]]; then
-        if ! $reuse; then
-            "$tc" "$f/borrowed_span.tower" --library "${flags[@]}" -o "$work/span.o"
-        fi
-        run_interval "$work/interval" "$fixture" "$work/interval.o" "$work/span.o" "$base.o"
-    fi
+    if [[ $fixture = live_heap ]]; then "${run[@]}" interval live_heap; fi
     case "$fixture" in
         bulk_expression|parity)
-            run_interval "$base.serial" "$fixture.serial" "$work/serial.o" "$base.o" "$base.fresh.o"
+            run_interval "$base.serial" "$fixture.serial" "$work/serial.o" "$work/span.o" "$base.o" "$base.fresh.o"
             ;;
         live_heap|compiler_join|final_iteration|serial_frames|local_resize|typed_blocks)
-            run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
+            run_interval "$base.serial" "$fixture" "$work/serial.o" "$work/span.o" "$base.o" "$base.fresh.o"
             ;;
         worker_parallel|worker_posts|edited_pool)
-            run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o" "$work/frame-worker.o"
+            run_interval "$base.serial" "$fixture" "$work/serial.o" "$work/span.o" "$base.o" "$base.fresh.o" "$work/frame-worker.o"
             ;;
     esac
     tail -n 1 "$base.trace"
@@ -299,13 +292,18 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
         base64) args=(display); source=scaffolding/examples/base64/main.tower;;
         base64_unoptimized) args=(base64-regions catdogx catdigx catdigx catdogx); source=scaffolding/examples/base64/main.tower; option=--no-optimize;;
     esac
-    if [[ ${args[0]:-} = extension ]]; then host="$work/extension.o"; fi
     if [[ $fixture != live_heap ]]; then
         products+=("$fixture".{plain.o,plain.ll,o,raw.ll,cells.ll})
     fi
     check_case "$fixture"
 done
 finish_cases
+fresh_object() {
+    sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
+        -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$1/plain.ll" |
+        opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
+        llc -filetype=obj -relocation-model=pic -o "$1/fresh.o"
+}
 # This guest consumes pointers owned by the interval host. The host knows
 # each byte of both allocations and checks the historical views after free.
 span="$work/configured-borrowed-span"
@@ -313,9 +311,9 @@ mkdir -p "$span"
 (cd "$span" && TOWERC="$tc" TOWER_FIXTURE="$root/scaffolding/tests/whole_program_borrowed_span_fixture.tower" \
     TOWER_OPCODE_TARGET="$target" TOWER_FIXTURE_OPTION= "$configured")
 opt -passes=verify -disable-output "$span/retained.cells.ll"
-"$tc" "$f/span_serial.tower" "${flags[@]}" -o "$span/host.o"
-run_interval "$work/borrowed_span.serial" borrowed_span "$span/host.o" "$work/span.o" "$span/retained.o"
-run_interval "$work/borrowed_span.interval" borrowed_span "$work/interval.o" "$work/span.o" "$span/retained.o"
+fresh_object "$span"
+run_interval "$work/borrowed_span.serial" borrowed_span "$work/serial.o" "$work/span.o" "$span/retained.o" "$span/fresh.o"
+run_interval "$work/borrowed_span.interval" "interval borrowed_span" "$work/check.o" "$work/span.o" "$span/retained.o" "$span/fresh.o"
 # The serial recorder can preview a corrected interval from its dependency slice.
 # This guest and driver compare every preview, refusal and discard with an
 # independent model and with a fresh execution of the original guest.
@@ -324,11 +322,8 @@ mkdir -p "$preview"
 (cd "$preview" && TOWERC="$tc" TOWER_FIXTURE="$root/scaffolding/tests/whole_program_serial_preview_fixture.tower" \
     TOWER_OPCODE_TARGET="$target" TOWER_FIXTURE_OPTION= "$configured")
 opt -passes=verify -disable-output "$preview/retained.cells.ll"
-sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
-    -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$preview/plain.ll" |
-    opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
-    llc -filetype=obj -relocation-model=pic -o "$preview/fresh.o"
-run_interval "$work/serial_preview" serial_preview "$work/serial.o" "$preview/retained.o" "$preview/fresh.o"
+fresh_object "$preview"
+run_interval "$work/serial_preview" serial_preview "$work/serial.o" "$work/span.o" "$preview/retained.o" "$preview/fresh.o"
 if [[ $suffix = host-linux-x64 ]]; then
     if "$work/bulk_expression" parser 83 41 1 > "$work/wrong-dispatch.log" 2>&1; then
         echo "Swapped LLVM dispatch sites unexpectedly passed" >&2; exit 1

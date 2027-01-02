@@ -1,6 +1,7 @@
 import tower;
 import body_runs;
 import frontend_units;
+import units_open;
 import execution_support;
 import execution_core;
 import .compiler.execution_session;
@@ -43,8 +44,7 @@ fn named_initialization_diagnostic_width(source: u8*, wanted: u8*, bedrock: u8*,
     var baseline: vector(u8) = default;
     defer vector_dispose(&baseline);
     for(var workers: usize = 1; workers <= 8; workers *= 2) {
-        var batch = frontend_units_create(1, workers, width, 91, 23, bedrock, foundation, root);
-        execution_check(batch != null, "Named initializer diagnostic batch");
+        var batch = units_open(1, workers, width, workers == 4, 91, 23, bedrock, foundation, root);
         defer frontend_units_close(batch);
         execution_check(frontend_units_source(batch, 1, "named_diagnostics.tower", source, strlen(source)), "Named initializer diagnostic source");
         while !frontend_units_step(batch, true) {}

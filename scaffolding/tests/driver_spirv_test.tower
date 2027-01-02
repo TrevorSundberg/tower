@@ -1,0 +1,46 @@
+import tower;
+import library.testing;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .host.driver_platform;
+import .host.driver_spirv;
+import .host.driver_support;
+import .host.driver_types;
+
+// Which SPIR-V leaves the compiler. area_driver.tower also looks at the messages.
+
+extern fn getenv(name: u8*): u8*;
+extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
+
+// A compute shader that does nothing, and a module where nobody says that.
+var ValidShader = "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\"\nOpExecutionMode %main LocalSize 1 1 1\n%void = OpTypeVoid\n%type = OpTypeFunction %void\n%main = OpFunction %void None %type\n%start = OpLabel\nOpReturn\nOpFunctionEnd\n";
+var WrongShader = "OpCapability Shader\nOpMemoryModel Logical GLSL450\n%void = OpTypeVoid\n%type = OpTypeFunction %void\n%main = OpFunction %void None %type\n%start = OpLabel\nOpReturn\nOpFunctionEnd\n";
+
+// Whether the module of this text becomes the file FILE. `validator` stands for the spirv-val of
+// --shader-tools, or is null.
+fn writes(text: u8*, file: u8*, validator: u8*): bool {
+    var assembly: ByteBuffer = default; defer bytes_dispose(&assembly);
+    assert(driver_text(&assembly, text), "memory");
+    driver_platform_remove(file);
+    var written = driver_assemble_spirv(null, &assembly, "a shader", file, validator) == 0;
+    assert(!written || driver_platform_file_kind(file) == DriverFileKind.Regular, "a module that was accepted is a file");
+    return written;
+}
+
+// Tower's own validator always looks at a module.
+test() {
+    assert(writes(ValidShader, "valid.spv", null));
+    assert(!writes(WrongShader, "wrong.spv", null));
+    assert(driver_platform_file_kind("wrong.spv") == DriverFileKind.Missing, "a module that was refused is no file");
+}
+// tests/driver_validator.tower stands for spirv-val. It accepts only files whose name begins with "accepted".
+test() {
+    var validator = getenv("TOWER_DRIVER_VALIDATOR");
+    assert(validator != null, "TOWER_DRIVER_VALIDATOR names a program");
+    assert(writes(ValidShader, "accepted.spv", validator));
+    assert(!writes(ValidShader, "refused.spv", validator));
+    // Tower's validator may be wrong, and then nobody could go on.
+    assert(writes(WrongShader, "accepted.spv", validator));
+    assert(!writes(WrongShader, "refused.spv", validator));
+}

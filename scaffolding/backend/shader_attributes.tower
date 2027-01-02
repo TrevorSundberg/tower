@@ -1,0 +1,258 @@
+import tower;
+import shader_stage;
+import .compiler.attribute_text;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_types;
+import .compiler.semantic_program_types;
+import .library.entity_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn semantic_size(type: FoundationType*): usize;
+
+// What library/graphics/shader.tower declares, and what its attributes say about an entry. Its
+// types are found by the names of functions that take them, and matched by what they are.
+struct ShaderProtocol {
+    entry: void*; varyings: void*; vertex: void*; compute: void*;
+    texture: void*; state: void*; image: void*;
+    intrinsics: void*; // Of library.link_name, or null.
+}
+
+var ShaderSlotMaximum: u32 = 16;
+var ShaderWorkgroupMaximum: u32 = 256; // The WebGPU limit for one axis and for the product.
+var ShaderWorkgroupBytes: u32 = 16384;
+var ShaderUniformBytes: u32 = 65536;
+
+fn shader_witness(program: SemanticProgram*, name: u8*): FoundationNode* {
+    foreach (var entity in &program.functions) {
+        var n = sem_get(entity);
+        if n.external && sem_equal(sem_name(n), name) { return n; }
+    }
+    return null;
+}
+fn shader_witness_record(witness: FoundationNode*, index: usize): void* {
+    if witness == null || index >= witness.parameters.length { return null; }
+    var t = &sem_get(witness.parameters.data[index]).type;
+    return t.scalar == SStruct && t.pointers == 1 ? t.record : null;
+}
+
+fn shader_protocol_read(program: SemanticProgram*, protocol: ShaderProtocol*): bool {
+    var entry = shader_witness(program, "tower_shader_entry_v1");
+    if entry == null { return false; }
+    var inputs = shader_witness(program, "tower_shader_stage_inputs_v1");
+    var resources = shader_witness(program, "tower_shader_resources_v1");
+    *protocol = {
+        entry: shader_witness_record(entry, 0), varyings: shader_witness_record(entry, 1),
+        vertex: shader_witness_record(inputs, 0), compute: shader_witness_record(inputs, 1),
+        texture: shader_witness_record(resources, 0), state: shader_witness_record(resources, 1), image: shader_witness_record(resources, 2),
+        intrinsics: attribute_intrinsics(&program.functions)};
+    return protocol.entry != null && protocol.varyings != null && protocol.vertex != null && protocol.compute != null
+        && protocol.texture != null && protocol.state != null && protocol.image != null;
+}
+
+// Whether a function has a shader attribute.
+fn shader_is_entry(protocol: ShaderProtocol*, n: FoundationNode*): bool {
+    return !n.external && n.body != null && foundation_attribute_get(n, protocol.entry) != null;
+}
+// The entry that `name` selects when it carries a shader attribute. Null without one.
+fn shader_entry_entity(program: SemanticProgram*, name: u8*, protocol: ShaderProtocol*): void* {
+    if !shader_protocol_read(program, protocol) { return null; }
+    foreach (var entity in &program.functions) { if sem_equal(sem_name(sem_get(entity)), name) && shader_is_entry(protocol, sem_get(entity)) { return entity; } }
+    return null;
+}
+fn shader_entry_find(program: SemanticProgram*, name: u8*, protocol: ShaderProtocol*): FoundationNode* {
+    var entity = shader_entry_entity(program, name, protocol);
+    return entity == null ? null : sem_get(entity);
+}
+
+fn shader_metadata(value: FoundationNode*, index: usize): FoundationNode* { return sem_get(sem_get(value.items.data[index]).value); }
+fn shader_metadata_word(value: FoundationNode*, index: usize): u32 { return convert(u32, shader_metadata(value, index).bits & 0xffffffff); }
+
+fn shader_record(t: FoundationType*, record: void*): bool { return t.scalar == SStruct && t.pointers == 1 && t.record == record; }
+
+// ---- The stage of an entry, for its rows ----
+
+struct StageReader {
+    protocol: ShaderProtocol*;
+    stage: ShaderStage*;
+    problem: u8*;        // What is wrong, or null.
+    place: usize;        // Where that is in the sources.
+}
+fn stage_wrong(r: StageReader*, n: FoundationNode*, text: u8*): bool { r.problem = text; r.place = n.start; return false; }
+
+// Fills `stage`, which is empty. Returns false if the attributes or the parameters don't fit.
+fn shader_stage_read(r: StageReader*, entry: FoundationNode*): bool {
+    var stage = r.stage; var parameters = &entry.parameters;
+    var mark = foundation_attribute_get(entry, r.protocol.entry);
+    if mark.items.length != 6 { return stage_wrong(r, entry, "Unknown version of library.graphics.shader"); }
+    var kind = shader_metadata_word(mark, 0);
+    if kind == 0 || kind > convert(u32, StageKind.Compute) { return stage_wrong(r, entry, "Unknown shader stage"); }
+    stage.kind = convert(StageKind, convert(u8, kind));
+    var compute = stage.kind == StageKind.Compute; var vertex = stage.kind == StageKind.Vertex;
+    var volume: u32 = 1;
+    for (var i: usize = 0; i < 3 && compute; i++) {
+        stage.size[i] = shader_metadata_word(mark, i + 1);
+        if stage.size[i] == 0 || stage.size[i] > ShaderWorkgroupMaximum { return stage_wrong(r, entry, "Each workgroup axis is 1 to 256"); }
+        volume *= stage.size[i];
+    }
+    if volume > ShaderWorkgroupMaximum { return stage_wrong(r, entry, "A workgroup has at most 256 invocations"); }
+    var count = shader_metadata_word(mark, 4);
+    if count > ShaderSlotMaximum { return stage_wrong(r, entry, "A shader entry has at most 16 resource slots"); }
+
+    var direct = entry.type.scalar != SVoid || entry.type.pointers != 0;
+    if entry.type.pointers != 0 { return stage_wrong(r, entry, "A shader entry cannot return a pointer"); }
+    if compute && direct { return stage_wrong(r, entry, "A compute entry returns void"); }
+    if parameters.length < convert(usize, count) { return stage_wrong(r, entry, "Each resource slot needs one parameter"); }
+    // Tower passes a returned record through a last parameter.
+    var others = parameters.length - count;
+    var record = !compute && !direct && others != 0;
+    if record { others--; }
+    if others > 1 { return stage_wrong(r, entry, "Each resource parameter needs one slot, in the same order"); }
+    // One record alone could come in or go out, so ask for both.
+    var alone = record && others == 0 && (!vertex || shader_record(&sem_get(parameters.data[0]).type, r.protocol.vertex));
+    if alone { return stage_wrong(r, entry, vertex ? "A vertex entry returns a varying record" : "A fragment entry takes a varying record and returns a color"); }
+    if !compute && !record && !direct { return stage_wrong(r, entry, vertex ? "A vertex entry returns a varying record" : "A fragment entry returns a color"); }
+
+    if others == 1 && !stage_read_inputs(r, sem_get(parameters.data[0])) { return false; }
+    var slots = shader_metadata(mark, 5);
+    for (var i: u32 = 0 .. count) { if !stage_read_slot(r, shader_metadata(slots, i), parameters.data[others + i]) { return false; } }
+    return compute || stage_read_outputs(r, entry, record ? &sem_get(parameters.data[parameters.length - 1]).type : &entry.type);
+}
+
+fn stage_class(t: FoundationType*): OpClass {
+    if t.pointers != 0 { return OpClass.None; }
+    return t.scalar == SF32 ? OpClass.F32 : t.scalar == SI32 ? OpClass.I32 : t.scalar == SU32 ? OpClass.U32 : OpClass.None;
+}
+// One to four numbers of 32 bits, all of one type.
+fn stage_lanes(t: FoundationType*, port: StagePort*): bool {
+    port.class = stage_class(t); port.lanes = 1;
+    if port.class != OpClass.None { return true; }
+    if t.scalar != SStruct || t.pointers != 0 { return false; }
+    var fields = &sem_get(t.record).items;
+    if fields.length == 0 || fields.length > 4 { return false; }
+    port.class = stage_class(&sem_get(fields.data[0]).type); port.lanes = convert(u8, fields.length);
+    for (var i: usize = 0 .. fields.length) {
+        var field = sem_get(fields.data[i]);
+        if stage_class(&field.type) != port.class || field.byte_offset != i * 4 { return false; }
+    }
+    return port.class != OpClass.None;
+}
+
+// The first field is the position on the screen. The others are locations in their order.
+fn stage_read_varyings(r: StageReader*, record: FoundationNode*, ports: StagePort*, count: u32*): bool {
+    var fields = &record.items;
+    if fields.length == 0 || fields.length > StagePortLimit { return stage_wrong(r, record, "A varying record has a position and at most 16 locations"); }
+    var marks = foundation_attribute_get(record, r.protocol.varyings);
+    var flat: u32 = marks == null ? 0 : shader_metadata_word(marks, 0);
+    *count = convert(u32, fields.length);
+    for (var i: u32 = 0 .. *count) {
+        var field = sem_get(fields.data[i]); var port = &ports[i];
+        if !stage_lanes(&field.type, port) { return stage_wrong(r, field, "A varying is one to four f32, i32 or u32 values"); }
+        port.offset = convert(u32, field.byte_offset);
+        if i == 0 {
+            if port.class != OpClass.F32 || port.lanes != 4 { return stage_wrong(r, record, "The first varying field must be the f32_4 position"); }
+            port.kind = StagePortKind.Position;
+            continue;
+        }
+        port.location = i - 1;
+        port.flat = port.class != OpClass.F32 || ((flat >> port.location) & 1) != 0;
+    }
+    return (flat >> (*count - 1)) == 0 || stage_wrong(r, record, "flat names a location that this record does not have");
+}
+
+fn stage_read_inputs(r: StageReader*, n: FoundationNode*): bool {
+    var stage = r.stage; var vertex = stage.kind == StageKind.Vertex;
+    if stage.kind == StageKind.Fragment {
+        if n.type.scalar != SStruct || n.type.pointers != 1 { return stage_wrong(r, n, "A fragment entry takes a varying record before its resources"); }
+        if !stage_read_varyings(r, sem_get(n.type.record), &stage.inputs[0], &stage.input_count) { return false; }
+    } else {
+        if !shader_record(&n.type, vertex ? r.protocol.vertex : r.protocol.compute) {
+            return stage_wrong(r, n, vertex ? "A vertex entry takes VertexInput before its resources" : "A compute entry takes ComputeInput before its resources");
+        }
+        // The fields of these two records, in their order.
+        var names: u8*[7] = {"vertex", "instance", "global", "local", "group", "groups", "local_index"};
+        var fields = &sem_get(n.type.record).items;
+        var first: usize = vertex ? 0 : 2;
+        stage.input_count = vertex ? 2 : 5;
+        if fields.length != convert(usize, stage.input_count) { return stage_wrong(r, n, "Unknown version of library.graphics.shader"); }
+        for (var i: usize = 0 .. fields.length) {
+            var field = sem_get(fields.data[i]); var port = &stage.inputs[i];
+            if !sem_equal(sem_name(field), names[first + i]) || !stage_lanes(&field.type, port) { return stage_wrong(r, n, "Unknown version of library.graphics.shader"); }
+            port.kind = convert(StagePortKind, convert(u8, convert(usize, StagePortKind.Vertex) + first + i));
+            port.offset = convert(u32, field.byte_offset);
+        }
+    }
+    stage.input_bytes = stage_size(&n.type);
+    return true;
+}
+// The size of what a pointer leads to.
+fn stage_size(t: FoundationType*): u32 { var record = stage_target(t); return convert(u32, semantic_size(&record)); }
+fn stage_target(t: FoundationType*): FoundationType { var target = *t; target.pointers = 0; return target; }
+
+fn stage_read_slot(r: StageReader*, slot: FoundationNode*, parameter: void*): bool {
+    var stage = r.stage; var protocol = r.protocol; var n = sem_get(parameter);
+    var kind = shader_metadata_word(slot, 0);
+    if kind == 0 || kind > convert(u32, StageResourceKind.Workgroup) { return stage_wrong(r, n, "Unknown shader slot"); }
+    var resource: StageResource = {symbol: bits(Entity*, parameter), kind: convert(StageResourceKind, convert(u8, kind)),
+        group: shader_metadata_word(slot, 1), binding: shader_metadata_word(slot, 2), detail: shader_metadata_word(slot, 3), ..default};
+    var shared = resource.kind == StageResourceKind.Workgroup;
+    for (var i: u32 = 0; i < stage.resource_count && !shared; i++) {
+        var other = &stage.resources[i];
+        if other.kind != StageResourceKind.Workgroup && other.group == resource.group && other.binding == resource.binding { return stage_wrong(r, n, "Two resources use this group and binding"); }
+    }
+    if n.type.pointers != 1 { return stage_wrong(r, n, "A shader resource parameter is a pointer"); }
+    if resource.kind == StageResourceKind.Texture {
+        if !shader_record(&n.type, protocol.texture) { return stage_wrong(r, n, "A texture slot needs a Texture2D* parameter"); }
+    } else if resource.kind == StageResourceKind.Sampler {
+        if !shader_record(&n.type, protocol.state) { return stage_wrong(r, n, "A sampler slot needs a Sampler* parameter"); }
+    } else if resource.kind == StageResourceKind.Image {
+        if !shader_record(&n.type, protocol.image) { return stage_wrong(r, n, "An image slot needs a StorageImage2D* parameter"); }
+        if resource.detail == 0 || resource.detail > 4 { return stage_wrong(r, n, "Unknown storage image format"); }
+        if stage.kind == StageKind.Vertex { return stage_wrong(r, n, "A vertex stage cannot write an image"); }
+    } else if !stage_read_buffer(r, &resource, n) { return false; }
+    stage.resources[stage.resource_count++] = resource;
+    return true;
+}
+fn stage_read_buffer(r: StageReader*, resource: StageResource*, n: FoundationNode*): bool {
+    var protocol = r.protocol; var kind = resource.kind;
+    if shader_record(&n.type, protocol.texture) || shader_record(&n.type, protocol.state) || shader_record(&n.type, protocol.image) {
+        return stage_wrong(r, n, "This buffer slot needs a pointer to data");
+    }
+    resource.stride = stage_size(&n.type);
+    if resource.stride == 0 { return stage_wrong(r, n, "A shader buffer element has no size"); }
+    var quads = resource.stride % 16 == 0;
+    if kind == StageResourceKind.Uniform {
+        if !quads { return stage_wrong(r, n, "A uniform record must be a multiple of 16 bytes; add padding fields"); }
+        if resource.stride > ShaderUniformBytes { return stage_wrong(r, n, "A uniform record is at most 64 KiB"); }
+    }
+    resource.quads = quads && (kind == StageResourceKind.Uniform || kind == StageResourceKind.Storage);
+    if kind == StageResourceKind.StorageMut && r.stage.kind == StageKind.Vertex { return stage_wrong(r, n, "A vertex stage cannot write a buffer"); }
+    if kind != StageResourceKind.Workgroup { return true; }
+    if r.stage.kind != StageKind.Compute { return stage_wrong(r, n, "Workgroup memory needs a compute stage"); }
+    var fits = resource.detail != 0 && resource.detail <= ShaderWorkgroupBytes / resource.stride && resource.stride % 4 == 0;
+    return fits || stage_wrong(r, n, "Workgroup memory holds 1 element to 16 KiB of 32-bit fields");
+}
+
+// A fragment returns one color, or a record with one color for each target.
+fn stage_read_outputs(r: StageReader*, entry: FoundationNode*, t: FoundationType*): bool {
+    var stage = r.stage;
+    stage.output_bytes = t.pointers == 0 ? 0 : stage_size(t);
+    if stage.kind == StageKind.Vertex {
+        if t.scalar != SStruct { return stage_wrong(r, entry, "A vertex entry returns a varying record"); }
+        return stage_read_varyings(r, sem_get(t.record), &stage.outputs[0], &stage.output_count);
+    }
+    var color = stage_target(t);
+    if stage_lanes(&color, &stage.outputs[0]) { stage.output_count = 1; return true; }
+    if t.scalar != SStruct { return stage_wrong(r, entry, "A fragment entry returns f32_4 or a record of colors"); }
+    foreach (var entity in &sem_get(t.record).items) {
+        var field = sem_get(entity); var port = &stage.outputs[stage.output_count];
+        if stage.output_count >= 8 || !stage_lanes(&field.type, port) {
+            return stage_wrong(r, field, "A fragment target is one to four f32, i32 or u32 values, and there are at most eight");
+        }
+        port.location = stage.output_count++;
+        port.offset = convert(u32, field.byte_offset);
+    }
+    return true;
+}

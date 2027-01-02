@@ -64,6 +64,8 @@ extern fn compiler_world_create_result(limit: usize, budget: WorkBudget*, output
 extern fn compiler_world_store(world: void*): void*;
 
 extern fn compiler_world_dispose(world: void*): bool;
+extern fn compiler_world_worker_limit(world: void*): usize;
+extern fn compiler_world_set_workers(world: void*, limit: usize): bool;
 
 extern fn frontend_world_clear(world: void*): bool;
 
@@ -292,6 +294,13 @@ export fn frontend_unit_release_program(program: SemanticProgram*): void {
     if root != null { entity_release(root); }
 }
 
+fn frontend_unit_release_world(job: FrontendUnit*): void {
+    if job.modules != null { frontend_modules_destroy(job.modules); }
+    if job.world != null && (!frontend_world_clear(job.world) || !compiler_world_dispose(job.world)) {
+        trap("Compilation unit world still borrowed", 0);
+    }
+}
+
 export fn frontend_units_close(batch: FrontendUnits*): void {
     if batch is null {
         return;
@@ -314,12 +323,7 @@ export fn frontend_units_close(batch: FrontendUnits*): void {
                 completion_dispose(job.inspection);
             }
             frontend_unit_release_program(&job.program);
-            if job.modules is not null {
-                frontend_modules_destroy(job.modules);
-            }
-            if job.world is not null &&(!frontend_world_clear(job.world) || !compiler_world_dispose(job.world)) {
-                trap("Compilation unit world still borrowed", 0);
-            }
+            frontend_unit_release_world(job);
             syntax_version_diagnostic_dispose(&job.diagnostic);
             work_buffer_dispose(&job.path.storage);
             work_buffer_dispose(&job.source.storage);
@@ -462,6 +466,17 @@ revision: u64, profile: u64, bedrock: u8*, foundation: u8*, library: u8*, error:
     }
     *error = WorkBudgetError.None;
     return batch;
+}
+
+// A unit can begin with a world that knows the language already, as host/language_image_heap.tower makes one. Then the
+// batch owns that world and its modules. Their memory does not count in its budget.
+export fn frontend_units_begin_with(batch: FrontendUnits*, ordinal: usize, world: void*, modules: void*): bool {
+    var job = batch.started || batch.finished || world == null || modules == null ? null : frontend_units_job(batch, ordinal);
+    if job == null || job.configured || !compiler_world_set_workers(world, compiler_world_worker_limit(job.world)) { return false; }
+    frontend_unit_release_world(job);
+    job.world = world;
+    job.modules = modules;
+    return true;
 }
 
 export fn frontend_units_source(batch: FrontendUnits*, ordinal: usize, path: u8*, source: u8*, length: usize): bool {

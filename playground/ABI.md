@@ -225,6 +225,11 @@ stop the machine and preserve output already produced. Step counters are JSON
 numbers; exact display of counts beyond JavaScript's safe-integer range is not
 promised.
 
+`tw_exec_fast(handle)` before the first step makes the program run as bytecode. Steps
+are then roughly instructions, and a slice can end a little late.
+`tw_exec_fast_stats(handle)` returns JSON with the number of `instructions`, their
+`codeBytes` with all constants, and `registerCapacityBytes`, the room for registers.
+
 Synchronous interpreter imports borrow the main stack and heap through
 `tw_exec_memory(handle)` and `tw_exec_memory_size(handle)`. Worker stacks
 occupy separate guest ranges. For platform I/O outside the main buffer,
@@ -457,6 +462,7 @@ pages to identify which operations ran again.
 `tw_exec_fast_opcode_enable(handle, revision)` requests packed Fast
 instructions for the checked top-level entry. Call it before the first guest
 step. It accepts a source handle or an unstarted, verified Foundation package.
+Nobody can record bytecode, so this starts an older interpreter in its place.
 The native session entry is `execution_session_fast_opcode_enable`.
 Use the same begin, step, preview, accept, cancel and inspection exports as the
 Graph opcode request below. The version-2 receipt identifies its `backend`.

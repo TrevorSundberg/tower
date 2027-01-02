@@ -603,15 +603,8 @@ fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, va
     // The foundation integer domain is at most 64 bits. Compare in that
     // domain with explicit signedness; no synthetic i128 VM type is needed.
     var wide = LLVMBuildIntCast2(b.builder, value, b.i64, backend_signed(from), unnamed);
-    var magnitude: u64 = 1;
-    var bits: u32 = 0;
-    var limit = width;
-    if signed {
-        limit--;
-    }
-    for(; bits != limit; bits++) {
-        magnitude = magnitude * 2;
-    }
+    var limit = signed ? width - 1 : width;
+    var magnitude = limit < 64 ? convert(u64, 1) << limit : 0;
     var maximum_bits = magnitude -1;
     var minimum_bits: u64 = 0;
     if signed {
@@ -755,7 +748,7 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
             var predicate = backend_float_predicate(n.op);
             if predicate.code != LLVMFloatPredicate.False {
                 var comparison: void*;
-                if b.float_lowering == FloatLowering.Automatic && b.scoped_x64_float {
+                if b.float_lowering == FloatLowering.Automatic && b.scoped_float {
                     comparison = scalar_constrained(b, "llvm.experimental.constrained.fcmp", LLVMTypeOf(a), a, right, predicate.name);
                 } else {
                     comparison = LLVMBuildFCmp(b.builder, predicate.code, a, right, unnamed);
@@ -808,11 +801,6 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
     }
     `match` = n.op == OXor;
     if `match` {
-        // sem_constant_signed_right always supplies the sign bit as a literal.
-        var mask = sem_get(n.right);
-        if mask.constant && mask.bits == convert(u64, 1) << convert(u64, semantic_width(from) - 1) {
-            b.has_shift_bias = true;
-        }
         return LLVMBuildXor(b.builder, a, right, "");
     }
     if n.op == OShiftLeft || n.op == OShiftRight {
@@ -832,13 +820,7 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
         var nonzero = LLVMBuildICmp(b.builder, 33, right, LLVMConstNull(LLVMTypeOf(right)), unnamed);
         backend_guard(b, nonzero, "Division by zero");
         if signed {
-            var width = semantic_width(from);
-            var limit = width -1;
-            var minimum: u64 = 1;
-            for(var i: u32 = 0; i != limit; i++) {
-                minimum = minimum * 2;
-            }
-            var min = LLVMConstInt(LLVMTypeOf(a), minimum, 0);
+            var min = LLVMConstInt(LLVMTypeOf(a), convert(u64, 1) << (semantic_width(from) - 1), 0);
             var neg = LLVMConstInt(LLVMTypeOf(a), ~convert(u64, 0), 0);
             var first = LLVMBuildICmp(b.builder, 32, a, min, unnamed);
             var second = LLVMBuildICmp(b.builder, 32, right, neg, unnamed);
@@ -1547,6 +1529,8 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         return false;
     }
     var initialize_storage = false;
+    // So that the native compiler writes the same text for a unit of the compiler as a page.
+    if library && b.wasm { b.brief_names = true; }
     if library {
         var program = sem_get(root);
         var ordinary = b.execution_profile == BackendExecutionProfile.Ordinary;

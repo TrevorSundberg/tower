@@ -13,10 +13,9 @@ else
   set -- tower_check sh .githooks/check "$@"
   docker build --platform linux/amd64 -t tower_check - <<'IMAGE'
 FROM debian:12-slim
-# The compiler in bootstrap/linux-x64 starts with this LLVM, and this Clang links the check program. That downloads the rest.
-# The Git outside notes other numbers for each file than this one sees. So this one only compares times and sizes, or it
-# would read all files again.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang-19 curl git libc6-dev \
+# The check downloads everything else. The Git outside notes other numbers for each file than this one sees. So this one
+# only compares times and sizes, or it would read all files again.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git \
     && git config --system core.checkStat minimal && rm -rf /var/lib/apt/lists/*
 IMAGE
 fi

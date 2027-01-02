@@ -154,3 +154,15 @@ fn sha256_finish(state: Sha256*): Sha256Digest {
 fn sha256_hex(digest: Sha256Digest*, out: u8*): void {
     out[hex_bytes(out, &digest.bytes[0], Sha256DigestBytes)] = 0;
 }
+
+// The digest of bytes that lie in one piece, as 64 digits and a zero.
+struct Sha256Text { digits: u8[65]; }
+fn sha256_text(data: u8*, length: usize): Sha256Text {
+    var state: Sha256;
+    sha256_init(&state);
+    sha256_update(&state, data, length);
+    var digest = sha256_finish(&state);
+    var text: Sha256Text;
+    sha256_hex(&digest, &text.digits[0]);
+    return text;
+}

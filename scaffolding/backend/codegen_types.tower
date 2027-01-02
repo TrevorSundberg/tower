@@ -89,3 +89,9 @@ fn backend_arm64_target(triple: u8*): bool { return backend_prefix(triple, "aarc
 fn backend_x64_windows_target(triple: u8*): bool {
     return backend_equal(triple, "x86_64-pc-windows-msvc") || backend_equal(triple, "x86_64-w64-windows-gnu");
 }
+// Targets where the processor's own arithmetic gives the same floats as every other computer: the code sets
+// how it rounds and gives the caller's setting back, see scalar_float.tower. They can record programs.
+fn backend_scoped_float_target(triple: u8*): bool {
+    return backend_x64_gnu_target(triple) || backend_x64_windows_target(triple) || backend_arm64_gnu_target(triple)
+        || backend_prefix(triple, "x86_64-apple-") || backend_prefix(triple, "arm64-apple-") || backend_prefix(triple, "aarch64-apple-");
+}

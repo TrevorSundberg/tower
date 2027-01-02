@@ -1,0 +1,242 @@
+import tower;
+import editable_compiler_files;
+import .library.base64;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.hex_text;
+import .library.json;
+import .library.json_types;
+import .library.json_writer;
+import .library.libc;
+import .library.program;
+import .library.sha256;
+import .library.text_builder;
+import .library.text_map;
+import .library.vector;
+
+// package_first_edit scaffolding/builtin_modules.txt PROJECT.json WORKER.js COMPILER.wasm OUTPUT OBJECT...
+//
+// Somebody can change the compiler in the page and build it there. The page then compiles only the
+// units that read a changed file, and takes the objects of the others from the website. This writes
+// them into OUTPUT/compiler/first-edit: HASH.o for each unit of PROJECT.json, and index.json.
+//
+// For each unit, index.json has the files that it was compiled from and the names that its imports
+// looked for in vain, so the page sees which units a change concerns. Beside OBJECT, OBJECT.d lists
+// them, and OBJECT.text has the SHA-256 of the LLVM text that the object was made from. The page's
+// own compiler writes the same text, and the tests of the website compare them. The bytes of its
+// objects differ, as long as it has another version of LLVM.
+
+// compiler-object-download.mjs refuses more than that.
+var ObjectLimit: usize = 4456448;
+var ReadLimit: usize = 65536;
+
+fn file_digest(path: u8*, digest: Sha256Text*): bool {
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    if !project_read(path, maxof(usize) - 1, &data) { return false; }
+    *digest = sha256_text(data.data, data.length);
+    return true;
+}
+fn has_digits(text: u8*, length: usize): bool {
+    for (var at: usize = 0 .. Sha256DigestBytes * 2) { if at == length || hex_value(text[at]) < 0 { return false; } }
+    return true;
+}
+
+// WORKER.js holds the digest of its own text with a mark in the place of this digest, see
+// site-bundles.mjs. So a page doesn't use the objects with another version of itself.
+fn worker_stamp(worker: ByteBuffer*, stamp: Sha256Text*): bool {
+    var mark = "TOWER_OBJECT_HOST_SHA256________________________________________";
+    var digits = Sha256DigestBytes * 2;
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    for (var at: usize = 0; at + digits <= worker.length; at++) {
+        if !has_digits(worker.data + at, worker.length - at) { continue; }
+        text.length = 0;
+        if !bytes_append(&text, worker.data, worker.length) { return false; }
+        for (var next = at; next + digits <= text.length; next++) {
+            if bytes_equal(text.data + next, worker.data + at, digits) { copy(text.data + next, mark, digits); }
+        }
+        *stamp = sha256_text(text.data, text.length);
+        if bytes_equal(&stamp.digits[0], worker.data + at, digits) { return true; }
+    }
+    return project_fault("The worker of the page has no digest of its own:", "compiler-build-worker.js");
+}
+
+// The names of a unit's files in the project, each with a zero at its end. The page compiles
+// units/NAME.tower, which imports the module, and looks for "tower" beside it first.
+fn unit_reads(root: u8*, object: u8*, reads: ByteBuffer*): bool {
+    var files: UnitFiles = default; var entry: TextBuilder = default;
+    defer { unit_files_close(&files); entry.dispose(); }
+    if !unit_files(root, object, &files) { return false; }
+    unit_entry(object, &entry);
+    var own = entry.c_text(); var beside = "units/tower.tower";
+    if own == null { return false; }
+    for (var i: usize = 0 .. files.names.length) {
+        var path = files.names.data[i].data;
+        var name = path_below(path, root);
+        if name == null && files.made {
+            if i + 1 == files.used { name = own; }
+            else {
+                name = path_below(path, path_folder(unit_module(&files)));
+                if name != null && !bytes_append(reads, "units/", 6) { return false; }
+            }
+        }
+        if name == null { return project_fault("The compiler project has no place for this file, which a unit looked for:", path); }
+        if !bytes_append(reads, name, text_length(name) + 1) { return false; }
+        if i + 1 == files.used && !files.made
+            && (!bytes_append(reads, own, text_length(own) + 1) || !bytes_append(reads, beside, text_length(beside) + 1)) { return false; }
+    }
+    return reads.length <= ReadLimit || project_fault("The list of its files is too long for the page:", object);
+}
+
+// What the objects were made from: the units, and every file that one of them read or that an import
+// looked for in vain. Another file of the project can change without them, for example a test.
+// unitSources in compiler-object-download.mjs does the same.
+struct UnitSources {
+    state: Sha256;
+    texts: TextMap;               // the name of each file in the project to its index in files
+    files: vector(JsonText);
+    seen: TextMap;
+    lists: vector(ByteBuffer);    // hold the names in seen
+}
+fn unit_sources_open(sources: UnitSources*, files: JsonValue): bool {
+    sha256_init(&sources.state);
+    foreach (var &file in &files) {
+        var name = json_text(json_member(*file, "path"));
+        if !sources.texts.put(name.data, name.length, convert(u32, sources.files.length))
+            || !vector_push(&sources.files, json_text(json_member(*file, "text"))) { return false; }
+    }
+    return true;
+}
+fn unit_sources_close(sources: UnitSources*): void {
+    foreach (var &list in &sources.lists) { bytes_dispose(list); }
+    vector_dispose(&sources.lists); vector_dispose(&sources.files); sources.texts.dispose(); sources.seen.dispose();
+}
+fn source_word(sources: UnitSources*, word: JsonText): void {
+    var end: u8 = 0;
+    sha256_update(&sources.state, word.data, word.length); sha256_update(&sources.state, &end, 1);
+}
+fn unit_sources_add(sources: UnitSources*, unit: JsonValue, reads: ByteBuffer*): bool {
+    var small = false;
+    source_word(sources, json_text(json_member(unit, "entry")));
+    source_word(sources, json_text(json_member(unit, "object")));
+    source_word(sources, json_get(bool, json_member(unit, "small"), &small) && small ? "small" : "");
+    for (var at: usize = 0; at < reads.length;) {
+        var name: JsonText = {data: reads.data + at, length: text_length(reads.data + at)};
+        at += name.length + 1;
+        var index: u32;
+        if sources.seen.get(name.data, name.length, &index) { continue; }
+        if !sources.seen.put(name.data, name.length, 0) { return false; }
+        source_word(sources, name);
+        if sources.texts.get(name.data, name.length, &index) {
+            source_word(sources, "file"); source_word(sources, sources.files.data[index]);
+        } else { source_word(sources, ""); source_word(sources, ""); }
+    }
+    return true;
+}
+
+struct FirstEdit { root: u8*; output: u8*; json: JsonWriter*; size: usize; sources: UnitSources; }
+
+fn package_unit(edit: FirstEdit*, unit: JsonValue, object: u8*): bool {
+    var reads: ByteBuffer = default; var data: ByteBuffer = default; var text: ByteBuffer = default; var path: TextBuilder = default;
+    defer { bytes_dispose(&data); bytes_dispose(&text); path.dispose(); }
+    if !unit_reads(edit.root, object, &reads) || !vector_push(&edit.sources.lists, reads) { bytes_dispose(&reads); return false; }
+    if !unit_sources_add(&edit.sources, unit, &reads) || !project_read(object, ObjectLimit, &data) { return false; }
+    path.text(object).text(".text");
+    if !project_read(path.c_text(), 1024, &text) { return false; }
+    if !has_digits(text.data, text.length) { return project_fault("There is no SHA-256 in", path.c_text()); }
+    edit.size += data.length;
+    var hash = sha256_text(data.data, data.length);
+    path.clear();
+    path.text(edit.output).text("/").text(&hash.digits[0]).text(".o");
+    var error = file_write_atomic(path.c_text(), data.data, data.length);
+    if error != 0 { return project_fault(file_error_text(error), path.c_text()); }
+
+    var encoded: ByteBuffer = default; defer bytes_dispose(&encoded);
+    if !bytes_reserve(&encoded, base64_encoded_length(reads.length)) { return false; }
+    encoded.length = base64_encode(encoded.data, reads.data, reads.length);
+    var json = edit.json;
+    json_begin_object(json, JsonLayout.Compact);
+    json_put_name(json, "name"); json_put_text(json, json_text(json_member(unit, "object")));
+    json_put_name(json, "readSize"); json_put(json, reads.length);
+    json_put_name(json, "lookupVersion"); json_put(json, 1);
+    json_put_name(json, "reads"); json_put_text(json, {data: encoded.data, length: encoded.length});
+    json_put_name(json, "hash"); json_put(json, &hash.digits[0]);
+    json_put_name(json, "size"); json_put(json, data.length);
+    json_put_name(json, "text"); json_put_text(json, {data: text.data, length: Sha256DigestBytes * 2});
+    json_end(json);
+    return true;
+}
+
+fn package_first_edit(arguments: vector(ByteBuffer)*): bool {
+    var root = &arguments.data[0]; var output = arguments.data[4].data;
+    var recipe: ByteBuffer = default; var worker: ByteBuffer = default; var document: JsonDocument = default;
+    var folder: TextBuilder = default; var text: ByteBuffer = default; var key: TextBuilder = default;
+    defer { bytes_dispose(&recipe); bytes_dispose(&worker); json_dispose(&document); folder.dispose(); bytes_dispose(&text); key.dispose(); }
+    folder.text(output).text("/compiler/first-edit");
+    if !project_root(root) || !project_read(arguments.data[1].data, maxof(usize) - 1, &recipe)
+        || !project_read(arguments.data[2].data, maxof(usize) - 1, &worker) || !folder.ok() { return false; }
+    var error = directory_create(folder.c_text());
+    if error != 0 { return project_fault(file_error_text(error), folder.c_text()); }
+    if !json_read(&document, recipe.data, recipe.length) { return project_fault("Not the project of the page:", arguments.data[1].data); }
+
+    var stamp: Sha256Text; var compiler: Sha256Text;
+    if !worker_stamp(&worker, &stamp) || !file_digest(arguments.data[3].data, &compiler) { return false; }
+    var writer: JsonWriter = default; var json = &writer;
+    json_writer_open(json, &text, JsonLayout.Compact);
+    json_begin_object(json, JsonLayout.Compact);
+    json_put_name(json, "rows");
+    json_begin_array(json, JsonLayout.Compact);
+    var edit: FirstEdit = {root: root.data, output: folder.c_text(), json: json, ..default};
+    defer unit_sources_close(&edit.sources);
+    if !unit_sources_open(&edit.sources, json_member(json_root(&document), "files")) { return false; }
+    var units = json_member(json_root(&document), "units"); var count: usize = 0;
+    foreach (var &unit in &units) {
+        var name = json_text(json_member(*unit, "object")); var found = false;
+        for (var i: usize = 5; i < arguments.length && !found; i++) {
+            var object = arguments.data[i].data;
+            if !span_equal(unit_object(object), {data: name.data, length: name.length}) { continue; }
+            if !package_unit(&edit, *unit, object) { return false; }
+            found = true;
+        }
+        if !found { return project_fault("There is no object of the unit", name.data); }
+        count++;
+    }
+    json_end(json);
+    // The page uses the objects only with the same worker, compiler and sources.
+    var digest = sha256_finish(&edit.sources.state); var sources: Sha256Text;
+    sha256_hex(&digest, &sources.digits[0]);
+    key.format("[\"tower-first-edit-v1\",\"{}\",\"{}\",\"wasm32-unknown-unknown\",3,\"{}\"]")
+        .text(&stamp.digits[0]).text(&compiler.digits[0]).text(&sources.digits[0]);
+    if !key.ok() { return false; }
+    var identity = sha256_text(key.span().data, key.span().length);
+    json_put_name(json, "key"); json_put(json, &identity.digits[0]);
+    json_end(json);
+    if count == 0 { return project_fault("There are no units in", arguments.data[1].data); }
+    if !json_writer_close(json) { return project_fault(writer.error, "index.json"); }
+    var line: TextBuilder = default; defer line.dispose();
+    line.format("{} units, {} bytes of objects").value(count).value(edit.size);
+    if edit.size > ObjectLimit { return project_fault("The page takes at most 4456448 bytes of objects, and these are", line.c_text()); }
+    folder.text("/index.json");
+    error = file_write_atomic(folder.c_text(), text.data, text.length);
+    if error != 0 { return project_fault(file_error_text(error), folder.c_text()); }
+    program_print(line.c_text());
+    return true;
+}
+
+fn main_of_tool(): i32 {
+    var arguments: vector(ByteBuffer) = default; var argument: ByteBuffer = default;
+    defer { foreach (var &word in &arguments) { bytes_dispose(word); } vector_dispose(&arguments); }
+    for (var i: usize = 0; program_argument(i, &argument); i++) {
+        if !vector_push(&arguments, argument) { return 1; }
+        argument = default;
+    }
+    if arguments.length < 6 {
+        program_print("Usage: package_first_edit scaffolding/builtin_modules.txt PROJECT.json WORKER.js COMPILER.wasm OUTPUT OBJECT...");
+        return 2;
+    }
+    return package_first_edit(&arguments) ? 0 : 1;
+}
+
+program_exit(main_of_tool());

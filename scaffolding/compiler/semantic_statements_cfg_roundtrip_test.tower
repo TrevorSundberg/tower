@@ -23,9 +23,10 @@ test() {
     defer free(canonical.data);
     var output = cfg_read("exchange.expected");
     defer free(output.data);
+    // The Fast interpreter looks at its budget only where the program calls something or goes back.
     for (var width: u32 = 4; width <= 8; width *= 2) {
-        cfg_roundtrip(source, canonical, output, width, 1, 162, 239);
-        cfg_roundtrip(source, canonical, output, width, 7, 24, 35);
+        cfg_roundtrip(source, canonical, output, width, 1, 162, 24);
+        cfg_roundtrip(source, canonical, output, width, 7, 24, 12);
         cfg_roundtrip(source, canonical, output, width, 100000, 1, 1);
     }
 }

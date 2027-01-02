@@ -1,6 +1,7 @@
 import library.testing;
 import alias_type_query_checks;
 import frontend_units;
+import units_open;
 import .library.vector;
 
 fn alias_type_query_case(root: u8*, bedrock: u8*, foundation: u8*, path: u8*, location: u8*, wanted: u8*): void {
@@ -19,8 +20,7 @@ fn alias_type_query_case(root: u8*, bedrock: u8*, foundation: u8*, path: u8*, lo
     var first_offset: usize = 0;
     for(var width: u32 = 4; width <= 8; width *= 2) {
         for(var workers: usize = 1; workers <= 4; workers *= 4) {
-            var batch = frontend_units_create(1, workers, width, 1, 1, bedrock, foundation, root);
-            units_check(batch != null, "Alias inference batch");
+            var batch = units_open(1, workers, width, units_counted(workers, width), 1, 1, bedrock, foundation, root);
             defer frontend_units_close(batch);
             units_check(units_source(batch, 1, root, path, source.data, strlen(source.data)), "Unchanged alias inference input");
             while !frontend_units_step(batch, true) {}

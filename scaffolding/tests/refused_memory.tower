@@ -1,0 +1,71 @@
+import tower;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_pool;
+
+// A budget that refuses memory at a place that a test chooses: once, or each time from there on.
+// Once finds whoever goes on without what it asked for. Each time finds whoever needs memory to give
+// up. Threads may share the budget.
+//
+//     var memory: RefusedMemory = default;
+//     refused_memory_open(&memory, 1073741824);       // then hand &memory.budget on
+//     for (var place: u64 = 0;; place++) {
+//         refused_memory_at(&memory, place, false);   // 0 is the next time that somebody asks
+//         ...
+//         if !refused_memory_end(&memory) { break; }  // nobody asked that often, so all went well
+//         ...                                         // here it had to fail, and to give everything back
+//     }
+//     refused_memory_close(&memory);                  // false if something wasn't given back
+struct RefusedMemory {
+    budget: WorkBudget;
+    gate: void*;        // Null on hosts without threads, which need none.
+    place: u64;
+    asked: u64;         // How often, since refused_memory_at.
+    refused: u64;
+    always: bool;
+    armed: bool;        // Something is still to be refused.
+    number: u64;        // The budget's own number, while somebody is inside of its gate.
+}
+
+fn refused_memory_open(memory: RefusedMemory*, bytes: usize): bool {
+    memory.gate = work_thread_available() ? work_signal_open() : null;
+    if memory.gate != null { work_signal_post(memory.gate); }
+    // The budget calls these two around everything that it does.
+    return (memory.gate != null || !work_thread_available()) && work_budget_init(&memory.budget, 1, bytes, memory.budget.revision + 1)
+        && work_budget_synchronize(&memory.budget, bits(void*, memory), refused_memory_enter, refused_memory_leave);
+}
+fn refused_memory_close(memory: RefusedMemory*): bool {
+    if !work_budget_dispose(&memory.budget) { return false; }
+    work_signal_close(memory.gate);
+    memory.gate = null;
+    return true;
+}
+
+fn refused_memory_at(memory: RefusedMemory*, place: u64, always: bool): void {
+    memory.place = place; memory.asked = 0; memory.refused = 0; memory.always = always; memory.armed = true;
+}
+// Whether something has been refused. From now on nothing is.
+fn refused_memory_end(memory: RefusedMemory*): bool {
+    memory.armed = false;
+    return memory.refused != 0;
+}
+
+// A budget has a number for everybody who gets something. When the numbers are used up, it refuses.
+fn refused_memory_enter(context: void*): void {
+    var memory = bits(RefusedMemory*, context);
+    if memory.gate != null { work_signal_wait(memory.gate); }
+    memory.number = memory.budget.generation;
+    if memory.armed && memory.asked >= memory.place { memory.budget.generation = maxof(u64); memory.budget.error = WorkBudgetError.None; }
+}
+fn refused_memory_leave(context: void*): void {
+    var memory = bits(RefusedMemory*, context);
+    if memory.armed && memory.asked >= memory.place {
+        memory.budget.generation = memory.number;
+        // Whoever gave something back, or only looked, has not been refused.
+        if memory.budget.error == WorkBudgetError.Exhausted {
+            memory.asked++; memory.refused++;
+            if !memory.always { memory.armed = false; }
+        }
+    } else if memory.budget.generation != memory.number { memory.asked++; }
+    if memory.gate != null { work_signal_post(memory.gate); }
+}

@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import units_open;
 import frontend_units_memory;
 import .library.work_pool;
 import compiler_dependency_observations;
@@ -75,6 +76,7 @@ fn dependency_units_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usi
     var batch = frontend_units_create_bounded(count, workers, DependencyUnitByteLimit, 8,
         DependencyUnitRevision, DependencyUnitProfile, bedrock, foundation, root);
     units_check(batch != null, "Dependency unit bounded batch");
+    if workers == 1 { units_know_language(batch, count, bedrock, foundation, root); }
     defer frontend_units_close(batch);
     units_check(frontend_units_observer(batch, bits(void*, &observer), dependency_unit_event), "Dependency observer frozen before dispatch");
     for(var i: usize = 0; i < count; i++) {

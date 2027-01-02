@@ -1,0 +1,19 @@
+import tower;
+import .library.byte_span;
+import .library.vector;
+
+// What object_code.tower finds in a file with machine code. They stand alone, because
+// disassembly.tower is in a unit that is nearly too large for the checked-in compiler for Linux.
+struct CodeSection { number: u32; name: ByteSpan; address: u64; bytes: ByteSpan; }
+struct CodeName { section: u32; address: u64; name: ByteSpan; }
+fn CodeName_compare(left: CodeName, right: CodeName): i32 {
+    if left.section != right.section { return left.section < right.section ? -1 : 1; }
+    return left.address < right.address ? -1 : left.address > right.address ? 1 : 0;
+}
+struct ObjectReader {
+    file: ByteSpan;
+    wrong: bool;                // something lies behind the end of the file
+    sections: vector(CodeSection);
+    names: vector(CodeName);    // in the order of their sections and addresses, also those of data
+}
+fn object_close(r: ObjectReader*): void { vector_dispose(&r.sections); vector_dispose(&r.names); }

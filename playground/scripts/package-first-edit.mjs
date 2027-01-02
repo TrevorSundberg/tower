@@ -55,7 +55,7 @@ export async function collectFirstEdit(site, folder, compilers) {
           const {reads,readSize,lookupVersion} = published.receipts[i];
           if (lookupVersion !== 1 || !readSize || reads.length !== readSize || reads.at(-1) !== 0)
             throw new Error('Incomplete observed read list for ' + name);
-          return {name, readSize, lookupVersion, reads:encode(reads), object:encode(published.objects[i])};
+          return {name, readSize, lookupVersion, reads:encode(reads), text:published.texts[i], object:encode(published.objects[i])};
         })};
       } finally { worker.terminate(); }
     },compilers ?? (wide ? '8' : '4'));

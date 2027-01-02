@@ -291,6 +291,10 @@ all workers join, for module configuration, diagnostics and dependency output.
 Do not retain that borrow across a step or disposal. `frontend_units_error_offset`
 supplies the selected failure's source offset.
 
+`frontend_units_begin_with(batch, ordinal, world, modules)` gives a unit without a source a
+world that knows the language already, as `host/language_image_heap.tower` makes one. From
+then on the batch owns both. Their memory doesn't count in its budget.
+
 After a failed batch finishes joining, `frontend_units_failure_resource(batch)`
 returns the resource cause recorded by the selected unit's program or grammar
 diagnostic. The shared ledger reports `Capacity` on denial and the underlying

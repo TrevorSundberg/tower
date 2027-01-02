@@ -40,17 +40,21 @@ test() {
     assert(span_equal(check.steps.data[1].environment.data[1], "B=2 3"));
 }
 
-// The new compiler names the files too that it looked for in vain.
+// Both compilers name the files too that they looked for in vain.
 test() {
     var check = check_with_build();
     set(&check, "tower", "/work/tower");
+    set(&check, "first", "/first/tower");
     step(&check, {name: "a/new", run: "x -- {tower} a --depfile {build}/a.d b", makes: "a", depfile: "{build}/a.d", ..default});
-    step(&check, {name: "a/old", run: "y a --depfile {build}/b.d", makes: "b", depfile: "{build}/b.d", ..default});
-    assert(check.faults.length == 0 && check.steps.length == 2);
-    var words = &check.steps.data[0].words;
-    assert(words.length == 8 && span_equal(words.data[4], "--depfile-missing") && span_equal(words.data[5], "--depfile"));
-    assert(span_equal(words.data[6], "/work/build/a.d") && span_equal(words.data[7], "b"));
-    assert(check.steps.data[1].words.length == 4);
+    step(&check, {name: "a/first", run: "x -- {first} a --depfile {build}/a.d b", makes: "c", depfile: "{build}/a.d", ..default});
+    step(&check, {name: "a/other", run: "y a --depfile {build}/b.d", makes: "b", depfile: "{build}/b.d", ..default});
+    assert(check.faults.length == 0 && check.steps.length == 3);
+    for (var i: usize = 0 .. 2) {
+        var words = &check.steps.data[i].words;
+        assert(words.length == 8 && span_equal(words.data[4], "--depfile-missing") && span_equal(words.data[5], "--depfile"));
+        assert(span_equal(words.data[6], "/work/build/a.d") && span_equal(words.data[7], "b"));
+    }
+    assert(check.steps.data[2].words.length == 4);
 }
 
 // Equal steps are one step, different ones a fault.

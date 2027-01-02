@@ -222,6 +222,7 @@ fn ide_test_execution(): u32 {
         if bad {
             return 31;
         }
+        if tw_exec_trace_enable(fast, 1, 64) { return 58; }
         if tw_test_repeat_fast(graph) { return 53; }
         var result = tw_exec_step(graph, 100000);
         var saved = ide_copy(result, ide_length(result));
@@ -278,7 +279,7 @@ fn ide_test_execution(): u32 {
         var before = ide_execution(graph);
         var root = before.program.root;
         var budget = before.machine.budget;
-        if !tw_test_repeat_fast(graph) || before.program.root != root || before.fast == null ||
+        if !tw_test_repeat_fast(graph) || before.program.root != root || before.bytecode == null ||
             before.machine.budget != budget || before.machine.steps != 0 ||
             tw_exec_output_count(graph) != 0 { return 54; }
         if !ide_test_contains(tw_exec_step(graph, 100000), "\"outputBytes\":[52,50,10]") ||
@@ -939,6 +940,38 @@ fn ide_test_fast_call_ordinals(width: u32): bool {
     return true;
 }
 
+// A package is prepared for bytecode. Until its first instruction the interpreter that records can
+// still take it over.
+fn ide_test_recorded_package(width: u32): bool {
+    var original = ide_test_compile("import tower; import library.platform; var text: u8[2]; platform_read(0, &text[0], 2); platform_write(1, &text[0], 2); for (var i = 0; i < 500; i++) { text[1]++; } print(text[1]);", width);
+    if original == 0 { return false; }
+    defer tw_exec_destroy(original);
+    var recorded = tw_exec_prepare_package(original, 0);
+    if recorded == 0 { return false; }
+    defer tw_exec_destroy(recorded);
+    var session = ide_execution(recorded);
+    if session.bytecode == null || !tw_exec_fast_opcode_enable(recorded, 1) || session.bytecode != null { return false; }
+    for (var input: u32 = 1; input <= 2; input++) {
+        var began = input == 1 ? tw_exec_graph_temporal_begin(recorded, 1, 1, "ab", 2)
+            : tw_exec_graph_temporal_replace(recorded, 1, 1, 2, 1, "c", 1);
+        if !began { return false; }
+        var status: u32 = 1;
+        while status == 1 { status = tw_exec_graph_temporal_step(recorded, 100); }
+        if status != 2 || tw_exec_graph_temporal_preview(recorded) == null
+            || !ide_test_same(tw_exec_graph_temporal_preview_output(recorded), input == 1 ? "ab86\n" : "ac87\n")
+            || !tw_exec_graph_temporal_accept(recorded) { return false; }
+    }
+    var counting = ide_test_compile("import tower; var i = 0; while i < 500 { i++; } print(i);", width);
+    if counting == 0 { return false; }
+    defer tw_exec_destroy(counting);
+    var started = tw_exec_prepare_package(counting, 0);
+    if started == 0 { return false; }
+    defer tw_exec_destroy(started);
+    tw_exec_step(started, 1);
+    return !tw_exec_fast_opcode_enable(started, 1)
+        && ide_test_contains(tw_exec_step(started, 100000), "\"outputBytes\":[53,48,48,10]");
+}
+
 // The text that the page runs has of the library only what the program reaches, and every function of the project.
 fn ide_test_reached_text(width: u32): bool {
     var lease = syntax_completion_create("", 0);
@@ -980,6 +1013,7 @@ export fn ide_tests(): u32 {
         if !ide_test_opcode_candidate(widths[i], true) { return 115; }
         if !ide_test_fast_branch(widths[i]) { return 116; }
         if !ide_test_fast_call_ordinals(widths[i]) { return 117; }
+        if !ide_test_recorded_package(widths[i]) { return 119; }
         if !ide_test_source_trace(widths[i]) { return 111; }
         if !ide_test_arm_guard(widths[i], "import tower; fn choose(flag: bool, n: u32): i32 { return flag ? convert(i32, n) - 1 : 7; } print(choose(true, 4294967295));",
             "{ return flag ? ", "convert(i32, n) - 1") { return 112; }

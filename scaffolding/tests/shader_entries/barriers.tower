@@ -29,3 +29,15 @@ fn together(input: ComputeInput, rounds: Rounds*, output: u32*, shared: u32*): v
     if input.group.x == 0 { workgroup_barrier(); }
     output[input.global.x] = sum + shared[(me + 1) % 8];
 }
+
+// One word of a variable differs, and the barrier depends only on the other one.
+struct Choice { go: u32; mine: u32; }
+fn choose(choice: Choice*, me: u32): void { choice.go = 1; choice.mine = me; }
+[compute_shader(4, 1, 1).storage_mut(0, 0).workgroup(4)]
+fn apart(input: ComputeInput, output: u32*, shared: u32*): void {
+    var choice: Choice = default;
+    choose(&choice, input.local_index);
+    shared[choice.mine] = input.global.x + 1;
+    if choice.go == 1 { workgroup_barrier(); }
+    output[input.global.x] = shared[3 - choice.mine];
+}

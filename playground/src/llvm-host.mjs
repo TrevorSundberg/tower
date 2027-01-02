@@ -5,8 +5,6 @@ import { foreignArgument, invokeForeign } from './foreign.mjs';
 import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 
-export const maxRawBytes = 8 * 1024 * 1024;
-
 // LLVM and LLD run in their own WASM instance, with only an in-memory filesystem.
 export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bedrock,
     {tower, builtins = {}, wasi = new TowerWASI({log})} = {}) {
@@ -29,8 +27,9 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     try { new Uint8Array(e.memory.buffer).set(bytes, p); return action(p); }
     finally { e.free(p); }
   }
-  function objectReceipt(trace, includeRaw = true, captureLargeRaw) {
-    if (!e.frontend_object_reads || !e.tw_llvm_check_library_object) return undefined;
+  // The names of all files that the last unit was compiled from or looked for.
+  function objectReads(trace) {
+    if (!e.frontend_object_reads) return undefined;
     const read = trace ? e.frontend_object_trace_reads : e.frontend_object_reads;
     const owner = trace || modules.environment;
     const size = read(owner,0,0);
@@ -39,15 +38,8 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     if (!p) throw new Error('Unable to allocate compiler read receipt');
     try {
       if (read(owner,p,size) !== size) throw new Error('Compiler read receipt changed');
-      const memory = new Uint8Array(e.memory.buffer);
-      const reads = memory.slice(p,p+size);
-      if (!includeRaw) return {reads, readSize:size, lookupVersion:trace ? 1 : undefined};
-      const raw = e.tw_llvm_before();
-      const end = memory.indexOf(0,raw);
-      if (!raw || end < raw) throw new Error('Missing verified LLVM IR');
-      const text = memory.subarray(raw,end+1);
-      return {reads,readSize:size,lookupVersion:trace ? 1 : undefined,
-        raw:end === raw ? undefined : text.length <= maxRawBytes ? text.slice() : captureLargeRaw?.(text)};
+      const reads = new Uint8Array(e.memory.buffer,p,size).slice();
+      return {reads,readSize:size,lookupVersion:trace ? 1 : undefined};
     } finally { e.free(p); }
   }
   const host = {
@@ -169,7 +161,10 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, driverArgs, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? (emit === 'object' ? 'tower.temporal.opcodes.v2' : 'tower.temporal.opcodes.v1') : undefined, previousRaw, captureLargeRaw, collect = false, inspect = true, diagnosticLocation = false, target = 'wasm32-unknown-unknown', dynamic } = {}) {
+    // A library object is a unit of the compiler, and `small` prefers size to speed for it. Its result
+    // has `text`, the SHA-256 of its LLVM text. With `previousText` the status is "reuse-object" when
+    // the text is still the same. `collect` asks for the files that it was compiled from.
+    compile(source, { inputs = {}, driverArgs, emit = 'wasm', library = false, small = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? (emit === 'object' ? 'tower.temporal.opcodes.v2' : 'tower.temporal.opcodes.v1') : undefined, previousText, collect = false, inspect = true, diagnosticLocation = false, target = 'wasm32-unknown-unknown', dynamic } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       if (executionProfile !== undefined && (!['tower.temporal.opcodes.v1','tower.temporal.opcodes.v2'].includes(executionProfile) || !['object','foundation'].includes(emit) || library || liveIndexedCompute))
         throw new Error('Temporal opcodes require a top-level object or Foundation');
@@ -199,9 +194,9 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       let trace;
       try {
         new Uint8Array(e.memory.buffer).set(text, pointer);
-        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0) | (executionProfile ? 32 : 0) | (executionProfile === 'tower.temporal.opcodes.v2' ? 64 : 0);
-        const collectObject = collect && flags === 3 && target === 'wasm32-unknown-unknown';
-        if (collectObject && canTrace) trace = e.frontend_object_trace_open(modules.environment);
+        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0) | (executionProfile ? 32 : 0) | (executionProfile === 'tower.temporal.opcodes.v2' ? 64 : 0) | (small ? 128 : 0);
+        const unit = (flags & ~128) === 3 && target === 'wasm32-unknown-unknown';
+        if (collect && unit && canTrace) trace = e.frontend_object_trace_open(modules.environment);
         let response;
         if (driverArgs) {
           // Copy the offline command's UTF-8 argv after its pointer table.
@@ -218,9 +213,10 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
             }
             return e.tw_llvm_compile_driver(pointer, text.length, modules.environment, argv.length, p);
           });
-        } else if (previousRaw && e.tw_llvm_check_library_object && flags === 3 && target === 'wasm32-unknown-unknown') {
-          if (!previousRaw.length || previousRaw.at(-1) !== 0) throw new Error('Invalid retained LLVM text');
-          response = withBytes(previousRaw,p => e.tw_llvm_check_library_object(pointer,text.length,modules.environment,p));
+        } else if (previousText && unit && e.tw_llvm_check_library_object?.length === 5) {
+          // A compiler made from older sources took the whole text, with four arguments.
+          response = withBytes(new TextEncoder().encode(previousText + '\0'),p =>
+            e.tw_llvm_check_library_object(pointer,text.length,flags,modules.environment,p));
         } else if (dynamic?.key !== undefined) {
           const encoder = new TextEncoder();
           response = withBytes(encoder.encode(dynamic.manifest + '\0'), m => withBytes(encoder.encode(dynamic.key + '\0'), k =>
@@ -231,7 +227,8 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         // A Foundation request maps source ranges; only an object carries the selected lowering.
         if (executionProfile && result.status !== 'error' && result.executionProfile !== (emit === 'foundation' ? 'tower.temporal.opcodes.v1' : executionProfile))
           throw new Error('Selected compiler did not emit the requested temporal profile');
-        if (result.status === 'reuse-object') return {...result,receipt:collectObject ? objectReceipt(trace,false) : undefined};
+        const receipt = collect && unit && result.status !== 'error' ? objectReads(trace) : undefined;
+        if (result.status === 'reuse-object') return {...result,text:previousText,receipt};
         // The native CLI asks Tower for one-based Unicode columns before the
         // joined byte offset is translated to a file-relative editor offset.
         if (result.status === 'error' && diagnosticLocation) return withBytes(new Uint8Array(12), p => {
@@ -241,7 +238,6 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         });
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
-        const receipt = collectObject ? objectReceipt(trace, collect !== 'reads', captureLargeRaw) : undefined;
         const inspection = inspect ? {sourceMap:modules.sourceMap(), before:string(e.tw_llvm_before()),
           after:string(e.tw_llvm_after()), disassembly:e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : ''} : undefined;
         return {...result, receipt, ...inspection,

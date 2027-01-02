@@ -1,0 +1,53 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.testing;
+import used_parts;
+
+// What counts of a small library for somebody who says this: an x for each part that does, in their order.
+fn counting(user: u8*): u8* {
+    var lines: u8*[20] = {
+        "import tower;",
+        "", "// Opens it.", "extern fn open(path: u8*): u32;",
+        "var Limit: u32 = 4;",
+        "struct List {", "    first: Item*;", "", "    count: u32;", "}",
+        "fn List_iterate_next(list: List*): bool { return step(list); }",
+        "fn step(list: List*): bool {", "    return true;", "}",
+        "fn unused(): u32 { return Limit; }",
+        "enum Item { One, Two }",
+        "[implicit] fn list_of(text: u8*): List { return default; }",
+        "fn +(left: Item, right: Item): Item { return left; }",
+        "fn make(): i32 { return 1; }",
+        "export fn open(path: u8*): u32 { return 0; }"};
+    var library: ByteBuffer = default; var found: ByteBuffer = default; var parts: Parts = default;
+    defer { bytes_dispose(&library); parts.dispose(); }
+    foreach (var line in &lines) { assert(bytes_append(&library, line, text_length(line)) && bytes_push(&library, b'\n')); }
+    parts.add({data: library.data, length: library.length});
+    parts.look(user);
+    parts.follow();
+    foreach (var &part in &parts.all) { assert(bytes_push(&found, part.counts ? b'x' : b'-')); }
+    assert(bytes_push(&found, 0));
+    return found.data;
+}
+
+// In their order: import, open, Limit, List, List_iterate_next, step, unused, Item, [implicit], +, make, open.
+test() {
+    // The [implicit] function always counts. It names List, and with that count its functions and what those name.
+    assert(counting("") == "x--xxx-xxx--");
+    assert(counting("remake(maker, make_it);") == "x--xxx-xxx--");
+    assert(counting("var file = open(path);") == "xx-xxx-xxx-x");
+    assert(counting("// See unused") == "x-xxxxxxxx--");
+    assert(counting("make") == "x--xxx-xxxx-");
+}
+
+// A part goes from its first line to its last one, without the comments around it. What counts as a whole is one part.
+test() {
+    var parts: Parts = default; defer parts.dispose();
+    parts.add_whole("two");
+    parts.add("// One\nfn one(): void {\n    two();      // and two\n\n}\n\n// Two\nfn two(): void {}\n");
+    parts.follow();
+    var all = parts.all.data;
+    assert(parts.all.length == 3 && all[0].counts && !all[1].counts && all[2].counts);
+    assert(span_equal(all[1].text, "fn one(): void {\n    two();      // and two\n\n}") && span_equal(all[2].text, "fn two(): void {}"));
+}

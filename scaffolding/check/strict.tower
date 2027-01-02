@@ -9,6 +9,7 @@ import library.text_builder;
 import library.vector;
 import digests;
 import engine;
+import judge;
 import order;
 import programs;
 import results;
@@ -31,7 +32,7 @@ import store;
 struct Seen { path: u8*; size: u64; modified: i64; }
 struct Strict {
     engine: Engine;             // runs the steps in their views
-    first: Engine*;             // has run them as usual
+    first: Judge*;              // has judged them as usual
     check: Check;
     files: Files;
     results: Results;
@@ -61,20 +62,45 @@ fn name_goes_on(c: u8): bool {
 fn viewed(strict: Strict*, index: usize, text: u8*): u8* {
     if text == null { return null; }
     var out: TextBuilder = default; defer out.dispose();
-    for (var at: usize = 0; text[at] != 0;) {
+    view_text(strict, index, text, false, &out);
+    return check_copy(out.span());
+}
+fn view_text(strict: Strict*, index: usize, text: ByteSpan, depfile: bool, out: TextBuilder*): void {
+    var from: u8*[2] = default; var to: u8*[2] = default;
+    for (var i: usize = 0 .. countof(from)) {
+        from[i] = away(strict.first.state, StrictFolders[i], "");
+        to[i] = view_folder(strict, index, StrictFolders[i]);
+        if depfile { from[i] = in_depfile(from[i]); to[i] = in_depfile(to[i]); }
+    }
+    for (var at: usize = 0; at < text.length;) {
         var found = false;
-        foreach (var name in &StrictFolders) {
-            var folder = away(strict.first.state, name, ""); defer free(folder);
-            var length = text_length(folder);
-            if found || !text_starts_with(text + at, folder) || name_goes_on(text[at + length]) { continue; }
-            var view = view_folder(strict, index, name); defer free(view);
-            out.text(view);
-            at += length;
+        for (var i: usize = 0 .. countof(from)) {
+            var end = at + text_length(from[i]);
+            if found || !span_starts_with(span_slice(text, at, text.length), from[i]) || (end < text.length && name_goes_on(text.data[end])) { continue; }
+            out.text(to[i]);
+            at = end;
             found = true;
         }
-        if !found { out.byte(text[at++]); }
+        if !found { out.byte(text.data[at++]); }
     }
+    for (var i: usize = 0 .. countof(from)) { free(from[i]); free(to[i]); }
+}
+// A path as Make's format spells it, without the drive: that is the same in both, and not every program writes "C\:".
+fn in_depfile(path: u8*): u8* {
+    var out: TextBuilder = default; defer out.dispose();
+    for (var at: usize = path[0] != 0 && path[1] == b':' ? 2 : 0; path[at] != 0; at++) {
+        if path[at] == b' ' || path[at] == b'#' { out.byte(b'\\'); } else if path[at] == b'$' { out.byte(b'$'); }
+        out.byte(path[at]);
+    }
+    free(path);
     return check_copy(out.span());
+}
+// The depfile of another step names files by their full paths, and a program may open them.
+fn view_depfile(strict: Strict*, index: usize, from: u8*, to: u8*): u32 {
+    var text: ByteBuffer = default; var out: TextBuilder = default; defer { bytes_dispose(&text); out.dispose(); }
+    try file_read_all(from, maxof(usize) - 1, &text);
+    view_text(strict, index, {data: text.data, length: text.length}, true, &out);
+    return file_write_atomic(to, out.buffer.data, out.buffer.length);
 }
 fn viewed_words(strict: Strict*, index: usize, words: vector(u8*)*, out: vector(u8*)*): void {
     foreach (var word in words) { add_text(out, viewed(strict, index, word)); }
@@ -93,7 +119,7 @@ fn view_step(strict: Strict*, number: usize): void {
     row.prints_file = viewed(strict, index, row.prints_file);
     viewed_words(strict, index, &plan.words, &planned.words);
     viewed_words(strict, index, &plan.environment, &planned.environment);
-    var paths = vector_extend(&strict.engine.order.paths);
+    var paths = vector_extend(&strict.engine.judge.order.paths);
     if paths == null || vector_extend(&strict.seen) == null { no_memory(); }
     foreach (var made in &strict.first.order.paths.data[number].makes) {
         var path = viewed(strict, index, file_path(strict.first.files, made)); defer free(path);
@@ -206,7 +232,8 @@ fn show_file(strict: Strict*, index: usize, name: u8*, real: u8*, inside: u8*): 
     }
     if exists(to.data) { return null; }
     var status: FileStatus = default;
-    var error = link_file(from.data, to.data);
+    var depfile = span_equal(name, "/build") && span_ends_with(inside, ".d");
+    var error = depfile ? view_depfile(strict, index, from.data, to.data) : link_file(from.data, to.data);
     if error == 0 { error = file_status(to.data, &status); }
     if error != 0 { return file_problem("cannot put into its view", from.data, error); }
     var path = check_copy({data: to.data, length: to.length});
@@ -239,10 +266,9 @@ fn add_strangers(strict: Strict*, index: usize): u8* {
     return null;
 }
 // Whether the program has printed the name of such a file, or its depfile has it.
-fn found_stranger(engine: Engine*, index: usize): bool {
-    var work = &engine.work.data[index];
-    var output = output_path(engine, work); defer free(output);
-    var written: u8*[2] = {output, work.plan.row.depfile};
+fn found_stranger(judge: Judge*, trial: Trial*): bool {
+    var output = output_path(judge, trial); defer free(output);
+    var written: u8*[2] = {output, trial.plan.row.depfile};
     foreach (var path in &written) {
         var text: ByteBuffer = default; defer bytes_dispose(&text);
         if path != null && file_read_all(path, 1 << 30, &text) == 0 && span_contains({data: text.data, length: text.length}, stranger()) { return true; }
@@ -250,8 +276,8 @@ fn found_stranger(engine: Engine*, index: usize): bool {
     return false;
 }
 
-fn open_view(engine: Engine*, index: usize): u8* {
-    var strict = bits(Strict*, engine.context);
+fn open_view(judge: Judge*, index: usize): u8* {
+    var strict = bits(Strict*, judge.context);
     var number = strict.steps.data[index];
     var first = strict.first;
     var view = view_folder(strict, index, ""); defer free(view);
@@ -266,27 +292,27 @@ fn open_view(engine: Engine*, index: usize): u8* {
         var problem = show_path(strict, index, file_path(first.files, read));
         if problem != null { return problem; }
     }
-    var list = first.work.data[number].list;
+    var list = first.trials.data[number].list;
     for (var i: usize = 0 .. list == NoList ? 0 : first.results.lists.data[list].numbers.length) {
         var problem = show_path(strict, index, file_path(first.files, first.results.lists.data[list].numbers.data[i]));
         if problem != null { return problem; }
     }
     return add_strangers(strict, index);
 }
-fn close_view(engine: Engine*, index: usize): u8* {
-    var strict = bits(Strict*, engine.context);
+fn close_view(judge: Judge*, index: usize): u8* {
+    var strict = bits(Strict*, judge.context);
     foreach (var &file in &strict.seen.data[index].files) {
         var status: FileStatus = default;
         if file_status(file.path, &status) == 0 && status.size == file.size && status.modified == file.modified { continue; }
         var made = false;
-        foreach (var number in &engine.order.paths.data[index].makes) {
-            var path = file_path(engine.files, number);
+        foreach (var number in &judge.order.paths.data[index].makes) {
+            var path = file_path(judge.files, number);
             var length = text_length(path);
             if text_starts_with(file.path, path) && (file.path[length] == 0 || file.path[length] == b'/') { made = true; }
         }
         if !made { return file_problem("it changed a file that its row only reads:", file.path, 0); }
     }
-    if found_stranger(engine, index) { return "it looks through a folder of {repo} that its row does not name in reads"; }
+    if found_stranger(judge, &judge.trials.data[index]) { return "it looks through a folder of {repo} that its row does not name in reads"; }
     var view = view_folder(strict, index, ""); defer free(view);
     tree_remove(view);
     return null;
@@ -295,46 +321,49 @@ fn close_view(engine: Engine*, index: usize): u8* {
 // 0 if every step whose name begins like one of the names passed in its view, else 1. The
 // first engine has run them all.
 fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
-    strict.first = first;
-    strict.check = *first.check;
+    var judged = &first.judge; var state = judged.state;
+    strict.first = judged;
+    strict.check = *judged.check;
     strict.check.steps = default;
-    strict.files.tools = first.files.tools;
-    strict.listing = {data: first.files.listing.data, length: first.files.listing.length};
-    var engine = &strict.engine;
-    *engine = {check: &strict.check, files: &strict.files, results: &strict.results, state: first.state, threads: first.threads,
-        stop: first.stop, path: first.path, environment: first.environment, began: clock_now(), spoke: clock_now(), told: clock_now(),
-        computer: first.computer, look: first.look, pace: first.pace, silence: first.silence, before: open_view, after: close_view, context: strict, ..default};
-    engine.order.build = view_folder(strict, 0, "");
-    engine.order.build[text_length(first.state) + 6] = 0;   // "{state}/view/"
+    strict.files.tools = judged.files.tools;
+    strict.listing = {data: judged.files.listing.data, length: judged.files.listing.length};
+    var engine = &strict.engine; var judge = &engine.judge;
+    *engine = {threads: first.threads, stop: first.stop, began: clock_now(), spoke: clock_now(), told: clock_now(),
+        computer: first.computer, look: first.look, pace: first.pace, silence: first.silence, ..default};
+    *judge = {check: &strict.check, files: &strict.files, results: &strict.results, state: state, path: judged.path,
+        environment: judged.environment, before: open_view, after: close_view, context: strict, ..default};
+    judge.order.build = view_folder(strict, 0, "");
+    judge.order.build[text_length(state) + 6] = 0;          // "{state}/view/"
     var elsewhere: TextBuilder = default; defer elsewhere.dispose();
     for (var i: usize = 0 .. first.work.length) {
         var work = &first.work.data[i];
-        var wanted = names.length == 0 && work.phase == Phase.Passed;
+        var wanted = names.length == 0 && work.trial.stage == Stage.Passed;
         foreach (var name in names) { if text_starts_with(work.plan.row.name, name) { wanted = true; } }
         if !wanted { continue; }
-        if work.job.system == null || first.check.system == CheckSystem.Linux { view_step(strict, i); continue; }
+        if work.trial.job.system == null || judged.check.system == CheckSystem.Linux { view_step(strict, i); continue; }
         elsewhere.text(elsewhere.buffer.length == 0 ? " " : ", ").text(work.plan.row.name);
     }
     for (var i: usize = 0 .. strict.steps.length) {
-        var work = vector_extend(&engine.work);
-        if work == null || !vector_push(&engine.queue, i) { no_memory(); }
-        var other = &first.work.data[strict.steps.data[i]];
-        *work = {plan: &strict.check.steps.data[i], paths: &engine.order.paths.data[i], phase: Phase.Queued, list: NoList,
-            threads: other.threads, memory: other.memory, time: other.time, processor: other.processor, chain: other.time, limit: other.limit,
-            job: {system: other.job.system, ..default}, ..default};
+        var system = judged.trials.data[strict.steps.data[i]].job.system;
+        if !vector_push(&judge.trials, {plan: &strict.check.steps.data[i], paths: &judge.order.paths.data[i], list: NoList, job: {system: system, ..default}, ..default}) { no_memory(); }
+    }
+    foreach (var &trial in &judge.trials) {
+        var other = &first.work.data[strict.steps.data[engine.work.length]];
+        if !vector_push(&engine.queue, engine.work.length) || !vector_push(&engine.work, {trial: trial, plan: trial.plan, phase: Phase.Queued, threads: other.threads, memory: other.memory,
+            time: other.time, processor: other.processor, chain: other.time, limit: other.limit, ..default}) { no_memory(); }
     }
     engine.wanted = strict.steps.length;
-    if !put_away(first.state) { bring_back(first.state); return 1; }
+    if !put_away(state) { bring_back(state); return 1; }
     var status = run_queue(engine);
     // Whoever made these folders again wrote to a path that it did not get from its row.
     foreach (var name in &StrictFolders) {
-        var folder = away(first.state, name, ""); defer free(folder);
+        var folder = away(state, name, ""); defer free(folder);
         if !directory_exists(folder) { continue; }
         var problem = file_problem("FAILED: a step wrote into this folder by a path of its own:", folder, 0); defer free(problem);
         say_text(problem);
         status = 1;
     }
-    if !bring_back(first.state) { return 1; }
+    if !bring_back(state) { return 1; }
     var line: TextBuilder = default; defer line.dispose();
     if elsewhere.buffer.length != 0 {
         line.text("Not run again, because a machine for another system has only the files that a row names:").text(elsewhere.span());

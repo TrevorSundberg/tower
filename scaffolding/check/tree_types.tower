@@ -5,13 +5,15 @@ import tower;
 enum TreeVerdict: u8 {
     Passed,
     Failed,
-    Moved,     // `moved` said so. What has passed until then stays valid
+    Moved,     // `moved` has named other files. What has passed until then stays valid
     Stopped    // it could not finish, for example because the disk is full
 }
 
 struct TreeRequest {
     repository: u8*;               // absolute path of the Git folder whose objects hold the tree
     tree: u8*;                     // its id
-    moved: function(bool, void*);  // may be null. Asked every few seconds while steps run. True: start nothing new, unless something has failed
+    // May be null. Asked every few seconds while steps run, whether main has moved. Null if it has not, or once more since
+    // the last time. Otherwise the tree that is checked next. "" if nobody knows that: then nothing new starts.
+    moved: function(u8*, void*);
     context: void*;
 }

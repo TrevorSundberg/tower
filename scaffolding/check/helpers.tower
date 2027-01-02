@@ -28,6 +28,8 @@ import lines;
 //     {check} do without PATH TEXT...    fails if the file, or one in the folder, holds a text. A slash
 //                                   in it also stands for a backslash
 //     {check} do keep FILE... -- COMMAND    ends like the command, but fails if it touched a file
+//     {check} do digest FILE -- COMMAND    puts the SHA-256 of a file that the command makes in its
+//                                   place. Ends like the command. For a large text that only has to be the same
 //     {check} do again SECONDS... -- COMMAND    if it fails, tries it again after so many seconds. Only
 //                                   for one that gets files from the network and knows their digests
 //     {check} do lines FILE PATTERN...    fails unless the lines of a file are as wanted, see lines.tower
@@ -61,10 +63,11 @@ fn run_helper(words: vector(u8*)*): i32 {
     if name == "save" && count > 2 { return save_output(words); }
     if name == "without" && count > 2 { return without_texts(words); }
     if name == "keep" { return keep_files(words); }
+    if name == "digest" { return digest_made(words); }
     if name == "again" { return run_again(words); }
     if name == "lines" && count > 2 { return lines_of_file(words.data[1], words.data[1], words, 2, count); }
     if name == "output" { return lines_of_command(words); }
-    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do join TO FROM..., do write FILE TEXT, do save FILE COMMAND..., do same LEFT RIGHT, do digests LIST FOLDER [PART], do without PATH TEXT..., do keep FILE... -- COMMAND, do again SECONDS... -- COMMAND, do lines FILE PATTERN..., or do output PATTERN... -- COMMAND");
+    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do join TO FROM..., do write FILE TEXT, do save FILE COMMAND..., do same LEFT RIGHT, do digests LIST FOLDER [PART], do without PATH TEXT..., do keep FILE... -- COMMAND, do digest FILE -- COMMAND, do again SECONDS... -- COMMAND, do lines FILE PATTERN..., or do output PATTERN... -- COMMAND");
     return 2;
 }
 fn report(problem: u8*): i32 {
@@ -166,6 +169,18 @@ fn keep_files(words: vector(u8*)*): i32 {
         if !span_equal({data: data.data, length: data.length}, text) { return report(problem_with("The command changed", words.data[i], "")); }
     }
     return process.status;
+}
+
+fn digest_made(words: vector(u8*)*): i32 {
+    if words.length < 4 || words.data[2] != "--" || !vector_push(words, null) { return report("do digest FILE -- COMMAND: there is no command"); }
+    var process: ChildProcess = default;
+    if !process_start(&process, words.data + 3, null) || !process_wait(&process) { return report(problem_with("Cannot run", words.data[3], "")); }
+    if process.status != 0 { return process.status; }
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    var error = file_read_all(words.data[1], maxof(usize) - 1, &data);
+    if error != 0 { return report(problem_with("The command made no", words.data[1], file_error_text(error))); }
+    var digest = sha256_text(data.data, data.length);
+    return report(write_text(words.data[1], &digest.digits[0]));
 }
 
 fn run_again(words: vector(u8*)*): i32 {
@@ -301,11 +316,8 @@ fn same_digests(list: u8*, folder: u8*, part: u8*): u8* {
         if !path_join(&path, folder, name) { no_memory(); }
         error = file_read_all(path.data, maxof(usize) - 1, &data);
         if error != 0 { return problem_with("Cannot read", path.data, file_error_text(error)); }
-        var state: Sha256; sha256_init(&state);
-        sha256_update(&state, data.data, data.length);
-        var digest = sha256_finish(&state);
-        var digits: u8[65]; sha256_hex(&digest, &digits[0]);
-        if !span_equal({data: &digits[0], length: 64}, span_slice(line, 0, 64)) { changed.text({data: &digits[0], length: 64}).text("  ").text(name).text("\n"); }
+        var digest = sha256_text(data.data, data.length);
+        if !span_equal(&digest.digits[0], span_slice(line, 0, 64)) { changed.text(&digest.digits[0]).text("  ").text(name).text("\n"); }
         count++;
     }
     if count == 0 { return problem_with("There are no digests in", list, ""); }

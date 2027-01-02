@@ -28,12 +28,12 @@ check.sh: gpu_draw_conformance.exe on the graphics card	devices/gpu-draw on ever
 check.sh: gpu_draw_conformance.exe on SwiftShader	devices/gpu-draw on SwiftShader
 check.sh: sprite_conformance.exe on the graphics card	devices/sprites on every graphics card
 check.sh: sprite_conformance.exe on SwiftShader	devices/sprites on SwiftShader
-check.sh: the shader check_vertex for the programs	devices/check_vertex is valid
-check.sh: the shader check_fragment for the programs	devices/check_fragment is valid
-check.sh: the shader check_words for the programs	devices/check_words is valid
-check.sh: the shader check_image for the programs	devices/check_image is valid
-check.sh: the shader sprite_vertex for the programs	devices/sprite_vertex is valid
-check.sh: the shader sprite_pixel for the programs	devices/sprite_pixel is valid
+check.sh: the shader check_vertex for the programs	devices/check_vertex (shader)
+check.sh: the shader check_fragment for the programs	devices/check_fragment (shader)
+check.sh: the shader check_words for the programs	devices/check_words (shader)
+check.sh: the shader check_image for the programs	devices/check_image (shader)
+check.sh: the shader sprite_vertex for the programs	devices/sprite_vertex (shader)
+check.sh: the shader sprite_pixel for the programs	devices/sprite_pixel (shader)
 check.sh: js_bridge/run.mjs	bridge/in Node: a module
 check.sh: js_bridge/run.cjs	bridge/in Node: CommonJS
 check.sh: js_bridge/await_run.mjs with await_checks	bridge/in Node: await

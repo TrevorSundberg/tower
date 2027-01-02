@@ -5,6 +5,7 @@ import .backend.linker;
 import .compiler.syntax_version_types;
 import .library.bytes_interface;
 import .library.bytes_types;
+import .library.sha256;
 
 extern fn compiler_world_create_workers(limit: usize): void*;
 extern fn compiler_world_dispose(world: void*): bool;
@@ -25,6 +26,7 @@ extern fn strstr(text: u8*, part: u8*): u8*;
 extern fn strcmp(left: u8*, right: u8*): i32;
 
 var BackendSourceObjectOutput: u32 = 1;
+var BackendSourceLibraryOutput: u32 = 2;
 
 enum BackendWorldFailure: i32 { None, Allocation, Baseline, Import, ForeignEnvironment, MissingWorld, Object, RetainedText, Cleanup }
 
@@ -110,6 +112,8 @@ fn backend_source_environment_cases(environment: void*, runtime: u8*, runtime_si
     if !backend_source_link_tests(environment, runtime, runtime_size) { return link_failure; }
     var compute_failure: i32 = 18;
     if !backend_source_compute_key(environment, runtime, runtime_size) { return compute_failure; }
+    var library_failure: i32 = 20;
+    if !backend_source_library_text(environment, runtime, runtime_size) { return library_failure; }
     var left = backend_source_create(runtime, runtime_size);
     var right = backend_source_create(runtime, runtime_size);
     if left == null || right == null {
@@ -193,6 +197,37 @@ fn backend_source_environment_cases(environment: void*, runtime: u8*, runtime_si
     backend_source_close(right);
     backend_source_close(null);
     return failure;
+}
+
+// What a page needs that compiles its own compiler. Each unit comes with the SHA-256 of its LLVM text,
+// and one whose text is still the same gets no second object. Small code has another text.
+fn backend_source_library_text(environment: void*, runtime: u8*, runtime_size: usize): bool {
+    var source = backend_source_create(runtime, runtime_size);
+    if source == null { return false; }
+    defer backend_source_close(source);
+    var session = source.backend;
+    var text = "import foundation;export fn half(value:f64):f64{var part:f64=value*0.5;return part;}";
+    var digests: Sha256Text[2] = default;
+    for (var small: usize = 0 .. countof(digests)) {
+        var flags = BackendSourceObjectOutput | BackendSourceLibraryOutput | (small == 0 ? 0 : BackendSmallSize);
+        // The digest of the other text doesn't spare the object.
+        session.previous_text = small != 0 ? &digests[0].digits[0] : null;
+        var result = backend_source_compile(source, text, strlen(text), flags, environment, null);
+        var raw = backend_session_before(session);
+        digests[small] = sha256_text(raw, strlen(raw));
+        if !backend_source_test_has(result, "\"status\":\"compiled\"") || !backend_source_test_has(result, &digests[small].digits[0])
+            || backend_source_test_has(raw, "minsize") != (small != 0) || !backend_source_test_has(raw, "fmul double")
+            || backend_session_size(session) == 0 { return false; }
+        session.previous_text = &digests[small].digits[0];
+        result = backend_source_compile(source, text, strlen(text), flags, environment, null);
+        if strcmp(result, "{\"status\":\"reuse-object\"}") != 0 || backend_session_size(session) != 0 { return false; }
+    }
+    session.previous_text = null;
+    // The compiler's own units get the processor's floats, and everybody's programs in the page the
+    // deterministic ones.
+    var program = "import foundation;export fn half(value:f64):f64{var part:f64=value*0.5;return part;}print(42);";
+    return !backend_source_test_has(backend_source_compile(source, program, strlen(program), 0, environment, null), "\"text\":")
+        && backend_source_test_has(backend_session_before(session), "call i64 @tower_strict_float_binary");
 }
 
 // The ordinary compiler reports the checked function and owns the table until

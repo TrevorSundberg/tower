@@ -12,6 +12,7 @@ import .compiler.interpreter_context_types;
 
 extern fn frontend_units_create(count: usize, budget: usize, width: u32, revision: u64, profile: u64, bedrock: u8*, foundation: u8*, library: u8*): void*;
 extern fn frontend_units_source(batch: void*, ordinal: usize, path: u8*, source: u8*, length: usize): bool;
+extern fn frontend_units_begin_with(batch: void*, ordinal: usize, world: void*, modules: void*): bool;
 extern fn frontend_units_step(batch: void*, wait: bool): bool;
 extern fn frontend_units_program(batch: void*, ordinal: usize): SemanticProgram*;
 extern fn frontend_units_error(batch: void*): u8*;
@@ -224,6 +225,26 @@ fn units_cancellation(bedrock: u8*, foundation: u8*, root: u8*): void {
     }
 }
 
+// A unit takes a whole world of its caller, and only as long as it has no source.
+fn units_begin(bedrock: u8*, foundation: u8*, root: u8*): void {
+    var batch = frontend_units_create(2, 1, 8, 75, 19, bedrock, foundation, root);
+    units_check(batch != null, "begin batch create");
+    defer frontend_units_close(batch);
+    var world = compiler_world_create_workers(1);
+    var modules = frontend_modules_create();
+    units_check(world != null && modules != null && frontend_modules_bind_world(modules, world), "world of the caller");
+    units_check(!frontend_units_begin_with(batch, 0, world, modules) && !frontend_units_begin_with(batch, 3, world, modules)
+        && !frontend_units_begin_with(batch, 2, null, modules) && !frontend_units_begin_with(batch, 2, world, null), "no such unit or world");
+    var source = "import foundation; fn answer(): i32 { return 42; }";
+    units_check(frontend_units_source(batch, 1, "first.tower", source, strlen(source))
+        && !frontend_units_begin_with(batch, 1, world, modules), "a unit with a source keeps its world");
+    units_check(frontend_units_begin_with(batch, 2, world, modules)
+        && frontend_units_source(batch, 2, "second.tower", source, strlen(source)), "a unit takes the world");
+    while !frontend_units_step(batch, true) {}
+    units_check(frontend_units_failed(batch) == 0 && compiler_node_world(frontend_units_program(batch, 2).root) == world
+        && !frontend_units_begin_with(batch, 1, world, modules), "its program is in that world, and no unit changes afterwards");
+}
+
 export fn frontend_units_tests(root: u8*): void {
     world_budget_tests();
     var bedrock: vector(u8) = default;
@@ -247,5 +268,6 @@ export fn frontend_units_tests(root: u8*): void {
     units_failure(3, bedrock.data, foundation.data, root);
     units_syntax_failure(bedrock.data, foundation.data, root);
     units_cancellation(bedrock.data, foundation.data, root);
+    units_begin(bedrock.data, foundation.data, root);
     puts("Native ECS units: independent worlds, nested budgets, decltype/comptime, deterministic failures and cancellation passed.");
 }

@@ -18,7 +18,6 @@ import .compiler.execution_session;
 import .compiler.execution_session_test;
 import execution_host_calls;
 import execution_support;
-import execution_graph_temporal_test;
 import execution_fixture_input;
 import execution_suite;
 import execution_core;
@@ -27,6 +26,8 @@ import execution_semantics;
 import execution_world;
 import retained_sources;
 import execution_fast_storage;
+import execution_guest_threads;
+import execution_refused_memory;
 import execution_output_storage;
 import execution_rejection;
 import execution_source_case;
@@ -50,7 +51,7 @@ import backend_signed_pointer_checks;
 import program_agreement;
 
 extern fn syntax_attribute_tests(): void;
-extern fn execution_temporal_tests(request: DriverRequest*, argc: i32, argv: u8**, prediction: bool, heap: bool): i32;
+extern fn execution_temporal_tests(request: DriverRequest*, argc: i32, argv: u8**, prediction: bool, heap: bool, opcodes: bool, graph: bool): i32;
 
 // Not with text_builder, which brings a second library.bytes along for the CMake build.
 fn append_word(line: ByteBuffer*, word: u8*): void { execution_check(bytes_append(line, word, strlen(word)), "Line of a suite"); }
@@ -141,10 +142,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     var graph_temporal = strcmp(suite, "graph-temporal") == 0;
     var random_rows = strcmp(suite, "random-rows") == 0;
     var host_calls = strcmp(suite, "host-calls") == 0;
+    var refused_memory = strcmp(suite, "refused-memory") == 0;
+    var guest_threads = strcmp(suite, "guest-threads") == 0;
     var opcodes = strcmp(suite, "temporal-opcodes") == 0;
     var heap = strcmp(suite, "heap-opcodes") == 0 || strcmp(suite, "heap-retirement") == 0
         || strcmp(suite, "heap-fast") == 0 || strcmp(suite, "heap-fast-retirement") == 0;
-    execution_check(random_rows || host_calls || lifetimes || prediction || agreement || all || heap || opcodes || graph_temporal || forward || declarations || retained || known || initialization || structs || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || operators || narrow || functions || semantics || core || core_static || attributes || aggregates || captures || type_bindings, "known execution suite");
+    execution_check(random_rows || host_calls || refused_memory || guest_threads || lifetimes || prediction || agreement || all || heap || opcodes || graph_temporal || forward || declarations || retained || known || initialization || structs || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || operators || narrow || functions || semantics || core || core_static || attributes || aggregates || captures || type_bindings, "known execution suite");
     if all || editor { editor_observation_tests(argv[1]); }
     if editor { return 0; }
     if bodies || type_smoke || capture_policy {
@@ -178,12 +181,10 @@ export fn main(argc: i32, argv: u8**): i32 {
         execution_heap_lifetimes(request.modules);
         return 0;
     }
-    if prediction || heap || all || opcodes {
-        var status = execution_temporal_tests(&request, argc, argv, prediction, heap);
+    if prediction || heap || all || opcodes || graph_temporal {
+        var status = execution_temporal_tests(&request, argc, argv, prediction, heap, all || opcodes, all || graph_temporal);
         if !all || status != 0 { return status; }
     }
-    if all || graph_temporal { execution_graph_temporal_tests(&request); }
-    if graph_temporal { return 0; }
     if all || forward { forward_reference_tests(argv[1], request.modules); }
     if forward { return 0; }
     execution_fixture_input(&request, "named_initialization_input.tower");
@@ -191,6 +192,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     if random_rows { return 0; }
     if all || host_calls { execution_host_calls(request.modules, argv[1]); }
     if host_calls { return 0; }
+    if all || guest_threads { execution_guest_threads_tests(request.modules, argv[1]); }
+    if guest_threads { return 0; }
+    if all || refused_memory { execution_refused_memory_tests(&request); }
+    if refused_memory { return 0; }
     if all || declarations { execution_check(declared_tests(&request, argc, argv), "1 or 4 workers, then source, 4 or 8"); }
     if declarations { return 0; }
     if retained {

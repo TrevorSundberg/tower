@@ -126,21 +126,9 @@ extern fn roku_emit(out: ByteBuffer*, error: ByteBuffer*, root: void*, width: u3
 
 extern fn interpreter_init(machine: IMState*): void;
 
-extern fn interpreter_storage_dispose(machine: IMState*): void;
-
-extern fn interpreter_step(machine: IMState*, budget: usize): void;
-
 extern fn interpreter_allocate(machine: IMState*, count: usize): u64;
 
 extern fn interpreter_deallocate(machine: IMState*, address: u64): void;
-
-extern fn fast_interpreter_create(machine: IMState*): void*;
-
-extern fn fast_interpreter_dispose(fast: void*): void;
-
-extern fn fast_interpreter_step(machine: IMState*, fast: void*, budget: usize): void;
-
-extern fn fast_interpreter_stat(fast: void*, key: usize): usize;
 
 extern fn bytecode_validate(data: u8*, size: usize): u32;
 

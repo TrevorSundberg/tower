@@ -17,11 +17,13 @@ import .compiler.execution_profiles;
 import .library.vector;
 import .library.decimal_text;
 import .library.hex_text;
+import .library.sha256;
 import .library.work_budget_types;
 
 // Backend service over validated Foundation entities. Source parsing and worker/
 // CLI scheduling belong to callers. Results own their buffers until reset/close.
 var BackendLiveIndexedCompute: u32 = 16;
+var BackendSmallSize: u32 = 128;    // the same as --optimize size
 
 struct BackendSession {
     target: vector(u8);
@@ -35,8 +37,10 @@ struct BackendSession {
     object_only: bool;
     optimization_enabled: bool;
     times: u64[6];
-    // Synchronous borrow during a retained optimized library-object request.
-    previous_raw: u8*;
+    // A page that builds the compiler keeps the SHA-256 of each unit's LLVM text. When a unit has the
+    // same text as before, its object is the same too. previous_text is borrowed for one request.
+    text_digest: Sha256Text;
+    previous_text: u8*;
     // Borrowed from the active backend until reset. LLVM output never needs
     // a second copy in the linker or an object-code disassembly.
     ir: u8*;
@@ -102,6 +106,7 @@ export fn backend_session_reset(s: BackendSession*): void {
     s.object_only = false;
     s.ir = null;
     s.ir_length = 0;
+    s.text_digest = default;
     s.response.length = 0;
     s.response_fallback = null;
     backend_link_reset_plan(s.linker);
@@ -337,6 +342,10 @@ fn backend_session_report(s: BackendSession*, functions: void**, count: usize, e
     backend_json_text(out, s.ir != null ? emit : format);
     backend_text(out, ",\"target\":");
     backend_json_text(out, s.target.data);
+    if s.text_digest.digits[0] != 0 {
+        backend_text(out, ",\"text\":");
+        backend_json_text(out, &s.text_digest.digits[0]);
+    }
     if backend_opcode_profile(s.backend.execution_profile) {
         var profile_name = backend_execution_profile_name(s.backend.execution_profile);
         if !backend_text(out, ",\"executionProfile\":") || !backend_json_text(out, profile_name) {
@@ -475,7 +484,7 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     return backend_session_compile_as(s, root, functions, count, width, flags, null, null);
 }
 
-// A null emit value preserves the editor's inspection and object naming policy.
+// Without an emit value the editor inspects what the compiler makes, and its objects get short names.
 fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**, count: usize, width: u32, flags: u32, emit: u8*, wasm_memory_bytes: u8*): u8* {
     var started = backend_session_clock();
     s.times[0] = started - s.times[0];
@@ -486,13 +495,17 @@ fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**
     var library = library_flag != 0;
     s.backend.live_indexed_compute = (flags & BackendLiveIndexedCompute) != 0 && !s.object_only
         && backend_equal(s.target.data, "wasm32-unknown-unknown");
+    if (flags & BackendSmallSize) != 0 { s.backend.optimize_size = true; }
     // A page compiles only the compiler's own units as libraries. They get the processor's floats, as from
     // the native compiler. The engine for bytecode computes with them, and no unit has the functions for
     // the deterministic floats, which everybody's programs in the page use.
     var ok = !library || emit != null || backend_set_numeric_semantics(s.backend, NumericSemantics.Native);
     ok &&= backend_lower(s.backend, root, functions, count, width, library);
-    if ok && s.backend.execution_profile == BackendExecutionProfile.Ordinary && s.previous_raw != null && s.backend.raw != null && backend_equal(s.backend.raw, s.previous_raw) {
-        return "{\"status\":\"reuse-object\"}";
+    if ok && library && emit == null && s.backend.raw != null {
+        s.text_digest = sha256_text(s.backend.raw, backend_length(s.backend.raw));
+        if s.previous_text != null && backend_equal(&s.text_digest.digits[0], s.previous_text) {
+            return "{\"status\":\"reuse-object\"}";
+        }
     }
     var next = backend_session_clock();
     s.times[1] = next - started;
@@ -501,9 +514,6 @@ fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**
         var no_optimization = flags &8;
         var optimize = no_optimization == 0;
         s.optimization_enabled = optimize;
-        // The browser ships the compiler as relocatable Wasm libraries.
-        // Use the same size policy for a cold build and an edited unit.
-        s.backend.size_pipeline = library && s.backend.wasm;
         ok = backend_optimize(s.backend, optimize);
     }
     next = backend_session_clock();

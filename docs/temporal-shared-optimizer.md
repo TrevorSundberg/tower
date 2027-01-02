@@ -403,8 +403,11 @@ repair its outputs and preserve every observable part of the logical
 history. These can include exact selections, control outcomes, reader
 links, values at possible convergence points, effects and terminal
 state. Use a lossless representation. If an intermediate is needed
-for inspection or repair, retain it or split there. Do not reconstruct
-it later by rerunning a prefix.
+for repair, retain it or split there. Do not reconstruct it later by
+rerunning a prefix. For inspection alone, one private call may run
+again from its recorded inputs, if it is proved to depend on nothing
+else and to have no effects. So values that only an inspector would
+read need not be kept. The owner decided this on 1 January 2027.
 
 One place to keep that information is the proposed
 [`memory_add` operation](optimizer.md). When a redundant store emits
@@ -452,6 +455,306 @@ legal program and edit.
    leaves accepted input, output, subscriptions and resources intact.
    No checkpoints, backward execution, suffix replay, refusal of
    unequal lengths or whole-program recording as a repair fallback.
+
+## The design: records over rows
+
+Today's recorder keeps 56 bytes for every operation that has run, and
+its links on top of that. The next one works on
+[Tower's rows](tower-instructions.md) and keeps one **record** for a
+whole piece of work. This is the plan for it. The numbers come from
+[counting in the model](journal/2027-01-01-2.md#temporal--how-large-a-record-should-be),
+and nothing of it is built yet.
+
+### What a record is
+
+A *visit* is a call, a loop, or one round of a loop, together with
+everything that runs inside of it. A visit without another one inside
+is one record. In every other visit, each piece of code between two
+visits is a record. So a record never contains a call or a loop, and
+compiled code knows where each one begins and ends.
+
+Some rows are always a record of their own, and cut every visit around
+them: `print`, every call of the host, `allocate`, `reallocate` and
+`free`, atomic accesses, waiting and notifying, starting and joining a
+thread, and `await`. Threads take turns only there.
+
+The cut depends only on the rows that have run, so a repair makes the
+same one as a fresh run. Recorded runs always take the same rows, from
+one fixed recipe of the optimizer, whichever engine runs them. The
+level then only says how much work goes into the machine code. Level 0
+rows serve to stop inside of a record. They never cut one.
+
+One function says where a record ends, and everybody asks it. If records
+turn out to cost too much time, it can join small visits into one
+record. In the programs below, joining all visits of up to 256 rows
+would save 0.2 bytes per row, and up to seven times as many rows would
+run again. So nobody joins them now.
+
+### What the history keeps
+
+For each record, in the order of the program:
+
+- **The way through its rows**: the place in the code where it begins,
+  and one bit for each `if`.
+- **The values that the way doesn't tell**: what the record has computed
+  and hands on, bytes from the host, the address of new memory, and a
+  distance in memory that it has computed.
+- **The end**, if a trap or a limit has ended the program in it.
+
+It doesn't keep what the way does tell. A record that takes `i` and
+hands on `i + 1` is an example, and so is the place of `text[i]`. That
+makes the history small. It also makes a record the same wherever it
+stands. After an insertion, the records behind it are bit for bit those
+of a fresh run, and nobody has to write into them.
+
+Everything else is made from this when somebody needs it. It can be
+thrown away at any time:
+
+- **What a way means.** The values and bytes that it takes from outside,
+  those that it leaves behind, which of them may move, its steps as
+  level 0 counts them, and the most calls and frame bytes above its
+  start. One description serves all records that went this way. Memory
+  that nobody outside can see isn't in it. The query about private
+  scratch finds that.
+- **A summary for each larger visit**, see below.
+- **A value as a number**: the last one that is kept, and what the ways
+  since then did to it.
+
+To show a value inside of a record, the inspector runs that record
+again from its inputs. A record depends on nothing else, and has no
+effects. The owner has allowed this for a private call. Whether it goes
+for every record is asked.
+
+### What may move
+
+Insert one letter in front of a text. The program reads every later
+letter one place further on, and most of its work stays the same. So
+the description of a way says which of its inputs **may move**: those
+that it only hands on, compares or uses as a place.
+
+This is a claim, so it has to come from the operations. The operation
+table says for each operand what happens to the row if that operand
+moves by a distance:
+
+| Mark | What it says | Where it stands |
+| --- | --- | --- |
+| carried | The result moves by the same distance, or by the same one backwards | `add`, `sub`, `field`, `bits`, `convert` between integers as long as the number fits, the base of `index`, what `select` and `load` hand on, the value of a `store` |
+| times | The result moves by a multiple of it | the number in `index`, `mul` and a shift to the left by a constant |
+| asked | The answer has to stay the same | every comparison, and the check of a number in `index` |
+| place | The same bytes have to stand at the new place | the address of a `load`, `store`, `copy` or `fill` |
+| exact | Every bit counts | everything else, and every operation without an entry |
+
+An input is exact as soon as one of its uses is. Division, masks,
+floats, `print` and the host make it exact. So a place that is hashed,
+printed or masked for its alignment never moves. For an input that is
+asked, the values say how far it may move in both directions until an
+answer changes. Two inputs that are compared with each other, or whose
+difference is used, have a limit for the difference.
+
+### A summary for each larger visit
+
+A repair has to get past thousands of records without looking at each
+one. So a visit of more than 256 rows has a summary: what it takes from
+outside, what it leaves behind, and how far its inputs may move. It is
+made of the descriptions inside, just as those are made of rows. In a
+long loop, 16 rounds each get one as well, and so do 16 of these.
+
+A summary may say too much, for example a whole array instead of a few
+places in it. Then the repair opens the visit and asks its parts. It may
+never say too little.
+
+Summaries also add up the steps. That finds the record in which a limit
+strikes, and only this one runs at level 0, to the exact row.
+
+### What the numbers say
+
+Seven programs at level 2. All of them read their whole input at once
+and then work with places in it, which is the hardest case for an
+insertion. The JSON text is the largest one, with 5,027 letters.
+
+**The history.** At 56 bytes for each row, the JSON text alone would
+take 14.6 MB.
+
+| Program | Rows that ran | Records | Bytes | Per row | Ways |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `numbers` | 1,472 | 90 | 557 | 0.38 | 16 |
+| `repeats` | 385 | 36 | 130 | 0.34 | 9 |
+| `spelling` | 8,957 | 293 | 1,319 | 0.15 | 32 |
+| `digest` | 28,858 | 1,698 | 10,016 | 0.35 | 92 |
+| `sorted` | 5,411 | 255 | 824 | 0.15 | 46 |
+| `objects` | 4,089 | 297 | 1,226 | 0.30 | 89 |
+| the JSON text | 260,413 | 18,764 | 79,778 | 0.31 | 106 |
+
+The descriptions of the ways come on top, by a rough count 1 to 39 KB
+for a program. They grow with the code that has run, and hardly with
+the length of the run. The summaries aren't counted yet.
+
+**One letter changed in place.** What runs again:
+
+| Program | Rows that ran | Records again | Rows again |
+| --- | ---: | ---: | ---: |
+| `numbers` | 1,472 | 2 | 34 |
+| `repeats` | 385 | 3 | 19 |
+| `spelling` | 8,957 | 10 | 378 |
+| `digest` | 28,858 | 146 | 6,116 |
+| `sorted` | 5,411 | 13 | 228 |
+| `objects` | 4,089 | 0 | 0 |
+| the JSON text | 260,413 | 1 | 29 |
+
+In `objects` the letter is a digit. The number made of it only moves.
+
+**One letter inserted or deleted.** What runs again, in percent of all
+rows, for a place in front, in the middle and near the end. The first
+column shows how it would be if a record kept its places as numbers.
+
+| Program | Inserted, places as numbers | Inserted | Deleted |
+| --- | ---: | ---: | ---: |
+| `numbers` | 45 / 15 / 9.3 | 15 / 4.9 / 4.9 | 13 / 2.1 / 2.1 |
+| `repeats` | 89 / 52 / 18 | 0 / 0 / 0 | 0 / 0 / 0 |
+| `spelling` | 92 / 65 / 28 | 36 / 17 / 9.5 | 24 / 14 / 10 |
+| `digest` | 51 / 47 / 25 | 45 / 42 / 22 | 45 / 42 / 22 |
+| `sorted` | 96 / 76 / 57 | 18 / 13 / 7.1 | 16 / 11 / 3.2 |
+| `objects` | 92 / 78 / 69 | 4.4 / 3.0 / 2.7 | 3.7 / 2.3 / 2.5 |
+| the JSON text | 93 / 77 / 61 | 0.1 / 0.0 / 0.0 | 0.0 / 0.1 / 0.0 |
+
+`digest` computes a checksum of its text, and every later value of it
+really is another one.
+
+After the insertion in front of the JSON text, 16,494 records have
+moved. They lie in 30 stretches of visits side by side, so a repair
+asks some sixty summaries and runs nine records.
+
+### What a record costs
+
+Recording is meant to be always on, so its time decides and not its
+size. Compiled code doesn't set a bit for each `if`. It adds a number on
+some of the branches, so that the sum at the end names the way (Ball
+and Larus, *Efficient Path Profiling*, 1996). Then it stores this sum and
+the values, and moves the end of the history.
+
+A piece with one way and no value has nothing to store. A loop whose
+rounds all go the same way only needs their number. In the JSON text
+that leaves 9,194 of the 18,764 records, with 21,333 `if`s and 9,447
+values in them.
+
+When this writer is designed, its instructions are counted in the code
+of these seven programs, in percent of their own. That number decides
+whether small visits have to be joined.
+
+### How a repair goes
+
+A repair follows the old records in the order of the program. It carries
+the **differences** between then and now: values and bytes that are new,
+and others that have only moved. After an insertion these are the new
+letter, and all bytes behind it, which are the old ones one place
+further on.
+
+1. The summaries lead to the next visit that takes one of the
+   differences. Nobody looks at the ones in between.
+2. If everything it takes has only moved, and not too far, it stays. What
+   it hands on has moved as well.
+3. Otherwise the repair opens it and asks its parts. At the bottom is a
+   record. It runs from its first row, with its inputs as they are now.
+   What comes out with the same bits is no difference any more.
+4. If the program then takes another way, it is recorded until it comes
+   to a visit that the old run had too: at the same place in the code,
+   with inputs that are equal or have moved. The differences know where
+   each byte was before, so the visit that has read it there is the right
+   one, however many follow. From there on the old records stay.
+5. What the old run did in between is dropped. The places where it has
+   written become differences.
+6. The repair is done when nobody takes a difference any more.
+
+### When the code is edited
+
+Today each edit of the code records a new history. With records it is an
+edit like any other.
+
+**The identity of a piece is what it does, not where it stands.** It is
+a digest of its rows. In it, values from outside are numbered in the
+order in which these rows first use them. A function is named by its
+declaration, and a variable of the module by its name. The steps of level
+0 belong to it, too. Row numbers don't. Two pieces with the same digest
+do the same with the same inputs, so they share their ways and the
+descriptions of them.
+
+1. The compiler makes the rows of the edited functions again, and of
+   those into which they were inlined. A function that is only called
+   doesn't change its callers.
+2. In each of them, the old and the new pieces are laid side by side in
+   their order, like the lines of two texts. Pieces that both have keep
+   their descriptions and their records. Summaries above any other piece
+   are dropped.
+3. At a piece that is new or gone, the program takes another way, as in
+   step 4 above. Behind it a record stays if its piece is still there
+   and its inputs are equal or have moved. The repair compares the values
+   for that. That a name is the same says nothing, because it may come
+   from another piece now.
+4. If a frame or a variable of the module has another size now, the
+   places behind it have moved, like the letters behind an insertion.
+
+### What never happens
+
+- **Nothing outside of a record runs again for it.** It starts from its
+  own inputs, and those follow from the history. Nobody runs a part of
+  the program to find them.
+- **No effect is repeated.** A row with an effect is a record of its
+  own, and runs only if one of its own inputs has changed.
+- **Nobody runs a later record** before one of its inputs differs.
+- **Nothing goes back.** Records run in the order of the program, each at
+  most once for an edit, and only when all in front of it is settled.
+- **No copy of the state is kept**, and nothing is refused.
+
+What does happen is that a record runs from its first row, although only
+a later one needs it. That is a piece of code without a call or a loop
+in it, at most 58 rows in these programs. Running only the changed row
+would take a record for each one. `AGENTS.md` says that a repair never
+restarts from an earlier point. The owner decides whether that means a
+record, too.
+
+### What has to hold after every edit
+
+The random tests check this after every single edit, from the first
+version on:
+
+- The history is bit for bit the one that a fresh run of the same input
+  makes: the same records, cut in the same places, with the same ways,
+  values and digest.
+- It takes at most 9/8 of the bytes of a fresh one, plus 4 KiB.
+- Each record alone, run from its inputs, goes the same way and gives
+  its outputs. So nothing is missing among its inputs.
+- Each record alone, run with its inputs moved by any distance within
+  the limits, gives its outputs moved as the description says. One step
+  beyond a limit, an answer differs. So the marks are true.
+- Each summary is the one that its parts give now.
+- The output, the addresses and the place where a limit strikes are
+  those of an ordinary run.
+
+The edits change, insert and delete one or more bytes, undo them, and
+change nothing at all. Some insertions fall into the middle of a stretch
+that has moved before. Later the code is edited in the same way. The
+tests also count what a repair has looked at, so that nobody asks every
+record by mistake.
+
+These faults have to be found when somebody puts them in: a place that
+is hashed, printed or masked and may still move; a comparison of two
+places that have moved by different distances, without a limit; a
+length that is written and then read as a place; a limit that is one too
+far; a summary that leaves out an input; a value that the way doesn't
+tell and nobody keeps; a stretch that keeps its old distance behind a
+second insertion; a record that stays although its piece of code is
+another one.
+
+### In which order
+
+1. The query about private scratch.
+2. Recording in the model of the rows.
+3. Repair in the same model.
+4. The writer: the pass that puts the recording into the rows, so that
+   every engine writes the same history as the model, and the count of
+   its instructions. Then threads, the heap, limits, and edits of the
+   code. After that the programs of `generic/` move over, and today's
+   recorder stays until then.
 
 ## Ordinary Tower, Stronghold and external calls
 

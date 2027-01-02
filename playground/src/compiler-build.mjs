@@ -41,24 +41,23 @@ export async function compileUnits({compiler, recipe, files, workers = 1, create
         let result;
         if (pool) {
           const prior = priorObjects?.get(unit.object);
-          result = await pool.run(lane,id,unit.entry,collect,prior?.raw);
+          result = await pool.run(lane,id,unit,collect,prior?.text);
           if (result.reused) {
             if (result.objectHost !== prior.host) throw new Error('Compiler object host changed during IR validation');
             result.object = prior.object;
-            if (result.receipt && collect !== 'reads') result.receipt.raw = prior.raw;
           }
         }
         else {
           compiler.configureModules({entry:unit.entry,files,builtins:grammar,library:'.'});
           const start = performance.timeOrigin + performance.now();
-          const compiled = compiler.compile(sources.get(unit.entry),{library:true,emit:'object',inspect:false});
-          result = {object:compiled.object,start,end:performance.timeOrigin+performance.now(),
+          const compiled = compiler.compile(sources.get(unit.entry),{library:true,small:unit.small,emit:'object',inspect:false});
+          result = {object:compiled.object,text:compiled.text,start,end:performance.timeOrigin+performance.now(),
             error:compiled.status==='error' ? (compiled.errorFile || unit.entry)+': '+compiled.error : undefined};
           await new Promise(resolve => setTimeout(resolve,0));
         }
         if (!work.accept(id,!result.error)) throw new Error('Stale or cancelled compiler result');
         results[id-1] = result;
-        timings[id-1] = {entry:unit.entry,lane,start:result.start,end:result.end, ...(result.reused && {irHit:true})};
+        timings[id-1] = {entry:unit.entry,text:result.text,lane,start:result.start,end:result.end, ...(result.reused && {irHit:true})};
         // Tower decides when the earliest diagnostic is final. Closing the
         // transport interrupts later units whose results cannot affect it.
         if (work.done() && work.failed()) throw new Error(results[work.failed()-1].error);
@@ -71,7 +70,7 @@ export async function compileUnits({compiler, recipe, files, workers = 1, create
       if (signal?.aborted) throw new Error('Compiler build cancelled');
       const unit = recipe.units[i];
       inputs[unit.object] = results[i].object;
-      await onObject(unit,results[i].object,results[i].objectHost,results[i].receipt);
+      await onObject(unit,results[i]);
     }
     return {inputs,stats:{workers,peak:work.peak(),timings}};
   } finally {

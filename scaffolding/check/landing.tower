@@ -64,8 +64,8 @@ struct Landing {
     tree: u8*;                   // --commit: the files that Git is about to commit
     parents: vector(u8*);        // --commit: and the commits that they come after
     staged: u8*;                 // --commit: both as a commit on no branch, or null
-    next: u8*;                   // --commit: what to check, together with main
-    checked: u8*;                // --commit: what is being checked
+    checked: u8*;                // the files that are being checked
+    own: u8*;                    // and the commit with them, if main is among its ancestors
 }
 // A commit that is not on main yet. `before` is what its author has, if this is a new one on
 // top of the new main. `after_main` says that main is among its ancestors.
@@ -142,6 +142,9 @@ fn is_current(): bool {
     return read_depfile({data: list.data, length: list.length}, &sources, look_at_source) && !sources.changed;
 }
 fn look_at_source(context: void*, path: ByteSpan): void {
+    // Files of the compiler, which the script deletes when it has loaded it only for itself. That
+    // one is known by its line in bootstrap/first.txt, which is in the list, too.
+    if span_contains(path, "/tower-check/") && span_contains(path, ".first/") { return; }
     var sources = bits(Sources*, context); var status: FileStatus = default;
     if file_status(kept(path), &status) != 0 || status.modified > sources.compiled { sources.changed = true; }
 }
@@ -153,13 +156,13 @@ fn is_ours(folder: u8*): bool {
     if !path_join(&path, folder, "../../HEAD") || !file_exists(path.data) { return false; }
     return bytes_assign_text(&path, folder, text_length(folder)) && path_parent(&path) && path_ends_with(path.data, "tower-check");
 }
-// It compiles to new.NUMBER and renames a program that still runs to old.NUMBER. If somebody
-// killed it, what it was compiling goes after a week.
+// It compiles to new.NUMBER, loads the compiler into new.NUMBER.first, and renames a program that
+// still runs to old.NUMBER. If somebody killed it, what it has begun goes after a week.
 fn remove_left(folder: void*, name: u8*, status: FileStatus*): void {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     var week: i64 = 604800;
     var left = text_starts_with(name, "new.") && clock_unix_seconds() - status.modified / 1000000000 >= week;
-    if (left || text_starts_with(name, "old.")) && path_join(&path, bits(u8*, folder), name) { file_remove(path.data); }
+    if (left || text_starts_with(name, "old.")) && path_join(&path, bits(u8*, folder), name) { tree_remove(path.data); }
 }
 
 // A copy that lives until the program ends.
@@ -263,8 +266,7 @@ fn say_new_main(l: Landing*): void {
     say_line(&line);
 }
 // The check asks this every few seconds. The remote is asked once a minute.
-fn main_moved(context: void*): bool {
-    var l = bits(Landing*, context);
+fn main_moved(l: Landing*): bool {
     if clock_now() - l.asked < AskEvery { return false; }
     l.there = remote_main(l, l.remote);
     return l.there != null && !span_equal(l.there, l.main);
@@ -386,11 +388,12 @@ fn todo_from(l: Landing*, tree: u8*, parents: ByteSpan): bool {
 // The complete check of a tree that comes after the commit `base`. `parents` are those of the
 // commit, with a space between them. The rules for names and sizes take only a moment, so they
 // come first.
-fn check(l: Landing*, tree: u8*, base: u8*, parents: ByteSpan, moved: function(bool, void*)): TreeVerdict {
+fn check(l: Landing*, tree: u8*, base: u8*, parents: ByteSpan, moved: function(u8*, void*)): TreeVerdict {
     if base != null && (l.base == null || !span_equal(l.base, base)) {
         if !list_files(l, base, &l.base_files) { return TreeVerdict.Stopped; }
         l.base = base;
     }
+    l.checked = tree;
     if !list_files(l, tree, &l.files) { return TreeVerdict.Stopped; }
     var faults: TextBuilder = default; defer faults.dispose();
     var before: ByteSpan = {data: l.base_files.data, length: base == null ? 0 : l.base_files.length};
@@ -409,7 +412,8 @@ fn check(l: Landing*, tree: u8*, base: u8*, parents: ByteSpan, moved: function(b
 fn verdict_text(verdict: TreeVerdict): u8* { return verdict == TreeVerdict.Stopped ? "The check did not finish" : "The check failed"; }
 
 // Commits with the same files are checked once.
-fn check_all(l: Landing*, commits: vector(Outgoing)*, moved: function(bool, void*)): TreeVerdict {
+fn check_all(l: Landing*, commits: vector(Outgoing)*, moved: function(u8*, void*)): TreeVerdict {
+    var main = l.main;
     for (var i: usize = 0 .. commits.length) {
         var item = &commits.data[i];
         var own = item.before != null ? item.before : item.commit;
@@ -421,7 +425,11 @@ fn check_all(l: Landing*, commits: vector(Outgoing)*, moved: function(bool, void
             line.format("Commit {} of {}: {} {}").value(commits.length - i).value(commits.length).text(short(own)).text(item.title);
             say_line(&line);
         }
-        var verdict = check(l, item.tree, item.after_main ? l.main : common_commit(l, item.commit), item.parents, moved);
+        // Without main in it, it stays as it is when main moves.
+        l.own = item.after_main ? item.commit : null;
+        var verdict = check(l, item.tree, item.after_main ? main : common_commit(l, item.commit), item.parents, moved);
+        // Perhaps main has moved at the very end. Then the other commits can't land like this any more.
+        if verdict == TreeVerdict.Passed && moved != null && !span_equal(l.main, main) { verdict = TreeVerdict.Moved; }
         if verdict == TreeVerdict.Passed { continue; }
         if verdict != TreeVerdict.Moved {
             line.format("{} for {} {}").text(verdict_text(verdict)).text(short(own)).text(item.title);
@@ -459,12 +467,12 @@ fn with_main(l: Landing*): u8* {
     return merged_tree(l, l.main, l.staged);
 }
 // A commit follows main as long as Git can merge it.
-fn commit_moved(context: void*): bool {
+fn commit_moved(context: void*): u8* {
     var l = bits(Landing*, context);
-    if !main_moved(context) || !take_main(l) { return false; }
-    l.next = with_main(l);
+    if !main_moved(l) || !take_main(l) { return null; }
+    var next = with_main(l);
     if conflicting(l) { say_conflict(l); }
-    return l.next != null && !span_equal(l.next, l.checked);
+    return next != null && !span_equal(next, l.checked) ? next : null;
 }
 // Git notes which heads it merges only after conflicts. For a merge without conflicts, the names
 // of variables like GITHEAD_1234abcd say it, on Windows in capitals.
@@ -507,19 +515,18 @@ fn commit(l: Landing*): i32 {
         line.format("Going on with the main that was here last, {}. The push checks again.").text(short(l.main));
         say_line(&line);
     }
-    var base = l.main;
-    l.next = with_main(l);
-    if conflicting(l) {
-        say_conflict(l);
-        l.next = l.tree;
-        base = common_commit(l, l.staged);
-    }
-    if l.next == null { return 1; }
     var verdict = TreeVerdict.Moved;
     for (var followed: u32 = 0; verdict == TreeVerdict.Moved; followed++) {
-        l.checked = l.next;
-        if followed != 0 { base = l.main; say_new_main(l); }
-        verdict = check(l, l.checked, base, before.span(), followed < FollowLimit ? commit_moved : null);
+        if followed != 0 { say_new_main(l); }
+        var base = l.main;
+        var tree = with_main(l);
+        if conflicting(l) {
+            say_conflict(l);
+            tree = l.tree;
+            base = common_commit(l, l.staged);
+        }
+        if tree == null { return 1; }
+        verdict = check(l, tree, base, before.span(), followed < FollowLimit ? commit_moved : null);
     }
     if verdict != TreeVerdict.Passed {
         var line: TextBuilder = default;
@@ -738,6 +745,13 @@ fn still_wanted(l: Landing*, landing: u8*): bool {
     say("Your commits have changed meanwhile, so what was checked does not land. Land again.");
     return false;
 }
+// The commit that is being checked, on the newest main. If that conflicts, on_main says so in the next round.
+fn land_moved(context: void*): u8* {
+    var l = bits(Landing*, context);
+    if !main_moved(l) || !take_main(l) || l.own == null { return null; }
+    var next = merged_tree(l, l.main, l.own) ?? return "";
+    return span_equal(next, l.checked) ? null : next;
+}
 fn land(l: Landing*): bool {
     if !on_main_branch(l) { say("This checkout is not on the branch main. Perhaps a rebase is not finished."); return false; }
     if !fetch_main_patiently(l) { return false; }
@@ -752,7 +766,7 @@ fn land(l: Landing*): bool {
             follow_main(l);
             return true;
         }
-        var verdict = check_all(l, &commits, main_moved);
+        var verdict = check_all(l, &commits, land_moved);
         if verdict != TreeVerdict.Passed && verdict != TreeVerdict.Moved { return false; }
         var refusal: u8* = null;
         if verdict == TreeVerdict.Passed {

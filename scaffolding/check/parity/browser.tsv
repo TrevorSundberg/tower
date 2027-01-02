@@ -15,12 +15,12 @@ tower-platform-program-alert	devices/program-alert
 tower-platform-screen	devices/screen without a driver
 tower-platform-compiles-windows	devices/compiles for windows
 tower-platform-compiles-mac	devices/compiles for macos
-check_vertex: the shader is valid for Vulkan 1.1	devices/check_vertex is valid
-check_fragment: the shader is valid for Vulkan 1.1	devices/check_fragment is valid
-check_words: the shader is valid for Vulkan 1.1	devices/check_words is valid
-check_image: the shader is valid for Vulkan 1.1	devices/check_image is valid
-sprite_vertex: the shader is valid for Vulkan 1.1	devices/sprite_vertex is valid
-sprite_pixel: the shader is valid for Vulkan 1.1	devices/sprite_pixel is valid
+check_vertex: the shader is valid for Vulkan 1.1	devices/check_vertex (shader)
+check_fragment: the shader is valid for Vulkan 1.1	devices/check_fragment (shader)
+check_words: the shader is valid for Vulkan 1.1	devices/check_words (shader)
+check_image: the shader is valid for Vulkan 1.1	devices/check_image (shader)
+sprite_vertex: the shader is valid for Vulkan 1.1	devices/sprite_vertex (shader)
+sprite_pixel: the shader is valid for Vulkan 1.1	devices/sprite_pixel (shader)
 platform/programs.tower: gpu-draw on SwiftShader	devices/gpu-draw on SwiftShader
 platform/programs.tower: sprites on SwiftShader	devices/sprites on SwiftShader
 build_pages.tower: window_conformance builds as a web page	pages/window_conformance.wasm
@@ -40,7 +40,7 @@ js_bridge/await_run.mjs: await_checks in Node	bridge/in Node: await
 js_bridge/browsers.mjs: bridge_checks in Chromium with a strict content policy	bridge/in the browser on SwiftShader	once more on every graphics card
 js_bridge/await_run.mjs: mixed_checks, fibers and await together	bridge/in the browser on SwiftShader
 js_bridge/fiber_run.mjs: fiber_checks	bridge/in Node: fibers	once more in the browser
-atlas_mip/build.sh: the shader is valid for Vulkan 1.1	devices/atlas is valid
+atlas_mip/build.sh: the shader is valid for Vulkan 1.1	devices/atlas (shader)
 atlas_mip/device.sh: case 0 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
 atlas_mip/device.sh: case 1 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
 atlas_mip/device.sh: case 2 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message

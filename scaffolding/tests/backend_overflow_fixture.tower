@@ -8,6 +8,7 @@ import .backend.pipeline;
 import .backend.import_instructions;
 import .compiler.foundation_tags;
 import backend_overflow_fixture_test;
+import backend_shift_fixture;
 
 extern fn LLVMStructTypeInContext(context: void*, elements: void**, count: u32, packed: i32): void*;
 extern fn LLVMVectorType(element: void*, count: u32): void*;
@@ -34,6 +35,13 @@ fn overflow_fixture_open(root: void*, target: u8*, width: u32, mode: u8*, wrong:
     program.type.scalar = SVoid; program.type.pointer_bytes = b.pointer_bytes;
     backend_runtime_declarations(b);
     var type = LLVMIntTypeInContext(b.context, width);
+    if strcmp(mode, "shifts") == 0 {
+        var shifts = shift_fixture_probe(b, type);
+        var start = LLVMAddFunction(b.module, "tower_main", LLVMFunctionType(LLVMVoidTypeInContext(b.context), null, 0, 0));
+        overflow_fixture_print(b, shift_fixture_errors(b, LLVMAppendBasicBlockInContext(b.context, start, "entry"), shifts, type, width));
+        if !backend_optimize(b, false) { backend_close(b); return null; }
+        return b;
+    }
     var flag_type = LLVMIntTypeInContext(b.context, 1);
     var name = width == 1 ? "llvm.umul.with.overflow.i1" : width == 8 ? "llvm.umul.with.overflow.i8"
         : width == 16 ? "llvm.umul.with.overflow.i16" : width == 32 ? "llvm.umul.with.overflow.i32"
@@ -75,15 +83,19 @@ fn overflow_fixture_open(root: void*, target: u8*, width: u32, mode: u8*, wrong:
             LLVMBuildRet(b.builder, LLVMBuildZExt(b.builder, bad, b.i32, ""));
         }
         LLVMPositionBuilderAtEnd(b.builder, main_entry);
-        var errors = overflow_fixture_reference(b, probe, type, width, wrong);
-        var print_args: void*[3]; print_args[0] = LLVMConstInt(b.i32, convert(u64, SU32), 0);
-        print_args[1] = LLVMBuildZExt(b.builder, errors, b.i64, "");
-        print_args[2] = LLVMConstInt(b.i32, convert(u64, b.pointer_bytes), 0);
-        backend_call_values(b, b.print_fn, &print_args[0], convert(u32, sizeof(decltype(print_args)) / sizeof(void*)));
-        LLVMBuildRetVoid(b.builder);
+        overflow_fixture_print(b, overflow_fixture_reference(b, probe, type, width, wrong));
     }
     if !backend_optimize(b, false) { backend_close(b); return null; }
     return b;
+}
+
+// Ends the main function with the number of errors.
+fn overflow_fixture_print(b: Backend*, errors: void*): void {
+    var print_args: void*[3]; print_args[0] = LLVMConstInt(b.i32, convert(u64, SU32), 0);
+    print_args[1] = LLVMBuildZExt(b.builder, errors, b.i64, "");
+    print_args[2] = LLVMConstInt(b.i32, convert(u64, b.pointer_bytes), 0);
+    backend_call_values(b, b.print_fn, &print_args[0], convert(u32, sizeof(decltype(print_args)) / sizeof(void*)));
+    LLVMBuildRetVoid(b.builder);
 }
 
 export fn backend_import_fixture_overflow_optimize(b: Backend*): bool {

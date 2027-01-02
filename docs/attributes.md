@@ -180,7 +180,7 @@ for the nominal protocol. Each accessor has one producer.
 
 `TargetArtifactKind.WordComputeShader` accepts the scalar Vulkan word kernel
 on x86-64 Linux GNU. Select the catalog and Vulkan provider with the ordinary
-application flags and pass the SPIRV-Tools root with `--shader-tools`.
+application flags.
 The artifact consumer can use the configured provider without importing its
 host implementation into the same object. Dependencies include the source
 closure, catalog, selected provider and shader tools. The module depfile

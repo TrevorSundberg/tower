@@ -4,6 +4,7 @@ import bytecode_types;
 import foundation_types;
 import interpreter_types;
 import operation_types;
+import .library.work_buffer_types;
 import .library.work_vector_types;
 
 // What bytecode_run.tower keeps of a program that runs.
@@ -32,6 +33,7 @@ struct ByteThread {
     registers: work_vector(u64);
 }
 struct ByteRun {
+    storage: WorkBuffer;                   // Its own memory.
     program: ByteProgram;
     entries: work_vector(ByteEntry);       // By the number of a function. 0 is the program's own code.
     texts: work_vector(u64);
@@ -39,7 +41,7 @@ struct ByteRun {
     types: FoundationType[OpClassCount];   // For prints and conversions.
     pointer_mask: u64;
     frame_limit: usize;
-    left: i64;                             // How many instructions may still run. A little more is fine.
+    left: i64;                             // How many instructions may still run, roughly: see bytecode_fast.tower.
     keeps_place: bool;                     // Whoever failed has said where.
     failed_at: usize;                      // Where the instruction stands that failed.
     thread: ByteThread;                    // The one that runs.

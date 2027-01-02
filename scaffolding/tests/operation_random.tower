@@ -100,7 +100,8 @@ fn random_codes(r: RandomRows*): void {
         var facts = operation_facts(code);
         r.facts[i] = facts;
         if code == OpCode.None || code == OpCode.Param || code == OpCode.Result || code == OpCode.Local || code == OpCode.Call || (facts.effects & OpRegion) != 0 { continue; }
-        if r.program != null && (i > convert(u32, OpCode.Bits) && code != OpCode.Print) { continue; }
+        // Those that programs can have. The others are written by functions of their own, or only run on graphics cards.
+        if r.program != null && i > convert(u32, OpCode.Bits) && code != OpCode.Print && (i < convert(u32, OpCode.Min) || i > convert(u32, OpCode.Nearest)) { continue; }
         if (facts.effects & OpLeaves) == 0 { r.plain.push(code); }
         else if code != OpCode.Leave && code != OpCode.Next && code != OpCode.Jump && code != OpCode.Return { r.stops.push(code); }
     }

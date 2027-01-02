@@ -9,6 +9,7 @@ import steps;
 // list of instructions whether they are still right. What these say is in tests/isa, too.
 fn area_instructions(check: Check*): void {
     fast_tool(check, "instructions/examples", "tests/isa_examples.tower");
+    native_tests(check, "instructions/listing", "backend/disassembly_test.tower", 6, "llvm");
     tool(check, "compare/instructions/sources", "tools/isa_sources.tower");
     test_unit(check, "compare/instructions/llvm", "tests/isa_compare.tower");
     program(check, "compare/instructions/llvm", "compare/instructions/llvm core/memory llvm");

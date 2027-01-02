@@ -23,6 +23,8 @@ fn sha256_test_vector(message: u8*, wanted: u8*): void {
     sha256_init(&state);
     assert(sha256_update(&state, message, size));
     assert(sha256_test_matches(&state, wanted), "Whole message digest");
+    var text = sha256_text(message, size);
+    assert(test_bytes_equal(&text.digits[0], wanted, sizeof(decltype(text))), "Digest as text");
     for (var split: usize = 0; split <= size; split++) {
         sha256_init(&state);
         assert(sha256_update(&state, message, split));

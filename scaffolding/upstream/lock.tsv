@@ -130,8 +130,6 @@ llvm	llvm/include/llvm-c/Transforms/PassBuilder.h	LLVMCreatePassBuilderOptions	2
 llvm	llvm/include/llvm-c/Transforms/PassBuilder.h	LLVMDisposePassBuilderOptions	23.1.8	6d79476538f3f922
 llvm	llvm/include/llvm-c/Transforms/PassBuilder.h	LLVMRunPasses	23.1.8	942e85384b35a438
 llvm	llvm/include/llvm/Support/GenericDomTreeConstruction.h	SemiNCAInfo::eval	23.1.8	f89d2a96c6818873
-llvm	llvm/lib/Support/DivisionByConstantInfo.cpp	SignedDivisionByConstantInfo::get	23.1.8	08c9d9a2bc4515b4
-llvm	llvm/lib/Support/DivisionByConstantInfo.cpp	UnsignedDivisionByConstantInfo::get	23.1.8	a436c0faad598f3e
 llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifyAddInst	23.1.8	d4715e9bf5c3f13a
 llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifyAndInst	23.1.8	205579a795434427
 llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifyICmpWithConstant	23.1.8	0be42d5c80f4cd57
@@ -139,6 +137,8 @@ llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifyOrInst	23.1.8	d7c282e6d8d
 llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifySubInst	23.1.8	ad3b3ed8fd8d7a2f
 llvm	llvm/lib/Analysis/InstructionSimplify.cpp	simplifyXorInst	23.1.8	2e37ca00fab906a6
 llvm	llvm/lib/IR/Instructions.cpp	CastInst::isEliminableCastPair	23.1.8	f6c0edebe1c5dd94
+llvm	llvm/lib/Support/DivisionByConstantInfo.cpp	SignedDivisionByConstantInfo::get	23.1.8	08c9d9a2bc4515b4
+llvm	llvm/lib/Support/DivisionByConstantInfo.cpp	UnsignedDivisionByConstantInfo::get	23.1.8	a436c0faad598f3e
 llvm	llvm/lib/Support/Windows/Path.inc	rename	23.1.8	fed58b0ba995ba0e
 llvm	llvm/lib/Support/Windows/Path.inc	rename_handle	23.1.8	db20516fd6390570
 llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	decodeLogicalImmediate	23.1.8	14efe877d55dade2

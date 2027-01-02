@@ -5,6 +5,7 @@ import library.text_builder;
 import library.vector;
 import tools.compiler_project_test_sources;
 import build;
+import downloads;
 import order;
 import steps;
 import used_files;
@@ -98,34 +99,41 @@ fn site_pages(site: Site*): void {
 fn editable_compiler(site: Site*): void {
     var check = site.check;
     fast_tool(check, "site-parts/project-packager", "tools/package_editable_compiler.tower");
-    var reads: TextBuilder = default; defer reads.dispose();
-    reads.text("{scaffolding}/compiler {scaffolding}/host {scaffolding}/backend {scaffolding}/library {scaffolding}/stronghold");
-    reads.text(" {scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower");
-    var tests = compiler_project_test_sources();
-    foreach (var name in &tests.formatter.paths) { reads.text(" {scaffolding}/").text(name); }
-    foreach (var name in &tests.companions) { reads.text(" {scaffolding}/").text(name); }
-    var sources = check_copy(reads.span());
+    var reads: TextBuilder = default; var line: TextBuilder = default; defer { reads.dispose(); line.dispose(); }
+    var units: vector(u8*) = default; defer vector_dispose(&units);
     var compilers = span_split("tower tower-llvm tower-cross-editable", " ");
-    foreach (var &compiler in &compilers) { linked_by(check, *compiler, &reads); }
-    step(check, {name: "site/editable compiler", makes: "site-parts/project",
-        run: "{build}/site-parts/project-packager{exe} {scaffolding}/builtin_modules.txt {build}/site-parts/project/compiler {build}/wasm/tower.link {build}/wasm/tower-llvm.link {build}/wasm/tower-cross-editable.link",
-        reads: check_copy(reads.span()), ..default});
+    foreach (var &compiler in &compilers) { linked_by(check, *compiler, &reads, &units); }
+    // It looks through these folders, so a new file counts. Its list names every file that it read.
+    var folders = "{scaffolding}/compiler {scaffolding}/host {scaffolding}/backend";
+    line.text("{build}/site-parts/project-packager{exe} {scaffolding}/builtin_modules.txt {build}/site-parts/project/compiler {build}/site-parts/project.d");
+    line.text(" {build}/wasm/tower.link {build}/wasm/tower-llvm.link {build}/wasm/tower-cross-editable.link");
+    step(check, {name: "site/editable compiler", run: line_text(&line), makes: "site-parts/project", depfile: "{build}/site-parts/project.d",
+        reads: joined(folders, line_text(&reads)), ..default});
     tool(check, "site-parts/project-checks", "tests/editable_compiler_checks.tower");
+    var sources: TextBuilder = default; defer sources.dispose();
+    sources.text(folders).text(" {scaffolding}/library {scaffolding}/stronghold");
+    sources.text(" {scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower");
+    var tests = compiler_project_test_sources();
+    foreach (var name in &tests.formatter.paths) { sources.text(" {scaffolding}/").text(name); }
+    foreach (var name in &tests.companions) { sources.text(" {scaffolding}/").text(name); }
     step(check, {name: "site/editable compiler: sources", run: "{build}/site-parts/project-checks{exe} {scaffolding}/builtin_modules.txt",
-        reads: sources, shows: "PASS sources and units of the editable compiler", ..default});
+        reads: line_text(&sources), shows: "PASS sources and units of the editable compiler", ..default});
 
-    // After a small change, the page need not compile what another browser compiled before. This
-    // is the smallest site in which it can do that.
-    step(check, {name: "site/generator", makes: "site-parts/generator",
-        run: "{build}/site-parts/packager{exe} --site {build}/site-parts/generator {build}/site-parts/project {build}/site-parts/bundles/compiler-build-worker.js {build}/site-parts/tower-llvm.wasm.gz {build}/site-parts/content/builtin-sources.json", ..default});
-    site_script(site, {name: "site/first edit", script: "package-first-edit", makes: "site-parts/first-edit",
-        arguments: "{build}/site-parts/generator {build}/site-parts/first-edit 2", with: "CHROME={chromium}/chrome-headless-shell{exe}",
-        reads: "{chromium} {state}/node_modules", threads: 2, memory: 4000, ..default});
+    // After a small change, the page need not compile every unit. Of the others it gets these objects.
+    fast_tool(check, "site-parts/first-edit-packager", "tools/package_first_edit.tower");
+    line.clear();
+    line.text("{build}/site-parts/first-edit-packager{exe} {scaffolding}/builtin_modules.txt {build}/site-parts/project/compiler/project.json");
+    line.text(" {build}/site-parts/bundles/compiler-build-worker.js {build}/wasm/tower-llvm.wasm {build}/site-parts/first-edit");
+    foreach (var object in &units) {
+        quoted(&line, object);
+        quoted(&reads, joined(object, ".text"));
+    }
+    step(check, {name: "site/first edit", run: line_text(&line), makes: "site-parts/first-edit", reads: check_copy(reads.span()), ..default});
 }
 
-// Adds the files that area_wasm.tower links as wasm/COMPILER.wasm, and beside each object the list
-// of the sources that it was made from.
-fn linked_by(check: Check*, compiler: ByteSpan, out: TextBuilder*): void {
+// Adds the files that area_wasm.tower links as wasm/COMPILER.wasm. An object of a unit that the page can
+// compile itself also gets into `units`, and the list of the sources that it was made from into `out`.
+fn linked_by(check: Check*, compiler: ByteSpan, out: TextBuilder*, units: vector(u8*)*): void {
     set(check, "compiler", check_copy(compiler));
     var name = filled(check, null, "wasm/{compiler}.wasm");
     foreach (var &link in &check.steps) {
@@ -136,7 +144,11 @@ fn linked_by(check: Check*, compiler: ByteSpan, out: TextBuilder*): void {
             if !absolute_path(path) || span_ends_with(path, ".wasm") { continue; }
             quoted(out, path);
             foreach (var &other in &check.steps) {
-                if other.makes.length == 1 && span_equal(other.makes.data[0], path) && other.row.depfile != null { quoted(out, other.row.depfile); }
+                if other.makes.length == 0 || !span_equal(other.makes.data[0], path) || other.row.depfile == null { continue; }
+                quoted(out, other.row.depfile);
+                var known = false;
+                foreach (var unit in units) { known ||= span_equal(unit, path); }
+                if !known && !vector_push(units, path) { no_memory(); }
             }
         }
         return;

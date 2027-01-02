@@ -1,6 +1,7 @@
 import tower;
 import frontend_units;
 import frontend_units_memory;
+import units_open;
 import work_named;
 import .library.vector;
 import .library.clock;
@@ -307,9 +308,8 @@ export fn backend_units_ir_tests(root: u8*): void {
 }
 
 fn backend_units_inputs(width: u32, budget: usize, root: u8*, bedrock: u8*, foundation: u8*): void* {
-    var frontend = frontend_units_create(BackendFixtureUnits, budget, width,
+    var frontend = units_open(BackendFixtureUnits, budget, width, units_counted(budget, width),
         BackendFixtureRevision, BackendFixtureProfile, bedrock, foundation, root);
-    units_check(frontend != null, "backend frontend create");
     var source: u8* = "import tower; export fn answer():i32 {var x:decltype(later())=comptime(later());return x;} fn later():i32{return 42;}";
     for(var ordinal: usize = 1; ordinal <= BackendFixtureUnits; ordinal++) {
         units_check(frontend_units_source(frontend, ordinal, "backend_unit.tower", source, strlen(source)), "backend source");

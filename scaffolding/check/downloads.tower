@@ -138,8 +138,8 @@ fn tools(check: Check*): void {
 }
 
 // One archive has the first compiler and the program that starts the check. bootstrap/first.txt
-// names it for each system: "SYSTEM URL SHA256 REVISION". .githooks/check has put it into the
-// same folder before this runs, unless the files under test name another one than the clone.
+// names it for each system: "SYSTEM URL SHA256 REVISION". .githooks/check compiles with what is in
+// this folder. Until that is complete, it loads the archive for itself.
 fn first_compiler(check: Check*): void {
     if value_of(check, "given-first") != null { first_of(check, ""); return; }
     var path = filled(check, null, "{repo}/bootstrap/first.txt"); defer free(path);

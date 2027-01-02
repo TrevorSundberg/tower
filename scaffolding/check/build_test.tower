@@ -38,24 +38,22 @@ test() {
         var check = check_for(system);
         unit(&check, "a/one", "one.tower");
         set(&check, "tower", "/tower");
-        module_unit(&check, {name: "a/two", source: "{build}/made/two.tower", newer: true, ..default});
+        unit(&check, "a/two", "{build}/made/two.tower");
         set(&check, "both", "a/one a/two");
         archive(&check, "a/all", "{both} llvm find:start file:/other/library");
         test_unit(&check, "a/main", "main.tower");
         program(&check, "a/run", "a/main a/all");
-        // On Windows, the linker and the start code of programs are steps too. On macOS, it is
-        // the file that says where LLVM lies.
+        // The language for the first compiler is a step. On Windows, the linker and the start code of
+        // programs are steps too. On macOS, it is the file that says where LLVM lies.
         var more: usize = system == CheckSystem.Windows ? 2 : system == CheckSystem.MacOS ? 1 : 0;
-        assert(check.faults.length == 0 && check.steps.length == 5 + more);
+        assert(check.faults.length == 0 && check.steps.length == 6 + more);
         var one = planned(&check, "a/one.o");
         assert(has_word(one, "/s/one.tower") && has_word(one, "--library") && has_word(one, "object"));
         assert(!has_word(one, "--no-optimize") && has_word(planned(&check, "a/main.o"), "--no-optimize"));
         assert(span_equal(one.makes.data[0], "/b/a/one.o") && span_equal(one.row.depfile, "/b/a/one.o.d"));
-        assert(has_word(one, "/first") && !has_word(one, "--depfile-missing"));
+        assert(has_word(one, "/first") && has_word(one, "--depfile-missing") && has_word(one, "/b/core/first.image"));
         var two = planned(&check, "a/two.o");
         assert(has_word(two, "/b/made/two.tower") && has_word(two, "--library") && has_word(two, "object"));
-        assert(has_word(two, system == CheckSystem.Linux ? "/tower" : "/first"));
-        assert(has_word(two, "--depfile-missing") == (system == CheckSystem.Linux));
         var all = planned(&check, "a/all.a");
         // It runs in {build}, and its names for the modules are the same in every clone.
         assert(has_word(all, "a/one.o") && has_word(all, "a/two.o") && span_equal(all.row.folder, "/b"));
@@ -132,7 +130,7 @@ test() {
     runtime_unit(&check, "a/trap", "trap.tower", "mine tower_trap");
     runtime_unit(&check, "a/other", "other.tower", "mine tower_trap");
     var steps_of_module: usize = 3;
-    var steps_of_binder: usize = 4; // its own two, and Tower's linker and start code for Windows programs
+    var steps_of_binder: usize = 5; // its own two, the language, and Tower's linker and start code for Windows programs
     assert(check.faults.length == 0 && check.steps.length == steps_of_binder + 2 * steps_of_module);
     assert(has_word(planned(&check, "core/runtime-bind.o"), "x86_64-pc-windows-msvc"));
     var names: u8*[3] = {"a/trap.o", "a/other.o", "a/trap.unbound.ll"};
@@ -140,6 +138,21 @@ test() {
         assert(has_word(planned(&check, name), "wasm32-unknown-unknown"));
     }
     assert(has_word(planned(&check, "a/other.o"), "-ffreestanding"));
+}
+
+// A unit that a page compiles again after a change. The compiler of this tree makes it, and the
+// digest of its LLVM text lies beside the object.
+test() {
+    var check = check_for(CheckSystem.Windows);
+    set(&check, "tower", "/tower");
+    set(&check, "triple", "wasm32-unknown-unknown");
+    module_unit(&check, {name: "wasm/fast", source: "fast.tower", page: true, ..default});
+    module_unit(&check, {name: "wasm/small", source: "small.tower", page: true, small: true, ..default});
+    var fast = planned(&check, "wasm/fast.o"); var small = planned(&check, "wasm/small.o");
+    assert(check.faults.length == 0 && !has_word(fast, "size") && has_word(small, "--optimize") && has_word(small, "size"));
+    assert(has_word(fast, "/check") && has_word(fast, "digest") && has_word(fast, "/tower") && !has_word(fast, "/first") && has_word(fast, "--raw-ir"));
+    assert(fast.makes.length == 2 && span_equal(fast.makes.data[0], "/b/wasm/fast.o") && span_equal(fast.makes.data[1], "/b/wasm/fast.o.text"));
+    assert(has_word(fast, "/b/wasm/fast.o.text") && span_equal(fast.row.depfile, "/b/wasm/fast.o.d"));
 }
 
 // The same names for this computer and for another system. The compiler of this tree makes those

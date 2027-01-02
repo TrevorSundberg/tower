@@ -17,10 +17,10 @@ export fn tw_self_test(): i32 {
 }
 
 // The worker matrix checks both interpreters on one checked program. Only
-// a completed Graph run with no observers can release its private storage.
+// a completed Graph run with no observers can start again from the beginning.
 export fn tw_test_repeat_fast(handle: u32): bool {
     var session = ide_execution(handle);
-    if session == null || !session.started || session.fast != null ||
+    if session == null || !session.started || session.bytecode != null || session.fast != null ||
         session.graph_temporal != null || session.fixtures != null || session.used_foreign ||
         session.error.length != 0 || session.program.resource.error != WorkBudgetError.None { return false; }
     var machine = &session.machine;
@@ -29,12 +29,6 @@ export fn tw_test_repeat_fast(handle: u32): bool {
         machine.temporal != null || machine.selective != null ||
         machine.graph != null || machine.opcodes != null { return false; }
 
-    // Keep the program world's budget. Guest memory, steps, output counters
-    // and the execution caches all belong to the interpreter that just ran.
-    var budget = machine.budget;
-    interpreter_storage_dispose(machine);
-    *machine = {budget: budget, stack: InterpreterRootBase, heap: InterpreterStackBytes, ..default};
     session.output.length = 0;
-    session.started = false;
-    return execution_session_start(session) && tw_exec_fast(handle) == 1;
+    return execution_session_restart(session) && tw_exec_fast(handle) == 1;
 }

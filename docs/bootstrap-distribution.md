@@ -19,10 +19,12 @@ The development CLI loads system LLVM for emission and links the runtime
 objects that lie beside it. LLD is retained only as a test/build-tool reference, not
 as a library linked into the production browser backend.
 
-The canonical bootstrap is the Linux x64 one with its documented Docker build,
-usable from Windows/macOS/Linux. A second development pin, `bootstrap/windows-x64`,
-runs natively on Windows x64 and builds its own successor there without Docker or
-WSL. Native macOS CLI packages remain distribution goals.
+The [check](ci/check.md) begins with the [first compiler](../bootstrap/README.md#the-first-compiler)
+of its system, a download for Windows x64 and for Linux and macOS on x64 and arm64.
+Jenkins' old recipe still begins with the Linux x64 compiler in Git and its
+documented Docker build, usable from Windows/macOS/Linux. A second development pin,
+`bootstrap/windows-x64`, runs natively on Windows x64 and builds its own successor
+there without Docker or WSL. Native macOS CLI packages remain distribution goals.
 Audit remaining build/package scripts for removal or simplification before
 translating required behavior to Tower. The external dependency closure is not
 bundled as a standalone portable release.
@@ -463,7 +465,7 @@ It keeps a private copy for that invocation and checks its checksum before using
 the same executable for the bootstrap matrix. Both compiler producers run for
 every row. The standalone commands above and core-only checks use their usual tools.
 `compiler-first-edit.spec.mjs` and `compiler-project.spec.mjs` rebuild the compiler in a
-page and compare its bytes and behavior. These are real checks with narrower scope
+page and compare its LLVM text and behavior. These are real checks with narrower scope
 than a complete standalone native release. Relocation verification above remains
 required too; retiring the unused recipe frontend does not satisfy release gates.
 

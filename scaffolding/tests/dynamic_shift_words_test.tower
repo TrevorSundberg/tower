@@ -4,6 +4,18 @@ fn observed(x: u16, n: u32, sum: u32*): u16 {
     while n != 0 { *sum += convert(u32, x); x /= 2; n--; }
     return x;
 }
+fn halve_repeatedly(x: u16, n: u32): u16 {
+    while n != 0 { x /= 2; n--; }
+    return x;
+}
+fn floor_halves(x: i16, n: u32): i16 {
+    while n != 0 {
+        var half = x / 2;
+        x = x >= 0 ? half : half - (x & 1);
+        n--;
+    }
+    return x;
+}
 fn truncated_halves(x: i16, n: u32): i16 {
     while n != 0 { x /= 2; n--; }
     return x;

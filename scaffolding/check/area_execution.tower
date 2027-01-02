@@ -21,7 +21,7 @@ fn area_execution(check: Check*): void {
     bound_unit(check, "execution/temporal", "tests/execution_temporal.tower", "--entry-only execution_temporal_tests");
     test_unit(check, "execution/attributes", "tests/syntax_live_attributes.tower");
     test_unit(check, "execution/filter", "tests/temporal_filter_edits.tower");
-    program(check, "execution/suites", "execution/suites execution/meaning execution/temporal execution/attributes execution/filter core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
+    program(check, "execution/suites", "execution/suites execution/meaning execution/temporal execution/attributes execution/filter {language-worlds} core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
 
     native_tests(check, "execution/guest memory model", "tests/guest_memory_model_test.tower", 1, "");
     native_tests(check, "execution/memory of programs for Linux", "host/guest_linux_test.tower", 9, "");
@@ -44,13 +44,16 @@ fn area_execution(check: Check*): void {
     suite(check, "random-rows", "stop with a message, and all do the same as the model.");
     // A module that was edited while its program runs: one function after the other, in the host's memory.
     suite(check, "host-calls", "Functions that a host calls in its own memory: 17 ways, 1000 times without new memory.");
+    suite(check, "guest-threads", "programs with threads do the same in the graph interpreter and from bytecode.");
+    // Every time that somebody asks for memory while such a program is written, starts or runs.
+    suite(check, "refused-memory", "times while the program ran. It always ended with a message and gave everything back.");
     suite(check, "narrow", "Narrow integers: widths, signedness, layout, staging, cache, round trips and worker determinism pass.");
     suite(check, "operators", "Operators: both interpreters, the model, rows, Foundation and any number of workers agree.");
     suite(check, "named-initialization", "Named initialization: execution, Foundation round trips, worker counts and diagnostics pass.");
     suite(check, "struct-values", "Struct values: shallow copies, calls, returns, sequencing, Foundation and workers pass.");
     suite(check, "floating", "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.");
     // The program finds its files no matter where it runs, also among them.
-    reading_step(check, {name: "execution/floating in the compiler's folder", run: "{build}/execution/suites{exe} {scaffolding} floating",
+    language_step(check, {name: "execution/floating in the compiler's folder", run: "{build}/execution/suites{exe} {scaffolding} floating",
         folder: "{scaffolding}", shows: "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.", ..default});
     declared_tests(check);
     pointer_order(check);
@@ -118,11 +121,12 @@ fn staged_capture(check: Check*): void {
     test_unit(check, "execution/capture-main", "tests/staged_capture_main.tower");
     module_unit(check, {name: "execution/capture-interpreter", source: "compiler/units/interpreter.tower",
         names: "semantic_known_publish_kernel capture_publish_original", plain: true, ..default});
-    set(check, "capturing", "execution/capture execution/capture-interpreter core/frontend core/threads");
+    set(check, "capturing", "{language-worlds} execution/capture execution/capture-interpreter core/frontend core/threads");
     program(check, "execution/capture", "execution/capture-main {capturing} core/files-read core/memory");
-    reading_step(check, {name: "execution/staged capture", run: "{build}/execution/capture{exe} {scaffolding}",
+    language_step(check, {name: "execution/staged capture", run: "{build}/execution/capture{exe} {scaffolding}",
         shows: "The value that a worker captured reached the program", ..default});
-    native_test_rows(check, {name: "execution/staged_capture_identity_test", folder: "{repo}", ..default}, "tests/staged_capture_identity_test.tower", "", 1, "{capturing}");
+    native_test_rows(check, {name: "execution/staged_capture_identity_test", folder: "{repo}", reads: "{scaffolding} {language-image}",
+        with: "TOWER_LANGUAGE_IMAGE={language-image}", ..default}, "tests/staged_capture_identity_test.tower", "", 1, "{capturing}");
 }
 
 // Programs that the compiler runs itself.
@@ -331,11 +335,11 @@ fn both_sizes(check: Check*, name: u8*, shows: u8*): void {
         set(check, "bytes", bytes);
         var lines: TextBuilder = default; defer lines.dispose();
         lines.text("Only with {bytes} byte pointers:\n").text(shows);
-        reading_step(check, {name: "execution/{suite}, {bytes} byte pointers", run: "{build}/execution/suites{exe} {scaffolding} {suite}",
+        language_step(check, {name: "execution/{suite}, {bytes} byte pointers", run: "{build}/execution/suites{exe} {scaffolding} {suite}",
             with: "TOWER_POINTER_BYTES={bytes}", shows: line_text(&lines), ..default});
     }
 }
 fn suite(check: Check*, name: u8*, shows: u8*): void {
     set(check, "suite", name);
-    reading_step(check, {name: "execution/{suite}", run: "{build}/execution/suites{exe} {scaffolding} {suite}", shows: shows, ..default});
+    language_step(check, {name: "execution/{suite}", run: "{build}/execution/suites{exe} {scaffolding} {suite}", shows: shows, ..default});
 }

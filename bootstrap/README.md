@@ -12,6 +12,27 @@ installed release for the current `tower --run` command.
 
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
+## The first compiler
+
+Every [check](../docs/ci/check.md) begins with the compiler that [first.txt](first.txt) names: for each system the
+address of an archive, its SHA-256, and the commit that it was built from. `.githooks/check` and the check download it.
+The archive has `tower` with its language, and a check program, which is called `check.exe` on every system. LLVM is not
+in it, because the check downloads that itself. The compilers below are only for the
+[old recipe](../docs/ci/platform-checks.md#the-old-recipe) and go with it.
+
+It compiles the check and the compiler of a commit, so their sources can only use what it understands. When they need
+more:
+
+1. Take a commit of `main`, so that it has passed the complete check. `sh .githooks/check --copy release/first=FOLDER`
+   makes the archives of all five systems on one computer, and runs the compilers that can run there.
+2. Publish them as a pre-release, `first-` with the start of the commit.
+3. Put their addresses, their SHA-256 and the commit into `first.txt`. Check that with an empty `TOWER_TOOLS`, as on a
+   computer that has nothing yet, and let the [workflow](../docs/native-download.md#tests-on-githubs-computers) check the
+   other systems.
+
+The archives before them stay published. With their lines in `first.txt`, the check goes back to them. Before there was
+a `first.txt`, the check began with the compilers below, and reverting the commit that added it goes back to those.
+
 ## Windows x64
 
 `windows-x64/tower.exe` and its adjacent `share/tower` resources run directly

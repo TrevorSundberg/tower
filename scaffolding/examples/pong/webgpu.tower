@@ -44,8 +44,10 @@ fn record_pong_code(frame: api.GpuFrame*, g: Game*, capacity: u32, code: Browser
     var pipeline = browser.gpu_compute_pipeline(frame, module, "main");
     record_commands(frame, pipeline, draw_layout(), output, command_bytes, params);
 
-    var vs = graphics_code_input(&vertex_stage.header[0], vertex_stage.data, vertex_stage.size, 0, WordShaderStage.Vertex);
-    var fs = graphics_code_input(&fragment_stage.header[0], fragment_stage.data, fragment_stage.size, 0, WordShaderStage.Fragment);
+    var vs: GpuGraphicsShaderInput = default;
+    var fs: GpuGraphicsShaderInput = default;
+    graphics_code_read(&vs, &vertex_stage.header[0], vertex_stage.data, vertex_stage.size, 0, WordShaderStage.Vertex);
+    graphics_code_read(&fs, &fragment_stage.header[0], fragment_stage.data, fragment_stage.size, 0, WordShaderStage.Fragment);
     var streams: api.GpuVertexStream[2] = {
         {location: 0, format: api.GpuSint16x2, stride: convert(u32, sizeof(CourtPoint)), ..default},
         {location: 1, format: api.GpuFloat32, stride: convert(u32, sizeof(f32)), ..default}};

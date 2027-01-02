@@ -193,6 +193,10 @@ export fn main(): i32 {
         && bootstrap_unit("template-build") == BootstrapUnit.TemplateBuild, "separate diagnostic consumers");
     symbol_case(BootstrapUnit.Utf8, false, "\n \t\r\n", null);
     symbol_case(BootstrapUnit.Utf8, false, "         U memcpy\n", "memcpy");
+    symbol_target_case(BootstrapUnit.Utf8, "wasm32-unknown-unknown", " U __stack_pointer\n", null);
+    symbol_target_case(BootstrapUnit.Utf8, "wasm32-unknown-unknown", " U __stack_pointer\n U memcpy\n", "memcpy");
+    symbol_target_case(BootstrapUnit.Utf8, "wasm32-unknown-unknown", " U __stack_pointers\n", "__stack_pointers");
+    symbol_case(BootstrapUnit.Utf8, false, " U __stack_pointer\n", "__stack_pointer");
     symbol_case(BootstrapUnit.Bytes, false, " U memcpy\n U __memset\n\tU ___tower_reallocate\r\n", null);
     symbol_case(BootstrapUnit.Bytes, false, " U memcpy_extra\n", "memcpy_extra");
     symbol_case(BootstrapUnit.Bytes, false, " U mem\n", "mem");

@@ -2,6 +2,7 @@ import tower;
 import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
+import .library.text_builder;
 
 enum ToolQuote: u32 { None, Single, Double }
 fn tool_words_close(words: vector(ByteBuffer)*): void {
@@ -61,6 +62,14 @@ fn tool_shell_words(data: u8*, length: usize, out: vector(ByteBuffer)*): bool {
 // The target is discarded; dependencies preserve lexical path identity.
 fn tool_depfile_words(data: u8*, length: usize, out: vector(ByteBuffer)*): bool {
     return tool_depfile_parse(data, length, out, false);
+}
+// Adds a path as such a list spells it.
+fn tool_depfile_path(out: TextBuilder*, path: u8*): void {
+    for (var at: usize = 0; path[at] != 0; at++) {
+        if path[at] == b' ' || path[at] == b'#' || path[at] == b'\\' || path[at] == b':' { out.byte(b'\\'); }
+        if path[at] == b'$' { out.byte(b'$'); }
+        out.byte(path[at]);
+    }
 }
 
 // A single Tower object can have a second rule for places where an import

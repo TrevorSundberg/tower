@@ -10,7 +10,7 @@ import wasm_bytes;
 import .library.vector;
 import .library.bytes_interface;
 
-var ElfDynamicProgramCount: u64 = 8;
+var ElfDynamicProgramCount: u64 = 9;
 var ElfProgramDynamic: u64 = 2;
 var ElfProgramInterpreter: u64 = 3;
 var ElfProgramNote: u64 = 4;
@@ -28,6 +28,7 @@ var ElfVersionWeak: u64 = 2;
 var ElfDynamicTrailerCapacity: u64 = 32;
 enum ElfDynamicRelocX64: u32 { Absolute = 1, Global = 6, Relative = 8 }
 enum ElfDynamicRelocArm: u32 { Absolute = 257, Global = 1025, Relative = 1027 }
+enum ElfDynamicRegion: u32 { Read, Execute, Init, Fini, Write, PreinitArray, InitArray, FiniArray, Zero }
 struct ElfDynamicVersion { library: ElfDylib*; name: WasmBytes; ordinal: u16; weak: bool; }
 struct ElfDynamicImage {
     symbols: vector(ElfSymbol*); got: vector(ElfSymbol*); stubs: vector(ElfSymbol*);
@@ -36,7 +37,9 @@ struct ElfDynamicImage {
     rela: ByteBuffer; dynamic: ByteBuffer;
     interpreter_at: u64; strings_at: u64; symbols_at: u64; hash_at: u64; versions_at: u64;
     needs_at: u64; rela_at: u64; dynamic_at: u64; dynamic_address: u64;
-    stubs_at: u64; stubs_address: u64; relro_end: u64;
+    stubs_at: u64; stubs_address: u64;
+    relro_end: u64; relro_memory: u64;      // its size in memory, up to the end of a page
+    data_begin: u64; data_address: u64; data: bool;
     programs: u64; version_libraries: u64; stub_bytes: u64;
     init_address: u64; fini_address: u64; init_array: u64; init_size: u64;
     fini_array: u64; fini_size: u64; preinit_array: u64; preinit_size: u64;
@@ -49,6 +52,18 @@ fn elf_dynamic_dispose(image: ElfDynamicImage*): void {
     bytes_dispose(&image.needs); bytes_dispose(&image.rela); bytes_dispose(&image.dynamic);
     vector_dispose(&image.unwind.frames);
     bytes_dispose(&image.properties);
+}
+fn elf_dynamic_region(section: ElfSection*): ElfDynamicRegion {
+    if section.kind == ElfSectionType.NoBits { return ElfDynamicRegion.Zero; }
+    if section.kind == ElfSectionType.PreinitArray { return ElfDynamicRegion.PreinitArray; }
+    if section.kind == ElfSectionType.InitArray { return ElfDynamicRegion.InitArray; }
+    if section.kind == ElfSectionType.FiniArray { return ElfDynamicRegion.FiniArray; }
+    if (section.flags & ElfFlagExecute) != 0 {
+        if wasm_bytes_text(section.name, ".init") { return ElfDynamicRegion.Init; }
+        if wasm_bytes_text(section.name, ".fini") { return ElfDynamicRegion.Fini; }
+        return ElfDynamicRegion.Execute;
+    }
+    return (section.flags & ElfFlagWrite) == 0 ? ElfDynamicRegion.Read : ElfDynamicRegion.Write;
 }
 fn elf_dynamic_function(symbol: ElfSymbol*): bool { return symbol.kind == ElfTypeFunction || symbol.kind == ElfTypeIfunc; }
 fn elf_dynamic_call(machine: ElfMachine, kind: u32): bool {
@@ -116,7 +131,7 @@ fn elf_dynamic_prepare(link: ElfLink*, image: ElfDynamicImage*): bool {
         }
     }
     foreach (var symbol in &link.globals) {
-        if symbol.section == ElfCommon && symbol.value > link.page_size { link.page_size = symbol.value; }
+        if symbol.section == ElfCommon { image.data = true; if symbol.value > link.page_size { link.page_size = symbol.value; } }
         var visible = (symbol.other & ElfVisibilityMask) != ElfVisibilityInternal && (symbol.other & ElfVisibilityMask) != ElfVisibilityHidden;
         var exported = link.export_all;
         foreach (var & name in &link.export_names) { if wasm_bytes_equal(symbol.name, *name) { exported = true; break; } }
@@ -131,6 +146,8 @@ fn elf_dynamic_prepare(link: ElfLink*, image: ElfDynamicImage*): bool {
             }
             if section.kind == ElfSectionType.Note { image.programs++; }
             if section.alignment > link.page_size { link.page_size = section.alignment; }
+            var region = elf_dynamic_region(section);
+            image.data ||= region == ElfDynamicRegion.Write || region == ElfDynamicRegion.Zero;
         }
         foreach (var & relocation in &entry.object.relocations) {
             var section = &entry.object.sections.data[convert(usize, relocation.section)];
@@ -233,5 +250,6 @@ fn elf_dynamic_prepare(link: ElfLink*, image: ElfDynamicImage*): bool {
         elf_put(image.hash.data, (header_words + buckets + convert(u64, index) + 1) * ElfWordBytes, ElfWordBytes, prior);
         elf_put(image.hash.data, at, ElfWordBytes, convert(u64, index) + 1);
     }
+    if !image.data { image.programs--; }
     return image.programs < convert(u64, ElfExtended) || elf_fail(&link.error, ElfError.Range, wasm_text_bytes("ELF program headers"), 0);
 }

@@ -32,7 +32,8 @@ fn refusal_of_code(stage: StageKind, code: OpCode): u8* {
     if code == OpCode.Print { return "print is unavailable in a shader"; }
     if code == OpCode.Trap { return "trap is unavailable in a shader"; }
     if code == OpCode.Allocate || code == OpCode.Reallocate || code == OpCode.Free { return "Heap memory is unavailable in a shader"; }
-    if code == OpCode.MakeType || code == OpCode.Label || code == OpCode.Jump { return "This statement is unavailable in a shader"; }
+    if code == OpCode.Label || code == OpCode.Jump { return "label and jump are unavailable in a shader"; }
+    if code == OpCode.MakeType { return "This statement is unavailable in a shader"; }
     if code == OpCode.Sample && stage != StageKind.Fragment { return "sample needs screen derivatives, which only a fragment stage has; use sample_level"; }
     if code == OpCode.Discard && stage != StageKind.Fragment { return "discard_fragment needs a fragment stage"; }
     if code == OpCode.Barrier && stage != StageKind.Compute { return "workgroup_barrier needs a compute stage"; }
@@ -75,8 +76,6 @@ fn refusal_of_value(body: Body*, code: OpCode, number: u32, value: u32): u8* {
     var text = refusal_of_class(class);
     if text != null { return text; }
     if class == OpClass.USize && constant.bits > 4294967295 { return "A usize constant has 32 bits in a shader"; }
-    var exponent: u64 = 2139095040;   // all ones
-    if class == OpClass.F32 && (constant.bits & exponent) == exponent { return "Infinity and NaN constants are unavailable in a shader"; }
     return null;
 }
 fn refusal_of_address(code: OpCode, number: u32): u8* {

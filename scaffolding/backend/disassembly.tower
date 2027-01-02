@@ -1,11 +1,21 @@
 import target_api;
 import tower;
 import bindings;
+import isa;
+import object_code_types;
 import text;
+import .library.byte_span;
 import .library.vector;
 import .library.hex_text;
 
-// Object inspection is separate from semantics. Bytes here are platform output.
+// Shows the machine code of an object, a program or a WebAssembly module. Tower reads x64 and arm64
+// by its own tables. LLVM reads WebAssembly and the other processors, and it is asked for what a
+// table doesn't have, like AVX-512.
+
+// In instructions_native.tower, and for a page without other processors in targets_wasm.tower.
+extern fn backend_instruction_table(triple: u8*, table: IsaTable*): IsaInstruction;
+extern fn backend_object_read(object: ObjectReader*, data: u8*, length: usize): bool;
+
 struct BackendLabel {
     address: u64;
     name: vector(u8);
@@ -13,16 +23,20 @@ struct BackendLabel {
 }
 
 struct BackendDecoder {
-    llvm: void*;
+    triple: u8*;
+    llvm: void*;             // null until something needs it
+    asked: bool;             // whether LLVM has been asked for a disassembler
+    table: IsaTable;
+    read: IsaInstruction;    // null without a table
     text: vector(u8);
     data: u8*;
     length: usize;
     offset: usize;
     end: usize;
     failed: bool;
-    labels: vector(BackendLabel);
-    instruction_labels: bool;
+    labels: vector(BackendLabel);    // the names of WebAssembly's functions, by their numbers
 }
+var BackendListingLimit: usize = 2097152;
 
 fn backend_label_index(d: BackendDecoder*, address: u64): usize {
     var first: usize = 0;
@@ -85,146 +99,6 @@ fn backend_label_name(d: BackendDecoder*, address: u64): u8* {
     return null;
 }
 
-// The C object API omits SectionRef::isText. Read the standardized platform
-// section flags, preserving executable sections with arbitrary user names.
-fn backend_object_integer(d: BackendDecoder*, offset: u64, width: u64, little: bool): u64 {
-    var length = convert(u64, d.length);
-    var invalid = offset > length;
-    if invalid {
-        d.failed = true;
-        return 0;
-    }
-    var remaining = length -offset;
-    invalid = width > remaining;
-    if invalid {
-        d.failed = true;
-        return 0;
-    }
-    var value: u64 = 0;
-    var factor: u64 = 1;
-    var i: u64 = 0;
-    loop {
-        if i == width {
-            return value;
-        }
-        var index = i;
-        if !little {
-            index = width - i;
-            index--;
-        }
-        index = offset + index;
-        var byte = convert(u64, d.data[convert(usize, index)]);
-        var part = byte *factor;
-        value = value + part;
-        factor = factor * 256;
-        i++;
-    }
-}
-
-fn backend_section_text(d: BackendDecoder*, kind: u32, index: u64): bool {
-    var elf = kind >= 6;
-    elf &&= kind <= 9;
-    if elf {
-        var wide = kind >= 8;
-        var parity = kind % 2;
-        var little = parity == 0;
-        var table: u64 = 0;
-        var stride: u64 = 0;
-        var width: u64 = 4;
-        if wide {
-            table = backend_object_integer(d, 40, 8, little);
-            stride = backend_object_integer(d, 58, 2, little);
-            width = 8;
-        } else {
-            table = backend_object_integer(d, 32, 4, little);
-            stride = backend_object_integer(d, 46, 2, little);
-        }
-        var offset = index *stride;
-        offset = offset + table;
-        offset = offset + 8;
-        var flags = backend_object_integer(d, offset, width, little);
-        flags = flags & 4;
-        var text = flags != 0;
-        return text;
-    }
-    if kind == 5 {
-        var header: u64 = 0;
-        var magic = backend_object_integer(d, 0, 2, true);
-        if magic == 23117 {
-            header = backend_object_integer(d, 60, 4, true);
-            header = header + 4;
-        }
-        var optional_offset = header + 16;
-        var optional = backend_object_integer(d, optional_offset, 2, true);
-        var table = header + 20;
-        table = table + optional;
-        var big_object = magic == 0;
-        if big_object {
-            var signature = backend_object_integer(d, 2, 2, true);
-            big_object = signature == 65535;
-            if big_object {
-                table = 56;
-            }
-        }
-        var offset = index *40;
-        offset = offset + table;
-        offset = offset + 36;
-        var flags = backend_object_integer(d, offset, 4, true);
-        flags = flags & 32;
-        var text = flags != 0;
-        return text;
-    }
-    var wide = kind >= 12;
-    var parity = kind % 2;
-    var little = parity == 0;
-    var commands = backend_object_integer(d, 16, 4, little);
-    var cursor: u64 = 28;
-    var segment: u64 = 1;
-    var header: u64 = 56;
-    var stride: u64 = 68;
-    var flags_offset: u64 = 56;
-    if wide {
-        cursor = 32;
-        segment = 25;
-        header = 72;
-        stride = 80;
-        flags_offset = 64;
-    }
-    var command: u64 = 0;
-    loop {
-        var done = command == commands;
-        if d.failed {
-            done = true;
-        }
-        if done {
-            return false;
-        }
-        var tag = backend_object_integer(d, cursor, 4, little);
-        var offset = cursor + 4;
-        var bytes = backend_object_integer(d, offset, 4, little);
-        var selected = tag == segment;
-        if selected {
-            offset = cursor + header;
-            offset = offset - 8;
-            var count = backend_object_integer(d, offset, 4, little);
-            selected = index < count;
-            if selected {
-                offset = index * stride;
-                offset = offset + cursor;
-                offset = offset + header;
-                offset = offset + flags_offset;
-                var flags = backend_object_integer(d, offset, 4, little);
-                flags = flags & 2147483648;
-                var text = flags != 0;
-                return text;
-            }
-            index = index - count;
-        }
-        cursor = cursor + bytes;
-        command++;
-    }
-}
-
 fn backend_hex(out: vector(u8)*, value: u64, digits: usize): void {
     var text: HexDigits;
     hex_unsigned(&text[0], value, digits);
@@ -232,39 +106,42 @@ fn backend_hex(out: vector(u8)*, value: u64, digits: usize): void {
     backend_text_append(out, &text[0], digits);
 }
 
-fn backend_instructions(d: BackendDecoder*, data: u8*, length: usize, base: u64): void {
-    var offset: usize = 0;
-    loop {
-        var done = offset == length;
-        if d.text.length >= 2097152 {
-            done = true;
-        }
-        if done {
-            return;
-        }
-        var line: u8[1024];
+fn backend_llvm_decoder(d: BackendDecoder*): bool {
+    if !d.asked {
+        d.asked = true;
+        backend_initialize_targets();
+        d.llvm = LLVMCreateDisasm(d.triple, null, 0, null, null);
+        // Constants in hexadecimal, and for x86 the syntax of Intel.
+        if d.llvm != null { LLVMSetDisasmOptions(d.llvm, backend_prefix(d.triple, "x86") ? 6 : 2); }
+    }
+    return d.llvm != null;
+}
+
+// Shows each instruction behind its address, and the names of its address on a line before it.
+fn backend_instructions(d: BackendDecoder*, code: ByteSpan, base: u64, names: CodeName*, count: usize): void {
+    var next: usize = 0; var offset: usize = 0;
+    while offset < code.length && d.text.length < BackendListingLimit {
         var address = base + convert(u64, offset);
-        if d.instruction_labels {
-            var label = backend_label_name(d, address);
-            if label != null {
-                backend_text(&d.text, label);
-                backend_text(&d.text, ":\n");
-            }
-        }
-        var remaining = length -offset;
-        var count = LLVMDisasmInstruction(d.llvm, &data[offset], convert(u64, remaining), address, &line[0], 1024);
+        while next < count && names[next].address < address { next++; }
+        var label: CodeName* = null;
+        while next < count && names[next].address == address { label = names + next; next++; }
+        if label != null { backend_text_append(&d.text, label.name.data, label.name.length); backend_text(&d.text, ":\n"); }
         backend_hex(&d.text, address, 8);
         backend_text(&d.text, "  ");
-        if count != 0 {
-            backend_text(&d.text, &line[0]);
+        var size: usize = 0;
+        if d.read != null { size = d.read(&d.table, code.data + offset, code.length - offset, &d.text); }
+        if size == 0 && backend_llvm_decoder(d) {
+            var line: u8[1024];
+            size = LLVMDisasmInstruction(d.llvm, code.data + offset, convert(u64, code.length - offset), address, &line[0], sizeof(decltype(line)));
+            if size != 0 { backend_text(&d.text, &line[0]); }
         }
-        else {
+        if size == 0 {
             backend_text(&d.text, ".byte ");
-            backend_hex(&d.text, convert(u64, data[offset]), 2);
-            count = 1;
+            backend_hex(&d.text, convert(u64, code.data[offset]), 2);
+            size = 1;
         }
         backend_text(&d.text, "\n");
-        offset = offset + count;
+        offset += size;
     }
 }
 
@@ -586,7 +463,7 @@ fn backend_wasm_disassembly(d: BackendDecoder*): void {
                 if d.failed {
                     done = true;
                 }
-                if d.text.length >= 2097152 {
+                if d.text.length >= BackendListingLimit {
                     done = true;
                 }
                 if done {
@@ -629,8 +506,7 @@ fn backend_wasm_disassembly(d: BackendDecoder*): void {
                     backend_text(&d.text, ">");
                 }
                 backend_text(&d.text, ":\n");
-                var bytes = d.end -d.offset;
-                backend_instructions(d, &d.data[d.offset], bytes, convert(u64, d.offset));
+                backend_instructions(d, {data: d.data + d.offset, length: d.end - d.offset}, convert(u64, d.offset), null, 0);
                 d.offset = d.end;
                 i++;
             }
@@ -650,99 +526,38 @@ export fn backend_disassemble(data: u8*, length: usize, triple: u8*): BackendDec
     d.data = data;
     d.length = length;
     d.end = length;
-    backend_initialize_targets();
-    d.llvm = LLVMCreateDisasm(triple, null, 0, null, null);
-    absent = d.llvm == null;
+    d.triple = triple;
+    d.read = backend_instruction_table(triple, &d.table);
+    absent = d.read == null && !backend_llvm_decoder(d);
     if absent {
         backend_text(&d.text, "Disassembler unavailable for ");
         backend_text(&d.text, triple);
         return d;
     }
-    var options: u64 = 2;
-    if backend_prefix(triple, "x86") {
-        options = options | 4;
-    }
-    LLVMSetDisasmOptions(d.llvm, options);
     var wasm = backend_prefix(triple, "wasm");
     if wasm {
         backend_wasm_disassembly(d);
     }
     else {
-        var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(data, length, "Tower");
-        var error: u8* = null;
-        var binary = LLVMCreateBinary(buffer, null, &error);
-        absent = binary == null;
-        if absent {
-            backend_text(&d.text, error);
-            LLVMDisposeMessage(error);
+        var object: ObjectReader = default; defer object_close(&object);
+        d.failed = !backend_object_read(&object, data, length);
+        if d.failed && !object.wrong {
+            d.failed = false;
+            backend_text(&d.text, "Disassembly requires a platform object or executable");
         }
-        else {
-            var kind = LLVMBinaryGetType(binary);
-            var supported = kind >= 5;
-            supported &&= kind <= 13;
-            if !supported {
-                backend_text(&d.text, "Disassembly requires a platform object or executable");
-                LLVMDisposeBinary(binary);
-                LLVMDisposeMemoryBuffer(buffer);
-                LLVMDisasmDispose(d.llvm);
-                d.llvm = null;
-                return d;
-            }
-            d.instruction_labels = true;
-            var symbol = LLVMObjectFileCopySymbolIterator(binary);
-            loop {
-                var done = symbol == null;
-                if done {
-                    break;
-                }
-                done = LLVMObjectFileIsSymbolIteratorAtEnd(binary, symbol) != 0;
-                if done {
-                    break;
-                }
-                var name = LLVMGetSymbolName(symbol);
-                backend_label_add(d, LLVMGetSymbolAddress(symbol), name, backend_length(name), 1);
-                LLVMMoveToNextSymbol(symbol);
-            }
-            var present = symbol != null;
-            if present {
-                LLVMDisposeSymbolIterator(symbol);
-            }
-            var section = LLVMObjectFileCopySectionIterator(binary);
-            var section_index: u64 = 0;
-            loop {
-                var done = section == null;
-                if done {
-                    break;
-                }
-                done = LLVMObjectFileIsSectionIteratorAtEnd(binary, section) != 0;
-                var full = d.text.length >= 2097152;
-                if full {
-                    done = true;
-                }
-                if done {
-                    break;
-                }
-                var name = LLVMGetSectionName(section);
-                var text = backend_section_text(d, kind, section_index);
-                if text {
-                    backend_text(&d.text, "\n");
-                    backend_text(&d.text, name);
-                    backend_text(&d.text, ":\n");
-                    var contents = LLVMGetSectionContents(section);
-                    var size = convert(usize, LLVMGetSectionSize(section));
-                    backend_instructions(d, contents, size, LLVMGetSectionAddress(section));
-                }
-                LLVMMoveToNextSection(section);
-                section_index++;
-            }
-            absent = section == null;
-            present = !absent;
-            if present {
-                LLVMDisposeSectionIterator(section);
-            }
-            LLVMDisposeBinary(binary);
+        var first: usize = 0;
+        foreach (var &section in &object.sections) {
+            if d.failed || d.text.length >= BackendListingLimit { break; }
+            // The names are in the order of the sections.
+            while first < object.names.length && object.names.data[first].section < section.number { first++; }
+            var end = first;
+            while end < object.names.length && object.names.data[end].section == section.number { end++; }
+            backend_text(&d.text, "\n");
+            backend_text_append(&d.text, section.name.data, section.name.length);
+            backend_text(&d.text, ":\n");
+            backend_instructions(d, section.bytes, section.address, object.names.data + first, end - first);
+            first = end;
         }
-        LLVMDisposeMemoryBuffer(buffer);
     }
     if d.failed {
         if wasm {
@@ -752,11 +567,10 @@ export fn backend_disassemble(data: u8*, length: usize, triple: u8*): BackendDec
             backend_text(&d.text, "Invalid platform object section metadata\n");
         }
     }
-    var full = d.text.length >= 2097152;
-    if full {
+    if d.text.length >= BackendListingLimit {
         backend_text(&d.text, "Disassembly display limited to 2 MiB.\n");
     }
-    LLVMDisasmDispose(d.llvm);
+    if d.llvm != null { LLVMDisasmDispose(d.llvm); }
     d.llvm = null;
     return d;
 }
@@ -777,5 +591,6 @@ export fn backend_disassembly_close(d: BackendDecoder*): void {
         vector_dispose(&(*label).name);
     }
     vector_dispose(&d.labels);
+    isa_dispose(&d.table);
     free(d);
 }

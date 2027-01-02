@@ -33,7 +33,7 @@ fn write_case(h: Hand*, entry: Words*, number: u32, it: Case, from_memory: bool)
         if it.from == OpClass.F32 || it.from == OpClass.I32 { values[i] = row(h, OpCode.Bits, plain(it.from), values[i], 0, 0); }
         else if it.from != OpClass.U32 { values[i] = row(h, OpCode.Convert, plain(it.from), values[i], 0, 0); }
     }
-    var one = it.code == OpCode.Convert || it.code == OpCode.Bits;
+    var one = it.code == OpCode.Convert || it.code == OpCode.Bits || it.code == OpCode.TruncSat;
     var result = row(h, it.code, plain(it.to), values[0], one ? 0 : values[1], 0);
     if it.to == OpClass.F32 || it.to == OpClass.I32 { result = row(h, OpCode.Bits, plain(OpClass.U32), result, 0, 0); }
     else if it.to != OpClass.U32 { result = row(h, OpCode.Convert, plain(OpClass.U32), result, 0, 0); }
@@ -82,6 +82,7 @@ test() {
         {OpCode.Convert, f32s, u32s, float(-5.0), 0, 0}, {OpCode.Convert, f32s, u32s, float(4294967040.0), 0, 4294967040}, {OpCode.Convert, f32s, u32s, float(1.0e10), 0, all}, {OpCode.Convert, f32s, size, float(4294967296.0), 0, all},
         {OpCode.Convert, f32s, u8s, float(300.0), 0, 255}, {OpCode.Convert, f32s, u8s, float(-1.0), 0, 0}, {OpCode.Convert, f32s, u8s, float(254.9), 0, 254}, {OpCode.Convert, f32s, i8s, float(-200.0), 0, negative(128)},
         {OpCode.Convert, f32s, i8s, float(127.5), 0, 127}, {OpCode.Convert, f32s, u16s, float(1.0e6), 0, 65535}, {OpCode.Convert, f32s, i16s, float(-1.0e6), 0, negative(32768)},
+        {OpCode.TruncSat, f32s, i32s, float(-3.9), 0, negative(3)}, {OpCode.TruncSat, f32s, i32s, float(1.0e10), 0, 2147483647}, {OpCode.TruncSat, f32s, u32s, float(1.0e10), 0, all}, {OpCode.TruncSat, f32s, i8s, float(-200.0), 0, negative(128)},
         {OpCode.Convert, u32s, u8s, 4660, 0, 52}, {OpCode.Convert, u32s, i8s, 255, 0, all}, {OpCode.Convert, i8s, u16s, 255, 0, 65535}, {OpCode.Convert, i8s, u32s, 255, 0, all}, {OpCode.Convert, u8s, i16s, 200, 0, 200},
         {OpCode.Convert, u8s, i8s, 200, 0, negative(56)}, {OpCode.Convert, i16s, i32s, 65535, 0, all}, {OpCode.Convert, size, u16s, 65537, 0, 1}, {OpCode.Convert, i32s, u32s, all, 0, all},
         {OpCode.Convert, i32s, f32s, all, 0, float(-1.0)}, {OpCode.Convert, u32s, f32s, all, 0, float(4294967296.0)}, {OpCode.Convert, u8s, f32s, 255, 0, float(255.0)}, {OpCode.Convert, i8s, f32s, 255, 0, float(-1.0)},
@@ -89,12 +90,15 @@ test() {
         {OpCode.Bits, u8s, i8s, 200, 0, negative(56)}, {OpCode.Bits, i8s, u8s, 200, 0, 200}, {OpCode.Bits, i16s, u16s, 65535, 0, 65535}, {OpCode.Bits, f32s, u32s, float(1.0), 0, 1065353216}, {OpCode.Bits, u32s, i32s, all, 0, all}};
     run_cases(&cases[0], convert(u32, countof(cases)), true);
     run_cases(&cases[0], convert(u32, countof(cases)), false);
-    // Those that no constant can hold.
+    // Infinite numbers and NaNs.
     var nan: u32 = 2143289344; var infinite: u32 = 2139095040;
     var odd: Case[_] = {{OpCode.Convert, f32s, i32s, nan, 0, least}, {OpCode.Convert, f32s, u32s, nan, 0, 0}, {OpCode.Convert, f32s, u8s, nan, 0, 0}, {OpCode.Convert, f32s, i32s, infinite, 0, 2147483647},
         {OpCode.Convert, f32s, u32s, infinite, 0, all}, {OpCode.Convert, f32s, u32s, infinite + least, 0, 0}, {OpCode.Convert, f32s, truth, nan, 0, 1}, {OpCode.Eq, f32s, truth, nan, nan, 0},
-        {OpCode.Ne, f32s, truth, nan, nan, 1}, {OpCode.Min, f32s, f32s, nan, float(2.0), float(2.0)}, {OpCode.Max, f32s, f32s, float(2.0), nan, float(2.0)}};
+        {OpCode.Ne, f32s, truth, nan, nan, 1}, {OpCode.Min, f32s, f32s, nan, float(2.0), float(2.0)}, {OpCode.Max, f32s, f32s, float(2.0), nan, float(2.0)},
+        {OpCode.TruncSat, f32s, i32s, nan, 0, 0}, {OpCode.TruncSat, f32s, i32s, nan + least, 0, 0}, {OpCode.TruncSat, f32s, u32s, nan, 0, 0}, {OpCode.TruncSat, f32s, i8s, infinite + 1, 0, 0},
+        {OpCode.TruncSat, f32s, i32s, infinite, 0, 2147483647}, {OpCode.TruncSat, f32s, i32s, infinite + least, 0, least}, {OpCode.TruncSat, f32s, u32s, infinite, 0, all}};
     run_cases(&odd[0], convert(u32, countof(odd)), true);
+    run_cases(&odd[0], convert(u32, countof(odd)), false);
 }
 
 // ---- Memory ----
@@ -562,8 +566,8 @@ test() {
 
 enum Wrong: u32 {
     Print, Heap, Text, Module, Null, Wide, Double, FunctionValue, External, Compare, FromNumber, ToNumber, Outside, PointerVariable, ReadOnly, SmallWrite, SizeInBuffer,
-    Trap, Statement, Barrier, WideParameter, OtherType, PointerStored, PointerReturned, PointerFromCall,
-    Recursion, Derivatives, Discard, Large, Infinite, LargeSize, UnknownCopy, UnknownFill, Less, Empty, Odd, NoRows, FewPointers, ManyPointers,
+    Trap, Label, MakeType, Barrier, WideParameter, OtherType, PointerStored, PointerReturned, PointerFromCall,
+    Recursion, Derivatives, Discard, Large, LargeSize, UnknownCopy, UnknownFill, Less, Empty, Odd, NoRows, FewPointers, ManyPointers,
     TextureElement, TextureField, TextureRead, ImageWrite, NoTexture
 }
 fn refusal(wrong: Wrong): u8* {
@@ -597,7 +601,8 @@ fn refusal(wrong: Wrong): u8* {
         Wrong.SmallWrite => { store(&h, element(&h, entry.output, OpClass.U8, 1, word(&h, 1), 0), known(&h, OpClass.U8, 1)); }
         Wrong.SizeInBuffer => { load(&h, OpClass.USize, entry.input); }
         Wrong.Trap => { run(&h, OpCode.Trap, text, known(&h, OpClass.USize, 0), 0); }
-        Wrong.Statement => { run(&h, OpCode.Label, 0, 0, 0); }
+        Wrong.Label => { run(&h, OpCode.Label, 0, 0, 0); }
+        Wrong.MakeType => { row(&h, OpCode.MakeType, plain(OpClass.Type), 0, 0, 0); }
         Wrong.Barrier => { run(&h, OpCode.Barrier, 0, 0, 0); }
         Wrong.OtherType => { load(&h, OpClass.Type, entry.input); }
         Wrong.PointerStored => { store(&h, element(&h, entry.output, OpClass.Pointer, 8, n, 0), entry.input); }
@@ -615,7 +620,6 @@ fn refusal(wrong: Wrong): u8* {
         }
         Wrong.Discard => { run(&h, OpCode.Discard, 0, 0, 0); }
         Wrong.Large => { variable(&h, OpClass.Array, 65540, true); }
-        Wrong.Infinite => { give(&h, &entry, 0, row(&h, OpCode.Bits, plain(OpClass.U32), known(&h, OpClass.F32, 4286578688), 0, 0)); }
         Wrong.LargeSize => { row(&h, OpCode.Add, plain(OpClass.USize), known(&h, OpClass.USize, 4294967296), known(&h, OpClass.USize, 1), 0); }
         Wrong.UnknownCopy => { run(&h, OpCode.Copy, entry.output, entry.input, n); }
         Wrong.Less => { run(&h, OpCode.Copy, variable(&h, OpClass.Array, 16, true), variable(&h, OpClass.U32, 4, true), word(&h, 16)); }
@@ -660,14 +664,15 @@ test() {
         {Wrong.ReadOnly, "This buffer is read-only; declare its slot with storage_mut"}, {Wrong.SmallWrite, "Two invocations can share a word, so a shader writes only 32-bit buffer fields"},
         {Wrong.SizeInBuffer, "usize has another width on the device; store u32 in shader buffers"}, {Wrong.Recursion, "A shader function cannot call itself, directly or through another function"},
         {Wrong.Derivatives, "sample needs screen derivatives, which only a fragment stage has; use sample_level"}, {Wrong.Discard, "discard_fragment needs a fragment stage"},
-        {Wrong.Large, "A local shader array is at most 64 KiB"}, {Wrong.Infinite, "Infinity and NaN constants are unavailable in a shader"}, {Wrong.LargeSize, "A usize constant has 32 bits in a shader"},
+        {Wrong.Large, "A local shader array is at most 64 KiB"}, {Wrong.LargeSize, "A usize constant has 32 bits in a shader"},
         {Wrong.UnknownCopy, "A shader can only copy memory of a known size"}, {Wrong.Less, "This pointer leads to less memory than its type takes"}, {Wrong.Empty, "This pointer has no elements to index"},
         {Wrong.UnknownFill, "A shader can only fill memory of a known size"}, {Wrong.Odd, "A shader reaches numbers of 16 and 32 bits only at multiples of their size"},
         {Wrong.NoRows, "A shader needs the rows of this function"}, {Wrong.FewPointers, "The function takes other pointers than its callers hand over"},
         {Wrong.ManyPointers, "The function takes other pointers than its callers hand over"}, {Wrong.TextureElement, "Textures, samplers and images cannot be indexed"},
         {Wrong.TextureField, "Textures, samplers and images have no fields"}, {Wrong.TextureRead, "Read a texture with load_texel or sample_level"},
         {Wrong.ImageWrite, "Write an image with store_texel"}, {Wrong.NoTexture, "Expected a texture, sampler or image parameter of the entry"},
-        {Wrong.Trap, "trap is unavailable in a shader"}, {Wrong.Statement, "This statement is unavailable in a shader"}, {Wrong.Barrier, "workgroup_barrier needs a compute stage"},
+        {Wrong.Trap, "trap is unavailable in a shader"}, {Wrong.Label, "label and jump are unavailable in a shader"},
+        {Wrong.MakeType, "This statement is unavailable in a shader"}, {Wrong.Barrier, "workgroup_barrier needs a compute stage"},
         {Wrong.WideParameter, "64-bit integers are unavailable in a shader; use u32 or i32"},
         {Wrong.OtherType, "This type is unavailable in a shader"}, {Wrong.PointerStored, "A shader pointer cannot be reassigned"}, {Wrong.PointerReturned, "A shader function cannot return a pointer"},
         {Wrong.PointerFromCall, "A shader function cannot return a pointer"}};

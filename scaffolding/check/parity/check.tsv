@@ -1,2 +1,2 @@
 # The old tests of the check itself. See parity.tower.
-build-bootstrap.sh: SHA-256 of the checked-in compiler and its files	check/first compiler for linux-x64	and of the one for Windows, on every system
+build-bootstrap.sh: SHA-256 of the checked-in compiler and its files	landing/starts	The archive that bootstrap/first.txt names has to have the digest there. Files of the older ones only count for the old recipe, which checks them itself

@@ -1,4 +1,5 @@
 import tower;
+import bytecode_count_checks;
 import engine_runs;
 import execution_transcript;
 import .backend.codegen_types;
@@ -32,6 +33,7 @@ import .library.vector;
 import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
+import .tools.bytecode_count;
 import .tools.wasm_count;
 
 // Runs a program on every engine that Tower has, where it must do the same, and lists the code
@@ -131,12 +133,15 @@ fn rewind(session: ExecutionSession*): void {
     session.foreign_call = platform_call;
     engine_cursor = 0;
 }
-// One run from the start. The outcome is in the form of an .expected file.
-fn interpreted(e: Engines*, session: ExecutionSession*, run: EngineRun*, fast: bool, modules: void*): TextBuilder {
+// One run from the start. The outcome is in the form of an .expected file. With `exact`, bytecode
+// counts every instruction that it does, and not only roughly.
+fn interpreted(e: Engines*, session: ExecutionSession*, run: EngineRun*, fast: bool, exact: bool, modules: void*): TextBuilder {
     rewind(session);
     engine_input = run.input;
     need(fast ? execution_session_fast(session) : execution_session_start(session), "An interpreter does not start: ", session.error.data ?? e.name);
-    for (var steps: usize = 0; !session.machine.done && steps < EngineSteps; steps += 1000000) { execution_session_step(session, 1000000); }
+    for (var steps: usize = 0; !session.machine.done && steps < EngineSteps; steps += 1000000) {
+        if exact { bytecode_count_step(&session.machine, session.bytecode, 1000000); } else { execution_session_step(session, 1000000); }
+    }
     var out: TextBuilder = default;
     out.text({ data: session.output.data, length: session.output.length });
     if !session.machine.done { out.text("no end\n"); return out; }
@@ -153,7 +158,7 @@ fn interpreted(e: Engines*, session: ExecutionSession*, run: EngineRun*, fast: b
     return out;
 }
 fn interpret(e: Engines*, session: ExecutionSession*, run: EngineRun*, fast: bool, modules: void*, engine: u8*, level: u8*): void {
-    var got = interpreted(e, session, run, fast, modules); defer got.dispose();
+    var got = interpreted(e, session, run, fast, false, modules); defer got.dispose();
     e.runs.judge(run, engine, level, got.span(), run.wanted);
 }
 
@@ -162,11 +167,15 @@ fn interpret(e: Engines*, session: ExecutionSession*, run: EngineRun*, fast: boo
 fn interpret_package(e: Engines*, session: ExecutionSession*, run: EngineRun*, modules: void*, slow: u8*, fast: u8*, level: u8*): void {
     var wanted = without_place(run.wanted, 0, false); var every: TextBuilder = default; defer { wanted.dispose(); every.dispose(); }
     if slow != null && !run.fast {
-        every = interpreted(e, session, run, false, modules);
+        every = interpreted(e, session, run, false, false, modules);
         var plain = without_place(every.span(), 0, false); defer plain.dispose();
         e.runs.judge(run, slow, level, plain.span(), wanted.span());
     }
-    var got = interpreted(e, session, run, true, modules); defer got.dispose();
+    var got = interpreted(e, session, run, true, false, modules); defer got.dispose();
+    if e.runs.counts() {
+        var counted = interpreted(e, session, run, true, true, modules); defer counted.dispose();
+        e.runs.judge(run, named("counted ", fast), level, counted.span(), got.span());
+    }
     if every.buffer.length != 0 { e.runs.judge(run, fast, level, got.span(), every.span()); return; }
     var plain = without_place(got.span(), 0, false); defer plain.dispose();
     e.runs.judge(run, fast, level, plain.span(), wanted.span());
@@ -478,6 +487,7 @@ extern fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target:
 
 export fn main(argc: i32, argv: u8**): i32 {
     if argc == 5 { return run_program(argv[1], argv[2], argv[3], argv[4]); }
-    driver_error("Usage: engines SOURCES RUNTIMES NAME.tower NAME.tsv", "");
+    if argc == 2 && argv[1] == "count" { return bytecode_count_checks() ? 0 : 1; }
+    driver_error("Usage: engines SOURCES RUNTIMES NAME.tower NAME.tsv, or engines count", "");
     return 2;
 }

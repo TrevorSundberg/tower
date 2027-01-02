@@ -129,20 +129,24 @@ fn meaning_difference(m: Meaning*, graph: ExecutionTranscript*): u8* {
 }
 
 export fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): bool {
-    check_foundation_meaning(root, width, fuel, graph);
-    return check_row_transcript(root, width, fuel, graph, meaning_fixture_call);
+    var m: Meaning = default; defer meaning_close(&m);
+    check_meaning(&m, root, width, fuel, graph);
+    return check_row_transcript(root, width, fuel, graph, &m);
 }
 // Without the rows, whose evaluator takes long for a program with many steps.
 export fn check_foundation_meaning(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void {
     var m: Meaning = default;
     defer meaning_close(&m);
+    check_meaning(&m, root, width, fuel, graph);
+}
+fn check_meaning(m: Meaning*, root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void {
     m.foreign = meaning_fixture_call;
     m.context = bits(void*, graph.files);
     m.input = graph.input;
     m.input_length = graph.input_length;
-    execution_module_memory(&m, root);
-    foundation_meaning(&m, root, width, fuel);
-    var difference = meaning_difference(&m, graph);
+    execution_module_memory(m, root);
+    foundation_meaning(m, root, width, fuel);
+    var difference = meaning_difference(m, graph);
     if difference == null && graph.files != null && graph.files.next != graph.files.length {
         difference = "unused file replies";
     }
@@ -431,4 +435,17 @@ export fn check_meaning_controls(root: void*, width: usize, graph: ExecutionTran
     m.output.data[0] ^= 1;
     m.memory.data[MeaningBase] ^= 1;
     meaning_check(meaning_difference(&m, graph) == "target bytes", "changed guest byte");
+    // The machine for the rows gets this memory next, and has to find it as empty as new memory:
+    // without this text, and without what a call left behind the variables of the program.
+    var text: FoundationNode = default; text.name.data = "text"; text.name.length = 4;
+    meaning_literal(&m, &text, &text, 0);
+    var caller = m.frame;
+    meaning_enter(&m, 16, 0);
+    fill(m.memory.data + m.frame, 1, 16); fill(m.initialized.data + m.frame, 1, 16);
+    m.stack = m.frame; m.frame = caller; m.depth--;
+    var next = meaning_take_memory(&m); defer meaning_close(&next);
+    meaning_check(next.memory.length == MeaningStack, "the next machine begins without a heap");
+    var left = false;
+    for (var i: usize = 0 .. MeaningStack) { left ||= next.memory.data[i] != 0 || next.initialized.data[i] != 0; }
+    meaning_check(!left, "the next machine finds nothing of this program");
 }

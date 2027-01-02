@@ -102,12 +102,11 @@ function(tower_lr_work_policy_test)
     return()
   endif()
   get_property(triple GLOBAL PROPERTY TOWER_COMPILER_TRIPLE)
-  tower_runtime_object(lr-work-main "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/lr_work_main.tower" "${triple}" lr_work_test_main main)
+  tower_runtime_object(lr-work-main "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/lr_work_main.tower" "${triple}")
   set(receipt_objects)
   foreach(suite IN ITEMS receipt failure_order)
     tower_runtime_object(semantic-${suite}-checks
-      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/semantic_${suite}_checks.tower" "${triple}"
-      main semantic_${suite}_tests)
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/semantic_${suite}_checks.tower" "${triple}")
     list(APPEND receipt_objects "${semantic-${suite}-checks_OBJECT}")
   endforeach()
   tower_runtime_object(semantic-lifecycle_frontier-checks
@@ -126,6 +125,7 @@ function(tower_lr_work_policy_test)
   set_target_properties(tower-lr-work-tests PROPERTIES LINKER_LANGUAGE CXX)
   target_compile_options(tower-lr-work-tests PRIVATE -fno-exceptions)
   target_link_libraries(tower-lr-work-tests PRIVATE ${libraries})
+  tower_language_worlds(tower-lr-work-tests)
   target_link_options(tower-lr-work-tests PRIVATE -Wl,--export-dynamic-symbol=named_worker_entry)
   # Keep release coverage, but permit focused development checks without running
   # every independent compiler subsystem through the same test entry.
@@ -138,6 +138,7 @@ function(tower_lr_work_policy_test)
     target_link_libraries(tower-lr-row-services PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
       tower-compiler-entities tower-compiler-utilities tower-compiler-memory tower-compiler-evaluation)
     target_link_options(tower-lr-row-services PRIVATE "LINKER:-z,defs")
+    tower_language_worlds(tower-lr-row-services)
     get_property(row_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-lr-work-tests tower-lr-row-services tower-guest-native-test tower-selected-test-count)
     # These three owners also run five budget tests and two Temporal region tests, and the first one a test of the clock.

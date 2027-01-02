@@ -37,6 +37,7 @@ extern fn semantic_failure_order_tests(): i32;
 extern fn semantic_lifecycle_frontier_tests(): i32;
 
 extern fn work_thread_available(): bool;
+extern fn language_blocks(): usize; // tests/language_worlds.tower
 
 // The decimal number of a case.
 fn lr_case_number(text: u8*, last: u32, result: u32*): bool {
@@ -107,7 +108,15 @@ fn lr_resource_cases(width: u32, workers: usize): void {
 // tests/body_runs.tower shows each program to this. Only the suites of tests/execution_main.tower compare rows.
 export fn check_rows_of_workers(root: void*, width: usize, source: u8*, text: vector(u8)*, length: usize): usize { return 0; }
 
-export fn lr_work_test_main(argc: i32, argv: u8**): i32 {
+// Whatever it runs has to give all blocks back, also those of a world that no budget counts.
+export fn main(argc: i32, argv: u8**): i32 {
+    var blocks = language_blocks();
+    var status = lr_work_run(argc, argv);
+    if language_blocks() == blocks { return status; }
+    puts("The tests have not given back every block of the compiler's memory");
+    return 1;
+}
+fn lr_work_run(argc: i32, argv: u8**): i32 {
     if argc == 3 && strcmp(argv[2], "syntax-unit-controls") == 0 {
         var bedrock: vector(u8) = default; var foundation: vector(u8) = default;
         defer { vector_dispose(&bedrock); vector_dispose(&foundation); }

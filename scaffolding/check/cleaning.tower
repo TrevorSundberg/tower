@@ -1,0 +1,150 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.stable_sort;
+import library.vector;
+import digests;
+import results;
+import shared;
+import steps;
+import store;
+
+// Which of the results that count in all clones stay, and what their steps made. See shared.tower.
+
+// A result whose step made something.
+struct KeptResult {
+    path: u8*;
+    made: vector(Digest);
+    worth: f64;
+}
+fn KeptResult_compare(left: KeptResult, right: KeptResult): i32 { return left.worth > right.worth ? -1 : left.worth < right.worth ? 1 : 0; }
+
+// How much processor time a result saves for each byte of what it made, and the less the longer nobody has used it. In a
+// complete check, 250 MB hold nine tenths of the time of all steps that make something. Five programs with LLVM in them take
+// 500 MB, and to link them takes 8 seconds. False if the result makes no sense, or if something that it made is gone.
+fn weigh_result(stock: Stock*, text: ByteBuffer*, age: i64, result: KeptResult*): bool {
+    var bytes: u64 = 4096; var cost: u64 = 0;
+    var lines = span_lines({data: text.data, length: text.length});
+    foreach (var &line in &lines) {
+        var reader: LineReader = {text: *line, at: 2, good: true};
+        if span_starts_with(*line, "t ") {
+            var time = reader.number(b' '); cost = reader.number(b' ');
+            if cost == 0 { cost = time; }       // Nobody has measured it
+        } else if span_starts_with(*line, "m ") {
+            var digest = reader.digest(b' '); var number: u32;
+            if !reader.good || !stock_number(stock, &digest, &number) { return false; }
+            bytes += stock.sizes.data[number];
+            if !vector_push(&result.made, digest) { no_memory(); }
+        }
+        if !reader.good { return false; }
+    }
+    var hour: i64 = 3600000000000;
+    result.worth = convert(f64, cost) / convert(f64, bytes) / convert(f64, (age < 0 ? 0 : age / hour) + 1);
+    return true;
+}
+fn stock_number(stock: Stock*, digest: Digest*, number: u32*): bool {
+    var name: u8[64];
+    return stock.numbers.get(digest_name(digest, &name[0]).data, 64, number);
+}
+// Keeps all that a result made, or nothing of it if that is more than `limit` bytes with the rest.
+fn keep_made(stock: Stock*, result: KeptResult*, limit: u64): bool {
+    var more: u64 = 0; var number: u32;
+    foreach (var &digest in &result.made) {
+        if stock_number(stock, digest, &number) && !stock.keep.data[number] { more += stock.sizes.data[number]; }
+    }
+    if stock.used + more > limit { return false; }
+    foreach (var &digest in &result.made) { keep_stock(stock, digest, maxof(u64)); }
+    return true;
+}
+
+// What a clone has in its own store takes no room here, because both are names of the same file: see store.tower. So it
+// counts for nothing and stays. On 1 January 2027 that was 1206 of 1209 MB.
+fn free_stock(stock: Stock*, common: u8*): void {
+    var place: ByteBuffer = default; var path: ByteBuffer = default; var clones: FileList = default;
+    defer { bytes_dispose(&place); bytes_dispose(&path); file_list_dispose(&clones); }
+    if !bytes_assign_text(&place, common, text_length(common)) { no_memory(); }
+    if !path_parent(&place) || directory_list(place.data, false, &clones) != 0 { return; }
+    for (var i: usize = 0 .. clones.count) {
+        var names: FileList = default; defer file_list_dispose(&names);
+        if !path_join(&path, place.data, file_list_name(&clones, i)) { no_memory(); }
+        if span_equal({data: path.data, length: path.length}, common) { continue; }
+        if !path_append(&path, "/store") { no_memory(); }
+        if directory_list(path.data, false, &names) != 0 { continue; }
+        for (var j: usize = 0 .. names.count) {
+            var digest = file_list_name(&names, j); var number: u32;
+            if text_length(digest) == 64 && stock.numbers.get(digest, 64, &number) { stock.sizes.data[number] = 0; }
+        }
+    }
+}
+
+// Now and then, keeps the results that are worth most and what their steps made, up to this many bytes. Most results made
+// nothing, and to open those as well took four minutes. So their names tell which ones have to be read. It happens when
+// there is too much, then a quarter more goes, and else once a day for the results that nobody has used for two weeks.
+// It waits ten minutes after the last time, unless this clone has just dropped more bytes from its own store than fit here.
+fn clean_common(shared: Shared*, limit: u64, dropped: u64): void {
+    if shared.folder == null { return; }
+    var lock: void* = null;
+    var mark = beside(shared.folder, "/cleaned"); defer free(mark);
+    var daily = beside(shared.folder, "/cleaned-all"); defer free(daily);
+    var folder = beside(shared.folder, "/results"); defer free(folder);
+    var status: FileStatus = default;
+    var minute: i64 = 60000000000;
+    var now = clock_unix_seconds() * 1000000000;
+    if file_status(mark, &status) == 0 && now - status.modified < 10 * minute && dropped <= limit { return; }
+    file_set_modified(mark, now);
+    if file_lock(mark, false, &lock) != 0 { return; }
+    defer file_unlock(lock);
+    // First the store: a result that is written from now on names something that stays.
+    var stock: Stock = default; var list: FileList = default; var kept: vector(KeptResult) = default;
+    defer { file_list_dispose(&list); vector_dispose(&kept); }
+    if !open_stock(&stock, shared.folder) { return; }
+    free_stock(&stock, shared.folder);
+    var all: u64 = 0; foreach (var size in &stock.sizes) { all += size; }
+    if all > limit { limit -= limit / 4; }
+    else if file_status(daily, &status) == 0 && now - status.modified < 24 * 60 * minute { forget_stock(&stock); return; }
+    file_write_atomic(daily, "", 0);
+    if directory_list(folder, true, &list) != 0 { forget_stock(&stock); return; }
+    var path: ByteBuffer = default; var text: ByteBuffer = default;
+    defer { bytes_dispose(&path); bytes_dispose(&text); }
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        if list.entries[i].directory || path_ends_with(name, ".d") { continue; }
+        if !path_join(&path, folder, name) { no_memory(); }
+        var age = now - list.entries[i].modified;
+        var good = age < 14 * 24 * 60 * minute;
+        if good && path_ends_with(name, ".made") {
+            var result: KeptResult = {path: check_copy({data: path.data, length: path.length}), ..default};
+            good = file_read_all(path.data, 1 << 30, &text) == 0 && weigh_result(&stock, &text, age, &result);
+            if good && !vector_push(&kept, result) { no_memory(); }
+            if !good { free(result.path); vector_dispose(&result.made); }
+        }
+        if !good { remove_result(path.data); }
+    }
+    var scratch = alloc(KeptResult, kept.length + 1); defer free(scratch);
+    if scratch == null { no_memory(); }
+    stable_sort(kept.data, scratch, kept.length);
+    foreach (var &result in &kept) {
+        if !keep_made(&stock, result, limit) { remove_result(result.path); }
+        free(result.path); vector_dispose(&result.made);
+    }
+    close_stock(&stock);
+    // Folders that are empty now, and locks that nobody can need any more.
+    for (var i: usize = 0 .. list.count) {
+        if list.entries[i].directory && path_join(&path, folder, file_list_name(&list, i)) { directory_remove(path.data); }
+    }
+    var running = beside(shared.folder, "/running"); defer free(running);
+    directory_scan(running, bits(void*, running), remove_old_lock);
+}
+fn remove_result(path: u8*): void {
+    var depfile = beside(path, ".d");
+    file_remove(path); file_remove(depfile);
+    free(depfile);
+}
+fn remove_old_lock(context: void*, name: u8*, status: FileStatus*): void {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if clock_unix_seconds() * 1000000000 - status.modified > 86400000000000 && path_join(&path, bits(u8*, context), name) { file_remove(path.data); }
+}

@@ -80,6 +80,10 @@ priority-ordered init/fini arrays, CRT prologues/epilogues and supported DWARF C
 including a sorted `.eh_frame_hdr`. GNU property notes are validated and merged;
 branch-protection flags from a CRT cannot enable checks on unprotected input code.
 
+Each segment begins on a page of its own in memory, and right behind the one before it in the file: its place
+there and its address are the same within a page. So a small program for arm64, where pages can have 64 KB,
+doesn't carry two of them around. RELRO is the whole third segment, up to the end of its last page.
+
 This is the Tower hosted executable profile. It rejects unsupported relocations,
 copy relocations/text relocations, local TLS/IFUNC definitions, C++ exception
 personalities/LSDA, legacy constructor lists, unknown property semantics, linker

@@ -128,9 +128,28 @@ fn sem_aggregate_function(c: SemanticContext*, subject: void*): void {
         sem_set_type(&function.type, sem_type_new(c, SVoid, 0, null));
     }
     if function.body != null {
-        if !sem_push_checked(c, &sem_get(prelude).items, function.body) { return; }
+        if !sem_aggregate_body(c, prelude, function.body) { return; }
         function.body = prelude;
     }
+}
+
+// Puts the source's body behind the copies of the parameters. Every output looks for labels among
+// the statements of the function's own block, so a body that has some can't stay a block inside it.
+fn sem_aggregate_body(c: SemanticContext*, prelude: void*, body: void*): bool {
+    var source = sem_get(body);
+    var labeled = false;
+    foreach (var item in &source.items) { labeled ||= sem_get(item).kind == KLabel; }
+    if !labeled { return sem_push_checked(c, &sem_get(prelude).items, body); }
+    // A local of the source can have the name of a parameter. Foundation's text can't have both in one block.
+    foreach (var parameter in &sem_get(prelude).locals) {
+        var copied = sem_get(parameter);
+        foreach (var local in &source.locals) {
+            if sem_equal(copied.name.data, sem_get(local).name.data) && !sem_set_name(c, copied, sem_control_name(c)) { return false; }
+        }
+    }
+    foreach (var item in &source.items) { if !sem_push_checked(c, &sem_get(prelude).items, item) { return false; } }
+    foreach (var local in &source.locals) { if !sem_push_checked(c, &sem_get(prelude).locals, local) { return false; } }
+    return true;
 }
 
 fn sem_aggregate_local(c: SemanticContext*, block: void*, type: FoundationType*): void* {

@@ -1,7 +1,7 @@
 import tower;
 import .backend.spirv_assembler;
 import .backend.spirv_module;
-import .backend.spirv_reader;
+import .backend.spirv_text;
 import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;

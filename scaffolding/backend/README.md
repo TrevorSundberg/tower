@@ -347,8 +347,11 @@ order. Existing runtime names and signatures are unchanged.
 `backend_disassemble(bytes, length, triple)` owns a separate decoder result.
 Read `backend_disassembly_text` and release with `backend_disassembly_close`.
 Wasm decoding bounds section/body/LEB reads, skips local declarations, and uses
-linking/export/name metadata for function labels. Native decoding uses upstream
-object/symbol/section APIs and the C instruction decoder. Display remains limited
+linking/export/name metadata for function labels. `object_code.tower` finds the
+code and the names in objects and programs of all systems, and Tower reads the
+instructions of x64 and arm64 with its own tables (`isa_x64.tower`,
+`isa_arm64.tower`). LLVM's C decoder is asked for WebAssembly, for other
+processors and for what a table doesn't have, like AVX-512. Display remains limited
 to 2 MiB. The data is platform output, never Tower program interchange.
 
 ## Linking and backend service

@@ -7,7 +7,6 @@ import library.file_tree;
 import library.text_builder;
 import library.vector;
 import digests;
-import downloads;
 import forgotten;
 import machines;
 import order;
@@ -78,10 +77,6 @@ fn every_system(state: u8*, repo: u8*, lists: u8*, rows: function(void, Check*),
             ? CheckSystem.Windows : span_starts_with(*name, "linux") ? CheckSystem.Linux : CheckSystem.MacOS, ..default};
         system_values(&check, state, cache);
         set(&check, "repo", repo); set(&check, "scaffolding", "{repo}/scaffolding");
-        first_compiler(&check);
-        // Some systems have none yet. The check cannot start there, but the table has to be ready.
-        var ready = check.faults.length == 0 && (check.steps.length != 0 || file_exists(value_of(&check, "first")));
-        if !ready { check.faults.length = 0; set(&check, "given-first", "{tools}/first"); }
         rows(&check);
         table_faults(&check, &tree);
         lists_without_modules(&check, read_list);
@@ -92,7 +87,7 @@ fn every_system(state: u8*, repo: u8*, lists: u8*, rows: function(void, Check*),
         if check.faults.length != 0 || !listed { fine = false; }
         add_lines(report, *name, {data: check.faults.data, length: check.faults.length});
         if !listed { add_lines(report, *name, said.span()); }
-        report.text(*name).format(": {} steps{}\n").value(check.steps.length).text(ready ? "" : ", but no first compiler yet");
+        report.text(*name).format(": {} steps\n").value(check.steps.length);
         count++;
     }
     if fine { report.format("The tables of all {} systems are in order\n").value(count); }

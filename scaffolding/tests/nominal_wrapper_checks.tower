@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import units_open;
 import frontend_units_memory;
 import .library.vector;
 import .library.work_budget;
@@ -101,8 +102,7 @@ fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): vo
         var first_offset: usize = 0;
         for(var width: u32 = 4; width <= 8; width *= 2) {
             for(var workers: usize = 1; workers <= 4; workers *= 4) {
-                var batch = frontend_units_create(1, workers, width, 1, 1, bedrock.data, foundation.data, root);
-                units_check(batch != null, "Nominal wrapper failure batch");
+                var batch = units_open(1, workers, width, units_counted(workers, width), 1, 1, bedrock.data, foundation.data, root);
                 defer frontend_units_close(batch);
                 units_check(units_source(batch, 1, root, failure.path, source.data, strlen(source.data)), "Nominal wrapper failure source");
                 while !frontend_units_step(batch, true) {}

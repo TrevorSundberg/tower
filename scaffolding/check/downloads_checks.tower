@@ -73,7 +73,6 @@ fn first_compilers(): void {
     var list = "# for each system\nwindows-x64 https://a/w.tar.gz 1111111111111111111111111111111111111111111111111111111111111111 abc\nlinux-x64 https://a/l.tar.gz 2222222222222222222222222222222222222222222222222222222222222222 abc\n";
     var linux = first_case(CheckSystem.Linux, false, null, list);
     assert(linux.faults.length == 0 && linux.steps.length == 3 && span_equal(value_of(&linux, "first"), joined(Tools, "/first-22222222/tower")));
-    // The same words as .githooks/check writes into .download.
     var wanted: u8*[6] = {"/check", "do", "download", joined(Tools, "/first-22222222"), "https://a/l.tar.gz", "2222222222222222222222222222222222222222222222222222222222222222"};
     assert(linux.steps.data[0].words.length == countof(wanted));
     for (var i: usize = 0 .. countof(wanted)) { assert(span_equal(linux.steps.data[0].words.data[i], wanted[i]), wanted[i]); }

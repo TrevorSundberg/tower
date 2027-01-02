@@ -96,7 +96,9 @@ profile, exact integer tests, CLI commands and later physical-device validation.
 The target picker enables **Graph interpreter**, **Fast interpreter** and
 **WebAssembly** by default, plus the detected supported native profile. Both
 interpreters are written in Tower. The graph runner executes shared foundation
-nodes; the fast runner uses a compact register cache derived from those nodes.
+nodes. The fast runner writes [bytecode](../scaffolding/compiler/bytecode_types.tower)
+from Tower's instructions when a program starts, and runs that. A run that is recorded,
+for **Whole-program temporal execution**, still uses an older interpreter.
 Their separate output panes compare observable results with Wasm automatically.
 Any runner can be disabled independently. Steps count each runner's own work and
 are not comparable instruction counts. Execution stays in cancellable workers.
@@ -1773,7 +1775,21 @@ only normalizes/restores the upstream configuration scripts needed by the build.
 
 ### Optional objects for the first compiler edit
 
-The full release command `TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground`
+The site has an object of every unit of the compiler, so the page compiles only
+the units that an edit affects. The compilers of the site are linked from the same
+objects, which the compiler of this tree makes natively. In the
+[complete check](../docs/ci/check.md), `package_first_edit.tower` copies them.
+`index.json` beside them lists, for each unit, the files that it reads, the
+SHA-256 of its object and the SHA-256 of the LLVM text that the object was made
+from. The page's compiler writes the same text. Its objects have other bytes,
+because its LLVM has another version.
+
+Everybody who opens the page loads the compiler. So most units are compiled with
+`--optimize size`. The ones that take most of an Execute are compiled for speed.
+`page_compiler_units.tower` lists them, and `project.json` marks the others with
+`small`, so that the page compiles each unit in the same way.
+
+The older recipe makes these objects in Chromium. Its command `TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground`
 starts with a clean dist. Install the locked Chromium with `npx playwright install chromium`
 from `playground/` first. The Linux pipeline in `internal.sh` runs both steps.
 After hashing the shipped assets, the build serves them on loopback and runs
@@ -1785,8 +1801,9 @@ A failed producer fails the release build. Local builds without the release
 backend requirement can still package a playground without running Chromium.
 
 On the first eligible compiler edit, the build worker verifies the index for
-the actual LLVM bytes, bundled worker, full recipe and optimized Wasm object
-target. The compiler tests each read list against the edit. The worker fetches
+the actual LLVM bytes, the bundled worker, the units and every file in their
+lists. So the index stays the same when another file of the project changes, for
+example a test. The compiler tests each read list against the edit. The worker fetches
 only the objects it can spare and compiles the remaining units. Missing or
 incompatible optional objects take the full-build path. Raw IR stays out of
 the download. Candidate checks and reactor linking run through the ordinary
@@ -1799,9 +1816,11 @@ accepted source-read occurrences that justify each emitted object.
 Run `node playground/scripts/check-browser.mjs --set full compiler-first-edit`
 against the full dist to verify the first Rebuild. After the edit of a comment
 in the interpreter, one unit is compiled and linked with the shipped objects of
-the others. The new compiler then compiles all of itself. Every object has the
-digest of the shipped one, and the three reactors have the same bytes as after
-the first Rebuild. Further edits keep those objects. An edit of the shader
+the others. The new compiler then compiles all of itself. Every unit has the
+LLVM text of the shipped object and reads the same files, and the result runs.
+The page keeps the objects with the digests of their texts. Further edits keep
+those objects, and a unit whose text is still the same isn't compiled by LLVM
+again. An edit of the shader
 emitter compiles every unit again, although the site or the page has objects.
 The test ends these builds after the first unit has begun. It compiles only the
 units that read the emitter and links them with the last objects, and then no

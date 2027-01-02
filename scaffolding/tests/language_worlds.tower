@@ -1,0 +1,73 @@
+import tower;
+import .host.block_heap;
+import .host.block_heap_types;
+import .host.language_image_file;
+import .host.language_image_heap;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.vector;
+
+// Worlds that know the language already, for tests that compile many small programs. Reading Bedrock, Foundation and
+// Tower's grammar takes thirty times as long as such a program. The check has a file with what the compiler keeps in
+// its memory after that (host/language_image.tower), and names it in TOWER_LANGUAGE_IMAGE. Tests of the driver show
+// that programs become the same with it. Here the texts of Bedrock and Foundation have to be those of the test. Such a
+// world also takes programs with more than 512 instances of generic code, as the driver's do.
+
+extern fn getenv(name: u8*): u8*;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn puts(text: u8*): i32;
+extern fn fflush(stream: void*): i32;
+extern fn abort(): void;
+extern fn compiler_heap(): usize;
+extern fn frontend_modules_configure(modules: void*, source: u8*, library: u8*): void;
+extern fn frontend_modules_move_name(modules: void*, name: vector(u8)*, folder: usize): void;
+
+fn language_check(ok: bool, message: u8*): void {
+    if !ok { puts(message); fflush(null); abort(); }
+}
+fn language_has(head: LanguageImageHead*, block: u8*, index: usize, text: u8*): bool {
+    return span_equal({data: block + head.texts[index], length: convert(usize, head.lengths[index])}, text);
+}
+
+// Gives the caller a world for one worker, without a budget, and its modules. False if nobody named such a file.
+export fn language_world(library: u8*, bedrock: u8*, foundation: u8*, world: void**, modules: void**): bool {
+    var path = getenv("TOWER_LANGUAGE_IMAGE");
+    if path == null || compiler_heap() == 0 { return false; }
+    var file = fopen(path, "rb");
+    language_check(file != null, "TOWER_LANGUAGE_IMAGE names no file");
+    defer fclose(file);
+    var head: LanguageImageHead;
+    language_check(fread(&head, 1, sizeof(LanguageImageHead), file) == sizeof(LanguageImageHead)
+        && head.mark == LanguageImageMark && head.form == LanguageImageForm
+        && convert(usize, head.address_bytes) == sizeof(usize), "The file has no language");
+    var size = language_image_parts(&head).size;
+    var block = alloc(u8, size);
+    var names = alloc(u64, convert(usize, head.names) + 1);
+    defer free(names);
+    language_check(block != null && names != null && fread(block, 1, size, file) == size
+        && language_image_sum(&head, block, size) == head.sum, "The file with the language is damaged");
+    language_check(language_has(&head, block, 0, bedrock) && language_has(&head, block, 1, foundation),
+        "The file has another Bedrock or Foundation");
+    language_image_place(compiler_heap(), block, &head, names);
+    *world = bits(void*, block + head.world);
+    *modules = bits(void*, block + head.environment);
+    frontend_modules_configure(*modules, "", library);
+    for (var i: u32 = 0 .. head.names) {
+        frontend_modules_move_name(*modules, bits(vector(u8)*, block + names[i]), text_length(language_folder()));
+    }
+    return true;
+}
+
+// How many blocks of the compiler's memory somebody has. No other thread may use it meanwhile. Behind its last world a
+// test has as many as before the first one, or it has found somebody who forgets to give one back.
+export fn language_blocks(): usize {
+    var region = compiler_heap();
+    if region == 0 { return 0; }
+    block_heap_clear_rest(region);
+    var count: usize = 0;
+    var at: HeapSpan = default;
+    while block_heap_next(region, &at) { count += at.used; }
+    return count;
+}

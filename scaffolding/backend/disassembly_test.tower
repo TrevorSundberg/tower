@@ -1,0 +1,204 @@
+import tower;
+import library.testing;
+import .library.byte_span;
+import .library.vector;
+import disassembly;
+import elf_types;
+import macho_types;
+import object_code;
+import object_code_types;
+import pe_types;
+import targets_native;
+import text;
+
+export fn backend_initialize_targets(): void { backend_register_targets(); }
+
+// Small files of each kind, written by hand. Each has a section with 8 bytes of code and one
+// without code. Two names belong to the first byte of the code and one to the fifth. The others
+// belong to no code.
+struct TestFile { bytes: u8[1024]; length: usize; }
+fn put(file: TestFile*, at: u64, width: u64, value: u64): void {
+    elf_put(&file.bytes[0], at, width, value);
+    if at + width > file.length { file.length = convert(usize, at + width); }
+}
+fn put_text(file: TestFile*, at: u64, text: u8*): void {
+    for (var i: usize = 0; text[i] != 0; i++) { put(file, at + i, 1, text[i]); }
+}
+fn put_code(file: TestFile*, at: u64): void { for (var i: u64 = 0 .. 8) { put(file, at + i, 1, i + 1); } }
+// Puts texts behind each other, each with its zero: start at 0, again at 6, end at 12, other at 16
+// and a longer one at 22.
+var TestTextBytes: u64 = 40;
+fn put_texts(file: TestFile*, at: u64): void {
+    put_text(file, at, "start"); put_text(file, at + 6, "again"); put_text(file, at + 12, "end"); put_text(file, at + 16, "other");
+    put_text(file, at + 22, ".text$long_name"); put(file, at + TestTextBytes - 1, 1, 0);
+}
+
+// What the reader finds, as text.
+fn found(bytes: ByteSpan, out: vector(u8)*): bool {
+    var object: ObjectReader = default; defer object_close(&object);
+    var good = object_open(&object, bytes);
+    out.length = 0;
+    backend_text(out, "");
+    foreach (var &section in &object.sections) {
+        backend_text_append(out, section.name.data, section.name.length);
+        backend_text(out, " "); backend_decimal(out, section.address); backend_text(out, ":");
+        for (var i: usize = 0 .. section.bytes.length) { backend_text(out, " "); backend_decimal(out, section.bytes.data[i]); }
+        foreach (var &name in &object.names) {
+            if name.section != section.number { continue; }
+            backend_text(out, ", "); backend_text_append(out, name.name.data, name.name.length); backend_text(out, " "); backend_decimal(out, name.address);
+        }
+    }
+    return good;
+}
+fn expect_code(file: TestFile*, wanted: u8*): void {
+    var out: vector(u8) = default; defer vector_dispose(&out);
+    assert(found({data: &file.bytes[0], length: file.length}, &out));
+    assert(backend_equal(out.data, wanted));
+    // Files that end too early. What stands behind their end must not matter.
+    var other: vector(u8) = default; defer vector_dispose(&other);
+    for (var length: usize = 0 .. file.length) {
+        var shorter: TestFile = *file;
+        fill(&shorter.bytes[length], 0, sizeof(decltype(shorter.bytes)) - length);
+        var good = found({data: &shorter.bytes[0], length: length}, &out);
+        fill(&shorter.bytes[length], 255, sizeof(decltype(shorter.bytes)) - length);
+        assert(found({data: &shorter.bytes[0], length: length}, &other) == good && backend_equal(out.data, other.data));
+    }
+}
+
+fn elf_section(file: TestFile*, number: u64, name: u64, kind: ElfSectionType, flags: u64, at: u64, size: u64, link: u64): void {
+    var place = 320 + number * ElfSectionBytes;
+    put(file, place, 4, name); put(file, place + ElfSectionAt.Type, 4, kind); put(file, place + ElfSectionAt.Flags, 8, flags);
+    put(file, place + ElfSectionAt.Offset, 8, at); put(file, place + ElfSectionAt.Size, 8, size); put(file, place + ElfSectionAt.Link, 4, link);
+    put(file, place + ElfSectionAt.EntrySize, 8, 0);
+}
+// With `large` the numbers of sections stand where those of more than 65,279 sections do.
+fn elf_file(file: TestFile*, large: bool): void {
+    *file = default;
+    put(file, 0, 4, ElfMagic); put(file, ElfHeaderAt.Class, 1, ElfClass64);
+    put(file, ElfHeaderAt.Sections, 8, 320); put(file, ElfHeaderAt.SectionSize, 2, ElfSectionBytes);
+    put(file, ElfHeaderAt.SectionCount, 2, large ? 0 : 6); put(file, ElfHeaderAt.Names, 2, large ? ElfExtended : 3);
+    put_code(file, 64); put_texts(file, 72);
+    elf_section(file, 0, 0, ElfSectionType.Null, 0, 0, large ? 6 : 0, large ? 3 : 0);
+    elf_section(file, 1, 22, ElfSectionType.Program, ElfFlagExecute, 64, 8, 0);
+    elf_section(file, 2, 0, ElfSectionType.Symbols, 0, 120, 7 * ElfSymbolBytes, 3);
+    elf_section(file, 3, 0, ElfSectionType.Strings, 0, 72, TestTextBytes, 0);
+    elf_section(file, 4, 0, ElfSectionType.NoBits, ElfFlagExecute, 0, 1000000, 0);
+    elf_section(file, 5, 0, large ? ElfSectionType.SymbolIndexes : ElfSectionType.Note, 0, 704, 7 * 4, 2);
+    var sections: u64[7] = {0, 1, 1, 1, 1, 0, 2};
+    var names: u64[7] = {5, 16, 12, 0, 6, 16, 16};
+    for (var i: u64 = 0 .. 7) {
+        var place = 120 + i * ElfSymbolBytes;
+        put(file, place, 4, names[i]);
+        put(file, place + ElfSymbolAt.Info, 1, i == 1 ? 4 : 2);    // the name of a file
+        put(file, place + ElfSymbolAt.Section, 2, large && sections[i] != 0 ? ElfExtended : sections[i]);
+        put(file, place + ElfSymbolAt.Value, 8, i == 2 ? 4 : 0);
+        put(file, 704 + i * 4, 4, sections[i]);
+    }
+}
+test() {
+    var file: TestFile = default;
+    elf_file(&file, false);
+    expect_code(&file, ".text$long_name 0: 1 2 3 4 5 6 7 8, start 0, again 0, end 4");
+    elf_file(&file, true);
+    expect_code(&file, ".text$long_name 0: 1 2 3 4 5 6 7 8, start 0, again 0, end 4");
+}
+
+// With `large` it is an object that may have more than 65,279 sections.
+fn coff_file(file: TestFile*, large: bool): void {
+    *file = default;
+    var size: u64 = large ? 20 : PeSymbolBytes;
+    var table: u64 = large ? 56 : PeObjectHeaderBytes;
+    var texts = 168 + 7 * size;
+    if large { put(file, 0, 4, 0xffff0000); put(file, 6, 2, PeMachineX64); put(file, 44, 4, 2); put(file, 48, 4, 168); put(file, 52, 4, 7); }
+    else { put(file, 0, 2, PeMachineX64); put(file, PeObjectAt.Sections, 2, 2); put(file, PeObjectAt.Symbols, 4, 168); put(file, PeObjectAt.SymbolCount, 4, 7); }
+    put_text(file, table, "/26"); put(file, table + PeSectionAt.Size, 4, 8); put(file, table + PeSectionAt.Data, 4, 160); put(file, table + PeSectionAt.Flags, 4, PeCode);
+    put_text(file, table + PeSectionBytes, ".data"); put(file, table + PeSectionBytes + PeSectionAt.Flags, 4, PeInitialized);
+    put_code(file, 160); put(file, texts, 4, TestTextBytes + 4); put_texts(file, texts + 4);
+    // A name of up to 8 bytes stands in the symbol. The first symbol has another entry behind it,
+    // which looks like a name in the code.
+    var sections: u64[7] = {65534, 1, 1, 1, 1, 0, 2};
+    var names: u8*[7] = {".file", "other", "end", "start", "again", "other", "other"};
+    for (var i: u64 = 0 .. 7) {
+        var place = 168 + i * size;
+        if i == 3 { put(file, place + 4, 4, 4); } else { put_text(file, place, names[i]); }
+        put(file, place + PeSymbolAt.Section, large ? 4 : 2, sections[i]); put(file, place + PeSymbolAt.Value, 4, i == 2 ? 4 : 0);
+        put(file, place + size - 1, 1, i == 0 ? 1 : 0);
+    }
+}
+test() {
+    var file: TestFile = default;
+    coff_file(&file, false);
+    expect_code(&file, ".text$long_name 0: 1 2 3 4 5 6 7 8, start 0, again 0, end 4");
+    coff_file(&file, true);
+    expect_code(&file, ".text$long_name 0: 1 2 3 4 5 6 7 8, start 0, again 0, end 4");
+}
+
+// A program for Windows. Its code ends before the page does, and it has no names.
+test() {
+    var file: TestFile = default;
+    var header: u64 = 68; var optional = header + PeObjectHeaderBytes; var table = optional + PeOptionalAt.Directories;
+    put(&file, 0, 2, 0x5a4d); put(&file, PeDosPointerAt, 4, 64); put(&file, 64, 4, PeSignature);
+    put(&file, header, 2, PeMachineX64); put(&file, header + PeObjectAt.Sections, 2, 1); put(&file, header + PeObjectAt.Optional, 2, PeOptionalAt.Directories);
+    put(&file, optional, 2, PeMagic64); put(&file, optional + PeOptionalAt.ImageBase, 8, PeImageBase);
+    put_text(&file, table, ".text"); put(&file, table + PeSectionAt.VirtualSize, 4, 8); put(&file, table + PeSectionAt.Address, 4, PePage);
+    put(&file, table + PeSectionAt.Size, 4, 16); put(&file, table + PeSectionAt.Data, 4, 320); put(&file, table + PeSectionAt.Flags, 4, PeCode);
+    put_code(&file, 320); put(&file, 328, 8, 0);
+    expect_code(&file, ".text 5368713216: 1 2 3 4 5 6 7 8");
+}
+
+// A segment with one section, and where the section is described.
+fn macho_segment(file: TestFile*, at: u64, section: u8*): u64 {
+    put(file, at, 4, MachoCommand.Segment); put(file, at + 4, 4, MachoSegmentBytes + MachoSectionBytes); put(file, at + 64, 4, 1);
+    put_text(file, at + MachoSegmentBytes, section);
+    return at + MachoSegmentBytes;
+}
+test() {
+    var file: TestFile = default;
+    put(&file, 0, 4, MachoMagic); put(&file, MachoHeaderAt.Commands, 4, 4);
+    var other = MachoHeaderBytes; put(&file, other, 4, 27); put(&file, other + 4, 4, 24);    // a command that says nothing about code
+    // The numbers of the sections go on from one segment to the next.
+    var data = macho_segment(&file, other + 24, "__data");
+    var code = macho_segment(&file, data + MachoSectionBytes, "__text_16_bytes_"); put_text(&file, code + MachoSectionAt.Segment, "__TEXT");
+    put(&file, code + MachoSectionAt.Address, 8, 4096); put(&file, code + MachoSectionAt.Size, 8, 8); put(&file, code + MachoSectionAt.Data, 4, 384); put(&file, code + MachoSectionAt.Flags, 4, MachoInstructions);
+    var symbols = code + MachoSectionBytes; put(&file, symbols, 4, MachoCommand.Symbols); put(&file, symbols + 4, 4, 24);
+    put(&file, symbols + 8, 4, 392); put(&file, symbols + 12, 4, 6); put(&file, symbols + 16, 4, 488);
+    put_code(&file, 384); put_texts(&file, 488);
+    // The fourth is for debuggers, the fifth has no place, and the sixth is a piece of data.
+    var kinds: u64[6] = {15, 14, 15, 46, 1, 15};
+    var sections: u64[6] = {2, 2, 2, 2, 0, 1};
+    var names: u64[6] = {12, 0, 6, 16, 16, 16};
+    for (var i: u64 = 0 .. 6) {
+        var place = 392 + i * MachoSymbolBytes;
+        put(&file, place, 4, names[i]); put(&file, place + MachoSymbolAt.Type, 1, kinds[i]); put(&file, place + MachoSymbolAt.Section, 1, sections[i]);
+        put(&file, place + MachoSymbolAt.Value, 8, i == 0 ? 4100 : 4096);
+    }
+    expect_code(&file, "__text_16_bytes_ 4096: 1 2 3 4 5 6 7 8, start 4096, again 4096, end 4100");
+}
+
+test() {
+    var out: vector(u8) = default; defer vector_dispose(&out);
+    assert(!found("This is a text and no program.", &out) && out.length == 0);
+}
+
+// The whole listing. Of two names for the same byte it shows the last one.
+fn expect_listing(file: TestFile*, triple: u8*, wanted: u8*): void {
+    var decoder = backend_disassemble(&file.bytes[0], file.length, triple); defer backend_disassembly_close(decoder);
+    assert(decoder != null && !decoder.failed);
+    assert(backend_equal(backend_disassembly_text(decoder), wanted));
+}
+test() {
+    var file: TestFile = default;
+    elf_file(&file, false);
+    put(&file, 64, 8, 0x001f0fc3c0ffc031);
+    expect_listing(&file, "x86_64-unknown-linux-gnu", "\n.text$long_name:\nagain:\n0x00000000  \txor\teax, eax\n0x00000002  \tinc\teax\nend:\n0x00000004  \tret\n0x00000005  \tnop\tdword ptr [rax]\n");
+    // LLVM would say hint #25, because it is asked for the oldest arm64.
+    put(&file, 64, 8, 0xd65f03c0d503233f);
+    expect_listing(&file, "aarch64-unknown-linux-gnu", "\n.text$long_name:\nagain:\n0x00000000  \tpaciasp\nend:\n0x00000004  \tret\n");
+    // Nobody knows the first byte.
+    put(&file, 64, 8, 0x90909090c3909006);
+    expect_listing(&file, "x86_64-unknown-linux-gnu", "\n.text$long_name:\nagain:\n0x00000000  .byte 0x06\n0x00000001  \tnop\n0x00000002  \tnop\n0x00000003  \tret\nend:\n0x00000004  \tnop\n0x00000005  \tnop\n0x00000006  \tnop\n0x00000007  \tnop\n");
+    // LLVM reads the first one, because our table has no AVX-512. A name within an instruction isn't
+    // shown, but the one behind it.
+    put(&file, 64, 8, 0x90c3c158487cf162); put(&file, 120 + 4 * ElfSymbolBytes + ElfSymbolAt.Value, 8, 6);
+    expect_listing(&file, "x86_64-unknown-linux-gnu", "\n.text$long_name:\nstart:\n0x00000000  \tvaddps\tzmm0, zmm0, zmm1\nagain:\n0x00000006  \tret\n0x00000007  \tnop\n");
+}

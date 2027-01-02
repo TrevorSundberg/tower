@@ -2,19 +2,21 @@
 
 A shader goes the same way as every other output: the checked program becomes [rows](tower-instructions.md), and a writer makes the output from them. A graphics card can't do everything that a row can say. So one more step stands in front of the writer, `backend/device_fit.tower`. It takes rows and gives rows back that every card can run. This page says what the writers can rely on, and what a card does where a processor traps.
 
-**State on 1 January 2027:** the step and the writer for SPIR-V work for functions of rows that the tests write by hand. What turns the attributes of an entry and the functions of `library/graphics/shader.tower` into rows comes next. No compiler uses any of it yet. Until the results are equal and the times are good, shaders go through `backend/shader_lowering.tower` and the other paths of today.
+**State on 1 January 2027:** every entry of `tests/shader_entries` becomes SPIR-V this way, without the optimizer, and gives the same numbers as on the processor, in a model and on graphics cards. `backend/device_program.tower` leads an entry through all steps. No compiler uses it yet, because without the optimizer most of these modules are two to six times as large as today's. For now shaders go through `backend/shader_lowering.tower` and the other paths of today.
 
 ## The order
 
 | | Step | Who else uses it |
 |---|---|---|
-| 1 | Checked program to rows | every output |
-| 2 | The shared optimizer, at levels 1 and 2 | every output |
-| 3 | `device_fit`: rows that a card can run | SPIR-V now. WGSL, GLSL, MSL and DXIL later |
-| 4 | Writer, such as `backend/spirv_writer.tower` | |
-| 5 | Validator, for SPIR-V | |
+| 1 | `shader_attributes`: what the attributes of the entry say | every output for cards |
+| 2 | Checked program to rows | every output |
+| 3 | The shared optimizer, at levels 1 and 2 | every output |
+| 4 | `device_fit`: rows that a card can run | SPIR-V now. WGSL, GLSL, MSL and DXIL later |
+| 5 | `device_barriers`: does a whole workgroup reach every barrier? | every output for cards |
+| 6 | Writer, such as `backend/spirv_writer.tower` | |
+| 7 | Validator, for SPIR-V | |
 
-The optimizer never sees the rows of step 3. So a variable that it has turned into a value never reaches step 3 as memory, and it can rely on ordinary addresses. In return it keeps four rules for cards:
+The optimizer never sees the rows of step 4. So a variable that it has turned into a value never reaches step 4 as memory, and it can rely on ordinary addresses. In return it keeps four rules for cards:
 
 - Nothing traps there, so nothing follows from "it would have trapped before".
 - It never makes one address out of two that lead to different variables.
@@ -53,7 +55,9 @@ So a program whose addresses stay within their buffer or variable gets what it g
 
 SPIR-V leaves all of these open, so rows stand in front of each. WGSL defines some of them, such as the division by 0. When it comes, a small table says for each target what it does by itself.
 
-The bits of a NaN and the sign of a zero may differ from a processor, and so may the last bits of `sin` and its relatives.
+The bits of a NaN and the sign of a zero may differ from a processor, and so may the last bits of `sin` and its relatives. A card may also round `a * b + c` once and not twice, as on the way over LLVM. NVIDIA's do that.
+
+No language for cards has a constant that is infinite or a NaN. The shader makes such a number from its bits while it runs. So it makes no difference whether the optimizer has computed `1.0e30 * 1.0e30`. The way over LLVM refuses these constants.
 
 ## Copies of a function
 
@@ -71,11 +75,22 @@ The rest of an address becomes at most one ordinary `u32` parameter. Each place 
 
 The entry is a function with a struct for the inputs, a pointer for each resource and maybe a struct as result. The step writes one more function, `main`, that has nothing but numbers: one parameter for each number that comes into the stage, and one result for each that leaves it. It puts the inputs into the struct, calls the entry and takes the outputs out of the struct. Inputs that the entry never reads have no parameter. A writer only connects these numbers with the inputs and outputs of its language.
 
-`backend/shader_entry.tower` reads the attributes: stage, size of the workgroup, the numbers of inputs and outputs with their locations, and the resources.
+`backend/shader_attributes.tower` reads the attributes: stage, size of the workgroup, the numbers of inputs and outputs with their locations, and the resources.
+
+A shader makes rows of its own from the checked program, because in them the functions of `library/graphics/shader.tower` are operations. So are `sinf` and others that only cards compute by themselves. `compiler/operation_names.tower` lists all of them.
+
+## Barriers
+
+All invocations of a workgroup have to reach `workgroup_barrier()` together, or the card hangs. `backend/device_barriers.tower` walks through the rows behind `device_fit`, from the stage into every function at every call. `backend/shader_uniformity.tower` keeps book about what may differ between invocations: their numbers, buffers that somebody writes, workgroup memory, and everything that is computed from them or written under such a condition. A barrier under a condition that may differ is refused, and the message names the condition and its cause.
+
+Two rules keep the answer simple:
+
+- The check always looks at the rows of level 0, also if the optimizer makes better ones from them. So all levels refuse the same programs, and the walk meets no other `{ }` than those of `if` and `loop`. Only a shader with a barrier pays for the second `device_fit`.
+- Every word of a variable is watched for itself. If only the card knows which word is meant, all words of that variable count as one.
 
 ## What is refused
 
-Each of these has a message with the place in the source, and the tests in `tests/shader_entries/refusals.tower` keep the words: `f64`, `i64` and `u64`, text, heap memory, `print` and `trap`, variables of the module, functions as values, addresses that are stored, returned or made from a number, writing into memory that is only for reading, writing less than 32 bits into memory that invocations share, a constant that is infinite or a NaN.
+Each of these has a message with the place in the source, and the tests in `tests/shader_entries/refusals.tower` keep the words: `f64`, `i64` and `u64`, text, heap memory, `print` and `trap`, variables of the module, functions as values, addresses that are stored, returned or made from a number, writing into memory that is only for reading, and writing less than 32 bits into memory that invocations share.
 
 ## SPIR-V
 
@@ -94,4 +109,5 @@ Every module goes through `backend/spirv_validator.tower` before it leaves the c
 
 - Functions of rows, written by hand, one for each rule above, and random ones with any nesting. Two small models of a card run them, one the rows (`tests/device_model.tower`) and one the SPIR-V (`tests/spirv_model.tower`). Both have to get the same, and both stop wherever a card could do anything. The second one takes the meaning of an instruction from `spirv_rules.tower`.
 - Each module has to pass the validator. `compare/spirv` also asks Khronos' `spirv-val`.
-- Next, the shaders in `tests/shader_entries`. The results have to be those of the processor, in the models and in SwiftShader, a card in software, as today.
+- `tests/spirv_entries.tower` compiles the shaders in `tests/shader_entries` and those of the library, in one process. The model runs them, with whole workgroups, textures and the inputs and outputs that the module names. The same program calls the same functions on the processor, and both have to give the same bits. It also tries all refusals.
+- The rows `devices/... with shaders from rows` run the same modules on SwiftShader, a card in software, and on every card of the computer: the drawing tests that today's shaders also have to pass, and eight compute shaders with the numbers from above (`tests/platform/gpu_case_checks.tower`).

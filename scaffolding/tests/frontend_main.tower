@@ -9,6 +9,7 @@ import frontend_units_allocation;
 import backend_execution_index;
 import editor_world;
 import body_runs;
+import language_worlds_none;
 import parser_failures;
 import parser_trace_failures;
 import frontend_diagnostic_revision;

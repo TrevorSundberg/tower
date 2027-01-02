@@ -1,7 +1,7 @@
 import tower;
 import spirv_assembler;
 import spirv_module;
-import spirv_reader;
+import spirv_text;
 import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;

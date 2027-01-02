@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import units_open;
 import frontend_units_memory;
 import .library.vector;
 import .library.work_budget;
@@ -22,8 +23,7 @@ fn declaration_call_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usi
         : "import tower;var Signature=function(i32);struct Box{value:i32;}var Alias:type=Box;fn identity(T:type,x:T):T{return x;}fn later():i32{return 42;}fn answer():i32{var value:decltype(identity(1))=comptime(later());var box:Alias;box.value=identity(value);return box.value;}";
     var left = "import tower;fn function():i32{return 1;}";
     var right = "import tower;fn function():i32{return 2;}";
-    var batch = frontend_units_create(1, workers, width, 1, 1, bedrock, foundation, root);
-    units_check(batch != null, "Declaration call batch");
+    var batch = units_open(1, workers, width, units_counted(workers, width), 1, 1, bedrock, foundation, root);
     defer frontend_units_close(batch);
     units_check(frontend_units_source(batch, 1, "call_discovery.tower", source, strlen(source)), "Declaration call source");
     var environment = frontend_units_environment(batch, 1);

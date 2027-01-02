@@ -21,15 +21,14 @@ fn digests(): i32 {
         line.clear();
         if span_ends_with(name, "=") { program_print(line.text(span_slice(name, 0, name.length - 1)).c_text()); continue; }
         var error = file_read_all(word.data, maxof(usize) - 1, &data);
-        var state: Sha256; sha256_init(&state);
-        if error != 0 || !sha256_update(&state, data.data, data.length) {
+        if error != 0 {
             program_print(line.text("Cannot read ").text(name).text(": ").text(file_error_text(error)).c_text());
             return 1;
         }
-        var digest = sha256_finish(&state); var text: u8[64]; sha256_hex(&digest, &text[0]);
+        var digest = sha256_text(data.data, data.length);
         var at = name.length;
         while at != 0 && !path_separator(name.data[at - 1]) { at--; }
-        line.text({data: &text[0], length: countof(text)}).text("  ").text(span_slice(name, at, name.length));
+        line.text(&digest.digits[0]).text("  ").text(span_slice(name, at, name.length));
         program_print(line.c_text());
     }
     if i == 0 { program_print("Usage: digests [LINE=]... FILE..."); return 2; }

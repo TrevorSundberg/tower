@@ -61,3 +61,25 @@ test() {
     header[3] = convert(u8, GraphicsPackageLayout.NativeCombined);
     assert(graphics_code_input(&header[0], &code, 1, 0, WordShaderStage.Fragment).data == null);
 }
+
+// A package says what its stage passes on, and the program gets the same back. Anything else leaves the input empty.
+test() {
+    var header: u8[GraphicsHeaderBytes];
+    var code: u8 = 1;
+    var interfaces: PackageGraphicsInterface[5] = {
+        {position_only: true, ..default}, {smooth_float: true, ..default}, {flat_rgb: true, location: 3, ..default},
+        {flat_indices: true, location: 258, ..default}, {flat_indices: true, bound_words: true, location: 2, ..default}};
+    foreach (var &wanted in &interfaces) {
+        graphics_package_header(&header[0], WordShaderStage.Vertex, *wanted, true);
+        var input: GpuGraphicsShaderInput = default;
+        assert(!graphics_code_read(&input, &header[0], &code, 1, 1, WordShaderStage.Vertex));
+        assert(input.data == null && input.device_entry == null);
+        assert(graphics_code_read(&input, &header[0], &code, 1, 0, WordShaderStage.Vertex));
+        assert(input.data == &code && input.size == 1 && input.stage == WordShaderStage.Vertex && input.format == ShaderArtifact.BrowserWgsl);
+        var graphics = &input.graphics;
+        assert(graphics.position_only == wanted.position_only && graphics.smooth_float == wanted.smooth_float);
+        assert(graphics.flat_rgb == wanted.flat_rgb && graphics.flat_indices == wanted.flat_indices);
+        assert(graphics.bound_words == wanted.bound_words && graphics.location == wanted.location);
+        assert(input.device_entry[0] == (wanted.flat_rgb || wanted.flat_indices ? b'v' : b'm'));
+    }
+}

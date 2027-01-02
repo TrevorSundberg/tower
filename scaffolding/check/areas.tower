@@ -82,6 +82,7 @@ fn areas(check: Check*): void {
     area_dynamic(check);
     area_download(check);
     area_release(check);
+    area_generic_arm64(check);
     area_publish(check);
     area_storage(check);
     area_memory(check);

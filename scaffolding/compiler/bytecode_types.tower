@@ -56,6 +56,7 @@ enum ByteCode: u16 {
     Float,          // a = b op c. more.a is the width, more.b the operation (OAdd to OGe)
     Convert,        // a = b. more.a is the class of b, more.b that of a
     Fits,           // Nothing, but a trap if a needs more than b bits
+    Compute,        // a = b op c, or op b. more.a is the class, more.b the operation (Min to Nearest)
 
     // Memory. The number behind the name counts bits.
     Load8, Load16, Load32, Load64,                             // a = *(b + c), c is a number
@@ -117,7 +118,7 @@ fn bytecode_dispose(body: ByteBody*): void {
 fn bytecode_wide(op: ByteOp): u32 { return convert(u32, op.b) | convert(u32, op.c) << 16; }
 // Whether the instruction takes up two places.
 fn bytecode_long(code: ByteCode): bool {
-    return code == ByteCode.Select || code == ByteCode.SignedDiv || code == ByteCode.SignedRem || code == ByteCode.Float || code == ByteCode.Convert
+    return code == ByteCode.Select || code == ByteCode.SignedDiv || code == ByteCode.SignedRem || code == ByteCode.Float || code == ByteCode.Convert || code == ByteCode.Compute
         || code == ByteCode.Element || code == ByteCode.Allocate || code == ByteCode.Reallocate
         || code == ByteCode.Call || code == ByteCode.CallHost || code == ByteCode.CallValue;
 }

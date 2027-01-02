@@ -1,6 +1,6 @@
 import tower;
-import attribute_text;
 import shader_ir;
+import compiler.attribute_text;
 import compiler.foundation_tags;
 import compiler.foundation_types;
 import compiler.semantic_program_types;
@@ -1241,40 +1241,6 @@ fn shader_fill(s: ShaderLowering*, n: FoundationNode*): bool {
     return true;
 }
 
-// A multi-word shift reaches Foundation as a counted loop of doublings or
-// halvings. Emit the single device shift that it computes.
-fn shader_shift_loop(s: ShaderLowering*, n: FoundationNode*, done: bool*): bool {
-    *done = false;
-    var body = &sem_get(n.body).items;
-    if body.length != 6 { return true; }
-    var test = sem_get(body.data[0]); var leave = sem_get(body.data[1]); var step = sem_get(body.data[2]);
-    var store = sem_get(body.data[3]); var less = sem_get(body.data[4]); var next = sem_get(body.data[5]);
-    if test.kind != KDeclare || leave.kind != KIf || step.kind != KDeclare || store.kind != KAssign || less.kind != KDeclare || next.kind != KAssign { return true; }
-    var equal = sem_get(test.value); var by = sem_get(step.value); var minus = sem_get(less.value);
-    if equal == null || by == null || minus == null || equal.kind != KBinary || equal.op != OEq || by.kind != KBinary || minus.kind != KBinary || minus.op != OSub { return true; }
-    var count = sem_get(equal.left); var zero = sem_get(equal.right);
-    var value = sem_get(by.left); var two = sem_get(by.right); var one = sem_get(minus.right);
-    if count.kind != KOperand || count.constant || !zero.constant || zero.bits != 0 || value.kind != KOperand || value.constant
-        || !two.constant || two.bits != 2 || !one.constant || one.bits != 1 { return true; }
-    var multiply = by.op == OMul;
-    if !multiply && !(by.op == ODiv && value.type.scalar == SU32) { return true; }
-    var left = sem_get(leave.body);
-    if left.items.length != 1 || sem_get(left.items.data[0]).kind != KBreak || sem_get(minus.left).binding != count.binding
-        || sem_get(leave.value).binding != body.data[0] || sem_get(store.target).binding != value.binding || sem_get(store.value).binding != body.data[2]
-        || sem_get(next.target).binding != count.binding || sem_get(next.value).binding != body.data[4] { return true; }
-    var amount = shader_cast(s, shader_value(s, equal.left), ShaderScalar.U32);
-    var shifted = shader_binary_op(s, multiply ? ShaderCode.Shl : ShaderCode.Shr, shader_value(s, by.left),
-        shader_binary_op(s, ShaderCode.And, amount, shader_u32(s, 31)));
-    if shifted == 0 { return false; }
-    // The loop's own count is below 32, because Tower masks it first.
-    var at: ShaderPointer = default;
-    if !shader_place(s, by.left, &at) || !shader_store(s, n, &at, shader_scalar_type(&value.type), shifted) { return false; }
-    at = default;
-    if !shader_place(s, equal.left, &at) || !shader_store(s, n, &at, shader_scalar_type(&count.type), shader_constant(s, shader_scalar_type(&count.type).type, 0)) { return false; }
-    *done = true;
-    return true;
-}
-
 fn shader_statement(s: ShaderLowering*, entity: void*): bool {
     var n = sem_get(entity);
     var f = s.frame;
@@ -1297,11 +1263,7 @@ fn shader_statement(s: ShaderLowering*, entity: void*): bool {
         return shader_store(s, n, &at, t, shader_value(s, n.value));
     }
     if n.kind == KIf { return shader_selection(s, n, false, null, null); }
-    if n.kind == KLoop {
-        var done = false;
-        if !shader_shift_loop(s, n, &done) { return false; }
-        return done || shader_loop(s, n);
-    }
+    if n.kind == KLoop { return shader_loop(s, n); }
     if n.kind == KBreak || n.kind == KContinue {
         s.jumped = true;
         return shader_emit(s, n.kind == KBreak ? ShaderCode.Break : ShaderCode.Continue, ShaderScalar.None, 0, null, 0) != 0;

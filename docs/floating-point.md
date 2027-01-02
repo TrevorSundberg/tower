@@ -98,6 +98,10 @@ must include both the effective object target and the requested semantics in
 its key, including for `--symbol` selection. The driver emits a fresh selected
 object for each invocation.
 
+The compiler in a page gives everybody's programs deterministic floats. Only the units
+of the compiler itself get the processor's, when somebody builds the compiler in the
+page. So they have the same LLVM text there as from the native compiler.
+
 Shader packages, direct SPIR-V and shader artifacts embedded by the source-built
 driver currently accept only native semantics. A deterministic request fails
 before the shader is written. The provider identifies the shader interface
@@ -155,13 +159,13 @@ For deterministic objects, executables, LLVM output and test executables,
 the [target](../scaffolding/backend/target.tower) selects these operations
 independently of the compiler host.
 
-| Ordinary Tower operation | x86-64 Linux GNU | Wasm32 |
+| Ordinary Tower operation | x64 and arm64 | Wasm32 |
 | --- | --- | --- |
 | Numeric conversion between or within `f32` and `f64` | Constrained widening or narrowing on width change, with a canonical NaN at every width | Scalar promote or demote on width change, with the same NaN selection |
 | `f32` or `f64` addition, subtraction, multiplication and division | Constrained LLVM scalar operation followed by a canonical quiet NaN on an unordered result | LLVM scalar operation with the same NaN selection |
 | Integer-to-float conversions from types other than `u32` whose entire range fits the destination significand | LLVM signed or unsigned conversion | LLVM signed or unsigned conversion |
 | `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
-| `==`, `!=`, `<`, `<=`, `>`, `>=` on `f32` or `f64` | Constrained quiet comparison inside the MXCSR scope | Scalar Wasm comparison |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` on `f32` or `f64` | Constrained quiet comparison inside the scope | Scalar Wasm comparison |
 | Signed i32 to f32, and i64 or u64 to f32 or f64 (current source) | Constrained signed or unsigned conversion | Signed or unsigned conversion directly to the destination width |
 | Other scalar operations | Existing reference lowering | Existing reference lowering |
 
@@ -169,10 +173,10 @@ The exact conversions added since the archived compiler include all 8- and 16-bi
 width, `i32` to `f64`, and 32-bit `usize` to `f64`. They produce the same
 bits under every rounding mode.
 
-The x64 scope covers `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`,
-`x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc` and
-`x86_64-w64-windows-gnu`. For constrained operations, generated code saves the calling thread's
-MXCSR, selects nearest-even rounding with gradual underflow and masked
+The targets with a scope are x64 and arm64 Linux with the GNU C library, x64 and arm64 macOS,
+`x86_64-pc-windows-msvc` and `x86_64-w64-windows-gnu`
+([list](../scaffolding/backend/codegen_types.tower)). For constrained operations, generated code saves the
+calling thread's MXCSR, or on arm64 FPCR and FPSR, selects nearest-even rounding with gradual underflow and masked
 exceptions, and restores the saved value, including status flags. Adjacent
 qualified operations in one basic block share the save and restore. Calls
 into foreign code see the incoming environment. A subsequent group saves

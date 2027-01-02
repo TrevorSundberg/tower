@@ -1,0 +1,620 @@
+import tower;
+import gpu_draw_shaders as check_entry;
+import proof_program;
+import spirv_model;
+import utility_checks;
+import shader_entries.alias as alias_entry;
+import shader_entries.barriers as barrier_entry;
+import shader_entries.edges as edge_entry;
+import shader_entries.field as field_entry;
+import shader_entries.filter as filter_entry;
+import shader_entries.library_modules as library_entry;
+import shader_entries.library_results as library_result;
+import shader_entries.math as math_entry;
+import shader_entries.names as name_entry;
+import shader_entries.samples as sample_entry;
+import shader_entries.sprite as sprite_entry;
+import .backend.device_program;
+import .backend.shader_attributes;
+import .backend.shader_stage;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.decimal_text;
+import library.float_vectors;
+import {GpuSlotKind} from library.graphics.gpu_device;
+import library.graphics.line_shader as library_line;
+import library.graphics.shader;
+import library.graphics.shader_host;
+import library.graphics.sprite_shader as library_sprite;
+
+// Compiles the entries of tests/shader_entries to SPIR-V by way of rows, and runs them as
+// spirv_model does and as functions of this program. Both have to give the same bits.
+//
+// spirv_entries SCAFFOLDING [FOLDER]    also writes the modules there, as ENTRY.spv, and a file with
+//                                       the numbers, `cases`, for tests/platform/gpu_case_checks.tower
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
+extern fn exit(status: i32): void;
+// names.tower calls it, and Windows has it only as a definition in a header of C.
+export fn fabsf(x: f32): f32 { return bits(f32, bits(u32, x) & 2147483647); }
+// math.tower calls this one, and Windows has none.
+extern fn rintf(x: f32): f32;
+export fn roundevenf(x: f32): f32 { return rintf(x); }
+
+struct Entries {
+    root: ProofRoot; folder: u8*;
+    source: u8*; file: ProofProgram*; // the current file
+    other: bool;                      // and its modules are other_ENTRY.spv, because another one has the same entries
+    name: u8*;                        // the current entry
+    program: DeviceProgram; spirv: ByteBuffer; model: SpirvModel;
+    entries: u32; numbers: u32; refused: u32;
+    cases: ByteBuffer;                // the file with the numbers
+    after: usize[SpirvResourceLimit]; // where it has the words that the shader leaves in a buffer
+    real: RealCard;                   // what a card does with the current file
+}
+// Same: it gives the same bits. Near: it has other last bits, because the entry computes with sin and the
+// like. Other: some numbers may be something else, and tests/platform/gpu_draw_checks.tower knows which.
+enum RealCard: u32 { Same, Near, Other }
+var EntrySteps: u32 = 4000000;
+// Of a pointer on the processor. A shader has the same structs, and no pointers in them.
+var EntryPointers: u32 = 8;
+
+// A text made of parts.
+struct Line { text: ByteBuffer; }
+fn Line_add(line: Line*, part: u8*): Line* { utility_check(bytes_append(&line.text, part, text_length(part)), "no memory"); return line; }
+fn Line_number(line: Line*, number: u32): Line* {
+    var digits: DecimalDigits;
+    utility_check(bytes_append(&line.text, &digits[0], decimal_unsigned(&digits[0], convert(u64, number))), "no memory");
+    return line;
+}
+fn Line_end(line: Line*): u8* { utility_check(bytes_push(&line.text, 0), "no memory"); return line.text.data; }
+
+fn entry_failed(e: Entries*, text: u8*): void {
+    var line: Line = default;
+    puts(line.add(e.name).add(" in ").add(e.source).add(": ").add(text).end());
+    exit(1);
+}
+
+// Compiles another file. Its entries follow.
+fn open_file(e: Entries*, source: u8*): void {
+    if e.file != null { close_entry(e); proof_release(e.file); }
+    e.source = source; e.name = "everything"; e.other = false; e.real = RealCard.Same;
+    var line: Line = default; var text: ByteBuffer = default; defer { bytes_dispose(&line.text); bytes_dispose(&text); }
+    var path = line.add(e.root.path).add("/").add(source).add(".tower").end();
+    if !driver_read_file(path, &text) { entry_failed(e, "no such file"); }
+    e.file = proof_compile(&e.root, path, text.data, text.length, EntryPointers);
+    utility_check(e.file != null, "no memory");
+    if e.file.error != null { entry_failed(e, e.file.error); }
+}
+fn close_entry(e: Entries*): void {
+    device_program_dispose(&e.program); bytes_dispose(&e.spirv); spirv_model_close(&e.model);
+    e.program = default; e.spirv = default; e.model = default;
+}
+// Whether the entry becomes a shader. Otherwise e.program.problem says why.
+fn compiles(e: Entries*, name: u8*): bool {
+    close_entry(e);
+    e.name = name;
+    var entry = shader_entry_entity(&e.file.program, name, &e.program.protocol);
+    if entry == null { entry_failed(e, "no such entry"); }
+    return device_program(&e.program, &e.file.program, entry, e.file.modules) && device_program_spirv(&e.program, &e.spirv);
+}
+fn open_entry(e: Entries*, name: u8*): void {
+    if !compiles(e, name) { entry_failed(e, e.program.problem); }
+    spirv_model_open(&e.model, e.spirv.data, e.spirv.length);
+    e.model.steps = EntrySteps;
+    e.entries++;
+    if e.folder == null { return; }
+    var line: Line = default; defer bytes_dispose(&line.text);
+    if !driver_write_file(line.add(e.folder).add(e.other ? "/other_" : "/").add(name).add(".spv").end(), e.spirv.data, e.spirv.length) { entry_failed(e, "cannot write its module"); }
+}
+
+// ---- What an entry gets ----
+
+fn add_words(e: Entries*, group: u32, binding: u32, data: void*, bytes: usize): void {
+    e.model.resources[e.model.resource_count++] = {group: group, binding: binding, words: bits(u32*, data), count: convert(u32, bytes / sizeof(u32)), ..default};
+}
+fn add_texture(e: Entries*, binding: u32, texture: HostTexture*): void {
+    e.model.resources[e.model.resource_count++] = {binding: binding, size: {texture.width, texture.height}, texture: texture, ..default};
+}
+fn add_sampler(e: Entries*, binding: u32, sampler: HostSampler*): void { e.model.resources[e.model.resource_count++] = {binding: binding, sampler: sampler, ..default}; }
+
+// ---- What it gives ----
+
+fn ran(e: Entries*): void { if e.model.fault != null { entry_failed(e, e.model.fault); } }
+fn same(e: Entries*, ours: void*, theirs: void*, bytes: usize): void {
+    var a = bits(u32*, ours); var b = bits(u32*, theirs);
+    for (var i: usize = 0 .. bytes / sizeof(u32)) {
+        if a[i] != b[i] {
+            var line: Line = default;
+            entry_failed(e, line.add("number ").number(convert(u32, i)).add(" has the bits ").number(a[i]).add(" in SPIR-V, and ").number(b[i]).add(" on the processor").end());
+        }
+    }
+    e.numbers += convert(u32, bytes / sizeof(u32));
+}
+// Runs a vertex or fragment. `input` is what the function takes on the processor, and `result` what
+// it returns there. Null if it discards the fragment.
+fn draw(e: Entries*, input: void*, result: void*): void {
+    var s = &e.model; var stage = &e.program.stage;
+    for (var i: u32 = 0 .. stage.input_count) {
+        var port = &stage.inputs[i];
+        copy(&s.inputs[spirv_first_lane(port)], bits(u8*, input) + port.offset, convert(usize, port.lanes) * sizeof(u32));
+    }
+    s.discarded = false;
+    spirv_run(s);
+    ran(e);
+    if s.discarded != (result == null) { entry_failed(e, "only one of both discards this fragment"); }
+    for (var i: u32 = 0; i < stage.output_count && result != null; i++) {
+        var port = &stage.outputs[i];
+        same(e, &s.outputs[spirv_first_lane(port)], bits(u8*, result) + port.offset, convert(usize, port.lanes) * sizeof(u32));
+    }
+}
+fn dispatch(e: Entries*, x: u32, y: u32): void {
+    var cards = e.folder != null && fits_cards(e);
+    if cards { case_begins(e, x, y); }
+    spirv_dispatch(&e.model, x, y, 1);
+    ran(e);
+    if cards { case_ends(e); }
+}
+// The inputs of one invocation, for the same function on the processor.
+fn invocation(e: Entries*, x: u32, y: u32, number: u32): ComputeInput {
+    var size = &e.program.stage.size[0];
+    var wide = x * size[0];
+    var at: u32_3 = {number % wide, number / wide, 0};
+    var local: u32_3 = {at.x % size[0], at.y % size[1], 0};
+    return {global: at, local: local, group: {at.x / size[0], at.y / size[1], 0}, groups: {x, y, 1}, local_index: local.y * size[0] + local.x};
+}
+
+// ---- The same for real cards ----
+
+// The comment of tests/platform/gpu_case_checks.tower describes the file.
+fn case_word(e: Entries*, word: u32): void { case_words(e, &word, 1); }
+fn case_words(e: Entries*, words: u32*, count: u32): void { utility_check(bytes_append(&e.cases, bits(u8*, words), convert(usize, count) * sizeof(u32)), "no memory"); }
+fn case_bytes(e: Entries*, data: u8*, length: usize): void {
+    case_word(e, convert(u32, length));
+    utility_check(bytes_append(&e.cases, data, length), "no memory");
+    while e.cases.length % sizeof(u32) != 0 { utility_check(bytes_push(&e.cases, 0), "no memory"); }
+}
+// library/graphics/gpu_device.tower knows only the first group, and that program only buffers.
+fn fits_cards(e: Entries*): bool {
+    if e.real == RealCard.Other { return false; }
+    for (var i: u32 = 0 .. e.model.resource_count) { if e.model.resources[i].words == null || e.model.resources[i].group != 0 { return false; } }
+    return true;
+}
+fn case_kind(e: Entries*, binding: u32): GpuSlotKind {
+    var stage = &e.program.stage;
+    for (var i: u32 = 0 .. stage.resource_count) {
+        var kind = stage.resources[i].kind;
+        if stage.resources[i].binding != binding || kind == StageResourceKind.Workgroup { continue; }
+        return kind == StageResourceKind.Uniform ? GpuSlotKind.Uniform : kind == StageResourceKind.Storage ? GpuSlotKind.ReadStorage : GpuSlotKind.Storage;
+    }
+    entry_failed(e, "has no such binding");
+    return GpuSlotKind.Uniform;
+}
+fn case_begins(e: Entries*, x: u32, y: u32): void {
+    case_word(e, 1);
+    case_bytes(e, e.name, text_length(e.name)); case_bytes(e, e.spirv.data, e.spirv.length);
+    case_word(e, x); case_word(e, y); case_word(e, convert(u32, e.real)); case_word(e, e.model.resource_count);
+    for (var i: u32 = 0 .. e.model.resource_count) {
+        var one = &e.model.resources[i]; var kind = case_kind(e, one.binding);
+        case_word(e, one.binding); case_word(e, convert(u32, kind)); case_word(e, one.count);
+        case_words(e, one.words, one.count);
+        e.after[i] = kind == GpuSlotKind.Storage ? e.cases.length : 0;
+        if kind == GpuSlotKind.Storage { case_words(e, one.words, one.count); }
+    }
+}
+fn case_ends(e: Entries*): void {
+    for (var i: u32 = 0 .. e.model.resource_count) {
+        var one = &e.model.resources[i];
+        if e.after[i] != 0 { copy(e.cases.data + e.after[i], bits(u8*, one.words), convert(usize, one.count) * sizeof(u32)); }
+    }
+}
+
+// A number from 0 to 1.
+fn share(seed: u32*): f32 { return convert(f32, utility_random(seed) >> 8) / 16777216.0; }
+fn noise(texels: f32_4*, count: u32, seed: u32*): void {
+    for (var i: u32 = 0 .. count) {
+        var color = utility_random(seed);
+        texels[i] = {convert(f32, color & 255) / 255.0, convert(f32, (color >> 8) & 255) / 255.0, convert(f32, (color >> 16) & 255) / 255.0, convert(f32, color >> 24) / 255.0};
+    }
+}
+
+// ---- Drawing ----
+
+fn run_sprite(e: Entries*): void {
+    open_file(e, "tests/shader_entries/sprite");
+    e.other = true;
+    var seed: u32 = 77;
+    var frame: sprite_entry.Frame = {camera: {32.0, 24.0, 0.0, 0.0}, viewport: {2.0 / 64.0, 2.0 / 48.0, 0.0, 0.0},
+        rows: {default, {0.25, -0.5, 0.125, 0.0}, {-0.125, 0.5, 1.5, 0.25}}};
+    var words: u32[64] = default; var texels: f32_4[192]; noise(&texels[0], 192, &seed);
+    for (var i: u32 = 0 .. 8) {
+        var w = &words[i * 8];
+        for (var k: u32 = 0 .. 4) { w[k] = bits(u32, share(&seed) * 20.0 + 3.0); }
+        w[4] = (utility_random(&seed) % 15 + 1) | (utility_random(&seed) % 11 + 1) << 16;
+        w[5] = utility_random(&seed); w[6] = i % 3;
+    }
+    open_entry(e, "sprite_vertex");
+    add_words(e, 0, 0, &frame, sizeof(frame)); add_words(e, 0, 1, &words[0], sizeof(words));
+    for (var i: u32 = 0 .. 32) {
+        var input: VertexInput = {vertex: i % 4, instance: i / 4};
+        var result = sprite_entry.sprite_vertex(input, &frame, &words[0]);
+        draw(e, &input, &result);
+    }
+    open_entry(e, "sprite_pixel");
+    var atlas: HostTexture = {width: 16, height: 12, texels: &texels[0]};
+    add_texture(e, 2, &atlas);
+    for (var i: u32 = 0 .. 96) {
+        var input = sprite_entry.sprite_vertex({vertex: 3, instance: i % 8}, &frame, &words[0]);
+        // A little more than the texture has, which reads its edge.
+        input.uv = {input.uv.x * share(&seed) * 1.5, input.uv.y * share(&seed) * 1.5};
+        var color = sprite_entry.sprite_pixel(input, host_texture(&atlas));
+        draw(e, &input, &color);
+    }
+}
+fn run_filter(e: Entries*): void {
+    open_file(e, "tests/shader_entries/filter");
+    var seed: u32 = 3;
+    var pass: filter_entry.Pass = {size: {32.0, 24.0}, count: 5, mode: 1, taps: default};
+    for (var i: u32 = 0 .. 8) { pass.taps[i] = {(convert(f32, i) - 2.0) / 64.0, convert(f32, i & 1) / 32.0, 0.25 + convert(f32, i) * 0.125, 0.0}; }
+    var texels: f32_4[1088]; noise(&texels[0], 1088, &seed);
+    var scene: HostTexture = {width: 16, height: 16, texels: &texels[0]}; var light: HostTexture = {width: 8, height: 8, texels: &texels[256]};
+    var mask: HostTexture = {width: 32, height: 24, texels: &texels[320]}; var linear: HostSampler = {linear: true, repeat: false};
+    open_entry(e, "screen_vertex");
+    for (var i: u32 = 0 .. 3) {
+        var input: VertexInput = {vertex: i, instance: 0};
+        var result = filter_entry.screen_vertex(input);
+        draw(e, &input, &result);
+    }
+    open_entry(e, "filter_pixel");
+    add_words(e, 0, 0, &pass, sizeof(pass)); add_texture(e, 1, &scene); add_texture(e, 2, &light); add_texture(e, 3, &mask); add_sampler(e, 4, &linear);
+    for (var i: u32 = 0; i < 768; i += 7) {
+        var input = screen_place(i); pass.mode = i % 3;
+        var color = filter_entry.filter_pixel(input, &pass, host_texture(&scene), host_texture(&light), host_texture(&mask), host_sampler(&linear));
+        draw(e, &input, &color);
+    }
+    open_entry(e, "hole_pixel");
+    add_words(e, 0, 0, &pass, sizeof(pass));
+    var holes: u32 = 0; var kept: u32 = 0;
+    for (var i: u32 = 0; i < 768; i += 7) {
+        var input = screen_place(i);
+        var targets = filter_entry.hole_pixel(input, &pass);
+        var hole = host_fragment_discarded();
+        draw(e, &input, hole ? null : bits(void*, &targets));
+        if hole { holes++; } else { kept++; }
+    }
+    utility_check(holes > 10 && kept > 10, "the places have both");
+    // More invocations than the image has texels.
+    open_entry(e, "shrink");
+    var ours: f32_4[126] = default; var theirs: f32_4[126] = default;
+    var our_image: HostTexture = {width: 14, height: 9, texels: &ours[0]}; var their_image: HostTexture = {width: 14, height: 9, texels: &theirs[0]};
+    add_words(e, 0, 0, &pass, sizeof(pass)); add_texture(e, 1, &scene); add_sampler(e, 4, &linear); add_texture(e, 5, &our_image);
+    for (var i: u32 = 0 .. 256) { filter_entry.shrink(invocation(e, 2, 2, i), &pass, host_texture(&scene), host_sampler(&linear), host_image(&their_image)); }
+    dispatch(e, 2, 2);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+}
+fn screen_place(i: u32): filter_entry.Screen {
+    var x = convert(f32, i % 32) + 0.5; var y = convert(f32, i / 32) + 0.5;
+    return {position: {x, y, 0.0, 1.0}, uv: {x / 32.0, y / 24.0}};
+}
+fn run_samples(e: Entries*): void {
+    open_file(e, "tests/shader_entries/samples");
+    var seed: u32 = 21;
+    var grid: sample_entry.Grid = {columns: 5, rows: 4, scale: 0.7, pad: 0};
+    var texels: f32_4[48]; noise(&texels[0], 48, &seed);
+    var image: HostTexture = {width: 8, height: 6, texels: &texels[0]};
+    var nearest: HostSampler = {linear: false, repeat: true}; var smooth: HostSampler = {linear: true, repeat: true};
+    open_entry(e, "tile_vertex");
+    add_words(e, 0, 0, &grid, sizeof(grid));
+    for (var i: u32 = 0 .. 120) {
+        var input: VertexInput = {vertex: i % 6, instance: i / 6};
+        var result = sample_entry.tile_vertex(input, &grid);
+        draw(e, &input, &result);
+    }
+    open_entry(e, "tile_pixel");
+    add_texture(e, 1, &image); add_sampler(e, 2, &nearest); add_sampler(e, 3, &smooth);
+    for (var i: u32 = 0 .. 160) {
+        var input = sample_entry.tile_vertex({vertex: 0, instance: i % 20}, &grid);
+        input.uv = {input.uv.x + share(&seed) * 0.7, input.uv.y + share(&seed) * 0.7};
+        var color = sample_entry.tile_pixel(input, host_texture(&image), host_sampler(&nearest), host_sampler(&smooth));
+        draw(e, &input, &color);
+    }
+    open_entry(e, "formats");
+    var ours: f32_4[288] = default; var theirs: f32_4[288] = default;
+    var our_images: HostTexture[3]; var their_images: HostTexture[3];
+    for (var i: u32 = 0 .. 3) {
+        our_images[i] = {width: 12, height: 8, texels: &ours[i * 96]}; their_images[i] = {width: 12, height: 8, texels: &theirs[i * 96]};
+        add_texture(e, i, &our_images[i]);
+    }
+    for (var i: u32 = 0 .. 96) { sample_entry.formats(invocation(e, 3, 2, i), host_image(&their_images[0]), host_image(&their_images[1]), host_image(&their_images[2])); }
+    dispatch(e, 3, 2);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+}
+// The shaders of tests/platform/gpu_draw_checks.tower. area_devices.tower also draws with the modules from here.
+fn run_checks(e: Entries*): void {
+    open_file(e, "tests/gpu_draw_shaders");
+    var seed: u32 = 4;
+    var place: check_entry.CheckDraw = {place: {-0.5, 0.25, 1.5, 0.75}, tint: {1.0, 0.5, 0.25, 0.75}};
+    var texels: f32_4[64]; noise(&texels[0], 64, &seed);
+    var image: HostTexture = {width: 8, height: 8, texels: &texels[0]}; var nearest: HostSampler = default;
+    open_entry(e, "check_vertex");
+    add_words(e, 0, 0, &place, sizeof(place));
+    for (var i: u32 = 0 .. 4) {
+        var input: VertexInput = {vertex: i, instance: 0};
+        var result = check_entry.check_vertex(input, &place);
+        draw(e, &input, &result);
+    }
+    open_entry(e, "check_fragment");
+    add_words(e, 0, 0, &place, sizeof(place)); add_texture(e, 1, &image); add_sampler(e, 2, &nearest);
+    for (var i: u32 = 0 .. 100) {
+        var input: check_entry.CheckVarying = {position: default, uv: {share(&seed), share(&seed)}};
+        var color = check_entry.check_fragment(input, &place, host_texture(&image), host_sampler(&nearest));
+        draw(e, &input, &color);
+    }
+    open_entry(e, "check_words");
+    var words: u32[2048]; var our_words: u32[2048] = default; var their_words: u32[2048] = default;
+    foreach (var &word in &words) { *word = utility_random(&seed); }
+    add_words(e, 0, 0, &words[0], sizeof(words)); add_words(e, 0, 1, &our_words[0], sizeof(our_words));
+    for (var i: u32 = 0 .. 2048) { check_entry.check_words(invocation(e, 8, 4, i), &words[0], &their_words[0]); }
+    dispatch(e, 8, 4);
+    same(e, &our_words[0], &their_words[0], sizeof(our_words));
+    open_entry(e, "check_image");
+    var ours: f32_4[64] = default; var theirs: f32_4[64] = default;
+    var our_image: HostTexture = {width: 8, height: 8, texels: &ours[0]}; var their_image: HostTexture = {width: 8, height: 8, texels: &theirs[0]};
+    add_texture(e, 0, &image); add_texture(e, 1, &our_image);
+    for (var i: u32 = 0 .. 64) { check_entry.check_image(invocation(e, 1, 1, i), host_texture(&image), host_image(&their_image)); }
+    dispatch(e, 1, 1);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+}
+// The shaders that the library itself draws with.
+fn run_library_draws(e: Entries*): void {
+    var seed: u32 = 11;
+    var view: library_sprite.SpriteShaderView;
+    for (var i: u32 = 0 .. 4) { view.columns[i] = {share(&seed), share(&seed) - 0.5, share(&seed), share(&seed) + 0.25}; }
+    view.down = {0.01, 0.0, 0.0, 0.0};
+    var texels: f32_4[192]; noise(&texels[0], 192, &seed);
+    var page: HostTexture = {width: 16, height: 12, texels: &texels[0]};
+    var sprites: library_sprite.SpriteShaderInstance[8];
+    foreach (var &sprite in &sprites) {
+        *sprite = {x: share(&seed), y: share(&seed), z: share(&seed), color: utility_random(&seed), edges: {share(&seed), share(&seed), share(&seed), share(&seed)},
+            source: {2.0, 1.0, share(&seed) * 14.0, share(&seed) * 11.0}};
+    }
+    // Without an area.
+    sprites[3].edges = default;
+    open_file(e, "library/graphics/sprite_shader");
+    open_entry(e, "sprite_vertex");
+    add_words(e, 0, 0, &view, sizeof(view)); add_words(e, 0, 1, &sprites[0], sizeof(sprites));
+    for (var i: u32 = 0 .. 32) {
+        var input: VertexInput = {vertex: i % 4, instance: i / 4};
+        var point = library_sprite.sprite_vertex(input, &view, &sprites[0]);
+        draw(e, &input, &point);
+    }
+    open_entry(e, "sprite_pixel");
+    add_texture(e, 2, &page);
+    for (var i: u32 = 0 .. 96) {
+        var input = library_sprite.sprite_vertex({vertex: 3, instance: i % 8}, &view, &sprites[0]);
+        input.texel = {input.source.b * (share(&seed) * 1.5 - 0.25), input.source.a * (share(&seed) * 1.5 - 0.25)};
+        var color = library_sprite.sprite_pixel(input, host_texture(&page));
+        draw(e, &input, &color);
+    }
+
+    open_file(e, "library/graphics/line_shader");
+    var ends: library_line.LineVertex[8];
+    foreach (var &end in &ends) { *end = {x: share(&seed), y: share(&seed), z: share(&seed), color: utility_random(&seed)}; }
+    var lines = bits(library_line.LineView*, &view);
+    open_entry(e, "line_vertex");
+    add_words(e, 0, 0, &view, sizeof(library_line.LineView)); add_words(e, 0, 1, &ends[0], sizeof(ends));
+    for (var i: u32 = 0 .. 8) {
+        var input: VertexInput = {vertex: i, instance: 0};
+        var point = library_line.line_vertex(input, lines, &ends[0]);
+        draw(e, &input, &point);
+    }
+    open_entry(e, "line_pixel");
+    var input = library_line.line_vertex({vertex: 1, instance: 0}, lines, &ends[0]);
+    var color = library_line.line_pixel(input);
+    draw(e, &input, &color);
+}
+
+// ---- Computing ----
+
+fn run_field(e: Entries*): void {
+    open_file(e, "tests/shader_entries/field");
+    var seed: u32 = 5;
+    var settings: field_entry.Settings = {width: 19, height: 13, bias: -40000, rounds: 24, offsets: {7, -13, 0, 1000}, scales: {{1.0, 2.0, 0.5, 1.0}, {1.0, 2.0, -3.0, 1.0}}};
+    var words: u32[247]; var signs: i32[247]; var particles: field_entry.Particle[16]; var ranges: field_entry.Range[8]; var tints: f32_4[6];
+    for (var i: u32 = 0 .. 247) { words[i] = utility_random(&seed); signs[i] = bits(i32, utility_random(&seed)) / 9; }
+    // Some cards round `position * mass + tint` only once. So the product is a number that needs no rounding.
+    foreach (var &particle in &particles) {
+        var tag = utility_random(&seed);
+        *particle = {position: {convert(f32, utility_random(&seed) % 4000) / 16.0, 1.0}, mass: convert(f32, utility_random(&seed) % 192) / 16.0,
+            color: utility_random(&seed) & 0x7e7e7e7e, kind: convert(u8, tag & 255),
+            tag: convert(i8, bits(i32, (tag >> 8) & 127) - 64), level: convert(u16, tag >> 16)};
+    }
+    for (var i: u32 = 0 .. 8) { ranges[i] = {first: utility_random(&seed) % 200, count: i * 5}; }
+    for (var i: u32 = 0 .. 6) { tints[i] = {0.0, 0.0, convert(f32, i) * 1.5, 0.0}; }
+    open_entry(e, "field");
+    var ours: u32[1976] = default; var theirs: u32[1976] = default;
+    add_words(e, 0, 0, &settings, sizeof(settings)); add_words(e, 0, 1, &words[0], sizeof(words)); add_words(e, 0, 2, &signs[0], sizeof(signs));
+    add_words(e, 0, 3, &particles[0], sizeof(particles)); add_words(e, 0, 4, &ranges[0], sizeof(ranges)); add_words(e, 0, 5, &tints[0], sizeof(tints)); add_words(e, 0, 6, &ours[0], sizeof(ours));
+    for (var i: u32 = 0 .. 384) { field_entry.field(invocation(e, 3, 2, i), &settings, &words[0], &signs[0], &particles[0], &ranges[0], &tints[0], &theirs[0]); }
+    dispatch(e, 3, 2);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+}
+fn run_alias(e: Entries*): void {
+    open_file(e, "tests/shader_entries/alias");
+    open_entry(e, "alias");
+    var values: i32[4] = {1, 2, 5, 0}; var ours: i32[6] = default; var theirs: i32[6] = default;
+    add_words(e, 1, 0, &values[0], sizeof(values)); add_words(e, 1, 3, &ours[0], sizeof(ours));
+    alias_entry.alias(default, &values[0], &theirs[0]);
+    dispatch(e, 1, 1);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+}
+fn run_math(e: Entries*): void {
+    open_file(e, "tests/shader_entries/math");
+    e.real = RealCard.Near;
+    open_entry(e, "math");
+    var values: f32[128]; var ours: f32[3072] = default; var theirs: f32[3072] = default;
+    for (var i: u32 = 0 .. 128) { values[i] = (convert(f32, i) - 63.7) / 8.0; }
+    add_words(e, 0, 0, &values[0], sizeof(values)); add_words(e, 0, 1, &ours[0], sizeof(ours));
+    for (var i: u32 = 0 .. 128) { math_entry.math(invocation(e, 2, 1, i), &values[0], &theirs[0]); }
+    dispatch(e, 2, 1);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+}
+fn run_names(e: Entries*): void {
+    open_file(e, "tests/shader_entries/names");
+    e.real = RealCard.Near;
+    open_entry(e, "names");
+    var values: f32[16] = {0.0, 0.5, 1.5, 2.5, -0.5, -1.5, -2.5, 0.99, -1.0, 7.75, -7.75, 100.5, 3000000000.0, 5000000000.0, -5000000000.0, 0.001};
+    var ours: f32[16 * name_entry.NamesPerValue] = default; var theirs: f32[16 * name_entry.NamesPerValue] = default;
+    add_words(e, 0, 0, &values[0], sizeof(values)); add_words(e, 0, 1, &ours[0], sizeof(ours));
+    for (var i: u32 = 0 .. 16) { name_entry.names(invocation(e, 1, 1, i), &values[0], &theirs[0]); }
+    dispatch(e, 1, 1);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+}
+fn run_library(e: Entries*): void {
+    open_file(e, "tests/shader_entries/library_modules");
+    e.real = RealCard.Other;
+    open_entry(e, "library_numbers");
+    // Halves, both ends of the integers, and what is no finite number.
+    var infinity = bits(f32, convert(u32, 0x7f800000)); var nan = bits(f32, convert(u32, 0x7fc00000));
+    var values: f32[32] = {0.0, 0.5, -0.5, 1.5, -1.5, 2.5, -2.5, 3.0, -3.0, 0.25, 0.001, 1234.5678, -1234.5678, 4194303.5, -4194303.5,
+        4194304.5, 8388607.5, -8388607.5, 8388609.0, 16777216.0, 2147483520.0, 2147483648.0, -2147483648.0, -2147483904.0,
+        4294967040.0, 4294967296.0, 100000000000000000000.0, -100000000000000000000.0, infinity, -infinity, nan, -nan};
+    var ours: f32[384] = default; var theirs: f32[384] = default;
+    add_words(e, 0, 0, &values[0], sizeof(values)); add_words(e, 0, 1, &ours[0], sizeof(ours));
+    for (var i: u32 = 0 .. 32) { library_entry.library_numbers(invocation(e, 1, 1, i), &values[0], &theirs[0]); }
+    dispatch(e, 1, 1);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+    open_entry(e, "library_scene");
+    var scene: library_result.SceneNumbers = {a: {1.0, 2.0, -3.0}, b: {-4.0, 0.5, 2.0}, c: {0.25, -1.5, 5.0}, share: 0.375};
+    ours = default; theirs = default;
+    add_words(e, 0, 0, &scene, sizeof(scene)); add_words(e, 0, 1, &ours[0], sizeof(ours));
+    library_entry.library_scene(default, &scene, &theirs[0]);
+    dispatch(e, 1, 1);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+}
+
+// ---- What the processor does another way ----
+
+// It traps where the result is defined for a graphics card.
+fn run_edges(e: Entries*): void {
+    open_file(e, "tests/shader_entries/edges");
+    open_entry(e, "edges");
+    var smallest: u32 = 2147483648; var nan: u32 = 2143289344; var infinity: u32 = 2139095040;
+    var pairs: u32[32] = {7, 3, 7, 0, smallest, maxof(u32), bits(u32, -7), 2, bits(u32, -7), bits(u32, -2), 5, 37, maxof(u32), 255, nan, 31,
+        infinity, 32, infinity | smallest, 33, bits(u32, convert(f32, 3000000000.0)), 1, bits(u32, convert(f32, -3000000000.0)), 64,
+        bits(u32, convert(f32, 5000000000.0)), 9, bits(u32, convert(f32, -2.75)), 5, bits(u32, convert(f32, 2.75)), smallest, smallest, 1};
+    var ours: u32[256] = default; var theirs: u32[256] = default;
+    for (var i: u32 = 0 .. 16) { edge_numbers(pairs[i * 2], pairs[i * 2 + 1], &theirs[i * 16]); theirs[i * 16 + 15] = pairs[31]; }
+    add_words(e, 0, 0, &pairs[0], sizeof(pairs)); add_words(e, 0, 3, &ours[0], sizeof(ours));
+    dispatch(e, 4, 1);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+
+    open_entry(e, "gather");
+    var items: edge_entry.Item[512]; var our_sums: edge_entry.Item[512] = default; var sums: edge_entry.Item[512] = default; var seed: u32 = 9;
+    foreach (var &item in &items) { var word = utility_random(&seed); *item = {weight: convert(f32, word >> 24) * 0.5, delta: bits(i32, word) >> 12, count: (word >> 8) & 1023}; }
+    // The entry in two phases, which is what the barrier separates.
+    var shared: edge_entry.Item[256];
+    for (var group: u32 = 0 .. 2) {
+        for (var me: u32 = 0 .. 256) { shared[me] = items[group * 256 + me]; if me < 32 { shared[me].count = edge_entry.slow_mix(shared[me].count); } }
+        for (var me: u32 = 0 .. 256) {
+            var sum = &sums[group * 256 + me];
+            for (var k: u32 = 0 .. 16) { var item = &shared[(me + k * 16) % 256]; sum.weight += item.weight; sum.delta += item.delta; sum.count += item.count * (k + 1); }
+            sum.count += group * 1000;
+        }
+    }
+    add_words(e, 0, 0, &items[0], sizeof(items)); add_words(e, 0, 1, &our_sums[0], sizeof(our_sums));
+    dispatch(e, 2, 1);
+    same(e, &our_sums[0], &sums[0], sizeof(sums));
+}
+fn edge_numbers(a: u32, b: u32, o: u32*): void {
+    var x = bits(i32, a); var y = bits(i32, b); var f = bits(f32, a);
+    var too_large = b == 0 || a == 2147483648 && b == maxof(u32);
+    o[0] = b == 0 ? a : a / b; o[1] = b == 0 ? 0 : a % b;
+    o[2] = too_large ? a : bits(u32, x / y); o[3] = too_large ? 0 : bits(u32, x % y);
+    o[4] = a << (b & 31); o[5] = a >> (b & 31); o[6] = bits(u32, x >> bits(i32, b & 31)); o[7] = o[4];
+    // The nearest number of the type, and the smallest one for a NaN.
+    o[8] = f != f || f <= 0.0 ? 0 : f >= 4294967296.0 ? maxof(u32) : convert(u32, f);
+    o[9] = f != f || f < -2147483648.0 ? 2147483648 : f >= 2147483648.0 ? 2147483647 : bits(u32, convert(i32, f));
+    o[10] = a * b; o[11] = a < b ? 1 : 0; o[12] = x < y ? 1 : 0; o[13] = bits(u32, convert(f32, a)); o[14] = bits(u32, convert(f32, x));
+}
+fn run_barriers(e: Entries*): void {
+    open_file(e, "tests/shader_entries/barriers");
+    open_entry(e, "together");
+    var rounds: barrier_entry.Rounds = {count: 5, scale: 7919, limit: 40000, unused: 0};
+    var ours: u32[24] = default; var theirs: u32[24] = default;
+    // From barrier to barrier.
+    var shared: u32[8]; var others: u32[8];
+    for (var me: u32 = 0 .. 8) { shared[me] = barrier_entry.limited(me * rounds.scale, rounds.limit); }
+    for (var i: u32 = 0 .. rounds.count) {
+        for (var me: u32 = 0 .. 8) { others[me] = shared[(me + (1 << i)) % 8]; }
+        for (var me: u32 = 0 .. 8) { if me % 2 == 0 { shared[me] += others[me]; } else { shared[me] ^= others[me]; } }
+    }
+    for (var i: u32 = 0 .. 24) {
+        var sum = i % 8;
+        while sum < shared[i % 8] % 100 { sum = sum * 2 + 1; }
+        theirs[i] = sum + shared[(i + 1) % 8];
+    }
+    add_words(e, 0, 0, &rounds, sizeof(rounds)); add_words(e, 0, 1, &ours[0], sizeof(ours));
+    dispatch(e, 3, 1);
+    same(e, &ours[0], &theirs[0], sizeof(ours));
+    if e.model.barriers != 3 * (1 + 2 * rounds.count) + 3 + 1 { entry_failed(e, "has waited another number of times"); }
+    open_entry(e, "apart");
+    var our_words: u32[8] = default; var words: u32[8] = {4, 3, 2, 1, 8, 7, 6, 5};
+    add_words(e, 0, 0, &our_words[0], sizeof(our_words));
+    dispatch(e, 2, 1);
+    same(e, &our_words[0], &words[0], sizeof(words));
+}
+
+// ---- What no card can do ----
+
+struct Refusal { entry: u8*; text: u8*; }
+fn run_refusals(e: Entries*): void {
+    open_file(e, "tests/shader_entries/refusals");
+    // Only the way over LLVM refuses this one.
+    open_entry(e, "infinite");
+    var input: f32_4[2] = default; var color: f32_4 = {bits(f32, convert(u32, 0x7f800000)), 0.0, 0.0, 0.0};
+    draw(e, &input[0], &color);
+    var refusals: Refusal[32] = {
+        {"recursion", "A shader function cannot call itself"}, {"read_only", "This buffer is read-only"},
+        {"odd_uniform", "A uniform record must be a multiple of 16 bytes"}, {"small_write", "a shader writes only 32-bit buffer fields"},
+        {"wide", "64-bit integers are unavailable in a shader"}, {"moved", "A shader pointer must name one buffer or local"},
+        {"pointer_result", "A shader function cannot return a pointer"}, {"outside", "This constant index is outside the array"},
+        {"global", "A shader cannot read this module variable"}, {"external", "This external function is unavailable in a shader"},
+        {"trapping", "trap is unavailable in a shader"}, {"twice", "Two resources use this group and binding"},
+        {"unbound", "Each resource parameter needs one slot"}, {"not_texture", "A texture slot needs a Texture2D"},
+        {"too_large", "A workgroup has at most 256 invocations"}, {"returns", "A compute entry returns void"},
+        {"no_position", "The first varying field must be the f32_4 position"}, {"no_location", "flat names a location that this record does not have"},
+        {"vertex_write", "A vertex stage cannot write a buffer"}, {"vertex_sample", "sample needs screen derivatives"},
+        {"fragment_barrier", "workgroup_barrier needs a compute stage"},
+        {"no_color", "A fragment entry takes a varying record and returns a color"}, {"jumping", "label and jump are unavailable in a shader"},
+        {"lone_barrier", "ComputeInput.local"}, {"left_early", "ComputeInput.local_index"}, {"uneven_rounds", "ComputeInput.global"},
+        {"skipped_round", "ComputeInput.local"}, {"shared_count", "workgroup memory"}, {"chosen", "a buffer that the shader can write"},
+        {"set_elsewhere", "ComputeInput.local"}, {"set_somewhere", "ComputeInput.local_index"}, {"waits_elsewhere", "ComputeInput.local"}
+    };
+    foreach (var &refusal in &refusals) {
+        if compiles(e, refusal.entry) { entry_failed(e, "was not refused"); }
+        if !span_contains(e.program.problem, refusal.text) { entry_failed(e, e.program.problem); }
+        e.refused++;
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 { puts("Usage: spirv_entries SCAFFOLDING [FOLDER]"); return 2; }
+    var e: Entries = {root: {path: argv[1], ..default}, folder: argc > 2 ? argv[2] : null, ..default};
+    run_sprite(&e); run_filter(&e); run_samples(&e); run_checks(&e); run_library_draws(&e);
+    run_field(&e); run_alias(&e); run_math(&e); run_names(&e); run_library(&e); run_edges(&e); run_barriers(&e);
+    run_refusals(&e);
+    close_entry(&e); proof_release(e.file);
+    proof_root_close(&e.root);
+    if e.folder != null {
+        case_word(&e, 0);
+        var path: Line = default; defer bytes_dispose(&path.text);
+        utility_check(driver_write_file(path.add(e.folder).add("/cases").end(), e.cases.data, e.cases.length), "cannot write the file for cards");
+    }
+    bytes_dispose(&e.cases);
+    var line: Line = default; defer bytes_dispose(&line.text);
+    puts(line.number(e.entries).add(" entries give the same ").number(e.numbers).add(" numbers as on the processor, and ").number(e.refused).add(" others are refused").end());
+    return 0;
+}

@@ -80,7 +80,7 @@ function rebuildCompiler() {
       cancelCompilerBuild();
       ++compilerGeneration;
       retainedCompilerObjects = data.retained;
-      selectCompiler(data.modules, {generator:data.hashes.llvm, reactors:data.links, verification:data.verification});
+      selectCompiler(data.modules, {generator:data.program, llvmSha256:data.hashes.llvm, reactors:data.links, verification:data.verification});
       const checked = data.stats.timings.length;
       const skipped = data.stats.objectHits ?? 0;
       const reused = skipped + data.stats.timings.filter(unit => unit.irHit).length;
@@ -153,7 +153,7 @@ addPane({id:'llvm-raw-column', title:'LLVM raw', output:'llvm-before', syntax:'l
 addPane({id:'llvm-optimized-column', title:'LLVM optimized', output:'llvm-after', syntax:'llvm'});
 addPane({id:'c-column', title:'C source', description:'Portable C, 64-bit little endian target', output:'c-disassembly', syntax:'c', phase:'c-phase', error:'c-error', downloads:{id:'c-downloads',link:'c-download'}}, 'c');
 addPane({id:'roku-column', title:'Roku BrightScript', description:'32-bit profile; physical-device testing pending', output:'roku-disassembly', syntax:'brightscript', phase:'roku-phase', error:'roku-error', downloads:{id:'roku-downloads',link:'roku-download'}}, 'roku');
-addPane({id:'fast-disassembly-column', title:'Bytecode disassembly', description:'Compilable foundation reconstructed from the validated .towerbc package', output:'fast-disassembly', label:'Bytecode disassembly as foundation', syntax:'tower', downloads:{id:'fast-downloads', link:'fast-download', size:'fast-size'}});
+addPane({id:'fast-disassembly-column', title:'Bytecode disassembly', description:'The program in the .towerbc package, as Foundation that compiles again', output:'fast-disassembly', label:'Bytecode disassembly as foundation', syntax:'tower', downloads:{id:'fast-downloads', link:'fast-download', size:'fast-size'}});
 addPane({id:'wasm-disassembly-column', title:'WebAssembly disassembly', output:'wasm-disassembly', label:'Wasm disassembly', syntax:'wasm', downloads:{id:'wasm-downloads', link:'llvm-download', size:'llvm-status'}});
 for (const key of nativeTargetKeys) {
   const target = targets[key];
@@ -748,7 +748,7 @@ function execute(freshProgram = true) {
         runner.hasBytecode = true;
         showCode('fast-disassembly',data.disassembly);
         outputPanes.get('fast-disassembly').setDownload(data.bytecode,{label:'.towerbc v2',filename:downloadName('fast','towerbc')});
-        $('fast-size').title = `${data.cache.codeBytes} bytes of packed code; ${data.cache.cacheCapacityBytes} bytes of cache storage. The download holds the Foundation text, from which they are made again.`;
+        $('fast-size').title = `${data.cache.instructions.toLocaleString()} instructions in ${data.cache.codeBytes.toLocaleString()} bytes. The download holds the Foundation text, from which they are made again.`;
       }
       if(data.fastLLVM) showLLVM('fast',data.fastLLVM.before,data.fastLLVM.after);
       if (data.llvm) {

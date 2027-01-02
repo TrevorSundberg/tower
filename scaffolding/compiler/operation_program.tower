@@ -22,6 +22,10 @@ struct OpProgram {
     kind: CompilerKernelKind;   // Under which the pool runs operation_rows_kernel.
     pointer_bytes: u32;
     checks_indices: bool;
+    functions_per_lane: usize;   // 0 for OpFunctionsPerLane.
+    // For a shader: calls become operations that only graphics cards have. `intrinsics` is what
+    // attribute_intrinsics finds among all functions of the program.
+    cards: bool; intrinsics: void*;
     // The first one is the root with the program's own code. The others stand in the order in which
     // the rows before them name them.
     functions: work_vector(OpFunction);
@@ -90,7 +94,8 @@ fn program_push(T: type, p: OpProgram*, column: work_vector(T)*, element: T): vo
 }
 
 fn program_wave(p: OpProgram*, pool: WorkPool*, first: usize, count: usize): void {
-    var wanted = (count + OpFunctionsPerLane - 1) / OpFunctionsPerLane;
+    var share = p.functions_per_lane == 0 ? OpFunctionsPerLane : p.functions_per_lane;
+    var wanted = (count + share - 1) / share;
     if wanted > pool.count { wanted = pool.count; }
     while p.lanes.length < wanted && !program_failed(p) { program_push(p, &p.lanes, default); }
     var bodies: work_vector(Body) = default;
@@ -106,6 +111,8 @@ fn program_wave(p: OpProgram*, pool: WorkPool*, first: usize, count: usize): voi
         lane.builder.writer.budget = p.budget;
         lane.builder.pointer_bytes = p.pointer_bytes;
         lane.builder.checks_indices = p.checks_indices;
+        lane.builder.cards = p.cards;
+        lane.builder.intrinsics = p.intrinsics;
         lane.kernel = {kind: p.kind, payload: bits(void*, lane)};
         lane.functions = p.functions.data + first; lane.bodies = bodies.data; lane.count = count;
         lane.ticket = &ticket; lane.turn = i; lane.lanes = wanted; lane.failed = 0;

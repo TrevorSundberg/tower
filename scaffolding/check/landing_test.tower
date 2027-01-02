@@ -10,9 +10,11 @@ import library.clock;
 import library.computer;
 import library.file_system;
 import library.file_tree;
+import library.hex_text;
 import library.libc;
 import library.process_environment;
 import library.program;
+import library.sha256;
 import library.text_builder;
 import library.threads;
 import library.vector;
@@ -26,7 +28,7 @@ import library.vector;
 //     pre-commit, pre-push REMOTE URL     Git starts it in place of a hook. It is landing.tower
 //                                         then, with a stand-in for the steps of the check
 //     check.exe --commit ...              The real hooks start it in place of the check
-//     tower ... -o OUTPUT ...             and in place of the compiler, which copies PROGRAM
+//     check.exe --program ... -o OUTPUT   and in place of the first compiler. It copies itself
 //
 // On a busy Windows, every process needs up to half a second to start. So only the group "hooks"
 // uses the real hooks, whose shell would start most of them. Whatever can be prepared is there
@@ -68,7 +70,10 @@ fn stand_in(request: TreeRequest*): TreeVerdict {
         }
         if command == "stop" { return TreeVerdict.Stopped; }
         if command == "die" { program_exit(3); }
-        if *command != 0 && !late && request.moved != null && request.moved(request.context) { return TreeVerdict.Moved; }
+        if *command != 0 && !late && request.moved != null {
+            var next = request.moved(request.context);
+            if next != null { write_text(place, "next", next); return TreeVerdict.Moved; }
+        }
     }
     var l = bits(way.Landing*, request.context);
     var at: usize = 0; var file: TreeFile = default;
@@ -76,7 +81,7 @@ fn stand_in(request: TreeRequest*): TreeVerdict {
     return TreeVerdict.Passed;
 }
 
-// ---- in place of the compiler
+// ---- in place of the first compiler
 
 // Counts its runs in the file `compiled` beside the output. With a file `error` beside itself it
 // fails. With a file `edit` there, somebody changes a source and the launcher meanwhile.
@@ -87,8 +92,7 @@ fn compile(words: vector(u8*)*, output: u8*): i32 {
     var line: TextBuilder = default; defer line.dispose();
     line.text(read_text(folder.data, "compiled")).text("x");
     write_text(folder.data, "compiled", line.span());
-    var asked = false;
-    foreach (var word in words) { asked = asked || span_equal(word, "scaffolding/check/check.tower"); }
+    var asked = words.data[0] == "--program" && words.data[1] == "scaffolding/check/check.tower";
     if !asked || file_exists(join(own.data, "error")) { return 1; }
     if file_exists(join(own.data, "edit")) {
         file_remove(join(own.data, "edit"));
@@ -101,10 +105,13 @@ fn compile(words: vector(u8*)*, output: u8*): i32 {
         write_text(".", ".git/edited", line.span());
         if !shell("-c", "cat .git/edited > .githooks/check") { return 1; }
     }
-    var list: TextBuilder = default; defer list.dispose();
+    // The list of the real one has files of its own folder, too.
+    var list: TextBuilder = default; var sources: TextBuilder = default; defer { list.dispose(); sources.dispose(); }
     list.text(output).text(".d");
-    write_text(".", list.c_text(), "check.exe: scaffolding/check/x \\\n scaffolding/library/x\n");
-    copy_program(join(own.data, "program"), output);
+    sources.text("check.exe: scaffolding/check/x \\\n scaffolding/library/x ");
+    for (var at = own.data; *at != 0; at++) { sources.text(*at == b' ' ? "\\" : "").text({data: at, length: 1}); }
+    write_text(".", list.c_text(), sources.text("/check.exe\n").span());
+    copy_program(join(own.data, "check.exe"), output);
     return 0;
 }
 // Runs the shell of the tests from inside of this program.
@@ -190,6 +197,7 @@ struct Test {
     shell: u8*;                 // and the shell that comes with it
     git: Git;                   // runs in the checkout
     environment: Environment;   // for it
+    path: u8*;                  // "PATH=" with the folders of Git
     config: u8*;                // what "git init" wrote
     prepared: u8*;              // "refs/ours/NAME COMMIT TREE", a line for each prepared commit
     command: u8*;               // the last one
@@ -348,6 +356,7 @@ fn run_case(name: u8*, body: function(void)): void {
     test.git.folder = test.clone;
     var others: u8*[3] = {"TOWER_*", "CDPATH", "SSH_ASKPASS"};
     foreach (var other in &others) { surround(other); }
+    surround(test.path);
     body();
     // Only a case that fails leaves something to look at.
     fact(tree_remove(test.folder) == 0, "its folder stays");
@@ -571,6 +580,7 @@ fn commit_follows_main(): void {
     must("commit -q -a -m one");
     says("main has moved to");
     checked(2, tree_of("one-on-2"));
+    same(read_text(git_folder(), "next"), tree_of("one-on-2"), "What the check hears about the next files");
     // Without a connection, the main that is here counts.
     configure("../nowhere.git", "../nowhere.git", "");
     code("mine alone", "8");
@@ -830,7 +840,11 @@ fn land_moved(): void {
     land();
     says("What is not committed stays here");
     says("Landed ");
-    // One until main moves, twice both of them, and both again in the push.
+    // One until main moves, twice both of them, and both again in the push. The check has heard which files come next.
+    var second = span_split(read_text(git_folder(), "checked"), "\n");
+    var trees: u8*[2] = default; var count: usize = 0;
+    foreach (var &tree in &second) { if count < 2 { trees[count++] = way.kept(*tree); } }
+    same(read_text(git_folder(), "next"), trees[1], "What the check hears about the next files");
     checked(7, null);
     same(must("log --date=raw --format=%an,%ad,%s -5"), "Tester,1600000000 +0000,two\nSomebody,1580601722 +0200,one\nTester,1600000000 +0000,3\nTester,1600000000 +0000,2\nTester,1600000000 +0000,1", "The history");
     same(remote_main(), head(), "main at the remote");
@@ -846,6 +860,11 @@ fn land_moved(): void {
 }
 fn land_conflict(): void {
     here("one");
+    // During the check. It hears that nobody knows the next files.
+    meanwhile("main clash\n");
+    land_refused("main has changed the same lines as");
+    fact(file_exists(join(git_folder(), "next")) && *read_text(git_folder(), "next") == 0, "the check should hear that main has moved, and no next files");
+    checked(1, null);
     move_main("clash");
     land_refused("main has changed the same lines as");
     says("    code\n");
@@ -1061,33 +1080,99 @@ fn real_hooks(): void {
     refused("push -q origin main", reason);
     same(remote_main(), commit_of("base"), "main at the remote");
 }
-fn start(): void {
+// The archive of a first compiler, in "first" what it has, in "bin" a curl that fetches it, and
+// TOWER_TOOLS for the folder with this computer's downloads, which is empty.
+fn prepare_first(): void {
+    var files = join(test.folder, "first");
+    fact(directory_create(files) == 0, "no folder");
+    copy_program(test.program, join(files, "check.exe"));
+    write_text(files, test.windows ? "tower.exe" : "tower", "x");
+    test.git.program = test.shell;
+    fact(run_with("-c", "cd ../first && tar -cf - . | gzip > ../archive"), "no archive");
+    test.git.program = test.exec;
+    put_in_bin("curl", "cp ../../../../../archive archive");
+    var place: TextBuilder = default; defer place.dispose();
+    surround(place.text("TOWER_TOOLS=").text(join(test.folder, "tools")).span());
+}
+// The check program has to be compiled, and programs in the folder "bin" of the case come before
+// all others.
+fn without_program(): void {
     use_real_hooks();
     file_remove(join(beside(), "check.exe"));
-    var places: u8*[2] = {"bootstrap/linux-x64", "bootstrap/windows-x64"};
-    var names: u8*[2] = {"tower", "tower.exe"};
-    for (var i = 0 .. countof(places)) {
-        directory_create(join(test.clone, places[i]));
-        copy_program(test.program, join(join(test.clone, places[i]), names[i]));
-        copy_program(test.program, join(join(test.clone, places[i]), "program"));
-    }
+    surround("TOWER_FIRST_ROOT");
+    var path: TextBuilder = default; defer path.dispose();
+    var others = test.path + text_length("PATH=");
+    path.text("PATH=").text(join(test.folder, "bin")).text(test.windows ? ";" : ":").text(others);
+    surround(path.span());
+}
+fn put_in_bin(name: u8*, line: u8*): void {
+    var folder = join(test.folder, "bin"); var text: TextBuilder = default; defer text.dispose();
+    fact(directory_create(folder) == 0, "no folder");
+    write_text(folder, name, text.text("#!/bin/sh\n").text(line).text("\n").span());
+    file_set_executable(join(folder, name));
+}
+fn archive_digest(): u8* {
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    fact(file_read_all(join(test.folder, "archive"), 1 << 30, &data) == 0, "no archive");
+    var state: Sha256; sha256_init(&state);
+    sha256_update(&state, data.data, data.length);
+    var digest = sha256_finish(&state); var digits: u8[64];
+    return way.kept({data: &digits[0], length: hex_bytes(&digits[0], &digest.bytes[0], countof(digest.bytes))});
+}
+fn write_first(text: ByteSpan): void {
+    fact(directory_create(join(test.clone, "bootstrap")) == 0, "no folder");
+    write("bootstrap/first.txt", text);
+}
+fn name_first(sha256: u8*): void {
+    var systems: u8*[5] = {"linux-arm64", "linux-x64", "macos-arm64", "macos-x64", "windows-x64"};
+    var text: TextBuilder = default; defer text.dispose();
+    text.text("# SYSTEM URL SHA256 REVISION\n");
+    foreach (var system in &systems) { text.format("{} https://example.invalid/{}.tar.gz {} 1a2b3c\n").text(system).text(system).text(sha256); }
+    write_first(text.span());
+}
+fn not_started(words: u8*): void {
+    fact(!launch("--started"), "it should not start");
+    says(words);
+    says("The check program can't be compiled, so nothing was checked");
+}
+fn start(): void {
+    without_program();
+    prepare_first();
+    var right = archive_digest();
+    // This computer has nothing yet.
+    name_first(right);
     started(1);
+    says("Downloading the first compiler, https://example.invalid/");
     says("Compiling the check program");
     started(1);
+    // Another line in first.txt counts at once, and what it names has to have its digest.
+    name_first("0000000000000000000000000000000000000000000000000000000000000000");
+    not_started(" and not 00000000");
+    says(right);
+    // Another check is just loading it for all clones. Nobody uses that before it is complete.
+    name_first(right);
+    var shared: TextBuilder = default;
+    shared.text(join(test.folder, "tools/first-")).text(span_slice(right, 0, 8));
+    fact(directory_copy(join(test.folder, "first"), shared.c_text(), false) == 0, "no copy");
+    put_in_bin("curl", "echo Could not resolve host >&2; exit 6");
+    not_started("Could not resolve host");
+    compiled(1);
+    write_text(shared.c_text(), ".download", "x");
     // A change during the compilation counts for the start after it.
-    for (var i = 0 .. countof(places)) { write_text(join(test.clone, places[i]), "edit", "x"); }
-    write("scaffolding/library/x", "y");
+    write_text(shared.c_text(), "edit", "x");
     started(2);
     started(3);
     // A compiler that fails blocks everything, and the next start tries again.
-    for (var i = 0 .. countof(places)) { write_text(join(test.clone, places[i]), "error", "x"); }
+    write_text(shared.c_text(), "error", "x");
     write("scaffolding/library/x", "z");
-    fact(!launch("--started"), "it should not start");
-    says("can't be compiled, so nothing was checked");
+    not_started("Compiling the check program");
     compiled(4);
-    for (var i = 0 .. countof(places)) { file_remove(join(join(test.clone, places[i]), "error")); }
-    // Another hook compiles a new program while this one runs. The landing after that deletes it.
+    // The one in a folder that somebody names.
+    surround("TOWER_FIRST_ROOT=../first");
     started(5);
+    surround("TOWER_FIRST_ROOT");
+    file_remove(join(shared.c_text(), "error"));
+    // Another hook compiles a new program while this one runs. The landing after that deletes it.
     fact(launch("--again"), "both should start");
     compiled(6);
     fact(launch("--land"), "this should land");
@@ -1095,10 +1180,14 @@ fn start(): void {
     compiled(6);
     var list: FileList = default;
     fact(directory_list(beside(), false, &list) == 0, "no folder");
-    for (var i: usize = 0 .. list.count) { fact(!text_starts_with(file_list_name(&list, i), "old."), "an old program is still there"); }
-    // What a killed program leaves goes after a week: its files for Git, and what it compiled.
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        fact(!text_starts_with(name, "old.") && !text_starts_with(name, "new."), "an old program or a part of a new one is still there");
+    }
+    // What a killed program leaves goes after a week: its files for Git, and what it loaded.
     directory_create(join(beside(), "tower-git-left"));
-    write_text(beside(), "new.left", "x");
+    directory_create(join(beside(), "new.left"));
+    write_text(join(beside(), "new.left"), "archive", "x");
     killed("tower-git-left", git_remove_old);
     killed("new.left", way.remove_left);
 }
@@ -1122,37 +1211,24 @@ fn start_elsewhere(): void {
     fact(launch("--started"), "it should start");
     says("started");
 }
-// The first line says what somebody has to install.
+// The first line says what the computer lacks, or this repository.
 fn start_lacking(): void {
-    use_real_hooks();
-    file_remove(join(beside(), "check.exe"));
-    var tools = join(test.folder, "tools"); var compiler = join(test.clone, "bootstrap/linux-x64");
-    fact(directory_create(tools) == 0 && directory_create(compiler) == 0, "no folder");
-    script(tools, "uname", "echo Linux x86_64");
-    script(tools, "clang-19", "");
-    script(compiler, "tower", "exit 127");
-    var path: TextBuilder = default; defer path.dispose();
-    path.text("PATH=").text(tools).text(test.windows ? ";" : ":");
-    foreach (var text in &test.environment.texts) {
-        var value = text + text_length("PATH=");
-        if text_starts_with(text, "PATH=") { path.text(value); }
-    }
-    surround(path.span());
+    without_program();
+    write_first("");
     surround("OS");
-    lacks("echo glibc 2.31", "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is glibc 2.31\n");
-    lacks("exit 1", "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is another C library\n");
-    lacks("echo glibc 2.34", "This needs Clang 19 with its LLVM library: sudo apt-get install clang-19\n");
+    lacks("echo Linux x86_64", "echo glibc 2.31", "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is glibc 2.31\n");
+    lacks("echo Linux x86_64", "exit 1", "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is another C library\n");
+    lacks("echo Linux x86_64", "echo glibc 2.34", "bootstrap/first.txt has no compiler for linux-x64\n");
+    lacks("echo Linux aarch64", "echo glibc 2.34", "bootstrap/first.txt has no compiler for linux-arm64\n");
+    lacks("echo Darwin arm64", "exit 1", "bootstrap/first.txt has no compiler for macos-arm64\n");
+    lacks("echo Darwin x86_64", "exit 1", "bootstrap/first.txt has no compiler for macos-x64\n");
 }
-fn lacks(getconf: u8*, line: u8*): void {
-    script(join(test.folder, "tools"), "getconf", getconf);
+fn lacks(uname: u8*, getconf: u8*, line: u8*): void {
+    put_in_bin("uname", uname);
+    put_in_bin("getconf", getconf);
     fact(!launch("--started"), "it should not start");
     if !text_starts_with(output(), line) { says(line); fail("something else comes first"); }
     says("so nothing was checked");
-}
-fn script(folder: u8*, name: u8*, line: u8*): void {
-    var text: TextBuilder = default; defer text.dispose();
-    write_text(folder, name, text.text("#!/bin/sh\n").text(line).text("\n").span());
-    file_set_executable(join(folder, name));
 }
 fn started(count: usize): void {
     fact(launch("--started"), "it should start");
@@ -1196,7 +1272,7 @@ fn cases(group: u8*, program: u8*, hooks: u8*, only: u8*): i32 {
         test.shell = join(tools, "sh.exe");
         path.text(tools).text(";");
     }
-    surround(path.text(getenv_or("PATH", "")).span());
+    test.path = way.kept(path.text(getenv_or("PATH", "")).span());
     path.clear();
     surround(path.text("TEST_SHELL=").text(test.shell).span());
 

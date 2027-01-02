@@ -184,6 +184,7 @@ fn fit_row(f: DeviceFit*, op: Op*, class: OpClass): u32 {
     }
     if code == OpCode.Convert { return fit_convert(f, fit_old(f, op.a), fit_old_class(f, op.a), class); }
     if code == OpCode.Bits { return fit_bits(f, fit_old(f, op.a), fit_old_class(f, op.a), class); }
+    if code == OpCode.TruncSat { return fit_saturated(f, fit_old(f, op.a), class); }
     if code == OpCode.LoadTexel { return fit_load_texel(f, op); }
     if code == OpCode.StoreTexel { return fit_store_texel(f, op); }
     return fit_same(f, op, class);

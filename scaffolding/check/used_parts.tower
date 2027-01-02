@@ -1,0 +1,98 @@
+import tower;
+import library.byte_span;
+import library.bytes_types;
+import library.text_map;
+import library.vector;
+import steps;
+
+// What the judging files use of a library. So a new function in it, or a change of one that they
+// do not use, repeats no step.
+//
+// This goes by words. A declaration counts as soon as something that counts has its name in it, and
+// with a type count all functions whose names begin with its name, such as those for foreach. What
+// does not begin with fn, struct, enum or var always counts, such as an import, a rule of the
+// grammar or an [implicit] function. So what counts can be too much, but not too little.
+
+struct Part {
+    name: ByteSpan;             // empty if it always counts
+    text: ByteSpan;
+    next: u32;                  // number of another one with this name, or 0
+    counts: bool;
+}
+struct Parts {
+    all: vector(Part);          // number 1 comes first
+    names: TextMap;             // name to the number of the last one
+    open: vector(u32);          // those that count and whose words nobody has looked at yet
+}
+fn Parts_dispose(parts: Parts*): void { vector_dispose(&parts.all); parts.names.dispose(); vector_dispose(&parts.open); }
+
+// Something of which every byte counts.
+fn Parts_add_whole(parts: Parts*, text: ByteSpan): void {
+    if !vector_push(&parts.all, {text: text, ..default}) { no_memory(); }
+    parts.count(convert(u32, parts.all.length));
+}
+
+// A part begins at each line that is neither empty nor a comment, and that does not go on with the one before.
+fn Parts_add(parts: Parts*, text: ByteSpan): void {
+    var lines = span_lines(text); var last: Part* = null;
+    foreach (var &line in &lines) {
+        if line.length == 0 || span_starts_with(*line, "//") { continue; }
+        var c = line.data[0];
+        if last != null && (c == b' ' || c == b'\t' || c == b'}' || c == b')' || c == b']') {
+            last.text.length = bits(usize, line.data) - bits(usize, last.text.data) + line.length;
+            continue;
+        }
+        var name = declared_name(*line); var earlier: u32 = 0;
+        if name.length == 0 { parts.add_whole(*line); }
+        else {
+            parts.names.get(name.data, name.length, &earlier);
+            if !vector_push(&parts.all, {name: name, text: *line, next: earlier, ..default})
+                || !parts.names.put(name.data, name.length, convert(u32, parts.all.length)) { no_memory(); }
+        }
+        last = &parts.all.data[parts.all.length - 1];
+    }
+}
+fn declared_name(line: ByteSpan): ByteSpan {
+    var at: usize = 0;
+    var kind = next_name(line, &at);
+    while span_equal(kind, "export") || span_equal(kind, "extern") { kind = next_name(line, &at); }
+    return span_equal(kind, "fn") || span_equal(kind, "struct") || span_equal(kind, "enum") || span_equal(kind, "var") ? next_name(line, &at) : default;
+}
+fn word_byte(c: u8): bool { return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_'; }
+// The word here, after one space at most.
+fn next_name(line: ByteSpan, at: usize*): ByteSpan {
+    if *at != 0 && *at < line.length && line.data[*at] == b' ' { (*at)++; }
+    var start = *at;
+    while *at < line.length && word_byte(line.data[*at]) { (*at)++; }
+    return span_slice(line, start, *at);
+}
+
+fn Parts_count(parts: Parts*, number: u32): void {
+    var part = &parts.all.data[number - 1];
+    if part.counts { return; }
+    part.counts = true;
+    if !vector_push(&parts.open, number) { no_memory(); }
+}
+// Everything whose name is one of these words counts.
+fn Parts_look(parts: Parts*, text: ByteSpan): void {
+    for (var at: usize = 0; at < text.length;) {
+        var number: u32 = 0;
+        var word = next_name(text, &at);
+        if word.length == 0 { at++; continue; }
+        if !parts.names.get(word.data, word.length, &number) { continue; }
+        for (; number != 0; number = parts.all.data[number - 1].next) { parts.count(number); }
+    }
+}
+// And so does everything that these use, and so on. Only after this, `counts` is right.
+fn Parts_follow(parts: Parts*): void {
+    while parts.open.length != 0 {
+        parts.open.length--;
+        var part = parts.all.data[parts.open.data[parts.open.length] - 1];
+        parts.look(part.text);
+        var length = part.name.length;
+        for (var i: usize = 0; length != 0 && i < parts.all.length; i++) {
+            var other = parts.all.data[i].name;
+            if other.length > length && other.data[length] == b'_' && span_starts_with(other, part.name) { parts.count(convert(u32, i + 1)); }
+        }
+    }
+}

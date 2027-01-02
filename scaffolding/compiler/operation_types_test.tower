@@ -1,4 +1,5 @@
 import library.testing;
+import operation_names;
 import operation_types;
 
 fn same_text(a: u8*, b: u8*): bool {
@@ -111,4 +112,44 @@ test() {
     assert(operation_bytes(OpClass.Type, 4) == 4 && operation_bytes(OpClass.Type, 8) == 4);
     assert(sizeof(Op) == 16 && sizeof(OpConstant) == 16 && sizeof(OpSource) == 16 && sizeof(OpAccess) == 8 && sizeof(OpType) == 24,
         "The rows have the same size with pointers of 4 and of 8 bytes");
+}
+
+// The line of a function with this name. `classes` begins with the one of its result.
+fn named(name: u8*, classes: OpClass*, count: usize): u8* {
+    var names: OpNamed[OpNamedCount]; operation_names(&names[0]);
+    var found: u8* = null;
+    foreach (var &line in &names) {
+        if !operation_is_named(line, name, classes, count) { continue; }
+        assert(found == null, "A function is in one line");
+        found = operation_facts(line.code).name;
+    }
+    return found ?? "none";
+}
+test() {
+    var names: OpNamed[OpNamedCount]; operation_names(&names[0]);
+    foreach (var &line in &names) {
+        var facts = operation_facts(line.code);
+        assert(line.takes != null && text_length(line.takes) < OpNamedKinds, "A line has letters for the result and all parameters");
+        assert((facts.effects & OpTraps) == 0, "The operation does what the function does, so it never traps");
+        assert(line.cards, "Nobody else can write these operations yet");
+    }
+    var f = OpClass.F32; var d = OpClass.F64; var u = OpClass.U32; var i = OpClass.I32; var l = OpClass.I64; var p = OpClass.Pointer; var v = OpClass.None;
+    var floats: OpClass[3] = {f, f, f}; var doubles: OpClass[3] = {d, d, d}; var mixed: OpClass[3] = {f, f, d};
+    assert(same_text(named("llvm.sqrt.f32", &floats[0], 2), "sqrt") && same_text(named("sqrtf", &floats[0], 2), "sqrt"));
+    assert(same_text(named("llvm.sqrt.f64", &doubles[0], 2), "sqrt") && same_text(named("sqrt", &doubles[0], 2), "sqrt"));
+    assert(same_text(named("llvm.fabs.f32", &floats[0], 2), "abs") && same_text(named("llvm.minnum.f32", &floats[0], 3), "min") && same_text(named("atan2f", &floats[0], 3), "atan2"));
+    assert(same_text(named("llvm.exp.f32", &floats[0], 2), "exp") && same_text(named("llvm.exp2.f32", &floats[0], 2), "exp2"), "One name begins with the other");
+    // The name, the number of values and their sizes have to fit.
+    assert(same_text(named("sqrt", &floats[0], 2), "none") && same_text(named("sqrtf", &doubles[0], 2), "none") && same_text(named("llvm.sqrt.f64", &floats[0], 2), "none"));
+    assert(same_text(named("llvm.sqrt.f32", &floats[0], 3), "none") && same_text(named("llvm.pow.f32", &floats[0], 2), "none") && same_text(named("llvm.pow.f32", &mixed[0], 3), "none"));
+    assert(same_text(named("llvm.sqrt.f32x", &floats[0], 2), "none") && same_text(named("llvm.sqrt", &floats[0], 2), "none") && same_text(named("sqrtfx", &floats[0], 2), "none") && same_text(named("sq", &floats[0], 2), "none"));
+    var to_i32: OpClass[2] = {i, f}; var to_u32: OpClass[2] = {u, f}; var to_i64: OpClass[2] = {l, d}; var to_float: OpClass[2] = {f, i};
+    assert(same_text(named("llvm.fptosi.sat.i32.f32", &to_i32[0], 2), "trunc_sat") && same_text(named("llvm.fptoui.sat.i32.f32", &to_u32[0], 2), "trunc_sat") && same_text(named("llvm.fptosi.sat.i64.f64", &to_i64[0], 2), "trunc_sat"));
+    assert(same_text(named("llvm.fptosi.sat.i32.f32", &to_u32[0], 2), "none") && same_text(named("llvm.fptoui.sat.i32.f32", &to_i32[0], 2), "none") && same_text(named("llvm.fptosi.sat.i32.f64", &to_i32[0], 2), "none"));
+    assert(same_text(named("fptosi.satf", &to_float[0], 2), "none") && same_text(named("fptosi.sat", &to_i64[0], 2), "none"), "C has no such name");
+    // The library's own.
+    var sample: OpClass[7] = {v, p, p, f, f, f, p}; var size: OpClass[4] = {u, p, u, u};
+    assert(same_text(named("tower_shader_sample_level_v1", &sample[0], 7), "sample_level") && same_text(named("tower_shader_sample_level_v1", &sample[0], 6), "none"));
+    assert(same_text(named("tower_shader_sample_v1", &sample[0], 7), "none") && same_text(named("tower_shader_texture_size_v1", &size[0], 4), "texture_size"));
+    assert(same_text(named("tower_shader_discard_v1", &sample[0], 1), "discard") && same_text(named("tower_shader_discard_v1", &size[0], 1), "none") && same_text(named("tower_shader_discard_v1", &sample[0], 2), "none"));
 }

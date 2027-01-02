@@ -134,7 +134,7 @@ test('effects, aliasing, negative indices, copies, strings and empty modules',as
 });
 test('wide operands do not impose byte-sized program limits',async()=>{
   const result=agree('import foundation;'+await generatedSource(tower,new URL('../../scaffolding/tests/stress/wide_declarations.tower',import.meta.url)),8);
-  assert.equal(result.output,'349\n');assert.ok(result.cache.wideInstructions>0);
+  assert.equal(result.output,'349\n');assert.ok(result.cache.instructions>349);
   assert.equal(agree('import foundation;'+await generatedSource(tower,new URL('../../scaffolding/tests/stress/wide_functions.tower',import.meta.url))).output,'299\n');
   const wideRegisters=agree('import foundation;'+await generatedSource(tower,new URL('../../scaffolding/tests/stress/wide_registers.tower',import.meta.url)),4,100000);
   assert.equal(wideRegisters.output,'63\n');

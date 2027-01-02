@@ -5,6 +5,7 @@ import spirv_examples;
 import .backend.spirv_assembler;
 import .backend.spirv_module;
 import .backend.spirv_reader;
+import .backend.spirv_text;
 import .backend.spirv_rules;
 import .backend.spirv_validator;
 import .backend.spirv_writer;

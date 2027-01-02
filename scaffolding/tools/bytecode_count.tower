@@ -1,0 +1,25 @@
+import tower;
+import .compiler.bytecode_fast;
+import .compiler.bytecode_run_types;
+import .compiler.interpreter_types;
+
+// Counts the instructions that a program takes as bytecode. Every one is 1, also one that takes up
+// two places, and the count is the same on every computer. The engine itself knows its steps only
+// roughly: a piece of a program without a jump backwards or a call costs it nothing. So this has a
+// loop of its own, made from the same source, and ordinary runs don't pay for it.
+
+extern fn bytecode_engine_step(machine: IMState*, run: void*, budget: usize): void;
+
+// Runs so many instructions, not one more, or up to the end. Machine.steps grows by what ran.
+fn bytecode_count_step(m: IMState*, engine: void*, budget: usize): void {
+    var run = bits(ByteRun*, engine);
+    var left = convert(u64, budget) > convert(u64, maxof(i64)) ? maxof(i64) : convert(i64, budget);
+    while left > 0 && !m.done && !m.failed {
+        run.left = left;
+        byte_fast(ByteExactly, m, run);
+        m.steps += convert(u64, left - run.left);
+        left = run.left;
+        // The engine finds the instruction that the fast way can't do, and does only that one.
+        if left > 0 && !m.done { bytecode_engine_step(m, run, 1); left--; }
+    }
+}

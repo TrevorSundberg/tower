@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import units_open;
 import body_runs;
 import .library.vector;
 import .library.work_budget;
@@ -32,7 +33,7 @@ fn imported_alias_checks(root: u8*, name: u8*, workers: usize): void {
             body_runs_trial_output(source.data, 4, width, bedrock.data, foundation.data, root, &canonical, wanted);
             units_check(vector_push(&canonical, 0), "Imported alias canonical terminator");
             canonical.length--;
-            body_runs_trial_output(canonical.data, 1, width, bedrock.data, foundation.data, root, &canonical, wanted);
+            body_runs_trial_as(true, canonical.data, 1, width, bedrock.data, foundation.data, root, &canonical, wanted);
         }
     }
     puts("Imported alias: expected execution and canonical output passed.");
@@ -58,8 +59,7 @@ fn imported_alias_errors(root: u8*): void {
         defer vector_dispose(&diagnostic);
         var first_offset: usize = 0;
         for(var workers: usize = 1; workers <= 4; workers *= 4) {
-            var batch = frontend_units_create(1, workers, width, 1, 1, bedrock.data, foundation.data, root);
-            units_check(batch != null, "Imported alias failing dependency batch");
+            var batch = units_open(1, workers, width, units_counted(workers, width), 1, 1, bedrock.data, foundation.data, root);
             defer frontend_units_close(batch);
             units_check(units_source(batch, 1, root, "/alias_error.tower", source, strlen(source)), "Imported alias failing source");
             while !frontend_units_step(batch, true) {}

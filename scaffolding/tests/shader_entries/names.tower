@@ -1,0 +1,22 @@
+import tower;
+import library.graphics.shader;
+
+// Functions from outside that become an operation of the card, with LLVM's name and with that of C.
+// compiler/operation_names.tower has the list. math.tower has more of them.
+extern fn `llvm.rint.f32`(v: f32): f32; extern fn `llvm.fptoui.sat.i32.f32`(v: f32): u32; extern fn `llvm.fptosi.sat.i32.f32`(v: f32): i32;
+extern fn sqrtf(v: f32): f32; extern fn fabsf(v: f32): f32; extern fn floorf(v: f32): f32; extern fn ceilf(v: f32): f32; extern fn truncf(v: f32): f32; extern fn rintf(v: f32): f32;
+extern fn fminf(a: f32, b: f32): f32; extern fn fmaxf(a: f32, b: f32): f32; extern fn sinf(v: f32): f32; extern fn cosf(v: f32): f32; extern fn expf(v: f32): f32; extern fn exp2f(v: f32): f32;
+extern fn logf(v: f32): f32; extern fn log2f(v: f32): f32; extern fn powf(a: f32, b: f32): f32;
+
+var NamesPerValue: u32 = 20;
+[compute_shader(16, 1, 1).storage(0, 0).storage_mut(0, 1)]
+fn names(input: ComputeInput, values: f32*, output: f32*): void {
+    var v = values[input.global.x];
+    var p = fabsf(v) + 0.5; var u = v - floorf(v);
+    var o = &output[input.global.x * NamesPerValue];
+    o[0] = sqrtf(p); o[1] = p; o[2] = u; o[3] = ceilf(v); o[4] = truncf(v); o[5] = rintf(v); o[6] = `llvm.rint.f32`(v);
+    o[7] = fminf(v, u); o[8] = fmaxf(v, u); o[9] = sinf(u); o[10] = cosf(u); o[11] = expf(u); o[12] = exp2f(u); o[13] = logf(p); o[14] = log2f(p); o[15] = powf(p, u);
+    o[16] = bits(f32, `llvm.fptoui.sat.i32.f32`(v)); o[17] = bits(f32, `llvm.fptosi.sat.i32.f32`(v));
+    // What is no number becomes 0.
+    o[18] = bits(f32, `llvm.fptoui.sat.i32.f32`(v / 0.0 * 0.0)); o[19] = bits(f32, `llvm.fptosi.sat.i32.f32`(v / 0.0 * 0.0));
+}

@@ -85,11 +85,11 @@ fn bi_funnel_shift(c: BackendImport*, instruction: void*, left: bool, width: u32
     var count = bi_number(c, ORem, bi_value(c, moved), convert(u64, width), scalar);
     var rest = bi_binary(c, OSub, bi_const(c, scalar, convert(u64, width) - 1), count, scalar);
     if left {
-        upper = bi_shift_by(c, LLVMShiftLeftOpcode, upper, count, type);
-        lower = bi_shift_by(c, LLVMShiftRightOpcode, bi_number(c, ODiv, lower, 2, scalar), rest, type);
+        upper = bi_shift(c, LLVMShiftLeftOpcode, upper, count, type);
+        lower = bi_shift(c, LLVMShiftRightOpcode, bi_number(c, ODiv, lower, 2, scalar), rest, type);
     } else {
-        upper = bi_shift_by(c, LLVMShiftLeftOpcode, bi_mask(c, bi_number(c, OMul, upper, 2, scalar), type), rest, type);
-        lower = bi_shift_by(c, LLVMShiftRightOpcode, lower, count, type);
+        upper = bi_shift(c, LLVMShiftLeftOpcode, bi_mask(c, bi_number(c, OMul, upper, 2, scalar), type), rest, type);
+        lower = bi_shift(c, LLVMShiftRightOpcode, lower, count, type);
     }
     return bi_binary(c, OOr, upper, lower, scalar);
 }

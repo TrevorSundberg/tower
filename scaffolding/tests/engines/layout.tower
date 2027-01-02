@@ -20,7 +20,7 @@ print(*place); print(mixed[1].c.c == &mixed[0]); print(mixed[0].c.b);
 
 // Every operation on numbers of this size.
 fn sizes(a: usize, b: usize, sum: Sum*): void {
-    sum.any(a + b); sum.any(a - b); sum.any(a * b); sum.any(a & b); sum.any(a | b); sum.any(a ^ b);
+    sum.any(a + b); sum.any(a - b); sum.any(a * b); sum.any(a & b); sum.any(a | b); sum.any(a ^ b); sum.any(a << b); sum.any(a >> b);
     if b != 0 { sum.any(a / b); sum.any(a % b); }
     sum.any(a == b); sum.any(a < b); sum.any(a <= b); sum.any(a > b); sum.any(a >= b);
 }

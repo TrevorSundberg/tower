@@ -65,7 +65,7 @@ export fn ide_package_census(): u8* {
 
 fn package_profile_run(handle: u32, wanted: u8*, length: usize): bool {
     var session = ide_execution(handle);
-    if session == null || session.machine.steps != 0 || session.fast == null { return false; }
+    if session == null || session.machine.steps != 0 || session.bytecode == null { return false; }
     for(var chunk: usize = 0; chunk < PackageProfileStepChunks && !session.machine.done; chunk++) {
         ide_execution_step(session, PackageProfileStepBudget);
     }

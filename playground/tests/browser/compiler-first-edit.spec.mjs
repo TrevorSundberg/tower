@@ -5,7 +5,6 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {compilerResources} from '../../src/compiler-build.mjs';
-import {maxReceiptBytes} from '../../src/compiler-unit.mjs';
 
 // A complete build of the compiler takes minutes. So only one of the builds here compiles every
 // unit. All others reuse objects, or end as soon as it is clear that they would compile every unit.
@@ -28,7 +27,7 @@ async function replaceSource(page, original, replacement) {
 }
 
 async function checkRetainedCompiler(page) {
-  const receipt = await page.evaluate(async budget => {
+  const receipt = await page.evaluate(async () => {
     const recipe = await fetch('./compiler/project.json').then(r => r.json());
     const build = async (request,retained) => {
       const worker = new window.PlainWorker('./compiler-build-worker.js',{type:'module'});
@@ -39,7 +38,7 @@ async function checkRetainedCompiler(page) {
           worker.onmessage = ({data}) => { if (data.id === 1 && !data.phase) resolve(data); };
         });
         const buffers = [...(retained?.objects ?? []), ...(retained?.receipts ?? [])
-          .flatMap(receipt => [receipt?.reads,receipt?.raw].filter(Boolean))].map(bytes => bytes.buffer);
+          .filter(Boolean).map(receipt => receipt.reads)].map(bytes => bytes.buffer);
         worker.postMessage({id:1,files:editedFiles,...request,retained},buffers);
         if (buffers.some(b => b.byteLength)) throw new Error('Build did not take object ownership');
         return await reply;
@@ -55,7 +54,7 @@ async function checkRetainedCompiler(page) {
     const cold = window.convergedCompilerBuild;
     if (!cold?.retained) throw new Error('Missing verified compiler objects from the playground');
     const successor = (result,revision) => ({compiler:{...result.modules,revision},
-      previousLinks:{revision,generator:result.hashes.llvm,reactors:result.links,verification:result.verification}});
+      previousLinks:{revision,generator:result.program,reactors:result.links,verification:result.verification}});
     let result = cold;
     const warm = [];
     for (const [revision,buildWorkers] of [[2,'4'],[3,'1']]) {
@@ -66,61 +65,66 @@ async function checkRetainedCompiler(page) {
         workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
     }
     const supportsReads = WebAssembly.Module.exports(result.modules.llvm).some(({name}) => name === 'frontend_object_reads');
-    // Beside this text the budget has room for every list of files but the last. The Build after
-    // the next one shows whether the last unit kept its list.
-    const filled = result.retained.receipts;
-    filled[0].raw = new Uint8Array(budget - filled.slice(0,-1).reduce((sum,{reads}) => sum + reads.byteLength, 0));
-    result = await build({...successor(result,4),files},result.retained);
+    // Without its list of files a unit is compiled after every edit. So the compiler that was built
+    // here goes over all of its own units, and no object is made again if it writes the same LLVM text
+    // as the compiler before it.
+    result.retained.receipts.fill(undefined);
+    result = await build({...successor(result,4),files,buildWorkers:'2'},result.retained);
+    if (result.error) throw new Error(result.error);
+    const whole = {links:result.linkStats.calls,hashes:result.hashes,
+      equalIR:result.stats.timings.filter(unit => unit.irHit).map(unit => unit.entry)};
+    result = await build(successor(result,5),result.retained);
     if (result.error) throw new Error(result.error);
     const comment = {links:result.linkStats.calls,verifiedEarlier:result.linkStats.verificationReused,hashes:result.hashes, hits:result.stats.objectHits,
       compiled:result.stats.timings.map(unit => unit.entry),
       equalIR:result.stats.timings.filter(unit => unit.irHit).map(unit => unit.entry)};
-    const batchFiles = files.map(file => {
+    const batchFiles = editedFiles.map(file => {
       if (file.path !== 'compiler/utf8.tower') return file;
       const text = file.text.replace('Compiler UTF-8 utilities','Compiler UTF-8 functions');
       if (text === file.text || text.length !== file.text.length) throw new Error('UTF-8 comment fixture changed');
       return {...file,text};
     });
     // Neither unit reads the comments. An absent list or a prefix ending at
-    // a complete filename still requires a real compilation entry.
+    // a complete filename still requires a real compilation entry. Without
+    // the digest of its text, its object is made again, too.
     if (supportsReads) {
       const receiptAt = entry => recipe.units.findIndex(unit => unit.entry === entry);
-      const receipts = result.retained.receipts;
+      const {receipts,texts} = result.retained;
       receipts[receiptAt('units/compiler_ide.tower')] = undefined;
+      texts[receiptAt('units/compiler_ide.tower')] = undefined;
       const truncated = receipts[receiptAt('units/compiler_bytes.tower')];
       const prefix = truncated.reads.indexOf(0) + 1;
       if (!prefix || prefix === truncated.reads.length) throw new Error('Expected multiple resolved names');
       truncated.reads = truncated.reads.slice(0,prefix);
-      // Force object emission even when this small unit fits the retained IR budget.
-      truncated.raw = undefined;
+      texts[receiptAt('units/compiler_bytes.tower')] = undefined;
     }
-    result = await build({...successor(result,5),files:batchFiles},result.retained);
+    result = await build({...successor(result,6),files:batchFiles},result.retained);
     if (result.error) throw new Error(result.error);
     const batch = {links:result.linkStats.calls,hashes:result.hashes,hits:result.stats.objectHits,
       emitted:result.stats.timings.filter(unit => !unit.irHit).map(unit => unit.entry),
       compiled:result.stats.timings.map(unit => unit.entry)};
     const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
-    const failed = await build({...successor(result,6),files:[...batchFiles,shadow]},result.retained);
-    const repaired = await build({...successor(result,6),files:batchFiles},failed.returnedInputs);
+    const failed = await build({...successor(result,7),files:[...batchFiles,shadow]},result.retained);
+    const repaired = await build({...successor(result,7),files:batchFiles},failed.returnedInputs);
     if (repaired.error) throw new Error(repaired.error);
     // Retry the same importing source after the missing root arrives. Its own
     // unresolved import distinguishes entering that module from a stale object.
     const requiring = batchFiles.map(f => f.path === 'compiler/utf8.tower'
       ? {...f,text:'import extra_resource;\n'+f.text} : f);
-    const waiting = await build({...successor(repaired,7),files:requiring},repaired.retained);
+    const waiting = await build({...successor(repaired,8),files:requiring},repaired.retained);
     if (!waiting.error?.includes('Cannot read imported module: extra_resource') || !waiting.returnedInputs)
       throw new Error('Expected a missing root and returned compiler inputs: '+waiting.error);
-    const consulted = await build({...successor(repaired,7),files:[...requiring,
+    const consulted = await build({...successor(repaired,8),files:[...requiring,
       {path:'extra_resource.tower',text:'import missing_inside_resource;'}]},waiting.returnedInputs);
     if (!consulted.error?.includes('extra_resource.tower: Cannot read imported module: missing_inside_resource') ||
         consulted.modules || !consulted.returnedInputs) throw new Error('Expected the new root diagnostic: '+consulted.error);
     const root = {path:'extra_resource.tower',text:'import tower;'};
-    const valid = await build({...successor(repaired,7),buildWorkers:'4',files:[...requiring,root]},
+    const valid = await build({...successor(repaired,8),buildWorkers:'4',files:[...requiring,root]},
       structuredClone(consulted.returnedInputs));
     if (valid.error) throw new Error(valid.error);
     // An unused root resource is installed in the verification VFS. It
     // changes none of the linked objects, but requires a new candidate check.
-    const resource = await build({...successor(repaired,7),buildWorkers:'4',files:[...batchFiles,root]},consulted.returnedInputs);
+    const resource = await build({...successor(repaired,8),buildWorkers:'4',files:[...batchFiles,root]},consulted.returnedInputs);
     if (resource.error) throw new Error(resource.error);
     const exports = new Set(WebAssembly.Module.exports(repaired.modules.llvm).map(item => item.name));
     const supportsLookup = ['frontend_modules_used_count','frontend_modules_used_name','frontend_object_spares',
@@ -129,7 +133,7 @@ async function checkRetainedCompiler(page) {
     if (supportsLookup) {
       const repeat = async (active,files,retained) => {
         if (!retained) throw new Error('Missing verified objects for the added root');
-        const next = await build({...successor(active,8),buildWorkers:'4',files},retained);
+        const next = await build({...successor(active,9),buildWorkers:'4',files},retained);
         if (next.error) throw new Error(next.error);
         if (next.stats.timings.length || next.stats.objectHits !== recipe.units.length ||
             next.linkStats.calls.length || !next.linkStats.verificationReused || !next.retained ||
@@ -142,18 +146,18 @@ async function checkRetainedCompiler(page) {
       const brokenRoot = {...root,text:'import missing_inside_edited_root;'};
       const brokenFiles = requiring.map(file => file.path === recipe.units[0].entry
         ? {...file,text:'import extra_resource;\n'+file.text} : file);
-      const broken = await build({...successor(valid,8),buildWorkers:'1',files:[...brokenFiles,brokenRoot]},valid.retained);
+      const broken = await build({...successor(valid,9),buildWorkers:'1',files:[...brokenFiles,brokenRoot]},valid.retained);
       if (!broken.error?.includes('extra_resource.tower: Cannot read imported module: missing_inside_edited_root') ||
           broken.modules || !broken.returnedInputs) throw new Error('Expected the edited root diagnostic: '+broken.error);
       await repeat(valid,[...requiring,root],broken.returnedInputs);
     }
-    return {units:recipe.units.length,hashes:cold.hashes,warm,supportsReads,supportsLookup,comment,batch,
+    return {units:recipe.units.length,hashes:cold.hashes,warm,supportsReads,supportsLookup,comment,whole,batch,
       valid:{entries:valid.stats.timings.map(unit => unit.entry),links:valid.linkStats.calls,hashes:valid.hashes,
         verifiedEarlier:valid.linkStats.verificationReused},resourceEntries:resource.stats.timings.length,
       resource:{hashes:resource.hashes,links:resource.linkStats.calls,verifiedEarlier:resource.linkStats.verificationReused},
       repair:{hits:repaired.stats.objectHits,compiles:repaired.stats.timings.length,links:repaired.linkStats.calls,hashes:repaired.hashes},
       error:failed.error,published:!!(failed.retained || failed.modules)};
-  }, maxReceiptBytes);
+  });
   for (const generation of receipt.warm) {
     expect(generation).toEqual({links:[],verifiedEarlier:true,workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
   }
@@ -167,6 +171,9 @@ async function checkRetainedCompiler(page) {
   expect(receipt.comment.verifiedEarlier).toBe(true);
   expect(receipt.comment.links).toEqual([]);
   expect(receipt.comment.hashes).toEqual(receipt.hashes);
+  expect(receipt.whole.equalIR).toHaveLength(receipt.units);
+  expect(receipt.whole.links).toEqual([]);
+  expect(receipt.whole.hashes).toEqual(receipt.hashes);
   expect(receipt.batch.links).toEqual([]);
   expect(receipt.batch.hashes).toEqual(receipt.hashes);
   if (receipt.supportsReads) {
@@ -367,7 +374,7 @@ async function linkShaderEmitter(page, objects) {
 
 // Close the context that owns the cancelled compiler build before the next editor opens.
 test.use({ownContext: true});
-test('an edited compiler has the bytes of a complete build and keeps its objects until the shader emitter changes', {tag:'@desktop-only'}, async ({page, request}, info) => {
+test('an edited compiler compiles itself as the site was compiled and keeps its objects until the shader emitter changes', {tag:'@desktop-only'}, async ({page, request}, info) => {
   const {units, manifest, rows, readers, reactors, entries} = await readCompilerFacts(request);
   const edited = readers(sourcePath), emitting = readers(shaderPath).map(row => row.name);
   expect(units.filter(unit => edited.some(row => row.name === unit.object)).map(unit => unit.entry)).toEqual([interpreterReader]);
@@ -390,8 +397,12 @@ test('an edited compiler has the bytes of a complete build and keeps its objects
   await replaceSource(page, 'Shared scalar semantics', 'Shared scalar behavior!');
   expect(requests).toEqual([]);
   expect(manifestStatuses).toEqual([]);
+  // The edits change comments. So the units get the same LLVM text that the native compiler wrote
+  // for the objects of the site.
+  const compiled = build => build.stats.timings.map(({entry,text}) => ({entry,text}));
+  const native = rows.map(({text},i) => ({entry:entries[i],text}));
   const first = await build(1);
-  expect(first.stats.timings.map(unit => unit.entry)).toEqual([interpreterReader]);
+  expect(compiled(first)).toEqual(native.filter(unit => unit.entry === interpreterReader));
   expect(first.stats.objectHits).toBe(units.length - 1);
   expect(first.links).toEqual(reactors);
   expect(first.fallbacks).toEqual([]);
@@ -408,17 +419,18 @@ test('an edited compiler has the bytes of a complete build and keeps its objects
     expect(first.sizes[reactor]).toBeGreaterThan(0);
   }
 
-  // The new compiler compiles all of itself. The packager of the site had two workers for that.
+  // The new compiler compiles all of itself and reads the same files. The site's objects come from
+  // LLVM 19 and the page has LLVM 20, which makes other bytes of the same text. When Tower writes the
+  // objects itself, compare them here again: the digests of retained.objects with row.hash, and
+  // second.hashes with first.hashes.
   await page.getByLabel('Build workers',{exact:true}).selectOption('1');
   const second = await build(2);
-  expect(second.stats.timings.map(unit => unit.entry)).toEqual(entries);
+  expect(compiled(second)).toEqual(native);
   expect(second.stats.workers).toBe(1);
   expect(second.verificationReused).toBe(false);
-  expect(second.hashes).toEqual(first.hashes);
-  expect(second.sizes).toEqual(first.sizes);
-  // The edit changes a comment, so all objects are the shipped ones.
-  expect(await page.evaluate(() => Promise.all(window.verifiedCompilerBuild.retained.objects.map(async bytes =>
-    new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)).toHex())))).toEqual(rows.map(row => row.hash));
+  const reads = await page.evaluate(() => window.verifiedCompilerBuild.retained.receipts.map(
+    ({reads}) => [...new Set(new TextDecoder().decode(reads).split('\0'))].sort()));
+  expect(reads).toEqual(rows.map(row => [...new Set(Buffer.from(row.reads,'base64').toString().split('\0'))].sort()));
 
   await page.evaluate(() => { window.captureBuildInputs = true; });
   const third = await build(3);
@@ -427,7 +439,7 @@ test('an edited compiler has the bytes of a complete build and keeps its objects
   expect(third.stats.objectHits).toBe(units.length);
   expect(third.links).toEqual([]);
   expect(third.verificationReused).toBe(true);
-  expect(third.hashes).toEqual(first.hashes);
+  expect(third.hashes).toEqual(second.hashes);
   await expect(page.locator('#compiler-build-status')).toContainText('Reused compiler checks');
   const answers = Array(2).fill({status:'done',output:'4\n'});
   expect(await probe(3)).toEqual({...shipped,runs:answers});

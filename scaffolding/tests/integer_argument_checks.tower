@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import units_open;
 import body_runs;
 import .compiler.foundation_tags;
 import .library.vector;
@@ -8,8 +9,13 @@ extern fn frontend_units_error_offset(batch: void*): usize;
 
 fn integer_argument_failure(root: u8*, bedrock: u8*, foundation: u8*, source: u8*,
     wanted: u8*, width: u32, workers: usize, expected_offset: usize*): void {
-    var batch = frontend_units_create(1, workers, width, 81, 23, bedrock, foundation, root);
-    units_check(batch != null, "Unary integer argument batch");
+    integer_argument_failure_as(units_counted(workers, width), root, bedrock, foundation, source, wanted, width, workers, expected_offset);
+}
+
+// `counted` as in tests/units_open.tower.
+fn integer_argument_failure_as(counted: bool, root: u8*, bedrock: u8*, foundation: u8*, source: u8*,
+    wanted: u8*, width: u32, workers: usize, expected_offset: usize*): void {
+    var batch = units_open(1, workers, width, counted, 81, 23, bedrock, foundation, root);
     defer frontend_units_close(batch);
     units_check(units_source(batch, 1, root, "/integer_argument_failure.tower", source, strlen(source)), "Unary integer argument input");
     while !frontend_units_step(batch, true) {}
@@ -28,7 +34,7 @@ fn staged_integer_print_roundtrip(root: u8*, bedrock: u8*, foundation: u8*, widt
     var canonical: vector(u8) = default;
     defer vector_dispose(&canonical);
     var wanted = width == 4 ? "4294967295\n4\n" : "4294967295\n8\n";
-    body_runs_trial_output(source, 1, width, bedrock, foundation, root, &canonical, wanted);
+    body_runs_trial_as(width == 8, source, 1, width, bedrock, foundation, root, &canonical, wanted);
 
     var batch = frontend_units_create(1, 4, width, 81, 23, bedrock, foundation, root);
     units_check(batch != null, "Canonical integer print batch");

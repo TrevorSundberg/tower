@@ -3,6 +3,7 @@ import utility_checks;
 import elf_link_checks;
 import .backend.elf_types;
 import .backend.elf_dynamic_link;
+import .backend.elf_dynamic_plan;
 import .backend.elf_link_world;
 import .backend.elf_link_emit;
 import .backend.elf_object;
@@ -61,19 +62,30 @@ fn elf_hosted_checks(reference: ElfLink*, inputs: vector(ByteBuffer)*): void {
     var image: WasmBytes = { data: reference.output.data, length: reference.output.length };
     var programs = elf_header(image, ElfHeaderAt.Programs, ElfAddressBytes);
     var count = elf_header(image, ElfHeaderAt.ProgramCount, ElfHalfBytes); var end: u64 = 0;
+    var file_end: u64 = 0; var closed = false;
     for (var index: u64 = 0; index < count; index++) {
         var at = programs + index * ElfProgramBytes;
+        var kind = elf_uint(image, at + convert(u64, ElfProgramAt.Type), ElfWordBytes);
         var flags = elf_uint(image, at + convert(u64, ElfProgramAt.Flags), ElfWordBytes);
-        utility_check((flags & (ElfPermissionWrite | ElfPermissionExecute)) != (ElfPermissionWrite | ElfPermissionExecute), "hosted image has no writable executable segment");
-        if elf_uint(image, at + convert(u64, ElfProgramAt.Type), ElfWordBytes) != ElfProgramLoad { continue; }
         var address = elf_uint(image, at + convert(u64, ElfProgramAt.Address), ElfAddressBytes);
+        var memory = elf_uint(image, at + convert(u64, ElfProgramAt.MemorySize), ElfAddressBytes);
+        utility_check((flags & (ElfPermissionWrite | ElfPermissionExecute)) != (ElfPermissionWrite | ElfPermissionExecute), "hosted image has no writable executable segment");
+        // What is closed after the start is a segment of its own, up to the end of a page.
+        for (var load = programs; kind == ElfProgramRelro && load < at; load += ElfProgramBytes) {
+            closed ||= elf_uint(image, load + convert(u64, ElfProgramAt.Type), ElfWordBytes) == ElfProgramLoad
+                && elf_uint(image, load + convert(u64, ElfProgramAt.Address), ElfAddressBytes) == address
+                && elf_uint(image, load + convert(u64, ElfProgramAt.MemorySize), ElfAddressBytes) == memory
+                && (address + memory) % elf_uint(image, load + convert(u64, ElfProgramAt.Align), ElfAddressBytes) == 0;
+        }
+        if kind != ElfProgramLoad { continue; }
         var file = elf_uint(image, at + convert(u64, ElfProgramAt.Offset), ElfAddressBytes);
         var size = elf_uint(image, at + convert(u64, ElfProgramAt.FileSize), ElfAddressBytes);
-        var memory = elf_uint(image, at + convert(u64, ElfProgramAt.MemorySize), ElfAddressBytes);
         var alignment = elf_uint(image, at + convert(u64, ElfProgramAt.Align), ElfAddressBytes);
         utility_check(elf_power(alignment) && address % alignment == file % alignment && size <= memory
             && elf_span(image, file, size) && (address & ~(alignment - 1)) >= end, "hosted load bounds and page congruence");
-        end = elf_align(address + memory, alignment);
+        utility_check(file - file_end < ElfStackAlignment, "hosted image has no gaps in the file");
+        end = elf_align(address + memory, alignment); file_end = file + size;
     }
+    utility_check(closed, "hosted image closes whole pages after its start");
     puts("Hosted ELF ownership, determinism and malformed-input checks passed");
 }

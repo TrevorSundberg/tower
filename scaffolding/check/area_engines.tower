@@ -13,15 +13,16 @@ import steps;
 //
 // The same run lists the code that the compiler makes of it for every target. That list is
 // check/generated_code.tsv, so a commit shows which code it changes. docs/ci/check.md has more.
+// Its last lines are whole programs for other systems, from area_linkers.tower.
 fn area_engines(check: Check*): void {
     set(check, "engine-hosts", check.system == CheckSystem.Windows
         ? "{driver} import host.driver_native_windows; import host.process_windows;"
         : "{driver} import host.process_{os}; import host.process_posix;");
     step(check, {name: "engines/engines source", makes: "engines/engines.tower",
         run: "{check} do write {build}/engines/engines.tower '{engine-hosts} import host.{host-files}; import host.dynamic_triple_{os-cpu}; import tests.engines;'", ..default});
-    // The interpreter harness keeps its input span and cursor in module storage.
-    module_unit(check, {name: "engines/engines", source: "{build}/engines/engines.tower", newer: true, ..default});
+    unit(check, "engines/engines", "{build}/engines/engines.tower");
     program(check, "engines/engines", "engines/engines execution/meaning core/files-read core/compiler core/interpreter core/memory core/threads");
+    step(check, {name: "engines/count of instructions", run: "{build}/engines/engines{exe} count", shows: "43 instructions are 43", ..default});
     tool(check, "engines/engines_linux", "tests/engines_linux.tower");
     tool(check, "engines/engines_list", "tests/engines_list.tower");
 
@@ -45,7 +46,7 @@ fn area_engines(check: Check*): void {
     set(check, "processor", "arm64"); set(check, "cpu", "aarch64"); engines_on_linux(check, sources.span(), programs.span());
     var line: TextBuilder = default; defer line.dispose();
     line.text("{build}/engines/engines_list{exe} list {build}/engines/generated_code.tsv {scaffolding}/check/generated_code.tsv").text(lists.span());
-    step(check, {name: "engines/generated_code.tsv", run: line_text(line.text(" {build}/engines/linux-x64.tsv {build}/engines/linux-arm64.tsv")), makes: "engines/generated_code.tsv", ..default});
+    step(check, {name: "engines/generated_code.tsv", run: line_text(line.text(" {build}/engines/linux-x64.tsv {build}/engines/linux-arm64.tsv {build}/linkers/images.tsv")), makes: "engines/generated_code.tsv", ..default});
     step(check, {name: "engines/the code is the one in the list", shows: "The compiler writes the code that the list names",
         run: "{build}/engines/engines_list{exe} same {build}/engines/generated_code.tsv {scaffolding}/check/generated_code.tsv", ..default});
     // tests/engines.tower calls the parts of the compiler itself. The driver gets the same code from them.

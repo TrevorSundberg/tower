@@ -3770,7 +3770,14 @@ fn check_index_peak(): void {
     require(s.repair_bytes == before+r.incoming.capacity*sizeof(u32),"Uncharged fresh reader index");
 }
 
+// The guest borrowed_span uses pointers of this program.
+extern fn check_borrowed_span(): void;
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1],"borrowed_span") == 0 {
+        check_borrowed_span();
+        puts("Every repair matched the loaned bytes");
+        return 0;
+    }
     records_again = argc == 3 && strcmp(argv[2],"record-again") == 0;
     var status = check_guest(records_again ? 2 : argc,argv);
     if status != 0 { return status; }

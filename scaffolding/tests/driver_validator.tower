@@ -1,0 +1,17 @@
+import tower;
+import library.byte_span;
+import library.bytes_types;
+import library.program;
+
+// Stands for Khronos' spirv-val in tests/driver_spirv_test.tower. The name of the file says what it
+// thinks of the module in there.
+//
+//     driver_validator --target-env vulkan1.1 FILE
+
+fn validator_answer(): i32 {
+    var words: ByteBuffer[3] = default;
+    for (var i: usize = 0 .. 3) { if !program_argument(i, &words[i]) { return 2; } }
+    if !span_equal(words[0].data, "--target-env") || !span_equal(words[1].data, "vulkan1.1") { return 2; }
+    return span_starts_with(words[2].data, "accepted") ? 0 : 1;
+}
+program_exit(validator_answer());

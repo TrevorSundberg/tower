@@ -187,11 +187,20 @@ fn compiler_programs(check: Check*): void {
     set(check, "unused", "{unused} never:core/template-build");
     test_unit(check, "workers/backend", "tests/backend_main.tower");
     program(check, "workers/backend", "workers/backend {test-compiler}");
-    module_unit(check, {name: "workers/compiler-main", source: "tests/lr_work_main.tower", names: "lr_work_test_main main", plain: true, ..default});
-    module_unit(check, {name: "workers/receipts", source: "tests/semantic_receipt_checks.tower", names: "main semantic_receipt_tests", plain: true, ..default});
-    module_unit(check, {name: "workers/failure-order", source: "tests/semantic_failure_order_checks.tower", names: "main semantic_failure_order_tests", plain: true, ..default});
+    test_unit(check, "workers/compiler-main", "tests/lr_work_main.tower");
+    test_unit(check, "workers/receipts", "tests/semantic_receipt_checks.tower");
+    test_unit(check, "workers/failure-order", "tests/semantic_failure_order_checks.tower");
     test_unit(check, "workers/lifecycle-frontier", "tests/semantic_lifecycle_frontier_checks.tower");
-    program(check, "workers/compiler", "workers/compiler-main workers/receipts workers/failure-order workers/lifecycle-frontier core/files-read {test-compiler} find:named_worker_entry");
+    // The language for tests/units_open.tower. It has the number of a file that stays the same instead of the
+    // compiler's, so it only changes when the compiler keeps something else in its memory.
+    set(check, "language-image", "{build}/workers/language.image");
+    step(check, {name: "workers/language.image", makes: "workers/language.image", silent: true,
+        run: "{tower} --save-language-image {language-image} --for-compiler {scaffolding}/bedrock.tower", ..default});
+    unit(check, "workers/language-worlds", "tests/language_worlds.tower");
+    set(check, "language-worlds", "workers/language-worlds workers/memory-region");
+    unit(check, "workers/no-language-worlds", "tests/language_worlds_none.tower");
+    set(check, "compiler-tests", "workers/compiler-main workers/receipts workers/failure-order workers/lifecycle-frontier");
+    program(check, "workers/compiler", "{compiler-tests} {language-worlds} core/files-read {test-compiler} find:named_worker_entry");
 }
 
 // What tests/lr_work_main.tower calls a suite, and what it prints at the end. Its suites
@@ -231,24 +240,27 @@ fn compiler_tests(check: Check*): void {
         line.text("{build}/workers/compiler{exe} ").text(suite.no_files ? "none " : "{scaffolding} ").text(suite.words);
         var row: Step = {name: "workers/compiler: {suite}", run: line_text(&line),
             shows: suite.shows, silent: suite.shows == null, fails: suite.fails, memory: 1200, ..default};
-        if suite.no_files { step(check, row); } else { reading_step(check, row); }
+        if suite.no_files { step(check, row); } else { language_step(check, row); }
     }
+    // They take the language from the file that they get, and not from any file.
+    reading_step(check, {name: "workers/compiler: a file without the language is noticed", with: "TOWER_LANGUAGE_IMAGE={scaffolding}/tower.tower",
+        run: "{build}/workers/compiler{exe} {scaffolding} nominal-wrappers 0 0", shows: "The file has no language", status: abort_status(check), ..default});
     // The wrong programs of tests/nominal_wrapper_checks.tower.
     var wrong: u64 = 51; var wrong_at_once: u64 = 9;
     set_number(check, "cases", wrong);
     for (var first: u64 = 0; first < wrong; first += wrong_at_once) {
         var end = first + wrong_at_once;
         set_number(check, "from-case", first); set_number(check, "to-case", (end < wrong ? end : wrong) - 1);
-        reading_step(check, {name: "workers/compiler: wrong types {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} nominal-wrappers {from-case} {to-case}",
+        language_step(check, {name: "workers/compiler: wrong types {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} nominal-wrappers {from-case} {to-case}",
             shows: "Nominal wrapper and conversion diagnostics {from-case} to {to-case} of {cases} passed at both target widths with one and four workers.", memory: 1200, ..default});
     }
-    reading_step(check, {name: "workers/compiler: wrong types with numbers", run: "{build}/workers/compiler{exe} {scaffolding} numeric-wrappers",
+    language_step(check, {name: "workers/compiler: wrong types with numbers", run: "{build}/workers/compiler{exe} {scaffolding} numeric-wrappers",
         shows: "Numeric-only wrappers: 28 exact failure/offset, runtime-demand and joined ownership checks passed.", memory: 1200, ..default});
     // All cases of tests/semantic_lifecycle_checks.tower, a few at a time because each takes seconds.
     var cases: u64 = 42; var at_once: u64 = 3;
     for (var first: u64 = 0; first < cases; first += at_once) {
         set_number(check, "from-case", first); set_number(check, "to-case", first + at_once - 1);
-        reading_step(check, {name: "workers/compiler: lifecycle {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} lifecycle {from-case} {to-case}",
+        language_step(check, {name: "workers/compiler: lifecycle {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} lifecycle {from-case} {to-case}",
             shows: "Lifecycle case {to-case} complete: 32/64-bit, workers 1/4", memory: 1200, ..default});
     }
     set_number(check, "cases", cases);
@@ -268,9 +280,9 @@ fn compiled_compiler_tests(check: Check*): void {
     var language = "scaffolding/tower.tower";
     var wrong = "scaffolding/tests/semantic_invalid/";
     var rows: CompilerTests[16] = {
-        {"compiler_dependency_permutations", 1, "{checker}", language},
-        {"alias_type_query_checks", 1, "{checker}", wrong},
-        {"module_loop_query_checks", 1, "{checker}", wrong},
+        {"compiler_dependency_permutations", 1, "{language-worlds} {checker}", language},
+        {"alias_type_query_checks", 1, "{language-worlds} {checker}", wrong},
+        {"module_loop_query_checks", 1, "{language-worlds} {checker}", wrong},
         {"completion_alias_checks", 4, "{checker}", language},
         {"generic_inspection_types_checks", 4, "{checker}", "scaffolding/tests/known_cycle_a.tower"},
         {"interpreter_call_query", 4, "core/frontend core/evaluation core/clock core/work-serial", null},
@@ -287,7 +299,12 @@ fn compiled_compiler_tests(check: Check*): void {
     foreach (var &row in &rows) {
         set(check, "file", row.file);
         var tests: Step = {name: "workers/tests/{file}", ..default};
-        if row.reads != null { tests.folder = "{repo}"; tests.reads = with_used(check, tests.name, row.reads); }
+        var reads: TextBuilder = default; defer reads.dispose();
+        if row.reads != null {
+            // The language for those that ask for it: tests/units_open.tower.
+            reads.text(with_used(check, tests.name, row.reads)).text(" {language-image}");
+            tests.folder = "{repo}"; tests.reads = line_text(&reads); tests.with = "TOWER_LANGUAGE_IMAGE={language-image}";
+        }
         // Some of them import the compiler's modules by their full names, so its library is {scaffolding}.
         native_test_rows(check, tests, "tests/{file}_test.tower",
             "--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", row.count, row.parts);

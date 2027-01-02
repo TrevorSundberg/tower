@@ -11,7 +11,7 @@ enum OpCode: u16 {
     Param, Result, Local,
     // The first fourteen stand in the order of Foundation's operators, OAdd to OGe.
     Add, Sub, Mul, Div, Rem, And, Or, Xor, Eq, Ne, Lt, Le, Gt, Ge, ShiftLeft, ShiftRight,
-    Select, Convert, Bits, MakeType,
+    Select, Convert, Bits, TruncSat, MakeType,
     Field, Index, Back, Load, Store, Copy, Fill, Allocate, Reallocate, Free,
     Call, Print,
     Block, Loop, If, Else, Switch, Case, Label, End,
@@ -209,6 +209,7 @@ fn operation_facts(code: OpCode): OpFacts {
     if code == OpCode.Select { return {name: "select", text: "select(%a, %b, %c)", about: "%b if %a is true, else %c. Both have been computed before.", a: truth, b: any, c: any, gives: OpGives.LikeB, result: OpTakesAny, rules: OpAlike, ..default}; }
     if code == OpCode.Convert { return {name: "convert", text: "convert(%t, %a)", about: "The same number in another type. It traps if the number does not fit. As a bool, every number but 0 is true. Floats lose their fraction on the way to an integer, and are rounded on the way to a float.", a: op_value(OpTakesBool | OpTakesNumber), gives: OpGives.Chosen, result: OpTakesBool | OpTakesNumber, effects: OpTraps, rules: OpFloatRules, ..default}; }
     if code == OpCode.Bits { return {name: "bits", text: "bits(%t, %a)", about: "The same bits as another type of the same size.", a: any, gives: OpGives.Chosen, result: OpTakesAny, ..default}; }
+    if code == OpCode.TruncSat { return {name: "trunc_sat", text: "trunc_sat(%t, %a)", about: "The float without its fraction as an integer, or the nearest number that the type has. A NaN gives 0.", a: op_value(OpTakesFloat), gives: OpGives.Chosen, result: OpTakesInteger, ..default}; }
 
     if code == OpCode.MakeType { return {name: "make_type", text: "pointer_type(...)", about: "Makes a type from the values in the list. %c is 0 for an integer, 1 for a float, 2 for a pointer and 3 for an array. Only the compiler can do this. In a running program the row traps.", a: list, b: count, c: plain, gives: OpGives.Chosen, result: OpTakesType, effects: OpTraps, ..default}; }
 

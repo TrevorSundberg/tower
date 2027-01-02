@@ -18,23 +18,27 @@ export function objectsFitTransferBudget(objects, producing) {
   return false;
 }
 
-// What a build keeps of its units for the next one. Without its list of files a unit is compiled
-// again after every edit, without its text only its object is written again. So the lists come
-// first (at most 64 of maxReadSize each), and the texts share the rest of `limit`.
-export function limitReceipts(receipts, limit) {
-  let left = limit;
-  for (const receipt of receipts) left -= receipt?.reads.byteLength ?? 0;
-  for (const [i, receipt] of receipts.entries()) {
-    if (!receipt?.raw) continue;
-    if (receipt.raw.byteLength > left) receipts[i] = {...receipt, raw:undefined};
-    else left -= receipt.raw.byteLength;
-  }
+// Objects are used only with the same worker, compiler and sources. `sources` is a digest of these.
+export async function objectKey(host, generator, sources) {
+  return sha256(new TextEncoder().encode(JSON.stringify([
+    'tower-first-edit-v1', host, generator, 'wasm32-unknown-unknown', 3, sources,
+  ])));
 }
 
-export async function shippedObjectKey(host, generator, recipeBytes) {
-  return sha256(new TextEncoder().encode(JSON.stringify([
-    'tower-first-edit-v1', host, generator, 'wasm32-unknown-unknown', 3, await sha256(recipeBytes),
-  ])));
+// What the shipped objects were made from: the units, and every file that one of them read or that an
+// import looked for in vain. Another file of the project can change without them, for example a test.
+// package_first_edit.tower does the same.
+export async function unitSources(units, lists, texts) {
+  const words = [], seen = new Set();
+  for (const [i, {entry, object, small}] of units.entries()) {
+    words.push(entry, object, small ? 'small' : '');
+    for (const name of new TextDecoder().decode(lists[i]).split('\0').slice(0, -1)) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      words.push(name, texts.has(name) ? 'file' : '', texts.get(name) ?? '');
+    }
+  }
+  return sha256(new TextEncoder().encode(words.join('\0') + '\0'));
 }
 
 async function boundedAsset(name, expected, limit) {
@@ -59,14 +63,14 @@ async function boundedAsset(name, expected, limit) {
   return bytes;
 }
 
-export async function downloadSparedObjects({assets, key, units, compiler, paths}) {
+export async function downloadSparedObjects({assets, host, generator, units, texts, compiler, paths}) {
   const bytes = await boundedAsset(receiptIndex, assets[receiptIndex], units.length * (2 * maxReadSize + 512));
   const index = JSON.parse(new TextDecoder().decode(bytes));
-  if (index.key !== key || index.rows?.length !== units.length) throw new Error('Incompatible shipped object index');
+  if (index.rows?.length !== units.length) throw new Error('Incompatible shipped object index');
   let total = 0;
-  const spared = [];
+  const lists = [];
   for (const [i, row] of index.rows.entries()) {
-    if (row.name !== units[i].object || !digest.test(row.hash) ||
+    if (row.name !== units[i].object || !digest.test(row.hash) || !digest.test(row.text) ||
         !Number.isSafeInteger(row.size) || row.size < 1 || (total += row.size) > maxObjectBytes ||
         row.lookupVersion !== 1 || !Number.isSafeInteger(row.readSize) || row.readSize < 1 || row.readSize > maxReadSize ||
         typeof row.reads !== 'string' || row.reads.length !== 4 * Math.ceil(row.readSize / 3)) {
@@ -74,15 +78,18 @@ export async function downloadSparedObjects({assets, key, units, compiler, paths
     }
     const reads = Uint8Array.from(atob(row.reads), c => c.charCodeAt(0));
     if (reads.length !== row.readSize || reads.at(-1) !== 0) throw new Error('Incomplete shipped read receipt at unit ' + i);
-    if (compiler.sparesObject({reads, readSize:row.readSize, lookupVersion:1}, paths, true)) spared.push(row);
+    lists.push(reads);
   }
+  if (index.key !== await objectKey(host, generator, await unitSources(units, lists, texts)))
+    throw new Error('Incompatible shipped object index');
   const inputs = new Map();
-  for (const row of spared) {
+  for (const [i, row] of index.rows.entries()) {
+    if (!compiler.sparesObject({reads:lists[i], readSize:row.readSize, lookupVersion:1}, paths, true)) continue;
     const path = 'compiler/first-edit/' + row.hash + '.o';
     if (assets[path] !== row.hash) throw new Error('Missing shipped object ' + row.name);
     const object = await boundedAsset(path, row.hash, row.size);
     if (object.length !== row.size) throw new Error('Incomplete shipped object ' + row.name);
-    inputs.set(row.name, object);
+    inputs.set(row.name, {object, text:row.text});
   }
   return inputs;
 }

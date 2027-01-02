@@ -36,7 +36,7 @@ fn elf_dynamic_sections(link: ElfLink*, image: ElfDynamicImage*, headers: ByteBu
     if common {
         link.common_index = convert(u32, convert(u64, headers.length) / ElfSectionBytes);
         if !elf_dynamic_section(headers, names, ".bss.common", ElfSectionType.NoBits, link.common_begin,
-            link.write_address + link.common_begin - link.write_begin, link.memory_end - link.common_begin,
+            image.data_address + link.common_begin - image.data_begin, link.memory_end - link.common_begin,
             ElfFlagAlloc | ElfFlagWrite, 0, 0, 0) { return false; }
     }
     if !elf_dynamic_metadata(link, image) { return false; }
@@ -124,11 +124,13 @@ fn elf_dynamic_headers(link: ElfLink*, image: ElfDynamicImage*, sections_at: u64
     }
     elf_emit_program(out, index++, ElfProgramLoad, ElfPermissionRead, 0, link.read_end, link.read_end, 0, link.page_size);
     elf_emit_program(out, index++, ElfProgramLoad, ElfPermissionRead | ElfPermissionExecute, link.execute_begin, link.execute_end, link.execute_end, link.execute_address, link.page_size);
-    elf_emit_program(out, index++, ElfProgramLoad, ElfPermissionRead | ElfPermissionWrite, link.write_begin, link.write_end, link.memory_end, link.write_address, link.page_size);
+    var relro_end = link.write_begin + image.relro_memory;
+    elf_emit_program(out, index++, ElfProgramLoad, ElfPermissionRead | ElfPermissionWrite, link.write_begin, image.relro_end, relro_end, link.write_address, link.page_size);
+    if image.data { elf_emit_program(out, index++, ElfProgramLoad, ElfPermissionRead | ElfPermissionWrite, image.data_begin, link.write_end, link.memory_end, image.data_address, link.page_size); }
     var dynamic_end = image.dynamic_at + convert(u64, image.dynamic.length);
     elf_emit_program(out, index++, ElfProgramDynamic, ElfPermissionRead | ElfPermissionWrite, image.dynamic_at, dynamic_end, dynamic_end, image.dynamic_address, ElfAddressBytes);
     elf_emit_program(out, index++, ElfProgramStack, ElfPermissionRead | ElfPermissionWrite, 0, 0, 0, 0, link.page_size);
-    elf_emit_program(out, index++, ElfProgramRelro, ElfPermissionRead, link.write_begin, image.relro_end, image.relro_end, link.write_address, 1);
+    elf_emit_program(out, index++, ElfProgramRelro, ElfPermissionRead, link.write_begin, image.relro_end, relro_end, link.write_address, 1);
     if image.unwind.size != 0 {
         var end = image.unwind.at + image.unwind.size;
         elf_emit_program(out, index++, ElfEhProgram, ElfPermissionRead, image.unwind.at, end, end, image.unwind.at, ElfWordBytes);

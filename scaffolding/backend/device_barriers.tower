@@ -1,0 +1,170 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import device_numbers;
+import shader_stage;
+import shader_uniformity;
+import .library.entity_types;
+import .library.vector;
+import .library.work_vector_types;
+
+// Do all invocations of a workgroup reach every barrier together? This goes through the rows of
+// device_fit, from the stage into each function at each call, and tells shader_uniformity what it
+// finds there.
+//
+// It looks at the rows of level 0, also if the optimizer makes better ones from them. Then every
+// level refuses the same programs, and there are no other rows with { } than `if` and `loop`.
+struct BarrierCheck {
+    fit: DeviceFit*;
+    u: Uniformity;                   // A cause has the number of a row for its place.
+    first: vector(u32);              // The rows of all functions are counted together. This is row 0 of each function.
+    marks: vector(u32);              // Of the value of each row.
+    memories: vector(BarrierMemory); // Of each row that is a variable, or a parameter that leads to one.
+    lone: u32;                       // The barrier that some invocations might not reach.
+    strange: bool;                   // Somebody has given it other rows.
+}
+struct BarrierMemory {
+    variable: usize;                 // Of its first word, in `u`.
+    owner: u32;                      // The row of the variable.
+    mixed: bool;                     // Only the card knows which word it takes somewhere, so the first one counts for all.
+}
+
+fn barrier_check_dispose(c: BarrierCheck*): void {
+    uniformity_dispose(&c.u); c.first.dispose(); c.marks.dispose(); c.memories.dispose();
+}
+
+// Returns the mark of the first barrier that some invocations might not reach, for uniformity_fault.
+// 0 if there is none. Look at `strange` and `u.failed` too.
+fn barrier_check(c: BarrierCheck*): u32 {
+    var total: u32 = 0; var barriers = false;
+    foreach (var &function in &c.fit.functions) {
+        if !c.first.push(total) { c.u.failed = true; return 0; }
+        total += function.body.op_count;
+        for (var row: u32 = 0 .. function.body.op_count) { if function.body.ops[row].code == OpCode.Barrier { barriers = true; } }
+    }
+    if !barriers { return 0; }
+    for (var i: u32 = 0 .. total) { if !c.marks.push(0) || !c.memories.push(default) { c.u.failed = true; return 0; } }
+    var mark: u32 = 0;
+    c.u.again = true;
+    while c.u.again && !c.u.failed && !c.strange && mark == 0 {
+        uniformity_start(&c.u);
+        mark = barrier_function(c, convert(u32, c.fit.functions.length - 1), 0, 0);
+    }
+    return mark;
+}
+// The function of a counted row, and where that row stands in it.
+fn barrier_place(c: BarrierCheck*, row: u32, start: u32*): Entity* {
+    var number: usize = 0;
+    while number + 1 < c.first.length && c.first.data[number + 1] <= row { number++; }
+    var function = &c.fit.functions.data[number]; var body = &function.body;
+    var source = body.sources[body.origins[row - c.first.data[number]]];
+    *start = source.start;
+    return source.function == 0 ? function.symbol : body.symbols[source.function];
+}
+
+// `call` is the row that calls it, and `result` the variable for what it returns.
+fn barrier_function(c: BarrierCheck*, number: u32, call: u32, result: usize): u32 {
+    var u = &c.u;
+    var body = &c.fit.functions.data[number].body; var first = c.first.data[number]; var marks = c.marks.data + first;
+    // A variable keeps its words from one round of a loop to the next, so they stand outside of everything.
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = &body.ops[row];
+        if op.code != OpCode.Local { continue; }
+        var memory = &c.memories.data[first + row];
+        memory.variable = u.variables.length; memory.owner = first + row;
+        for (var byte: u64 = 0; byte < body.types[op.type - OpTypeFirst].bytes; byte += WordBytes) { uniformity_declare(u, 0); }
+    }
+    if number == convert(u32, c.fit.functions.length - 1) {
+        for (var i: u32 = 0 .. c.fit.input_count) { marks[1 + i] = uniformity_varying(u, barrier_input(c.fit.stage.inputs[c.fit.inputs[i] / 4].kind)); }
+    }
+    var shapes = &c.fit.shapes[0];
+    for (var row = body.parameter_count + 1; row < body.op_count && !u.failed && !c.strange; row++) {
+        var op = &body.ops[row]; var shape = &shapes[convert(u32, op.code)];
+        var mark: u32 = 0;
+        for (var i: u32 = 0 .. operation_operands(shape, op)) { mark = uniformity_of(mark, barrier_mark(c, first, *operation_operand(shape, op, body.list, i))); }
+        match op.code {
+            OpCode.If => { uniformity_if(u, mark, convert(usize, first + row)); }
+            OpCode.Else => { uniformity_else(u); }
+            OpCode.Loop => { if op.b != 0 { c.strange = true; } else { uniformity_loop(u); } }
+            OpCode.End => {
+                var begin = &body.ops[op.a];
+                if op.b != 0 || begin.code != OpCode.Loop && begin.code != OpCode.If { c.strange = true; }
+                else if begin.code == OpCode.Loop { uniformity_end_loop(u); }
+                else { if begin.b == 0 { uniformity_else(u); } uniformity_end_if(u); }
+            }
+            OpCode.Leave | OpCode.Next => {
+                // Of level 0, they name the loop around them.
+                if body.ops[op.c].code != OpCode.Loop { c.strange = true; }
+                else if op.code == OpCode.Leave { uniformity_break(u); }
+                else { uniformity_continue(u); }
+            }
+            OpCode.Return => { if call != 0 { if op.b != 0 { uniformity_store(u, result, mark, true); } uniformity_return(u); } }
+            OpCode.Call => {
+                var gives = op.type != 0; var made = gives ? uniformity_declare(u, 0) : 0;
+                var callee = convert(u32, body.constants[op.a & ~OpConstantBit].bits);
+                barrier_hand_over(c, body, first, op, c.first.data[callee]);
+                uniformity_call(u);
+                var lone = barrier_function(c, callee, first + row, made);
+                if lone != 0 { return lone; }
+                uniformity_end_call(u);
+                mark = gives ? uniformity_load(u, made) : 0;
+            }
+            // The library's function consists of this row. The reader knows where that one is called.
+            OpCode.Barrier => { if u.flow != 0 { c.lone = number == 0 ? first + row : call; return u.flow; } }
+            OpCode.Load => { mark = barrier_load(c, body, first, op.a, mark); }
+            OpCode.Store => { barrier_store(c, body, first, op.a, mark); }
+            OpCode.Result => { mark = marks[row - 1]; }
+            OpCode.Switch | OpCode.Case | OpCode.Block | OpCode.Label | OpCode.Jump => { c.strange = true; }
+            _ => { }
+        }
+        marks[row] = uniformity_of(mark, u.flow);
+    }
+    return 0;
+}
+fn barrier_mark(c: BarrierCheck*, first: u32, value: u32): u32 { return (value & OpConstantBit) != 0 ? 0 : c.marks.data[first + value]; }
+fn barrier_hand_over(c: BarrierCheck*, body: Body*, first: u32, call: Op*, to: u32): void {
+    for (var i: u32 = 0 .. call.c) {
+        var value = body.list[call.b + i];
+        c.marks.data[to + 1 + i] = barrier_mark(c, first, value);
+        if (value & OpConstantBit) == 0 { c.memories.data[to + 1 + i] = c.memories.data[first + value]; }
+    }
+}
+
+// What the invocations of a workgroup see differently, or null.
+fn barrier_input(kind: StagePortKind): u8* {
+    return kind == StagePortKind.Global ? "ComputeInput.global" : kind == StagePortKind.Local ? "ComputeInput.local"
+        : kind == StagePortKind.LocalIndex ? "ComputeInput.local_index" : null;
+}
+fn barrier_load(c: BarrierCheck*, body: Body*, first: u32, address: u32, mark: u32): u32 {
+    var known: bool; var resource: StageResource* = null;
+    var variable = barrier_variable(c, body, first, address, &known, &resource);
+    if resource == null { return uniformity_of(mark, uniformity_load(&c.u, variable)); }
+    var text = resource.kind == StageResourceKind.StorageMut ? "a buffer that the shader can write" : resource.kind == StageResourceKind.Workgroup ? "workgroup memory" : null;
+    return uniformity_of(uniformity_varying(&c.u, text), mark);
+}
+// What they write into a buffer is different for whoever reads it, and nobody writes the others.
+fn barrier_store(c: BarrierCheck*, body: Body*, first: u32, address: u32, mark: u32): void {
+    var known: bool; var resource: StageResource* = null;
+    var variable = barrier_variable(c, body, first, address, &known, &resource);
+    if resource == null { uniformity_store(&c.u, variable, mark, known); }
+}
+// The word that an address leads to, or the resource. Without `known` it is one of several words.
+fn barrier_variable(c: BarrierCheck*, body: Body*, first: u32, address: u32, known: bool*, resource: StageResource**): usize {
+    var base = address; var index: u32 = 0; var fixed = true;
+    if (address & OpConstantBit) == 0 && body.ops[address].code == OpCode.Index {
+        var op = &body.ops[address];
+        base = op.a;
+        fixed = (op.b & OpConstantBit) != 0;
+        if fixed { index = convert(u32, body.constants[op.b & ~OpConstantBit].bits); }
+    }
+    if (base & OpConstantBit) != 0 {
+        var symbol = body.symbols[body.constants[base & ~OpConstantBit].symbol];
+        for (var i: u32 = 0 .. c.fit.stage.resource_count) { if c.fit.stage.resources[i].symbol == symbol { *resource = &c.fit.stage.resources[i]; } }
+        return 0;
+    }
+    var memory = c.memories.data[first + base];
+    var owner = &c.memories.data[memory.owner];
+    if !fixed && !owner.mixed { owner.mixed = true; c.u.again = true; }
+    *known = !owner.mixed;
+    return owner.mixed ? owner.variable : owner.variable + index;
+}

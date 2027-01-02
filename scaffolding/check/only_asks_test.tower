@@ -1,0 +1,20 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import only_asks;
+
+test() {
+    var judging: u8*[14] = {
+        "import results;", "import {keep_result} from results;", "import depfile; import judge;",
+        "trial.status = 0;", "if done { work.trial.stage = Stage.Passed; }", "engine.judge.passed++;", "engine.judge.passed += 1;",
+        "judge.trials.data[index + 1].used.memory = 4;", "judge.trials.data[open[0]].stage=Stage.Passed;", "judge.fresh |= true;",
+        "*trial = default;", "*engine.work.data[i].trial = other;", "*work.trial = {key: key, ..default};", "if a == b { trial.key = b; }"};
+    foreach (var line in &judging) { assert(span_equal(judging_line(line), line), line); }
+    var asking: u8*[14] = {
+        "import judge;", "import library.sha256;", "import library.file_system;", "import steps;",
+        "var trial = work.trial;", "work.trial = trial;", "if trial.stage == Stage.Passed { ran++; }", "var judge = &engine.judge;",
+        "ran = trial.used.processor - before.processor;", "return memory <= judge.trials.data[i].used.memory;", "stop_trial(trial, \"why\");",
+        "// trial.status = 0;", "retrial.status = 0; judged.passed = 1;", "foreach (var &trial in &engine.judge.trials) { work.time = trial.ended; }"};
+    foreach (var line in &asking) { assert(judging_line(line).length == 0, line); }
+    assert(span_equal(judging_line("import judge;\nfn f(): void {\n    ran++;\n    trial.key = key;    // new\n}\n"), "    trial.key = key;    // new"));
+}

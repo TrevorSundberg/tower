@@ -12,7 +12,7 @@ import .library.work_budget_types;
 import .backend.device_fit;
 import .backend.device_numbers;
 import .backend.shader_stage;
-import .backend.spirv_reader;
+import .backend.spirv_text;
 import .backend.spirv_validator;
 import .backend.spirv_writer;
 import device_model;
@@ -129,36 +129,43 @@ fn fits(h: Hand*): bool {
 fn runs(h: Hand*, arguments: u64*, count: u32): void {
     if !fits(h) { trap(h.fit.problem ?? "no memory", 0); }
     assert_fitted(h);
-    var before = h.output;
-    hand_reset(h);
-    var last = h.fit.order.data[h.fit.order.length - 1];
-    model_call(&h.model, last, arguments, count);
-    if h.model.fault != null { trap(h.model.fault, 0); }
-    var first = h.model; var written = h.output;
+    var before = h.output; var m = &h.model;
+    m.fit = &h.fit; m.steps = HandSteps; m.fault = null; m.discarded = false; m.texels = 0; m.barriers = 0;
+    model_call(m, h.fit.order.data[h.fit.order.length - 1], arguments, count);
+    if m.fault != null { trap(m.fault, 0); }
+    var written = h.output;
     h.output = before;
-    hand_reset(h);
     runs_as_spirv(h, arguments);
-    var second = &h.model;
-    assert(first.discarded == second.discarded && first.barriers == second.barriers && first.texels == second.texels, "SPIR-V does the same");
-    for (var i: usize = 0 .. countof(first.texel)) { assert(first.texels == 0 || first.texel[i] == second.texel[i], "SPIR-V writes the same texel"); }
     for (var i: u32 = 0 .. convert(u32, countof(written))) { gives(h, i, written[i]); }
 }
-fn hand_reset(h: Hand*): void {
-    h.model.fit = &h.fit; h.model.steps = 100000; h.model.fault = null; h.model.discarded = false; h.model.texels = 0; h.model.barriers = 0;
-}
-// Writes the module, lets the validator read it, and runs it. Its outputs have to be those of the rows.
+var HandSteps: u32 = 100000;
+// Writes the module, lets the validator read it, and runs it. It has to do what the rows have done.
 fn runs_as_spirv(h: Hand*, arguments: u64*): void {
     h.spirv.length = 0;
     var at: usize = 0;
     var fault = spirv_write(&h.fit, &h.spirv) ?? spirv_validate(&h.spirv, &at);
     if fault != null { trap(fault, 0); }
-    var outputs = h.model.results; var count = h.model.result_count;
-    var s: SpirvModel = {m: &h.model, inputs: arguments, ..default};
-    spirv_run(&s, h.spirv.data, h.spirv.length);
-    if h.model.fault != null { trap(h.model.fault, 0); }
-    if h.model.discarded { return; }
-    assert(count == s.result_count, "SPIR-V has as many outputs");
-    for (var i: u32 = 0 .. count) { assert(convert(u64, s.results[i]) == outputs[i], "SPIR-V has the same outputs"); }
+    var m = &h.model; var stage = &h.stage;
+    var s: SpirvModel = {steps: HandSteps, ..default}; defer spirv_model_close(&s);
+    spirv_model_open(&s, h.spirv.data, h.spirv.length);
+    s.resource_count = stage.resource_count;
+    for (var i: u32 = 0 .. stage.resource_count) {
+        s.resources[i] = {group: stage.resources[i].group, binding: stage.resources[i].binding, words: m.memory[i].words, count: m.memory[i].count, size: m.extents[i].size, ..default};
+    }
+    for (var i: u32 = 0 .. h.fit.input_count) {
+        var input = h.fit.inputs[i];
+        s.inputs[spirv_first_lane(&stage.inputs[input / 4]) + input % 4] = convert(u32, arguments[i]);
+    }
+    spirv_run(&s);
+    if s.fault != null { trap(s.fault, 0); }
+    assert(s.discarded == m.discarded && s.barriers == m.barriers && s.texels == m.texels, "SPIR-V does the same");
+    for (var i: usize = 0 .. countof(s.texel)) { assert(s.texels == 0 || s.texel[i] == m.texel[i], "SPIR-V writes the same texel"); }
+    if s.discarded { return; }
+    var number: u32 = 0;
+    for (var i: u32 = 0 .. stage.output_count) {
+        for (var lane: u32 = 0 .. convert(u32, stage.outputs[i].lanes)) { assert(convert(u64, s.outputs[spirv_first_lane(&stage.outputs[i]) + lane]) == m.results[number++], "SPIR-V has the same outputs"); }
+    }
+    assert(number == m.result_count, "SPIR-V has as many outputs");
 }
 // Tries something with more and more memory, until there is enough. Whatever happens, it has to give
 // everything back. Returns how often there was too little.

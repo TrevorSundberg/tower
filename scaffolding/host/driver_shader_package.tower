@@ -68,7 +68,9 @@ fn driver_shader_format(request: DriverRequest*, asset: ShaderAsset*, local: Wor
 }
 
 struct ShaderTools {
-    validator: u8*; cross: u8*; dxc: u8*; dxv: u8*;
+    found: bool;    // the rest is filled in
+    validator: u8*; // spirv-val of --shader-tools, or null. See driver_assemble_spirv
+    cross: u8*; dxc: u8*; dxv: u8*;
     library_env: ByteBuffer;
 }
 
@@ -99,6 +101,9 @@ fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, stage: W
         if root == null { return true; }
         driver_error("WebIDL WGSL uses the Tower compiler; omit --shader-tools", ""); return false;
     }
+    tools.found = true;
+    // Only D3D12 needs programs of others.
+    if root == null && format != ShaderArtifact.D3D12Dxil { return true; }
     var sdk: ByteBuffer = default;
     defer bytes_dispose(&sdk);
     if root == null || root[0] == 0 || !driver_platform_absolute(root, &sdk) {

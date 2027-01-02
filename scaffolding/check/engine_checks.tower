@@ -15,9 +15,12 @@ import library.program;
 import library.text_builder;
 import library.threads;
 import library.vector;
+import cleaning;
+import depfile;
 import digests;
 import emulated;
 import engine;
+import judge;
 import order;
 import programs;
 import results;
@@ -53,7 +56,27 @@ fn file_grows(path: u8*, milliseconds: u64): bool {
     while clock_now() < end { pause(10); file_status(path, &after); if after.size > before.size { return true; } }
     return false;
 }
+fn print_source(context: void*, path: ByteSpan): void {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    print_text(get_file(check_copy(path), &text) ? text.data : "cannot read one");
+}
 
+// Wants something of the judge that makes no sense, as engine.tower might with a fault. Each of these
+// has to end the program, because otherwise a wrong result could be kept.
+fn rush(how: u8*): void {
+    var plans: PlannedStep[2] = {{row: {name: "t/first", ..default}, ..default}, {row: {name: "t/second", ..default}, ..default}};
+    var paths: StepPaths = default; var engine: Engine = default; var judge = &engine.judge;
+    var computer: Computer = {memory: 32768 * Megabyte, free_memory: 16384 * Megabyte, ..default};
+    if !vector_push(&plans[1].needs, 0) { return; }
+    foreach (var &plan in &plans) { if !vector_push(&judge.trials, {plan: plan, paths: &paths, ..default}) { return; } }
+    var first = &judge.trials.data[0];
+    if how == "looks" { find_result(judge, 1); }
+    if how == "starts" { start_trial(judge, 1, &computer); }
+    if how == "repeats" { first.stage = Stage.Passed; start_trial(judge, 0, &computer); }
+    if how == "retries" { first.stage = Stage.Failed; first.least = computer.free_memory; start_trial(judge, 0, &computer); }
+    if how == "judges" { first.stage = Stage.Running; judge_trial(judge, 0); }
+    if how == "forgets" { engine.wanted = 1; run_queue(&engine); }
+}
 fn child(me: u8*, words: vector(u8*)*): i32 {
     var word = words.data[1];
     var one: u8* = words.length > 2 ? words.data[2] : "";
@@ -100,7 +123,7 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         if !put_file(one, "") { return 3; }
         for (var i: u32 = 0; !file_exists(two); i++) { if i == 3000 { return 1; } pause(10); }
         pause(1000);
-        return 0;
+        return three[0] == 0 || put_file(three, "x") ? 0 : 3;
     }
     if word == "asks" {
         // Somebody wants other files next, when these steps run.
@@ -109,6 +132,7 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         return put_file(one, two) ? 0 : 3;
     }
     if word == "crash" { *bits(i32*, convert(usize, atoi(one))) = 1; return 0; }
+    if word == "rushes" { rush(one); return 0; }
     if word == "write" { print_text("wrote"); return put_file(one, two) ? 0 : 3; }
     if word == "read" {
         if !get_file(one, &text) { print_text("cannot read it"); return 3; }
@@ -128,6 +152,10 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         var line: TextBuilder = default; defer line.dispose();
         line.text(two).text(": ").text(one).text("\n");
         return get_file(one, &text) && put_file(two, text.data) && put_file(three, line.c_text()) ? 0 : 3;
+    }
+    if word == "sources" {
+        // Prints what is in the files that the depfile of another step names.
+        return get_file(one, &text) && read_depfile({data: text.data, length: text.length}, null, print_source) ? 0 : 3;
     }
     if word == "nearer" {
         // Takes the first of these files that is there. The depfile names all of them.
@@ -244,7 +272,6 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         return 0;
     }
     if word == "log" {
-        if three[0] != 0 { pause(400); }
         get_file(one, &text);
         return bytes_append(&text, two, strlen(two)) && file_write_atomic(one, text.data, text.length) == 0 ? 0 : 3;
     }
@@ -317,6 +344,13 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/spinning", run: "{me} child spin", shows: "x", limit: 1, ..default});
         return true;
     }
+    if name == "rushed" {
+        var ways: u8*[6] = {"looks", "starts", "repeats", "retries", "judges", "forgets"};
+        var texts: u8*[6] = {"engine.tower wants a result too early or twice", "engine.tower starts a step too early or twice", "engine.tower starts a step too early or twice",
+            "engine.tower starts a step that has failed", "engine.tower wants to know too early whether a step has passed", "A step has neither passed nor failed"};
+        for (var i: usize = 0 .. countof(ways)) { set(check, "way", ways[i]); add(check, {name: "t/{way}", run: "{me} child rushes {way}", status: 1, shows: texts[i], ..default}); }
+        return true;
+    }
     if name == "sleeping" { engine.silence = 2 * Second; add(check, {name: "t/sleeping", run: "{me} child sleep", shows: "x", ..default}); return true; }
     if name == "leaving" {
         add(check, {name: "t/leaving", run: "{me} child leave {state}/beat", with: "ME={me}", shows: "left", ..default});
@@ -324,16 +358,16 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
     }
     if name == "stop" {
         engine.threads = 1;
-        add(check, {name: "t/first", run: "{me} child write {state}/stop x", shows: "wrote", ..default});
+        add(check, {name: "t/first", run: "{me} child write {state}/stop '{word}'", shows: "wrote", ..default});
         add(check, {name: "t/second", run: "{me} child hello", shows: "hello", ..default});
         return true;
     }
     if name == "stop-and-failure" {
         // The last two need both threads, so they have not begun when the second one fails.
         engine.threads = 2;
-        add(check, {name: "t/first", run: "{me} child write {state}/stop {word}", shows: "wrote", ..default});
+        add(check, {name: "t/first", run: "{me} child write {state}/stop '{word}'", shows: "wrote", ..default});
         add(check, {name: "t/second", run: "{me} child fails-after {state}/stop", silent: true, ..default});
-        add(check, {name: "t/third", run: "{me} child hello", shows: "hello", threads: 2, ..default});
+        add(check, {name: "t/third", run: "{me} child hello", reads: "{state}/files/a.txt", shows: "hello", threads: 2, ..default});
         add(check, {name: "t/fourth", run: "{me} child fail", silent: true, threads: 2, ..default});
         return true;
     }
@@ -345,6 +379,18 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/needs", run: "{me} child begins {state}/needs {state}/never", reads: "{build}/made.txt", silent: true, ..default});
         add(check, {name: "t/keeps", run: "{me} child begins {state}/keeps {state}/stop", reads: "{state}/files/b.txt", silent: true, ..default});
         add(check, {name: "t/asks", run: "{me} child asks {state}/stop '{word}' {state}/folder {state}/needs {state}/keeps", shows: "wrote", ..default});
+        return true;
+    }
+    if name == "moved-and-changes" {
+        // While the first four run, there is no thread for the next two. And the last one waits for t/short.
+        engine.threads = 4;
+        add(check, {name: "t/folder", run: "{me} child begins {state}/folder {state}/never", reads: "{state}/files/folder", silent: true, ..default});
+        add(check, {name: "t/long", run: "{me} child begins {state}/long {state}/never", silent: true, ..default});
+        add(check, {name: "t/short", run: "{me} child begins {state}/short {state}/waits {build}/short.txt", makes: "short.txt", ..default});
+        add(check, {name: "t/asks", run: "{me} child asks {state}/stop '{word}' {state}/folder {state}/long {state}/short", shows: "wrote", ..default});
+        add(check, {name: "t/waits", run: "{me} child write {state}/waits x", reads: "{state}/files/b.txt", shows: "wrote", ..default});
+        add(check, {name: "t/reads", run: "{me} child write {state}/reads x", reads: "{state}/files/a.txt", shows: "wrote", ..default});
+        add(check, {name: "t/after", run: "{me} child copy {build}/short.txt {state}/after", reads: "{build}/short.txt", silent: true, ..default});
         return true;
     }
     if name == "together" {
@@ -370,7 +416,7 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
     if name == "areas" {
         engine.threads = 1;
         add(check, {name: "quick/a", run: "{me} child log {state}/log a", silent: true, ..default});
-        add(check, {name: "slow/b", run: "{me} child log {state}/log b 400", silent: true, ..default});
+        add(check, {name: "slow/b", run: "{me} child log {state}/log b", silent: true, ..default});
         if value_of(check, "word") != "new" { return true; }
         add(check, {name: "quick/c", run: "{me} child log {state}/log c", silent: true, ..default});
         add(check, {name: "slow/d", run: "{me} child log {state}/log d", silent: true, ..default});
@@ -460,6 +506,10 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/busy", run: "{me} child hold {state}/../go {word}", shows: "held", ..default});
         return true;
     }
+    if name == "half" || name == "half-busy" {
+        add(check, {name: "t/half", run: "{me} child say {word}", shows: "s", ..default});
+        return name == "half" || table_rows(check, "busy", engine);
+    }
     if name == "views" {
         set(check, "repo", "{state}/files");
         add(check, {name: "t/honest", run: "{me} child read {repo}/a.txt", shows: "text a", ..default});
@@ -469,6 +519,7 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/user", run: "{me} child read {build}/m/m.txt", shows: "made", ..default});
         add(check, {name: "t/listed", run: "{me} child compile {repo}/a.txt {build}/l.txt {build}/l.d", makes: "l.txt", depfile: "{build}/l.d", ..default});
         add(check, {name: "t/place", run: "{me} child in {repo} {build}/p.txt {build}/p.d", makes: "p.txt", depfile: "{build}/p.d", ..default});
+        add(check, {name: "t/sources", run: "{me} child sources {build}/l.d", reads: "{repo}/a.txt", shows: "text a", ..default});
         var word = value_of(check, "word");
         if word == "looking" { add(check, {name: "t/looking", run: "{me} child look {repo}/folder/1", shows: "1", ..default}); }
         if word == "gathering" { add(check, {name: "t/gathering", run: "{me} child look {repo}/folder/1 {build}/g.txt {build}/g.d", makes: "g.txt", depfile: "{build}/g.d", ..default}); }
@@ -504,7 +555,16 @@ fn tight_computer(computer: Computer*): bool {
     if file_exists(tight_file) { computer.free_memory = 100 * Megabyte; put_file(plain_text(tight_file, ".seen"), ""); }
     return true;
 }
-// table NAME STATE PROGRAM WORD [--fresh | --strict | --impatient | --take | --ask]
+// table NAME STATE PROGRAM WORD [--fresh | --strict | --impatient | --slow-look | --take | --ask]
+// As if the first steps of a table had run before, with other files, and had taken so many seconds.
+fn took(results: Results*, check: Check*, times: u8*): void {
+    var words = span_split(times, " "); var index: usize = 0;
+    foreach (var &word in &words) {
+        var time = convert(u64, atoi(check_copy(*word)));
+        var result: Result = {name: check.steps.data[index++].row.name, list: NoList, time: time * Second, notes: "", ..default};
+        add_result(results, &result);
+    }
+}
 fn run_table(words: vector(u8*)*): i32 {
     var check: Check = default; var files: Files = default; var results: Results = default; var engine: Engine = default;
     this_system(&check);
@@ -524,18 +584,25 @@ fn run_table(words: vector(u8*)*): i32 {
     results.files = &files;
     results.folder = state;
     if words.data[1] == "short" { results.limit = 1; results.keep = 2; }
-    if words.data[1] == "clones" || words.data[1] == "busy" || words.data[1] == "always" { shared_open(&engine.shared, &files, check.system, state, state); }
+    var name = words.data[1];
+    if name == "clones" || name == "busy" || name == "half" || name == "half-busy" || name == "always" { shared_open(&engine.judge.shared, &files, check.system, state, state); }
     var message: TextBuilder = default; defer message.dispose();
     if !results_open(&results, &message) { print_text(message.c_text()); return 9; }
-    engine.check = &check;
-    engine.files = &files;
-    engine.results = &results;
-    engine.state = state;
-    engine.path = "";
+    // The longest chains start first, so t/reads would come before t/waits.
+    if name == "moved-and-changes" { took(&results, &check, "3000 4000 0 2 0 1 2000"); }
+    if name == "areas" { took(&results, &check, "1 1000"); }
+    var judge = &engine.judge;
+    judge.check = &check;
+    judge.files = &files;
+    judge.results = &results;
+    judge.state = state;
+    judge.path = "";
+    judge.fresh = words.length > 5 && words.data[5] == "--fresh";
     engine.stop = filled(&check, null, "{state}/stop");
-    engine.fresh = words.length > 5 && words.data[5] == "--fresh";
     engine.patience = words.length > 5 && words.data[5] == "--impatient" ? 1 : 0;
     engine.taken = words.length > 5 && words.data[5] == "--take" ? "release" : null;
+    // As if the last look at the files under test had taken a minute.
+    if words.length > 5 && words.data[5] == "--slow-look" { engine.looking = 60000000000; engine.offered = clock_now(); }
     var names: vector(u8*) = default;
     if words.length > 5 && words.data[5] == "--ask" { add_text(&names, "release"); }
     var status = run_steps(&engine, &names);
@@ -794,6 +861,9 @@ fn check_failures(tester: Tester*, base: u8*): void {
     assert(tester.text.length > 50000 * 62, "all that a failed step printed");
     tester.open(base, "/faulty");
     tester.run("faulty", null, 2, "t/faulty: no step makes");
+    // If engine.tower has a fault, the check ends, and nothing wrong is kept.
+    tester.open(base, "/rushed");
+    tester.run("rushed", null, 0, "Passed: 6 steps ran");
     // A step gets one second try, and only if the engine saw that the memory ran out.
     var words: u8*[4] = {"once", "keeps", "always", "plenty"};
     for (var i: usize = 0 .. countof(words)) {
@@ -815,15 +885,38 @@ fn check_hanging(tester: Tester*, base: u8*): void {
     assert(file_exists(tester.path("/beat")) && !file_grows(tester.path("/beat"), 300), "what a step leaves behind ends with it");
     tester.open(base, "/stop");
     tester.run("stop", null, 3, "Stopped: 1 step ran, 0 results were still valid");
-    // When main has moved, nothing of this can land. So the steps that have not begun show what else is wrong.
-    tester.open(base, "/stop-and-failure");
+    // Main has moved, but nobody knows which files come next.
+    tester.open(base, "/stop");
     tester.word = "moved";
-    tester.run("stop-and-failure", null, 1, "FAILED t/second: exit status 1\nFAILED t/fourth: exit status 1\nFAILED: 4 steps ran, 0 results were still valid, 2 failed");
+    tester.run("stop", null, 3, "main has moved, so nothing new starts\nStopped: 1 step ran, 0 results were still valid");
+    // When main has moved, nothing of this can land. So the steps that have not begun show what else is wrong.
+    var words: u8*[2] = {"moved", "moved\na.txt\n"};
+    foreach (var word in &words) {
+        tester.open(base, "/stop-and-failure");
+        tester.put("/files/a.txt", "a");
+        tester.word = word;
+        tester.run("stop-and-failure", null, 1, "FAILED t/second: exit status 1\nFAILED t/fourth: exit status 1\nFAILED: 4 steps ran, 0 results were still valid, 2 failed");
+    }
     // But when somebody wants the computer, they don't begin.
     tester.open(base, "/stop-and-failure");
+    tester.put("/files/a.txt", "a");
     tester.word = "stop";
     tester.run("stop-and-failure", null, 1, "FAILED t/second: exit status 1\nFAILED: 2 steps ran, 0 results were still valid, 1 failed");
     stop_for_others(tester, base);
+    stop_for_main(tester, base);
+}
+// What counts with the new main too goes on, as long as something of it waits for a thread.
+fn stop_for_main(tester: Tester*, base: u8*): void {
+    var names: u8*[6] = {"/folder", "/long", "/short", "/waits", "/stop", "/never"};
+    tester.open(base, "/moved-and-changes");
+    tester.put("/files/a.txt", "a"); tester.put("/files/b.txt", "b"); tester.put("/files/folder/c.txt", "c");
+    tester.word = "moved\na.txt\nfolder/c.txt\nfiles that nobody reads\n";
+    var wanted = "main has moved. Of the steps that are left, \n count for its files too and go on, and 2 do not\nEnding what has to run again with the next files: t/folder\nEnding what would still run for long: t/long\nStopped: 3 steps ran, 0 results were still valid";
+    tester.run("moved-and-changes", null, 3, wanted);
+    assert(file_exists(tester.path("/waits")) && !file_exists(tester.path("/reads")) && !file_exists(tester.path("/after")), "what ran after main had moved");
+    foreach (var name in &names) { file_remove(tester.path(name)); }
+    tester.put("/never", "");
+    tester.run("moved-and-changes", null, 0, "Passed: 4 steps ran, 3 results were still valid");
 }
 // He names the files that are different in what comes next.
 fn stop_for_others(tester: Tester*, base: u8*): void {
@@ -841,7 +934,8 @@ fn stop_for_others(tester: Tester*, base: u8*): void {
     tester.open(base, "/stop-and-judges");
     tester.put("/files/a.txt", "a"); tester.put("/files/b.txt", "b"); tester.put("/files/folder/c.txt", "c");
     tester.word = "stop\nscaffolding/check/results.tower\n";
-    tester.run("stop-and-changes", null, 3, "Stopped: 2 steps ran, 0 results were still valid");
+    // Perhaps also the step that has just asked for it.
+    tester.run("stop-and-changes", null, 3, "Stopped: ");
     assert(tester.ended("t/folder") && tester.ended("t/needs") && tester.ended("t/keeps"), "everything ends");
 }
 fn Tester_ended(tester: Tester*, step: u8*): bool {
@@ -867,36 +961,48 @@ fn check_order(tester: Tester*, base: u8*): void {
 
     // Room for one more: threads, and memory that the running ones have not taken yet.
     var engine: Engine = default; var plan: PlannedStep = default; var paths: StepPaths = default;
+    var runs: Trial = {used: {memory: 100 * Megabyte, ..default}, ..default}; var waits: Trial = {plan: &plan, paths: &paths, ..default};
     engine.threads = 4;
     engine.computer.memory = 3200 * Megabyte;
     engine.computer.free_memory = 1000 * Megabyte;
-    assert(vector_push(&engine.work, {plan: &plan, threads: 2, memory: 600 * Megabyte, ..default}) && vector_push(&engine.running, 0), "one runs");
-    engine.work.data[0].used.memory = 100 * Megabyte;
-    var more: Work = {plan: &plan, paths: &paths, threads: 2, memory: 400 * Megabyte, ..default};
+    assert(vector_push(&engine.work, {trial: &runs, plan: &plan, threads: 2, memory: 600 * Megabyte, ..default}) && vector_push(&engine.running, 0), "one runs");
+    var more: Work = {trial: &waits, plan: &plan, threads: 2, memory: 400 * Megabyte, ..default};
     assert(room_for(&engine, &more) == Room.Enough, "it fits");
     more.threads = 3;
     assert(room_for(&engine, &more) != Room.Enough, "too many threads");
     more.threads = 2; more.memory = 401 * Megabyte;
     assert(room_for(&engine, &more) != Room.Enough, "too much memory");
+    // The running one may still take 500 MB, and 300 are free. 100 of them stay free in any case.
+    engine.computer.free_memory = 300 * Megabyte;
+    more.memory = 16 * Megabyte; more.time = 10 * Second;
+    assert(room_for(&engine, &more) == Room.Enough, "a small step that is soon over");
+    more.memory++;
+    assert(room_for(&engine, &more) == Room.NoMemory, "this one is not small");
+    more.memory--; more.time++;
+    assert(room_for(&engine, &more) == Room.NoMemory, "this one takes too long");
+    more.time--; engine.computer.free_memory = 115 * Megabyte;
+    assert(room_for(&engine, &more) == Room.NoMemory, "too little is left for a small one too");
+    engine.computer.free_memory = 1000 * Megabyte;
+    more.memory = 401 * Megabyte;
     engine.running.length = 0;
     assert(room_for(&engine, &more) == Room.Enough, "alone it always runs");
     engine.computer.free_memory = 400 * Megabyte;
-    more.again = true; more.ended = clock_now();
+    waits.stage = Stage.Failed; waits.ended = clock_now();
     assert(room_for(&engine, &more) != Room.Enough, "its second try waits for memory");
-    more.ended -= MemoryPatience;
+    waits.ended -= MemoryPatience;
     assert(room_for(&engine, &more) == Room.Enough, "but not for ever");
-    more.again = false;
+    waits.stage = Stage.Open;
     check_saving();
     check_machines(&engine, &more, tester.me);
 }
 // Two steps run. The one with the longest chain needs more memory than is left, so only small
 // ones may start before it.
 fn check_saving(): void {
-    var engine: Engine = default; var plan: PlannedStep = default; var paths: StepPaths = default;
+    var engine: Engine = default; var plan: PlannedStep = default; var trial: Trial = default;
     engine.threads = 4;
     engine.computer.memory = 30000 * Megabyte;
     engine.computer.free_memory = 5000 * Megabyte;
-    var work: Work = {plan: &plan, paths: &paths, threads: 1, ..default};
+    var work: Work = {trial: &trial, plan: &plan, threads: 1, ..default};
     var sizes: u64[5] = {100, 100, 5000, 2000, 1000}; var chains: u64[5] = {1, 1, 9, 5, 2};
     for (var i: usize = 0 .. 5) {
         work.memory = sizes[i] * Megabyte; work.chain = chains[i];
@@ -913,12 +1019,13 @@ fn check_saving(): void {
 // How far a check is, by what the steps took last time. The third one still runs.
 fn check_progress(): void {
     var engine: Engine = default; var minute = 60 * Second;
-    var steps: Work[6] = {
-        {phase: Phase.Passed, used: {processor: 5 * minute, ..default}, processor: 2 * minute, ..default}, {phase: Phase.Passed, processor: 30 * minute, ..default},
-        {phase: Phase.Running, used: {processor: minute, ..default}, processor: 4 * minute, ..default}, {phase: Phase.Waiting, processor: 10 * minute, ..default},
-        {phase: Phase.Blocked, processor: 50 * minute, ..default}, {phase: Phase.Unwanted, processor: 100 * minute, ..default}
-    };
-    foreach (var &step in &steps) { assert(vector_push(&engine.work, *step), "a step"); }
+    var phases: Phase[6] = {Phase.Done, Phase.Done, Phase.Running, Phase.Waiting, Phase.Done, Phase.Unwanted};
+    var used: u64[6] = {5, 0, 1, 0, 0, 0}; var earlier: u64[6] = {2, 30, 4, 10, 50, 100};
+    var trials: Trial[6] = default;
+    for (var i: usize = 0 .. 6) {
+        trials[i].used.processor = used[i] * minute;
+        assert(vector_push(&engine.work, {trial: &trials[i], phase: phases[i], processor: earlier[i] * minute, ..default}), "a step");
+    }
     engine.wanted = 5;
     var line: TextBuilder = default; defer line.dispose();
     say_done(&engine, &line);
@@ -937,37 +1044,38 @@ fn check_progress(): void {
 // One machine for each system. It starts when the computer has memory to spare, or after minutes.
 fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     var check: Check = {system: CheckSystem.Windows, ..default};
-    engine.check = &check;
+    var judge = &engine.judge; var trial = step.trial;
+    judge.check = &check;
     // Another emulator could judge its own steps differently, but no others.
     var keys: Digest[4];
     for (var i = 0 .. 4) {
-        engine.shared.machines.words[0] = convert(u64, i / 2);
-        step.job.system = i % 2 == 0 ? null : "linux-x64";
-        keys[i] = step_key(engine, step);
+        judge.shared.machines.words[0] = convert(u64, i / 2);
+        trial.job.system = i % 2 == 0 ? null : "linux-x64";
+        keys[i] = step_key(judge, trial);
     }
     assert(same_digest(&keys[0], &keys[2]) && !same_digest(&keys[1], &keys[3]), "only steps with a machine depend on the emulator");
     engine.computer.memory = 32768 * Megabyte;
     engine.computer.free_memory = MachineRoom - 1;
     assert(room_for(engine, step) != Room.Enough, "too little memory for a machine");
-    engine.machines.short -= MachinePatience;
+    judge.machines.short -= MachinePatience;
     assert(room_for(engine, step) == Room.Enough, "it has waited long enough");
     engine.computer.free_memory = MachineRoom;
-    assert(room_for(engine, step) == Room.Enough && engine.machines.short == 0, "enough memory for a machine");
+    assert(room_for(engine, step) == Room.Enough && judge.machines.short == 0, "enough memory for a machine");
     engine.computer.memory = 8192 * Megabyte;
     engine.computer.free_memory = 2048 * Megabyte;
     assert(room_for(engine, step) == Room.Enough, "a small computer has room too");
 
     var machine: Machine = {system: "linux-x64", busy: true, ..default};
-    assert(vector_push(&engine.machines.all, &machine), "a machine");
+    assert(vector_push(&judge.machines.all, &machine), "a machine");
     assert(room_for(engine, step) != Room.Enough, "its step has not ended");
-    step.job.system = "linux-arm64";
+    trial.job.system = "linux-arm64";
     assert(room_for(engine, step) == Room.Enough, "that is another machine");
-    step.job.system = "linux-x64";
+    trial.job.system = "linux-x64";
     machine.busy = false;
     machine.emulator.running = true;
     engine.computer.free_memory = 0;
     assert(room_for(engine, step) == Room.Enough, "it has its memory already");
-    var other: Work = {chain: step.chain + 1, ..default};
+    var alone: Trial = default; var other: Work = {trial: &alone, chain: step.chain + 1, ..default};
     assert(sooner(engine, step, &other) && !sooner(engine, &other, step), "the machine is there now");
 
     var words: u8*[4] = {me, "child", "sleep", null};
@@ -975,10 +1083,10 @@ fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     machine.emulator.stream = -1; machine.emulator.listener = -1;
     assert(process_open(&machine.emulator.process, &words[0], &options), "a process");
     machine.rested = clock_now();
-    engine.machines.tidy();
+    judge.machines.tidy();
     assert(machine.emulator.running, "the next step can come soon");
     machine.rested -= MachineRest + 1;
-    engine.machines.tidy();
+    judge.machines.tidy();
     assert(!machine.emulator.running, "no step needs it any more");
     assert(sooner(engine, &other, step) && !sooner(engine, step, &other), "the longest chain first");
 
@@ -993,13 +1101,13 @@ fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     machine.emulator.part++;
     assert(machine.usage(&used) && used.processor == 0, "the next part begins at nothing");
     engine.silence = 300 * Second;
-    step.machine = &machine; step.looked = 0; step.trouble = null; step.used = default;
+    trial.machine = &machine; step.looked = 0; trial.trouble = null; trial.used = default;
     watch_step(engine, step);
-    assert(step.trouble == null && machine.emulator.running, "it may compute for hours");
+    assert(trial.trouble == null && machine.emulator.running, "it may compute for hours");
     machine.emulator.pace = 0.001;
-    while step.trouble == null { pause(100); watch_step(engine, step); }
-    assert(text_starts_with(step.trouble, "it hangs: it used more processor time") && !machine.emulator.running, "the program that never ends");
-    step.machine = null;
+    while trial.trouble == null { pause(100); watch_step(engine, step); }
+    assert(text_starts_with(trial.trouble, "it hangs: it used more processor time") && !machine.emulator.running, "the program that never ends");
+    trial.machine = null;
 
     set(&check, "qemu", "C:\\t\\qemu-1"); set(&check, "linux-kernels", "C:/t/kernels"); set(&check, "build", "C:/b");
     var job: MachineJob = {system: "linux-x64", ..default};
@@ -1039,20 +1147,20 @@ fn check_strict(tester: Tester*, base: u8*): void {
     tester.put("/files/folder/1", "1");
     tester.put("/files/folder/2", "2");
     tester.word = "good";
-    tester.run("views", "--strict", 0, "Passed: 7 steps ran\nStrictly passed: 7 steps ran");
+    tester.run("views", "--strict", 0, "Passed: 8 steps ran\nStrictly passed: 8 steps ran");
     // t/place has read a.txt. Its row only says where that is, so another file does not count.
     tester.put("/files/c.txt", "text d");
-    tester.run("views", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 7 steps ran");
+    tester.run("views", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 8 steps ran");
     tester.word = "whole";
-    tester.run("views", "--strict", 0, "Passed: 1 step ran\nStrictly passed: 8 steps ran");
+    tester.run("views", "--strict", 0, "Passed: 1 step ran\nStrictly passed: 9 steps ran");
     tester.word = "sly";
-    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/sly: exit status 3\nFAILED: 8 steps ran with only the files that their rows name, 1 failed");
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/sly: exit status 3\nFAILED: 9 steps ran with only the files that their rows name, 1 failed");
     tester.word = "own";
-    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/own: exit status 3\nFAILED: 8 steps ran");
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/own: exit status 3\nFAILED: 9 steps ran");
     tester.word = "looking";
-    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/looking: it looks through a folder of {repo} that its row does not name\nFAILED: 8 steps ran");
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/looking: it looks through a folder of {repo} that its row does not name\nFAILED: 9 steps ran");
     tester.word = "gathering";
-    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/gathering: it looks through a folder of {repo} that its row does not name\nFAILED: 8 steps ran");
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/gathering: it looks through a folder of {repo} that its row does not name\nFAILED: 9 steps ran");
     tester.word = "changing";
     tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/changing: it changed a file that its row only reads:\n/files/c.txt");
     assert(!directory_exists(tester.path("/files-away")) && !directory_exists(tester.path("/build-away"))
@@ -1108,6 +1216,28 @@ fn cut_files(common: u8*, what: Cut, half: bool): void {
     }
     assert(count != 0, "something was cut");
 }
+// A result that has taken `seconds` and made one file, used `hours` ago. `more` are more of its lines.
+fn put_result(common: u8*, number: u8, bytes: usize, seconds: u64, hours: i64, more: u8*): void {
+    var name: u8[65]; fill(&name[0], b'0' + number, 64); name[64] = 0;
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("t 1 ").value(seconds * 1000000000).text(" 1\nm ").text(&name[0]).text("\n").text(more).text("n \n");
+    while text.length < bytes { assert(bytes_push(&text, b'x'), "a file"); }
+    var path = result_path(common, number);
+    assert(file_write_atomic(plain_text(plain_text(common, "/store/"), &name[0]), text.data, bytes) == 0 && put_file(path, line.c_text())
+        && file_set_modified(path, clock_unix_seconds() * 1000000000 - hours * 3600000000000) == 0, "another result");
+}
+fn result_path(common: u8*, number: u8): u8* {
+    var name: u8[3] = {b'0' + number, b'/', 0};
+    return plain_text(plain_text(plain_text(common, "/results/"), &name[0]), "read.made");
+}
+// Whether a result stays, and what it made with it.
+fn has_result(common: u8*, number: u8): bool {
+    var name: u8[65]; fill(&name[0], b'0' + number, 64); name[64] = 0;
+    var file = file_exists(plain_text(plain_text(common, "/store/"), &name[0]));
+    assert(file == file_exists(result_path(common, number)), "a result and its file");
+    return file;
+}
 fn folder_bytes(folder: u8*): u64 {
     var list: FileList = default; defer file_list_dispose(&list);
     assert(directory_list(folder, true, &list) == 0, "what is kept");
@@ -1148,13 +1278,20 @@ fn check_sharing(tester: Tester*, base: u8*): void {
             assert(tester.has(names[which], texts[which]), "it is whole again");
         }
     }
-    // Another engine may judge in another way, also in a clone that has its own results.
+    // Another version may judge in another way, also in a clone that has its own results. When steps run makes no
+    // difference, nor does a function that no judge uses.
     for (var i: usize = 1 .. 3) {
         tester.state = states[i];
         tester.put("/check/engine.tower", "different");
+        tester.run("clones", null, 0, i == 1 ? "Passed: 0 steps ran, 5 results were still valid. "
+            : "Passed: 2 steps ran, 3 results were still valid, 3 of them from other clones");
+        tester.put("/check/judge.tower", "used();");
+        tester.put("/library/bytes.tower", "fn used(): void {}\n");
         tester.run("clones", null, 0, i == 1 ? "Passed: 5 steps ran, 0 results were still valid. "
             : "Passed: 4 steps ran, 1 result was still valid, 1 of them from other clones");
     }
+    tester.put("/library/bytes.tower", "fn used(): void {}\nfn unused(): void {}\n");
+    tester.run("clones", null, 0, "Passed: 0 steps ran, 5 results were still valid. ");
     // Nobody takes a part of a file. What was cut is made again, and then it is whole for all.
     var common = plain_text(base, "/clones/common");
     var cuts: Cut[3] = {Cut.Results, Cut.Depfiles, Cut.Outputs};
@@ -1175,7 +1312,7 @@ fn check_sharing(tester: Tester*, base: u8*): void {
     // --fresh takes nothing from others.
     tester.run("clones", "--fresh", 0, "Passed: 5 steps ran, 0 results were still valid. ");
 
-    // Cleaning, but only once an hour. It also removes a folder that a killed check has begun.
+    // Cleaning. What a clone has too takes no room, so it stays. But a folder that a killed check has begun goes.
     var folder = plain_text(common, "/store");
     var list: FileList = default;
     assert(directory_list(folder, false, &list) == 0 && list.count > 1, "what is kept");
@@ -1183,40 +1320,59 @@ fn check_sharing(tester: Tester*, base: u8*): void {
     begun.text(folder).text("/").text(file_list_name(&list, 0)).text(".12ab");
     assert(directory_create(begun.c_text()) == 0 && put_file(plain_text(begun.c_text(), "/part"), "part"), "a part of a folder");
     var shared: Shared = {folder: common, ..default};
-    clean_shared(&shared, 0);
-    file_list_dispose(&list);
-    assert(directory_list(folder, true, &list) == 0 && list.count == 0, "nothing fits into no bytes");
+    clean_common(&shared, 0, 0);
+    assert(!directory_exists(begun.c_text()) && folder_bytes(folder) != 0, "the clones have the rest");
+    // Otherwise nothing fits into no bytes. It looks every ten minutes, or when a clone has dropped more than fits.
+    foreach (var state in &states) { assert(tree_remove(plain_text(state, "/store")) == 0, "only here now"); }
+    clean_common(&shared, 0, 0);
+    assert(folder_bytes(folder) != 0, "not again so soon");
+    clean_common(&shared, 0, 1);
+    assert(folder_bytes(folder) == 0, "nothing is left");
     states[0] = tester.clone(base, clones[0]);
     tester.run("clones", null, 0, "Passed: 3 steps ran, 2 results were still valid, 2 of them from other clones");
-    clean_shared(&shared, 0);
-    file_list_dispose(&list);
-    assert(directory_list(folder, true, &list) == 0 && list.count != 0, "not again so soon");
+    assert(tree_remove(tester.path("/store")) == 0, "only here now");
     // As long as there is room, only what nobody has used for two weeks goes, and that once a day,
-    // because it takes long to look for all results. Otherwise a quarter more goes than has to.
+    // because it takes long to look for all results.
     var mark = plain_text(common, "/cleaned"); var daily = plain_text(common, "/cleaned-all"); var old = plain_text(common, "/results/old");
     var hour: i64 = 3600000000000; var now = clock_unix_seconds() * 1000000000;
     assert(put_file(old, "old") && file_set_modified(old, now - 15 * 24 * hour) == 0 && file_set_modified(mark, now - hour) == 0, "an hour later");
-    clean_shared(&shared, maxof(u64));
+    clean_common(&shared, maxof(u64), 0);
     assert(file_exists(old), "it has looked at all results today");
     assert(file_set_modified(mark, now - hour) == 0 && file_set_modified(daily, now - 25 * hour) == 0, "a day later");
-    clean_shared(&shared, maxof(u64));
+    clean_common(&shared, maxof(u64), 0);
     assert(!file_exists(old) && folder_bytes(folder) != 0, "the others stay");
-    // Eight more results, each with a file of 100 bytes.
-    for (var i: u8 = 0 .. 8) {
-        var name: u8[65]; fill(&name[0], b'0', 64); name[0] += i; name[64] = 0;
-        var text: u8[101]; fill(&text[0], b'x', 100); text[100] = 0;
-        var result: TextBuilder = default;
-        assert(put_file(plain_text(plain_text(folder, "/"), &name[0]), &text[0]) && put_file(plain_text(plain_text(plain_text(common, "/results/"), &name[0]), ".made"), result.text("m ").text(&name[0]).text(" f\n").c_text()), "another result");
-    }
-    var all = folder_bytes(folder);
-    assert(all > 800 && file_set_modified(mark, now - hour) == 0, "another hour later");
-    clean_shared(&shared, all - 1);
-    var left = folder_bytes(folder);
-    assert(left != 0 && left <= all - all / 4, "a quarter more goes");
-
-    // What another clone runs now is worth waiting for, unless its check is killed or paused.
+    // Otherwise a quarter more goes than has to. What saves the most time for its room stays, and of two that save the same
+    // the one that somebody used later. What a step made is there completely or not at all.
+    assert(file_set_modified(mark, now - hour) == 0, "another hour later");
+    clean_common(&shared, 0, 0);
+    put_result(common, 0, 1000, 100, 0, "");
+    put_result(common, 1, 1000, 1, 0, "");
+    put_result(common, 2, 100000, 100, 0, "");
+    put_result(common, 3, 1000, 100, 24, "");
+    put_result(common, 4, 1000, 100, 1, "");
+    put_result(common, 5, 10, 100, 0, "m 6666666666666666666666666666666666666666666666666666666666666666\n");    // its second file is gone
+    assert(file_set_modified(mark, now - hour) == 0, "another hour later");
+    clean_common(&shared, 4000, 0);
+    assert(has_result(common, 0) && has_result(common, 3) && has_result(common, 4) && !has_result(common, 5) && folder_bytes(folder) == 3000, "three of them fit into 3000 bytes");
+    assert(file_set_modified(mark, now - hour) == 0, "another hour later");
+    clean_common(&shared, 2999, 0);
+    assert(has_result(common, 0) && has_result(common, 4) && !has_result(common, 3) && folder_bytes(folder) == 2000, "the one that nobody has used for a day goes first");
+    // The large one comes again, and now a clone has it too. So it takes no room, and all three stay.
+    put_result(common, 2, 100000, 100, 0, "");
+    var name = "/store/2222222222222222222222222222222222222222222222222222222222222222";
+    assert(directory_create(tester.path("/store")) == 0 && file_link(plain_text(common, name), tester.path(name)) == 0, "another name for it");
+    assert(file_set_modified(mark, now - hour) == 0, "another hour later");
+    clean_common(&shared, 2999, 0);
+    assert(has_result(common, 0) && has_result(common, 2) && has_result(common, 4), "what a clone has stays");
+}
+// What another clone runs now is worth waiting for, unless its check is killed or paused.
+fn check_waiting(tester: Tester*, base: u8*): void {
+    var clones: u8*[3] = {"/waiting/one-1111", "/waiting/two-2222", "/waiting/three-3333"};
+    var states: u8*[3];
+    assert(tree_remove(plain_text(base, "/waiting")) == 0, "an empty folder");
+    for (var i: usize = 0 .. countof(clones)) { tester.open(base, clones[i]); states[i] = tester.state; }
     var process: ChildProcess = default; var second: ChildProcess = default;
-    var runs = plain_text(base, "/clones/go-runs"); var go = plain_text(base, "/clones/go");
+    var runs = plain_text(base, "/waiting/go-runs"); var go = plain_text(base, "/waiting/go");
     var rounds: u8*[3] = {"passes", "killed", "paused"};
     foreach (var round in &rounds) {
         tester.word = round;
@@ -1234,6 +1390,32 @@ fn check_sharing(tester: Tester*, base: u8*): void {
         tester.state = states[0];
         assert(round == "killed" || (process_wait(&process) && tester.has(".txt", "Passed: 1 step ran")), "the first one");
         assert(file_remove(go) == 0 && (round == "passes" || file_remove(runs) == 0), "forget it");
+    }
+
+    // A check keeps nobody waiting for a step that has passed, even if its looks at the files take a minute each. If nothing
+    // runs in it, because it waits for another clone itself, it offers what has passed at once. Otherwise another clone may
+    // run the step itself after ten seconds.
+    var cases: u8*[2] = {"waits", "works"};
+    foreach (var case_name in &cases) {
+        var waits = case_name == "waits";
+        tester.word = case_name;
+        if waits {
+            tester.state = states[0];
+            tester.start("busy", null, &process);
+            while !file_exists(runs) { assert(!process_ended(&process), "it runs"); pause(10); }
+        }
+        tester.state = states[1];
+        file_remove(tester.path("/output/t.half.txt"));
+        tester.start("half-busy", "--slow-look", &second);
+        while !tester.has("/output/t.half.txt", case_name) || !file_exists(runs) { assert(!process_ended(&second), "both run"); pause(10); }
+        tester.state = states[2];
+        tester.run("half", null, 0, waits ? "Passed: 0 steps ran, 1 result was still valid, 1 of them from other clones" : "Passed: 1 step ran, 0 results were still valid. ");
+        assert(!process_ended(&second) && put_file(go, ""), "go on");
+        tester.state = states[1];
+        assert(process_wait(&second) && tester.has(".txt", waits ? "Passed: 1 step ran, 1 result was still valid, 1 of them from other clones" : "Passed: 2 steps ran"), "the one that had the step");
+        tester.state = states[0];
+        assert(!waits || (process_wait(&process) && tester.has(".txt", "Passed: 1 step ran")), "the one that it waited for");
+        assert(file_remove(go) == 0 && file_remove(runs) == 0, "forget it");
     }
 }
 
@@ -1258,6 +1440,7 @@ fn engine_checks(): i32 {
     else if group == "hanging" { check_hanging(&tester, base); }
     else if group == "order" { check_order(&tester, base); check_progress(); }
     else if group == "surroundings" { check_surroundings(&tester, base); }
+    else if group == "waiting" { check_waiting(&tester, base); }
     else if group == "strict" { check_strict(&tester, base); }
     else if group == "sharing" { check_sharing(&tester, base); }
     else { program_print("There is no such group"); return 2; }

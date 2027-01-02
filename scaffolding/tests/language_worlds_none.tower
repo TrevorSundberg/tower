@@ -1,0 +1,6 @@
+import tower;
+
+// In place of language_worlds.tower, for programs whose compiler doesn't keep everything in a heap of its own, and for
+// the old recipe in cmake/. Every batch of units reads the language there.
+export fn language_world(library: u8*, bedrock: u8*, foundation: u8*, world: void**, modules: void**): bool { return false; }
+export fn language_blocks(): usize { return 0; }

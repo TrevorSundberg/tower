@@ -120,10 +120,10 @@ fn shaders(check: Check*): void {
         set(check, "shader", shader.name); set(check, "shader-source", shader.source);
         set(check, "stage", shader.stage); set(check, "entry", shader.entry);
         var line: TextBuilder = default; defer line.dispose();
-        line.text("{tower} {scaffolding}/{shader-source}.tower --target vulkan1.1 --shader-tools {spirv} --jobs 1").text(of_this_tree());
+        line.text("{tower} {scaffolding}/{shader-source}.tower --target vulkan1.1 --jobs 1").text(of_this_tree());
         line.text(" --shader-stage {stage} --entry {entry} -o {build}/packages/shaders/{shader}.spv --depfile {build}/packages/shaders/{shader}.spv.d");
         step(check, {name: "packages/shaders/{shader}.spv", run: line_text(&line), makes: "packages/shaders/{shader}.spv", depfile: "{build}/packages/shaders/{shader}.spv.d", ..default});
-        step(check, {name: "packages/shaders/{shader}.spv is valid", run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {build}/packages/shaders/{shader}.spv", silent: true, ..default});
+        khronos_accepts(check, "packages/shaders/{shader}.spv");
         if shader.direct3d != null {
             line.clear();
             line.text("{spirv}/bin/spirv-cross{exe} {build}/packages/shaders/{shader}.spv --hlsl --shader-model 50").text(shader.direct3d).text(" --output {build}/packages/d3d12/shaders/{shader}.hlsl");
@@ -143,7 +143,7 @@ fn indexed_words(check: Check*, group: u8*, binding: u8*): void {
     set(check, "stage", "compute");
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {scaffolding}/examples/shader_compute/indexed/static/select.tower --target x86_64-pc-linux-gnu --jobs 1").text(of_this_tree());
-    line.text(" --emit shader --api vulkan --shader-tools {spirv} --providers {scaffolding}/library/graphics/providers/catalog.tower");
+    line.text(" --emit shader --api vulkan --providers {scaffolding}/library/graphics/providers/catalog.tower");
     line.text(" --shader-stage compute --shader-asset words --symbol selected_words --indexed-storage {group}:{binding}");
     line.text(" -o {build}/packages/shaders/{shader}.spv --depfile {build}/packages/shaders/{shader}.spv.d");
     step(check, {name: "packages/shaders/{shader}.spv", run: line_text(&line), makes: "packages/shaders/{shader}.spv packages/shaders/{shader}.spv.manifest",
@@ -158,7 +158,7 @@ fn indexed_words(check: Check*, group: u8*, binding: u8*): void {
 fn metal_package(check: Check*): void {
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {scaffolding}/examples/shader_compute/transforms.tower --target arm64-apple-macos11 --jobs 1").text(of_this_tree());
-    line.text(" --emit shader --api metal --shader-tools {spirv} --metal-translator {build}/packages/metal/translate{exe}");
+    line.text(" --emit shader --api metal --metal-translator {build}/packages/metal/translate{exe}");
     line.text(" --providers {scaffolding}/library/graphics/providers/catalog.tower --shader-stage compute --shader-asset transforms --entry mix_word");
     line.text(" -o {build}/packages/metal/package/transforms.metal --depfile {build}/packages/metal/transforms.d");
     step(check, {name: "packages/metal/package", run: line_text(&line), with: "{cross-path}", makes: "packages/metal/package/transforms.metal packages/metal/package/transforms.metal.manifest",

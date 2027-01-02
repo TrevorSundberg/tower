@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts the complete check (scaffolding/check/check.tower) for Git's hooks, and for
-# "sh .githooks/check --land". Compiles it first when it is missing or its sources are newer.
+# "sh .githooks/check --land". Compiles it first when it is missing or its sources are newer,
+# with the compiler that bootstrap/first.txt names, or the one in the folder TOWER_FIRST_ROOT.
 { # The shell reads up to the last line before it starts, so nobody can change this file under it.
 CDPATH= cd "${0%/*}/.." || exit
 # Nobody looks at the version of these, so what gets into main is checked with the downloads.
@@ -15,29 +16,46 @@ folder=.git
 folder=$folder/tower-check/${system% *}-${system#* }
 program=$folder/check.exe new=$folder/new.$$
 
+# The archive has the compiler and a check program, which gets LLVM for it. It has to be the one
+# that the line in first.txt means.
+download() (
+  echo "Downloading the first compiler, $url"
+  mkdir -p "$1" && cd "$1" &&
+    curl --fail --location --proto =https --proto-redir =https --silent --show-error --retry 5 --connect-timeout 30 --speed-time 60 \
+      --output archive "$url" || exit
+  found=$(sha256sum archive 2>/dev/null || shasum -a 256 archive) || exit
+  [ "${found%% *}" = "$sha256" ] || { echo "It has the SHA-256 ${found%% *} and not $sha256"; exit 1; }
+  gzip -dc archive | tar -xf -
+)
 compile() (
+  home=${HOME-} targets=tool_targets
   case $system in
-  'Linux x86_64')
-    libc=$(getconf GNU_LIBC_VERSION 2>/dev/null) clang=$(command -v clang-19 || command -v clang)
-    [ "${libc#glibc 2.}" -ge 34 ] 2>/dev/null ||
-      { echo "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is ${libc:-another C library}"; exit 1; }
-    bootstrap/linux-x64/tower --version >/dev/null 2>&1
-    # The system ends a program with 127 when it can't find one of its libraries.
-    [ $? = 127 ] || [ -z "$clang" ] && { echo 'This needs Clang 19 with its LLVM library: sudo apt-get install clang-19'; exit 1; }
-    set -- linux-x64/tower --cc "$clang" ;;
-  'Windows x86_64')
-    llvm=$(cygpath -m "${TOWER_LLVM_ROOT:-$HOME/.cache/tower/llvm-19.1.1}")
-    [ -d "$llvm" ] || powershell -NoProfile -ExecutionPolicy Bypass \
-      -File playground/scripts/install_windows_llvm.ps1 "$llvm" || exit
-    PATH=$(cygpath "$llvm")/bin:$PATH
-    set -- windows-x64/tower.exe --cc "$llvm/bin/clang.exe" --link bootstrap/windows-x64/lib/kernel32.lib ;;
-  *) echo "This repository has no compiler for $system yet"; exit 1 ;;
+  'Linux x86_64') own=linux-x64 ;;
+  'Linux aarch64') own=linux-arm64 targets=tool_targets_next ;;
+  'Darwin arm64') own=macos-arm64 ;;
+  'Darwin x86_64') own=macos-x64 targets=tool_targets_next ;;
+  'Windows x86_64') own=windows-x64 home=${USERPROFILE-} ;;
+  *) own=$system ;;
   esac
+  case $own in linux-*)
+    libc=$(getconf GNU_LIBC_VERSION 2>/dev/null)
+    [ "${libc#glibc 2.}" -ge 34 ] 2>/dev/null ||
+      { echo "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is ${libc:-another C library}"; exit 1; } ;;
+  esac
+  first=${TOWER_FIRST_ROOT-}
+  if [ -z "$first" ]; then
+    while read -r name url sha256 revision; do [ "$name" != "$own" ] || break; done < bootstrap/first.txt
+    [ "$name" = "$own" ] || { echo "bootstrap/first.txt has no compiler for $own"; exit 1; }
+    # Each check loads it into this folder for all clones on the computer. Until that is complete,
+    # it comes into one of our own.
+    first=${TOWER_TOOLS:-$home/.cache/tower/tools}/first-${sha256%"${sha256#????????}"}
+    [ -f "$first/.download" ] && [ -f "$first/check.exe" ] && [ -f "$first/tower" ] || { first=$new.first; download "$first" || exit; }
+  fi
   echo 'Compiling the check program'
   # It gets the time from before, so that an edit during the compilation counts next time.
   mkdir -p "$folder" && touch "$new.time" &&
-    "bootstrap/$@" scaffolding/check/check.tower -o "$new" --depfile "$new.d" --foundation scaffolding/foundation.tower \
-      --providers scaffolding/host/tool_targets.tower && touch -r "$new.time" "$new"
+    "$first/check.exe" --program scaffolding/check/check.tower -o "$new" --depfile "$new.d" --foundation scaffolding/foundation.tower \
+      --providers "scaffolding/host/$targets.tower" && echo 'check.exe: bootstrap/first.txt' >> "$new.d" && touch -r "$new.time" "$new"
 )
 
 if [ ! -f "$program" ] || ! "$program" --current; then
@@ -50,7 +68,7 @@ if [ ! -f "$program" ] || ! "$program" --current; then
     echo "The check program can't be compiled, so nothing was checked" >&2
     program=false
   fi
-  rm -f "$new" "$new.d" "$new.time"
+  rm -rf "$new" "$new.d" "$new.time" "$new.first" 2>/dev/null
 fi
 exec "$program" "$@"
 }

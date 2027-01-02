@@ -1,11 +1,11 @@
 import tower;
-import attribute_text;
 import module_shader_ir;
 import module_shader_intrinsics;
 import module_shader_translate;
 import module_shader_optimize;
 import module_shader_print;
 import module_shader_uniformity;
+import .compiler.attribute_text;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;

@@ -2,12 +2,10 @@ import tower;
 import library.byte_span;
 import library.bytes;
 import library.bytes_types;
-import library.clock;
 import library.file_system;
 import library.file_tree;
 import library.hex_text;
 import library.sha256;
-import library.stable_sort;
 import library.text_builder;
 import library.vector;
 import digests;
@@ -15,6 +13,7 @@ import order;
 import results;
 import steps;
 import store;
+import used_parts;
 
 // Results that count in every clone on this computer. A step that has passed in one clone
 // does not run in another where its command, its environment and the contents of everything
@@ -31,8 +30,8 @@ import store;
 struct Shared {
     folder: u8*;                // ".../check/common", or null if nothing is shared
     clone: u8*;                 // NAME-ID. It is in every path of this clone, however that is written
-    engine: Digest;             // of the files that judges() and judges_on() name
-    machines: Digest;           // those that run a step for another system
+    judges: Digest;             // of the files that judges() and judges_on() name
+    machines: Digest;           // and those of machine_judges()
     repo: u8*;                  // {repo}, or null
     look: Digest;               // of {repo} before the check. See FolderLook
 }
@@ -54,8 +53,27 @@ fn shared_open(shared: Shared*, files: Files*, system: CheckSystem, state: u8*, 
     var own = state + start;
     shared.clone = check_copy(own);
     line.clear();
-    shared.engine = sources_digest(files, sources, check_copy(line.text(judges()).text(" ").text(judges_on(system)).span()));
-    shared.machines = sources_digest(files, sources, "check/emulated check/machines check/emulator check/emulator_protocol");
+    shared.judges = judges_digest(sources, check_copy(line.text(judges()).text(" ").text(judges_on(system)).span()));
+    shared.machines = sources_digest(files, sources, machine_judges());
+}
+// Of check/ every byte counts, of the library only what those files use.
+fn judges_digest(folder: u8*, modules: u8*): Digest {
+    var parts: Parts = default; var texts: vector(ByteBuffer) = default; var line: TextBuilder = default;
+    defer { parts.dispose(); foreach (var &text in &texts) { bytes_dispose(text); } vector_dispose(&texts); line.dispose(); }
+    var hash: Sha256; sha256_init(&hash);
+    var names = span_split(modules, " ");
+    foreach (var &name in &names) {
+        line.clear();
+        line.text(folder).text("/").text(*name).text(".tower");
+        var text = vector_extend(&texts);
+        if text == null { no_memory(); }
+        var error = file_read_all(line.c_text(), 1 << 24, text);
+        if error != 0 { var digest = no_file(error); mix_digest(&hash, &digest); continue; }
+        if span_starts_with(*name, "check/") { parts.add_whole({data: text.data, length: text.length}); } else { parts.add({data: text.data, length: text.length}); }
+    }
+    parts.follow();
+    foreach (var &part in &parts.all) { if part.counts { mix_bytes(&hash, part.text.data, part.text.length); } }
+    return finish_digest(&hash);
 }
 fn sources_digest(files: Files*, folder: u8*, modules: u8*): Digest {
     var hash: Sha256; sha256_init(&hash);
@@ -221,78 +239,4 @@ fn take_shared(shared: Shared*, files: Files*, makes: vector(u32)*, depfile: u8*
     if make_parent(file_path(files, number)) != 0 || file_write_atomic(file_path(files, number), text.data, text.length) != 0 { return false; }
     if !vector_push(made, file_digest(files, number)) { no_memory(); }
     return true;
-}
-
-// Locks a step, so that the other clones wait for its result instead of running it too. False
-// if one of them runs it now.
-fn claim_step(shared: Shared*, key: Digest*, lock: void**): bool {
-    *lock = null;
-    if shared.folder == null { return true; }
-    var path = shared_path(shared, "/running/", key); defer free(path);
-    return make_parent(path) != 0 || file_lock(path, false, lock) != convert(u32, FileError.Denied);
-}
-
-struct UsedResult { path: u8*; time: i64; made: bool; }
-fn UsedResult_compare(left: UsedResult, right: UsedResult): i32 { return left.time > right.time ? -1 : left.time < right.time ? 1 : 0; }
-
-// Now and then, keeps the results that were used last and what their steps made, up to this
-// many bytes. It takes no room as long as a clone has it in {build}. Only the results know what was
-// used last. Most of them made nothing, and to open those as well took four minutes. So their names
-// tell which ones have to be read. It happens when there is too much, then a quarter more goes, and
-// else once a day for the results that are too old.
-fn clean_shared(shared: Shared*, limit: u64): void {
-    if shared.folder == null { return; }
-    var lock: void* = null;
-    var mark = beside(shared.folder, "/cleaned"); defer free(mark);
-    var daily = beside(shared.folder, "/cleaned-all"); defer free(daily);
-    var folder = beside(shared.folder, "/results"); defer free(folder);
-    var status: FileStatus = default;
-    var minute: i64 = 60000000000;
-    var now = clock_unix_seconds() * 1000000000;
-    if file_status(mark, &status) == 0 && now - status.modified < 10 * minute { return; }
-    file_set_modified(mark, now);
-    if file_lock(mark, false, &lock) != 0 { return; }
-    defer file_unlock(lock);
-    // First the store: a result that is written from now on names something that stays.
-    var stock: Stock = default; var list: FileList = default; var used: vector(UsedResult) = default;
-    defer { file_list_dispose(&list); vector_dispose(&used); }
-    if !open_stock(&stock, shared.folder) { return; }
-    var all: u64 = 0; foreach (var size in &stock.sizes) { all += size; }
-    if all > limit { limit -= limit / 4; }
-    else if file_status(daily, &status) == 0 && now - status.modified < 24 * 60 * minute { forget_stock(&stock); return; }
-    file_write_atomic(daily, "", 0);
-    if directory_list(folder, true, &list) != 0 { forget_stock(&stock); return; }
-    var path: ByteBuffer = default; defer bytes_dispose(&path);
-    for (var i: usize = 0 .. list.count) {
-        var name = file_list_name(&list, i);
-        if list.entries[i].directory || path_ends_with(name, ".d") { continue; }
-        if !path_join(&path, folder, name) || !vector_push(&used, {path: check_copy({data: path.data, length: path.length}), time: list.entries[i].modified, made: path_ends_with(name, ".made")}) { no_memory(); }
-    }
-    var scratch = alloc(UsedResult, used.length + 1); defer free(scratch);
-    if scratch == null { no_memory(); }
-    stable_sort(used.data, scratch, used.length);
-    var text: ByteBuffer = default; defer bytes_dispose(&text);
-    foreach (var &item in &used) {
-        var good = now - item.time < 14 * 24 * 60 * minute && (!item.made || file_read_all(item.path, 1 << 30, &text) == 0);
-        var lines = span_lines({data: text.data, length: good && item.made ? text.length : 0});
-        foreach (var &line in &lines) {
-            if !span_starts_with(*line, "m ") { continue; }
-            var reader: LineReader = {text: *line, at: 2, good: true};
-            var digest = reader.digest(b' ');
-            good = good && keep_stock(&stock, &digest, limit);
-        }
-        if !good { var other = beside(item.path, ".d"); file_remove(item.path); file_remove(other); free(other); }
-        free(item.path);
-    }
-    close_stock(&stock);
-    // Folders that are empty now, and locks that nobody can need any more.
-    for (var i: usize = 0 .. list.count) {
-        if list.entries[i].directory && path_join(&path, folder, file_list_name(&list, i)) { directory_remove(path.data); }
-    }
-    var running = beside(shared.folder, "/running"); defer free(running);
-    directory_scan(running, bits(void*, running), remove_old_lock);
-}
-fn remove_old_lock(context: void*, name: u8*, status: FileStatus*): void {
-    var path: ByteBuffer = default; defer bytes_dispose(&path);
-    if clock_unix_seconds() * 1000000000 - status.modified > 86400000000000 && path_join(&path, bits(u8*, context), name) { file_remove(path.data); }
 }

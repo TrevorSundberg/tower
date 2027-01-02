@@ -78,10 +78,8 @@ fn compile_again(check: Check*, part: BuildPart): void {
     set(check, "module-source", part.source);
     part.name = "generations/second/{module}"; part.source = "{module-source}";
     if part.names != null {
-        var first = value_of(check, "first");
-        set(check, "first", "{tower}");
+        part.newest = true;
         module_unit(check, part);
-        set(check, "first", first);
         return;
     }
     step(check, {name: "generations/second/{module}.o", makes: "generations/second/{module}.o", memory: 900, depfile: "{build}/generations/second/{module}.d",

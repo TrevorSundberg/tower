@@ -36,9 +36,11 @@ fn area_linkers(check: Check*): void {
     web_programs(check);
     set(check, "triple", "{own-triple}");
     programs_here(check);
-    // The compiler's images for Windows and macOS have the same bytes on every computer.
-    step(check, {name: "linkers/images have their known bytes", run: "{check} do digests {repo}/playground/tests/fixtures/linker_handoff/macho-linker.sha256 {build}/linkers/images ./cli-executables/",
-        silent: true, ..default});
+    // The compiler's programs for Windows and macOS have the same bytes on every computer. They are a
+    // part of check/generated_code.tsv, and "engines/the code is the one in the list" compares them.
+    set(check, "linked", "{build}/linkers/images/cli-executables");
+    step(check, {name: "linkers/images.tsv", makes: "linkers/images.tsv",
+        run: "{build}/engines/engines_list{exe} programs {build}/linkers/images.tsv macho_link 'program for macos-x64' {linked}/cli-x64-raw {linked}/cli-x64-optimized macho_link 'program for macos-arm64' {linked}/cli-arm64-raw {linked}/cli-arm64-optimized pe_link 'program for windows-x64' {linked}/cli-windows-raw.exe {linked}/cli-windows-optimized.exe", ..default});
 }
 
 // Sets {processor}, and {cpu} as targets call it. {triple} is this computer again afterwards.

@@ -59,11 +59,12 @@ fn finish_digest(state: Sha256*): Digest {
 
 // What runs a step, judges it, reads its files and keeps its result, all below {scaffolding}. Every
 // result belongs to these files. So whatever a wrong version of one of them lets pass counts no
-// more when it is repaired. The rows, their order and their values are not here: a mistake there
-// gives a step other words or files, and so another key. area_check.tower compares this list with
-// what the engine uses.
+// more when it is repaired. Of a library only what they use counts, see used_parts.tower. The rows, their order and their values are not here: a mistake there
+// gives a step other words or files, and so another key. Nor is engine.tower, which decides when a
+// step runs, but never whether it has passed. area_check.tower compares this list with what the
+// judge uses.
 fn judges(): u8* {
-    return "check/engine check/digests check/unpacked check/order check/results check/store check/shared check/depfile library/byte_span library/bytes library/child_process library/file_system library/file_tree library/process_environment library/sha256 library/text_map library/utf8 library/vector";
+    return "check/judge check/digests check/used_parts check/unpacked check/order check/results check/store check/shared check/depfile library/byte_span library/bytes library/child_process library/file_system library/file_tree library/process_environment library/sha256 library/text_map library/utf8 library/vector";
 }
 // The same for one system. Results count only on the system where a step has passed, so a change for
 // another one repeats nothing.
@@ -74,6 +75,9 @@ fn judges_on(system: CheckSystem): u8* {
         _ => { return "host/files_macos host/files_macos_arm64 host/files_macos_x64 host/files_posix host/process_macos host/process_posix"; }
     }
 }
+
+// What runs a step for another system. Only the results of such steps belong to these.
+fn machine_judges(): u8* { return "check/emulated check/machines check/emulator check/emulator_protocol"; }
 
 struct KnownFile {
     path: u8*;

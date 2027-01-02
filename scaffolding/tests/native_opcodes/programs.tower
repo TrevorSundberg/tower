@@ -1,0 +1,14 @@
+import {check_program} from check;
+import {extension_program} from extension_receipt;
+import {interval_program} from interval_receipt;
+import tower;
+
+// Three ways to check a guest in one program, because they need the same modules of the recorder and
+// those take a minute to compile. The first word chooses.
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 1 && strcmp(argv[1],"extension") == 0 { return extension_program(argc,argv); }
+    if argc > 1 && strcmp(argv[1],"interval") == 0 { return interval_program(argc-1,argv+1); }
+    return check_program(argc,argv);
+}

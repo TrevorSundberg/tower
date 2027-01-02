@@ -1,7 +1,7 @@
 import tower;
-import attribute_text;
 import module_shader_ir;
 import module_shader_intrinsics;
+import .compiler.attribute_text;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
@@ -823,8 +823,6 @@ fn sm_statement(t: SmTranslation*, entity: void*): bool {
         return sm_emit(t, s);
     }
     if n.kind == KLoop {
-        if sm_shift_loop(t, entity) { return sm_ok(m); }
-        if !sm_ok(m) { return false; }
         var s = sm_new_stmt(m, SmStmtKind.Loop);
         if s == null { return false; }
         s.body = sm_new_block(m);
@@ -909,83 +907,6 @@ fn sm_known_size(t: SmTranslation*, entity: void*): u64 {
     }
     if n.kind == KSizeOf { return convert(u64, semantic_size(&n.element)); }
     return ~convert(u64, 0);
-}
-
-// ----- Shift loops: Tower lowers `x << n`, `x >> n` with a variable count to a
-// loop that doubles or halves the word `n & (width - 1)` times.
-
-fn sm_operand_local(entity: void*): void* {
-    if entity == null { return null; }
-    var n = sem_get(entity);
-    return n.kind == KOperand && !n.constant ? n.binding : null;
-}
-
-fn sm_constant_is(entity: void*, value: u64): bool {
-    if entity == null { return false; }
-    var n = sem_get(entity);
-    return n.kind == KOperand && n.constant && n.bits == value;
-}
-
-fn sm_shift_loop(t: SmTranslation*, entity: void*): bool {
-    var m = t.m;
-    var looped = sem_get(entity);
-    var body = sem_get(looped.body);
-    if body.kind != KBlock || body.items.length < 6 { return false; }
-    var items = &body.items;
-    // var test: bool = count == 0; if test { break; }
-    var exit_test = sem_get(items.data[0]);
-    if exit_test.kind != KDeclare || exit_test.value == null { return false; }
-    var compare = sem_get(exit_test.value);
-    if compare.kind != KBinary || compare.op != OEq || !sm_constant_is(compare.right, 0) { return false; }
-    var count = sm_operand_local(compare.left);
-    var branch = sem_get(items.data[1]);
-    if count == null || branch.kind != KIf || sm_operand_local(branch.value) != items.data[0] { return false; }
-    var taken = sem_get(branch.body);
-    if taken.kind != KBlock || taken.items.length != 1 || sem_get(taken.items.data[0]).kind != KBreak { return false; }
-    // Last two: var next = count - 1; count = next;
-    var last = items.length;
-    var decrement = sem_get(items.data[last - 2]);
-    var update = sem_get(items.data[last - 1]);
-    if decrement.kind != KDeclare || decrement.value == null || update.kind != KAssign { return false; }
-    var minus = sem_get(decrement.value);
-    if minus.kind != KBinary || minus.op != OSub || sm_operand_local(minus.left) != count || !sm_constant_is(minus.right, 1) { return false; }
-    if sm_operand_local(update.target) != count || sm_operand_local(update.value) != items.data[last - 2] { return false; }
-    // word = step; the step is the third statement's declaration chain.
-    var store = sem_get(items.data[last - 3]);
-    if store.kind != KAssign { return false; }
-    var word = sm_operand_local(store.target);
-    if word == null { return false; }
-    var first = sem_get(items.data[2]);
-    if first.kind != KDeclare || first.value == null { return false; }
-    var step = sem_get(first.value);
-    if step.kind != KBinary || sm_operand_local(step.left) != word || !sm_constant_is(step.right, 2) { return false; }
-    var op = SmOp.None;
-    var word_type = sm_type_of(m, &sem_get(word).type, word);
-    if word_type == null { return false; }
-    if step.op == OMul && last == 6 && sm_operand_local(store.value) == items.data[2] { op = SmOp.ShiftLeft; }
-    if step.op == ODiv && last == 6 && sm_operand_local(store.value) == items.data[2] && word_type.kind == SmKind.U32 {
-        op = SmOp.ShiftRight;
-    }
-    // Signed: half = w / 2; bit = w & 1; negative = w < 0; r = half; if negative { r = half - bit; } w = r;
-    if step.op == ODiv && last == 10 && word_type.kind == SmKind.I32 { op = SmOp.ShiftRight; }
-    if op == SmOp.None { return false; }
-    var word_place = sm_place(t, store.target);
-    var count_value = sm_place(t, compare.left);
-    if word_place == null || count_value == null { return false; }
-    if count_value.type.kind != SmKind.U32 { count_value = sm_convert(m, SmExprKind.Convert, count_value, m.u32_type); }
-    var shifted = sm_binary(m, op, word_place, count_value, word_type);
-    var s = sm_new_stmt(m, SmStmtKind.Assign);
-    var reset = sm_new_stmt(m, SmStmtKind.Assign);
-    var count_place = sm_place(t, compare.left);
-    if s == null || reset == null || shifted == null || count_place == null { return false; }
-    s.target = word_place;
-    s.value = shifted;
-    reset.target = count_place;
-    reset.value = sm_literal(m, count_place.type, 0);
-    // A count of the lowering is dead after its loop; a source variable keeps 0.
-    var name = sem_name(sem_get(sm_operand_local(compare.left)));
-    if sm_temporary_name(name) { return sm_emit(t, s); }
-    return sm_emit(t, s) && sm_emit(t, reset);
 }
 
 // ----- Functions
@@ -1359,19 +1280,6 @@ fn sm_lower_intrinsic(t: SmTranslation*, intrinsic: SmIntrinsic, callee: SmFunct
         return {value: null, statement: sm_emit(t, s)};
     }
     return {value: e, statement: false};
-}
-
-// Names the lowering gives its temporaries: v12_3 or va12_3.
-fn sm_temporary_name(name: u8*): bool {
-    if name[0] != 118 { return false; }
-    var i: usize = name[1] == 97 ? 2 : 1;
-    if name[i] < 48 || name[i] > 57 { return false; }
-    while name[i] >= 48 && name[i] <= 57 { i++; }
-    if name[i] != 95 { return false; }
-    i++;
-    if name[i] < 48 || name[i] > 57 { return false; }
-    while name[i] >= 48 && name[i] <= 57 { i++; }
-    return name[i] == 0;
 }
 
 fn sm_intrinsic_module_ok(intrinsic: SmIntrinsic, file: u8*): bool {

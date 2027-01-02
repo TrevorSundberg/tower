@@ -62,7 +62,7 @@ Run `sh .githooks/check release/` to check the installed tools and each archive'
 Then `sh .githooks/check --copy release/downloads=FOLDER` copies the six files. Copying alone selects only the steps
 needed to make the files. Results count until an input changes.
 
-LLVM's library is most of an archive. Compressing it takes 12 to 15 minutes on one processor, for each of the five
+LLVM's library is most of an archive. Compressing it takes 7 to 10 minutes on one processor, for each of the five
 systems, and a build of 20 minutes has no room for that. So it is a step of its own, `release/for/SYSTEM/llvm.gz`, and
 its result counts in all clones on the computer until LLVM, the packing program or the compiler of that program
 changes. Before a commit that changes one of them lands, and before the first build of all, run this on the computer
@@ -139,9 +139,9 @@ comes, GitHub cancels the run that still waits, and a cancelled run counts as fa
 then, one for each system, and the last line of `sh .githooks/check --land` names the page with these marks. A red one
 means that `main` is broken there, and that gets repaired before anything else.
 
-The first compilers for these systems come from `bootstrap/first.txt`, as on every computer. Archives that are only for
-that are published as pre-releases, `first-REVISION`. A normal one would become the newest release, and the installers
-would take it.
+Without `release`, the compilers come from [first.txt](../bootstrap/first.txt), as on every computer, and only `check`
+runs. Archives that are only for that are published as pre-releases, `first-REVISION`. A normal one would become the
+newest release, and the installers would take it.
 
 Exists: the workflow. It has run on all four. On Linux for Arm the download passes everything, and the check everything
 except programs that are recorded for Temporal, which the compiler makes only for x64 and WebAssembly so far. On both

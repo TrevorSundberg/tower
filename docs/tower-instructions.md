@@ -143,7 +143,7 @@ The rows of a function belong to its entity. A component, `CompilerRows`, holds 
 | Bytecode, WebAssembly, machine code, shaders | Read them. `operation_rows(function)` returns a `Body*`, or null |
 | The world | Frees the block when the entity goes |
 
-A reader opens a view of the world before his workers start, and closes it when they have joined. Until then nobody can exchange or free rows. A `Body` has the same address for as long as its entity lives. So a list that has the functions in their order, such as `OpProgram.functions`, keeps that address and never looks for the component. A list can also keep its rows to itself. The tests do that, because they make the rows of one program several times and compare them.
+A reader opens a view of the world before his workers start, and closes it when they have joined. Until then nobody can exchange or free rows. A `Body` has the same address for as long as its entity lives. So a list that has the functions in their order, such as `OpProgram.functions`, keeps that address and never looks for the component. A list can also keep its rows to itself. The tests do that, because they make the rows of one program several times and compare them. So does a shader: its rows have operations that other outputs only know as calls, so it makes them from the checked program itself and never puts them on an entity.
 
 **The first reader is the bytecode of level 0.** For `--interpret-fast` and for packages, `bytecode_program` makes the rows of the whole program, writes the bytecode of the same functions in the same order, and frees the rows, because nobody else reads them. A module that was edited while its program runs goes the same way, one list of functions for each version. `--backend tower --no-optimize` means that the program doesn't go through LLVM before. Once the optimizer makes a build of level 2 in the background, the rows go to their entities and stay, and it starts from them. They take 24 bytes for an operation, and the checked program beside them takes 590.
 
@@ -180,6 +180,7 @@ What somebody has made from rows can be kept over an edit by their digest. The d
 | `select` | `select(a, b, c)` | `b` if `a` is true, else `c`. Both have been computed before. |  |
 | `convert` | `convert(T, a)` | The same number in another type. It traps if the number does not fit. As a bool, every number but 0 is true. Floats lose their fraction on the way to an integer, and are rounded on the way to a float. | traps |
 | `bits` | `bits(T, a)` | The same bits as another type of the same size. |  |
+| `trunc_sat` | `trunc_sat(T, a)` | The float without its fraction as an integer, or the nearest number that the type has. A NaN gives 0. |  |
 | `make_type` | `pointer_type(...)` | Makes a type from the values in the list. `c` is 0 for an integer, 1 for a float, 2 for a pointer and 3 for an array. Only the compiler can do this. In a running program the row traps. | traps |
 | `field` | `&(*a).b` | The address of a field of the struct at `a`. `b` names the struct and the field, `c` is the offset in bytes. |  |
 | `index` | `&a[b]` | The address of element `b`. The type of the row says how large an element is. If `c` is not 0, the row traps unless `b` is less than `c`. | traps |
@@ -286,6 +287,7 @@ One walk over a function, in the order of the program. No worker has to wait for
 - The checker's text has a variable for each step. Those are values here, not variables. A chain such as `var p = &total; ... *p = v;` ends at the `local` row.
 - A struct result is a hidden pointer already when the walk begins. The checker does that.
 - A `convert` or `bits` that changes neither the class nor the bits of a value, such as from an enum to its number, gets no row. A float that is converted to its own type keeps its row, because that gives every NaN the same bits.
+- Some functions of the library are one operation each, such as `sqrtf`, `llvm.sqrt.f32` and everything with the mark `[llvm_intrinsic(...)]`. `compiler/operation_names.tower` lists them. A call of one becomes the row of its operation, so the optimizer knows what it does. Lines with the mark `cards` count only for shaders, because no other output has these operations yet.
 - Making a type while the program runs works only in `comptime`. Its `make_type` row traps with today's message, "Type construction requires compile-stage capability", after its operands have been computed. Reading syntax while the program runs is an error of the builder, with its place in the source.
 
 These are the rows of level 0. Bytecode without optimization is written directly from them if `--backend tower --no-optimize` asks for it. Without that, the program still goes through LLVM first.
@@ -294,7 +296,9 @@ These are the rows of level 0. Bytecode without optimization is written directly
 
 The staged aggregate and imported storage tests require a completed comparison both on the original program and on the program read back from formatted Foundation. Forming an address may select the end of an array at the final index. A read, a write or an intermediate index must select an element. To model a Tower call before a module initializer runs, the tests start source scalar variables that retain an explicit initializer at zero. Generated temporaries and unwritten slots still need a write. This setup applies only to execution tests.
 
-The suites run every program once more from its bytecode. `tests/execution_random_rows.tower` also runs 1,204 whole programs of random rows, first in the model and then from their bytecode. They have what no source can say yet: results of `if`, `switch`, blocks and loops, values for labels, and loops with several entries.
+The suites run every program once more from its bytecode. `tests/execution_random_rows.tower` also runs 1,204 whole programs of random rows, first in the model and then from their bytecode. They have what no source can say yet: results of `if`, `switch`, blocks and loops, values for labels, loops with several entries, and `min`, `max`, `abs`, `sqrt`, `floor`, `ceil`, `trunc` and `nearest`. What the model can't compute, such as a sine, ends its run with an error.
+
+Two more suites look at what goes wrong or changes while a program runs. `guest-threads` runs programs with threads, signals and gates of their own in the graph interpreter and from bytecode. `refused-memory` refuses memory at each single place where somebody asks for some, while the bytecode is written, starts and runs. Then the program has to end with a message, and everything has to come back.
 
 ## Labels become blocks
 
@@ -354,10 +358,10 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Checker of rows, and random functions for the tests | `compiler/operation_check.tower`, `tests/operation_random.tower` | proofs | done |
 | Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say today. The new forms follow with the grammar |
 | A model that runs rows for the tests | `compiler/operation_meaning.tower` | wasm | done |
-| Bytecode of level 0 from rows | `compiler/bytecode_types.tower` has the instructions, `bytecode_write.tower` writes one function, `bytecode_program.tower` a whole program with many threads, `bytecode_run.tower` runs it | temporal | done. It gives the same results as the graph interpreter in all execution suites, and the same as the model for random rows. `--interpret-fast`, packages and edited modules run with it |
+| Bytecode of level 0 from rows | `compiler/bytecode_types.tower` has the instructions, `bytecode_write.tower` writes one function, `bytecode_program.tower` a whole program with many threads, `bytecode_run.tower` runs it, and `bytecode_fast.tower` is its loop | temporal | done. It gives the same results as the graph interpreter in all execution suites, and the same as the model for random rows. `--interpret-fast`, packages and edited modules run with it |
 | The optimizer, [the design](optimizer.md) | its table of modules names them | optimizer, later several | designed and tried |
-| Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | being written |
-| SPIR-V from rows | `backend/spirv_writer.tower` | threads | after that. Its table of instructions and its validator are done |
+| Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | done |
+| SPIR-V from rows | `backend/spirv_writer.tower`, and `device_program.tower` for a whole entry | threads | done for level 0. No compiler uses it yet |
 | WebAssembly from rows, [the design](webassembly-rows.md) | `backend/wasm_places.tower`, `wasm_code.tower`, `wasm_rules.tower`, `wasm_object_write.tower` | wasm | designed |
 | Labels to blocks | `compiler/operation_blocks.tower` | site | done |
 | The new forms in Foundation | `foundation_syntax.tower` and the checker | wasm | after the tables of the language are saved on disk |

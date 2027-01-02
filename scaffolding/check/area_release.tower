@@ -64,7 +64,7 @@ fn release_tools(check: Check*): void {
     fast_tool(check, "core/pack", "tools/pack.tower");
     tool(check, "core/pack-checks", "tests/pack_checks.tower");
     step(check, {name: "core/packing", run: "{build}/core/pack-checks{exe}", shows: "PASS packing", ..default});
-    tool(check, "core/digests", "tools/digests.tower");
+    fast_tool(check, "core/digests", "tools/digests.tower");
     step(check, {name: "core/digests of a file", run: "{check} do write {build}/core/abc.txt abc", makes: "core/abc.txt", ..default});
     step(check, {name: "core/a list of digests", run: "{build}/core/digests{exe} 'Made of these=' {build}/core/abc.txt",
         prints: "Made of these\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  abc.txt", ..default});
@@ -233,11 +233,11 @@ fn first_archive(check: Check*): void {
     step(check, {name: "release/first/{other}.tar.gz", run: line_text(&line), makes: "release/first/{other}.tar.gz", ..default});
 }
 
-// What people download. LLVM's library is most of it, and takes ten minutes to compress. It seldom
+// What people download. LLVM's library is most of it, and takes 7 to 10 minutes to compress. It seldom
 // changes, so that happens alone.
 fn download_archive(check: Check*): void {
     step(check, {name: "{to}/llvm.gz", run: "{build}/core/pack{exe} --best {build}/{to}/llvm.gz {llvm-library}= {llvm-file}", makes: "{to}/llvm.gz",
-        memory: 2600, limit: 1200, ..default});
+        memory: 600, limit: 1200, ..default});
     set(check, "download", target_system(check) == CheckSystem.Windows ? "release/downloads/tower-{other}.zip" : "release/downloads/tower-{other}.tar.gz");
     // The number of a release exists only when it is published. publish.tower adds it.
     step(check, {name: "{download}", run: "{build}/core/pack{exe} --best {build}/{download} tower= {build}/{unpacked} -lib/version.txt tower/{llvm-place}=gz {build}/{to}/llvm.gz",

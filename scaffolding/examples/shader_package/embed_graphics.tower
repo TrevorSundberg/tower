@@ -31,7 +31,7 @@ fn embed_graphics(stage_name: u8*, entry: u8*, artifact: u8*, manifest: u8*, out
         && shader_field(&module, "fn stage_input(): GpuGraphicsShaderInput {\n    return {data: bits(u8*, &payload[0]), capacity: sizeof(decltype(payload)), size: sizeof(decltype(payload)),\n")
         && shader_field(&module, "        format: ShaderArtifact.VulkanSpirv, stage: WordShaderStage.")
         && shader_field(&module, vertex ? "Vertex" : "Fragment")
-        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, false, graphics))
+        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, false, &graphics))
         && shader_field(&module, "\", ..default};\n}\n");
     if !ok || !driver_write_file(output, module.data, module.length) { puts("cannot write embedded graphics input"); return 1; }
     return 0;

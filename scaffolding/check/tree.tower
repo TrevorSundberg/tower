@@ -14,12 +14,13 @@ import library.sha256;
 import library.text_builder;
 import library.threads;
 import library.vector;
+import cleaning;
 import digests;
 import {first_compiler, llvm} from downloads;
 import engine;
 import {fetch_tool} from fetch;
 import first_run;
-import {read_machines} from machines;
+import judge;
 import order;
 import pace;
 import programs;
@@ -261,7 +262,8 @@ fn say_writers(line: TextBuilder*, run: Engine*, path: u8*): void {
     var written = status.modified - clock_unix_seconds() * 1000000000 + convert(i64, clock_now());
     var named: usize = 0;
     foreach (var &work in &run.work) {
-        if work.began == 0 || convert(i64, work.began) > written + 1000000000 || convert(i64, work.ended) < written - 1000000000 { continue; }
+        var trial = work.trial;
+        if trial.began == 0 || convert(i64, trial.began) > written + 1000000000 || convert(i64, trial.ended) < written - 1000000000 { continue; }
         line.text(named++ == 0 ? ", while this ran: " : ", ").text(work.plan.row.name);
     }
 }
@@ -437,11 +439,12 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     opened.files.state = filled(check, null, "{state}/");
     opened.results.files = &opened.files;
     opened.results.folder = state;
-    opened.engine.check = check;
-    opened.engine.files = &opened.files;
-    opened.engine.results = &opened.results;
-    opened.engine.state = state;
-    opened.engine.path = step_path(check);
+    var judge = &opened.engine.judge;
+    judge.check = check;
+    judge.files = &opened.files;
+    judge.results = &opened.results;
+    judge.state = state;
+    judge.path = step_path(check);
     opened.engine.stop = plain_text(state, "/stop");
     var threads = getenv_or("TOWER_BUILD_JOBS", null);
     if threads != null && atoi(threads) > 0 { opened.engine.threads = convert(u32, atoi(threads)); }
@@ -453,9 +456,9 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     var place: Place = {state: state, ..default};
     var mark: FilesMark = default; defer bytes_dispose(&mark.text);
     read_mark(&place, &mark);
-    shared_open(&opened.engine.shared, &opened.files, check.system, state, filled(check, null, "{repo}/scaffolding"));
-    opened.engine.shared.repo = filled(check, null, "{repo}");
-    opened.engine.shared.look = mark.look;
+    shared_open(&judge.shared, &opened.files, check.system, state, filled(check, null, "{repo}/scaffolding"));
+    judge.shared.repo = filled(check, null, "{repo}");
+    judge.shared.look = mark.look;
     return true;
 }
 // Makes the two programs of the files under test, unless they are there: the check program, and the
@@ -474,7 +477,7 @@ fn make_programs(state: u8*, tree: u8*, self: u8*): i32 {
     own_program(check, "table", "{state}/table");
     if !open_engine(&opened, state, tree) { return 2; }
     // The program that somebody has started may not be of these files. It answers for itself.
-    if self != null { opened.engine.shared.engine = file_digest(&opened.files, file_number(&opened.files, self)); }
+    if self != null { opened.engine.judge.shared.judges = file_digest(&opened.files, file_number(&opened.files, self)); }
     var names: vector(u8*) = default;
     var status = run_steps(&opened.engine, &names);
     if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
@@ -532,7 +535,7 @@ fn say_first_check(place: Place*, whole: u8*): void {
     first_lines(&run, &costs, &out);
     say_bytes(out.buffer.data, out.buffer.length);
 }
-fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool, void*), context: void*): TreeVerdict {
+fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(u8*, void*), context: void*): TreeVerdict {
     if !find_state(place) { return TreeVerdict.Stopped; }
     var lock_path = place_path(place, "/lock"); defer free(lock_path);
     var error = file_lock(lock_path, false, &place.lock);
@@ -579,9 +582,11 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
         thread_sleep_until(clock_now() + Second / 10);
         if clock_now() - asked < 3 * Second { continue; }
         asked = clock_now();
-        if moved(context) { write_file(stop, "moved"); moved = null; main_moved = true; }
+        var next = moved(context);
+        if next != null { write_move(place, clone, next, stop); main_moved = true; }
     }
     if !process_wait(&inner) { say_line("Cannot wait for ", program, ""); return TreeVerdict.Stopped; }
+    main_moved = main_moved && !wants_stop(stop);
     if whole_check(place) && (inner.status == 0 || inner.status == 1) { write_file(whole, ""); }
     match inner.status {
         0 => { return place.copy == null || copy_made(place) ? TreeVerdict.Passed : TreeVerdict.Stopped; }
@@ -592,6 +597,19 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     }
 }
 
+// Tells the check program that main has moved and which files are different in what comes next.
+fn write_move(place: Place*, clone: u8*, next: u8*, stop: u8*): void {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if wants_stop(stop) { return; }
+    if !bytes_append(&text, "moved\n", strlen("moved\n")) { no_memory(); }
+    if *next != 0 && !list_changed(place, clone, next, &text) { text.length = strlen("moved\n"); }
+    if file_write_atomic(stop, text.data, text.length) != 0 { say_line("Cannot write ", stop, ""); }
+}
+// Whether a person wants the check to end. That counts more than where main is.
+fn wants_stop(stop: u8*): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    return file_read_all(stop, 1 << 26, &text) == 0 && !text_starts_with(text.data, "moved");
+}
 // --stop: the check that runs for this clone starts nothing new, and this waits for what it has begun. With --tree, what
 // needs a file that is different there ends at once. look_at_stop in engine.tower does both.
 fn stop_check(place: Place*, clone: u8*, next: ByteBuffer*): i32 {
@@ -636,8 +654,8 @@ fn check_tree(request: TreeRequest*): TreeVerdict {
     return run_check(&place, null, &tree, request.moved, request.context);
 }
 
-// How many bytes old outputs may take, a part of what is free. Those that count in all clones
-// save the most time. The others go when less than 15 GiB are free.
+// How many bytes old outputs may take that no {build} has any more, a part of what is free. Those that
+// count in all clones save the most time, see cleaning.tower. The others go when less than 15 GiB are free.
 fn free_part(state: u8*, part: u64, most: u64): u64 {
     var free_bytes: u64 = 0;
     if disk_space(state, &free_bytes) != 0 { return 0; }
@@ -660,13 +678,10 @@ fn know_files(state: u8*, tree: u8*): bool {
     return bring_back(state) && prepare_files(&place, null, &wanted);
 }
 // As in run_steps, which starts nothing if the table has a fault. False if it has one.
-fn table_holds(engine: Engine*): bool {
-    read_machines(engine.check);
-    engine.order.check = engine.check;
-    engine.order.files = engine.files;
-    order_steps(&engine.order);
-    say_bytes(engine.check.faults.data, engine.check.faults.length);
-    return engine.check.faults.length == 0;
+fn table_holds(judge: Judge*): bool {
+    if open_trials(judge) { return true; }
+    say_bytes(judge.check.faults.data, judge.check.faults.length);
+    return false;
 }
 // check --list
 fn say_names(check: Check*): i32 {
@@ -681,7 +696,7 @@ fn say_times(engine: Engine*, names: vector(u8*)*): i32 {
     defer { vector_dispose(&steps); out.dispose(); }
     foreach (var &work in &engine.work) {
         var step: StepTime = {name: work.plan.row.name, needs: work.plan.needs, wanted: work.phase != Phase.Unwanted, ..default};
-        var last = newest_result(engine.results, step.name);
+        var last = last_result(&engine.judge, work.trial);
         if last != null {
             step.passed = true;
             step.time = last.time;
@@ -703,7 +718,7 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
     var list = false; var times = false; var strictly = false;
     var names: vector(u8*) = default;
     for (var i: usize = 3 .. words.length) {
-        if words.data[i] == "--fresh" { opened.engine.fresh = true; }
+        if words.data[i] == "--fresh" { opened.engine.judge.fresh = true; }
         else if words.data[i] == "--strict" { strictly = true; }
         else if words.data[i] == "--no-cards" { opened.check.no_cards = true; }
         else if words.data[i] == "--list" { list = true; }
@@ -716,16 +731,16 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
     if status != 0 { return status; }
     if !open_engine(&opened, state, tree) { return 2; }
     if list || times {
-        status = !table_holds(&opened.engine) ? 2 : list ? say_names(&opened.check) : say_times(&opened.engine, &names);
+        status = !table_holds(&opened.engine.judge) ? 2 : list ? say_names(&opened.check) : say_times(&opened.engine, &names);
         return results_close(&opened.results) ? status : 2;
     }
     status = run_steps(&opened.engine, &names);
-    if opened.engine.ran != 0 { clean_store(&opened.results, store_limit(state)); }
+    var dropped = opened.engine.ran == 0 ? 0 : clean_store(&opened.results, store_limit(state));
     if status != 2 && !files_kept(state, &opened.engine) { opened.engine.spoiled = true; status = 1; results_drop(&opened.results); }
     if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
     if status == 2 { return 2; }
     say_summary(&opened.engine);
-    if opened.engine.ran != 0 { clean_shared(&opened.engine.shared, shared_limit(state)); }
+    if opened.engine.ran != 0 { clean_common(&opened.engine.judge.shared, shared_limit(state), dropped); }
     if !strictly || status != 0 { return status; }
     var strict: Strict = default;
     status = run_strictly(&strict, &opened.engine, &names);

@@ -40,6 +40,7 @@ struct Reports {
     watching: u32; polling: u32;
     reloaded: u32; reloaded_fast: u32;
     native_code: u32; optimized: u32; optimized_first: bool;
+    native_time: u32; optimized_time: u32;      // milliseconds that both builds of the newest version took
     compile_errors: u32; places: u32;
     restarts: u32; missing_function: u32; missing_storage: u32;
     read_grammar: u32;       // edits that read the files of the language again
@@ -116,6 +117,13 @@ fn names_place(line: ByteSpan): bool {
     return true;
 }
 fn count_if(ok: bool, counter: u32*): bool { if ok { *counter += 1; } return ok; }
+// The number after TEXT
+fn read_time(line: ByteSpan, text: u8*, time: u32*): void {
+    var at: usize = 0;
+    if !span_find(line, text, 0, &at) { return; }
+    *time = 0;
+    for (at += text_length(text); at < line.length && line.data[at] >= b'0' && line.data[at] <= b'9'; at++) { *time = *time * 10 + convert(u32, line.data[at] - b'0'); }
+}
 
 // A line is a score, a report of the runtime or a message of the compiler.
 fn read_line(line: ByteSpan): void {
@@ -136,7 +144,7 @@ fn read_line(line: ByteSpan): void {
         said.all++;
         var known = count_if(span_contains(line, "rules.tower: watching for changes"), &said.watching);
         count_if(span_contains(line, "watching for changes by polling"), &said.polling);
-        known = count_if(span_contains(line, "rules.tower: reloaded"), &said.reloaded) || known;
+        if count_if(span_contains(line, "rules.tower: reloaded"), &said.reloaded) { known = true; said.native_time = 0; said.optimized_time = 0; }
         known = count_if(span_contains(line, "rules.tower: native code"), &said.native_code) || known;
         known = count_if(span_contains(line, "rules.tower: compile error"), &said.compile_errors) || known;
         known = count_if(span_contains(line, "rules.tower: Restart needed"), &said.restarts) || known;
@@ -145,6 +153,8 @@ fn read_line(line: ByteSpan): void {
             said.optimized_first ||= said.reloaded == 0;
         }
         count_if(span_contains(line, "rules.tower: reloaded") && span_contains(line, "(Fast interpreter"), &said.reloaded_fast);
+        read_time(line, "rules.tower: native code in ", &said.native_time);
+        read_time(line, "rules.tower: optimized in ", &said.optimized_time);
         count_if(span_contains(line, "with the grammar files"), &said.read_grammar);
         count_if(!known, &said.unknown);
     }
@@ -307,6 +317,42 @@ fn check_types(): void {
     program_print("New code found all types as the old code has left them");
 }
 
+// The first native code of an edit has to be there soon, so nothing takes time for its quality. Only
+// a module with many functions shows that. Both kinds are built in turns on the same computer, and
+// the quickest build of each kind counts. The computer may be busy with something else, so there
+// are more edits until both had a quiet moment.
+fn check_quick(hangs: u64): void {
+    var said = &trial.said;
+    var more: TextBuilder = default; defer more.dispose();
+    var calls: TextBuilder = default; defer calls.dispose();
+    for (var k = 0; k < 40; k++) {
+        more.format("fn more_{}(a: i32, b: i32): i32 {\n    var sum = a;\n").value(k);
+        more.text("    for (var i = 0; i < b; i++) {\n        if sum > 1000 { sum -= i * 3; } else { sum += i ^ a; }\n");
+        more.format("        if i % 7 == {} { sum += b - i; }\n    }\n    return sum;\n}\n").value(k % 7);
+        calls.format(" + more_{}(frame, {})").value(k).value(k);
+    }
+    // No frame is negative, but the compiler doesn't know that, so it needs all of them.
+    more.text("fn more(frame: i32): i32 { return frame >= 0 ? 0 : frame").text(calls.span()).text("; }\n");
+    var lines = more.span();
+    var native: u32 = 0; var optimized: u32 = 0;
+    for (var edit = 0; edit < 3 || (edit < 20 && native * 3 > optimized); edit++) {
+        var number = convert(u64, edit) + 5;
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        var call: TextBuilder = default; defer call.dispose();
+        edited(&text, "+ 1;", call.format("+ {} + more(frame);").value(number).c_text());
+        require(bytes_append(&text, lines.data, lines.length), "No memory for the edited module");
+        save(&text);
+        wait_number(number, hangs, "An edit that brings many functions did not arrive");
+        wait_report(&said.optimized_time, number, hangs, "An edit that brings many functions was never optimized");
+        if edit == 0 || said.native_time < native { native = said.native_time; }
+        if edit == 0 || said.optimized_time < optimized { optimized = said.optimized_time; }
+    }
+    var line: TextBuilder = default; defer line.dispose();
+    line.format("40 functions more: native code in {} ms, optimized in {} ms").value(native).value(optimized);
+    program_print(line.c_text());
+    require(native * 3 <= optimized, "The first native code of an edit takes more than a third of the time of the optimized one");
+}
+
 fn check_edits(mode: ReloadMode): void {
     var said = &trial.said;
     var start = wait_start(1);
@@ -343,6 +389,7 @@ fn check_edits(mode: ReloadMode): void {
     require(said.read_grammar == 0, "An edit read the files of the language again");
     require(mode != ReloadMode.Fast || (said.optimized == 0 && said.native_code == 0), "Native code ran where only the Fast interpreter should");
     require(mode != ReloadMode.Native || said.reloaded_fast == 0, "The Fast interpreter ran where only native code should");
+    if mode == ReloadMode.All { check_quick(hangs); }
     var line: TextBuilder = default; defer line.dispose();
     line.text("All edits reached the running program. ").value(first).text(", ").value(repaired).text(" and ").value(restored);
     program_print(line.text(" ms after they were saved. The compile at the start took ").value(start).text(" ms.").c_text());

@@ -1,0 +1,164 @@
+import tower;
+
+// Programs with threads of their own. tests/execution_guest_threads.tower makes one program of each
+// function without parameters, which calls only that one.
+//
+// In an interpreter no two threads run at once. A new thread begins inside of work_thread_start, and runs until
+// it has to wait or ends. So everything happens in an order that is known, and the prints show it.
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+extern fn work_gate_open(): void*;
+extern fn work_gate_close(gate: void*): void;
+extern fn work_gate_enter(gate: void*): void;
+extern fn work_gate_leave(gate: void*): void;
+
+var signal: void* = null;
+var gate: void* = null;
+fn number_as(number: u32): void* { return bits(void*, convert(usize, number)); }
+fn number_of(p: void*): u32 { return convert(u32, bits(usize, p)); }
+
+fn adds_one(p: void*): void* { var number = bits(u32*, p); print(*number); *number += 1; print(*number); return null; }
+fn begins_at_once(): void {
+    var number: u32 = 5;
+    var thread = work_thread_start(bits(void*, &number), adds_one);
+    print(number * 10);
+    work_thread_close(thread);
+    work_thread_close(null);
+    print(number);
+}
+
+// Two threads wait for each other in turns, and one uses the variables of the other.
+struct Talk { question: void*; answer: void*; value: u64; }
+fn answers(p: void*): void* {
+    var talk = bits(Talk*, p);
+    for (var i = 0 .. 3) { work_signal_wait(talk.question); talk.value = talk.value * 3 + 1; work_signal_post(talk.answer); }
+    return null;
+}
+fn in_turns(): void {
+    var talk: Talk = {question: work_signal_open(), answer: work_signal_open(), value: 1};
+    var thread = work_thread_start(bits(void*, &talk), answers);
+    for (var i = 0 .. 3) { work_signal_post(talk.question); work_signal_wait(talk.answer); print(talk.value); }
+    work_thread_close(thread); work_signal_close(talk.question); work_signal_close(talk.answer);
+}
+
+// A signal counts, and nobody has to wait for one that was there before.
+fn signals_count(): void {
+    signal = work_signal_open();
+    print(work_signal_try(signal) ? 1 : 0);
+    work_signal_post(signal); work_signal_post(signal);
+    print(work_signal_try(signal) ? 1 : 0);
+    work_signal_wait(signal);
+    print(work_signal_try(signal) ? 1 : 0);
+    work_signal_close(signal);
+}
+
+// Who comes first gets in first.
+fn wants_in(p: void*): void* { print(number_of(p)); work_gate_enter(gate); print(number_of(p) + 10); work_gate_leave(gate); return null; }
+fn one_after_the_other(): void {
+    gate = work_gate_open();
+    work_gate_enter(gate);
+    var threads: void*[3];
+    for (var i: u32 = 0 .. 3) { threads[i] = work_thread_start(number_as(i + 1), wants_in); }
+    print(0);
+    work_gate_leave(gate);
+    foreach (var thread in &threads) { work_thread_close(thread); }
+    work_gate_close(gate);
+}
+
+// Threads that start threads. When the innermost one waits, those around it go on, the nearest one first.
+fn starts_next(p: void*): void* {
+    var depth = number_of(p);
+    print(depth);
+    if depth == 3 { work_signal_wait(signal); }
+    else { var next = work_thread_start(number_as(depth + 1), starts_next); print(depth + 10); work_thread_close(next); }
+    print(depth + 20);
+    return null;
+}
+fn inside_of_each_other(): void {
+    signal = work_signal_open();
+    var thread = work_thread_start(number_as(1), starts_next);
+    print(10);
+    work_signal_post(signal);
+    work_thread_close(thread);
+    work_signal_close(signal);
+}
+
+// As many as there is room for, and the same number again after these have ended.
+var inside: u32 = 0;
+fn stays(p: void*): void* { var before = number_of(p) * 3; inside++; work_signal_wait(signal); inside--; if before != number_of(p) * 3 { print(99); } return null; }
+fn as_many_as_possible(): void {
+    signal = work_signal_open();
+    var threads: void*[200];
+    for (var round = 0 .. 2) {
+        var count: u32 = 0;
+        while count < 200 {
+            threads[count] = work_thread_start(number_as(count), stays);
+            if threads[count] == null { break; }
+            count++;
+        }
+        print(count); print(inside);
+        for (var i: u32 = 0 .. count) { work_signal_post(signal); }
+        for (var i: u32 = 0 .. count) { work_thread_close(threads[i]); }
+        print(inside);
+    }
+    work_signal_close(signal);
+}
+
+// Many calls in two threads, which change places every 20 calls. Each of them keeps its own calls and values.
+struct Diver { own: void*; other: void*; sum: u64; }
+fn dives(depth: u64, own: void*, other: void*): u64 {
+    if depth == 0 { return 0; }
+    if depth % 20 == 0 { work_signal_post(other); work_signal_wait(own); }
+    var kept = depth * 7;
+    return dives(depth - 1, own, other) + kept;
+}
+fn diver(p: void*): void* { var diver = bits(Diver*, p); diver.sum = dives(100, diver.own, diver.other); work_signal_post(diver.other); return null; }
+fn deep_in_turns(): void {
+    var one = work_signal_open(); var two = work_signal_open();
+    var divers: Diver[2] = {{own: one, other: two, sum: 0}, {own: two, other: one, sum: 0}};
+    var first = work_thread_start(bits(void*, &divers[0]), diver);
+    var second = work_thread_start(bits(void*, &divers[1]), diver);
+    work_thread_close(first); work_thread_close(second);
+    print(divers[0].sum); print(divers[1].sum);
+}
+
+// Memory belongs to all threads, and a block can go back in another one.
+fn fills(p: void*): void* { var block = alloc(u32, 1000); for (var i: u32 = 0 .. 1000) { block[i] = i; } *bits(u32**, p) = block; return null; }
+fn shared_memory(): void {
+    var block: u32* = null;
+    work_thread_close(work_thread_start(bits(void*, &block), fills));
+    print(block[999]);
+    free(block);
+}
+
+// The program ends with its own code, whatever its threads wait for.
+fn waits(p: void*): void* { print(1); work_signal_wait(signal); print(2); return null; }
+fn ends_before_its_thread(): void { signal = work_signal_open(); work_thread_start(null, waits); print(3); }
+
+fn nobody_goes_on(): void { signal = work_signal_open(); work_thread_close(work_thread_start(null, waits)); }
+
+fn fails(p: void*): void* { print(number_of(p)); trap("A thread has failed", 0); return null; }
+fn trap_in_a_thread(): void { work_thread_start(number_as(7), fails); print(8); }
+
+fn never_ends(depth: u64): u64 { return never_ends(depth + 1) + 1; }
+fn calls_itself(p: void*): void* { print(4); print(never_ends(0)); return null; }
+fn too_many_calls(): void { work_thread_start(null, calls_itself); print(5); }
+
+// A thread has less room for variables than the program itself.
+fn keeps_much(depth: u32): u32 { var block: u32[5000]; block[depth] = depth; return depth == 0 ? 0 : keeps_much(depth - 1) + block[depth]; }
+fn keeps_much_too(p: void*): void* { print(keeps_much(40)); print(keeps_much(100)); return null; }
+fn calls_with_many_variables(): void { print(keeps_much(100)); work_thread_start(null, keeps_much_too); print(5); }
+
+fn wide(p: void*): void* { var block: u32[262144]; block[0] = 6; print(block[0]); return null; }
+fn too_many_variables(): void { print(5); work_thread_start(null, wide); print(7); }
+
+fn no_such_signal(): void { print(1); work_signal_wait(number_as(12)); print(2); }
+
+fn a_gate_is_no_signal(): void { gate = work_gate_open(); print(1); work_signal_wait(gate); print(2); }
+
+fn no_function(): void { var nothing: function(void*, void*) = null; print(1); work_thread_start(null, nothing); print(2); }

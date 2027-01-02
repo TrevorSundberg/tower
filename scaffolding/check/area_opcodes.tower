@@ -12,17 +12,17 @@ import steps;
 // repairs the recorded one, and compares it with a fresh run of the usual one: what it wrote,
 // and which operations with which operands and memory it had. Where those programs are:
 //
-//     check, extension    tests/native_opcodes/check.tower and extension_receipt.tower
-//     serial              tests/native_opcodes/serial_receipt.tower, one thread, no checkpoints
-//     interval            tests/native_opcodes/interval_receipt.tower, part of a larger program
+//     check     tests/native_opcodes/programs.tower, which is three programs in one: check.tower,
+//               extension_receipt.tower, and interval_receipt.tower for a part of a larger program
+//     serial    tests/native_opcodes/serial_receipt.tower, one thread, no checkpoints
 //
 // All of it runs as machine code of this computer, and as WebAssembly in {node}.
 
 struct OpcodeGuest {
     name: u8*;      // tests/whole_program_NAME_fixture.tower, if there is no source. The same
                     // in area_generic.tower, which uses the same objects
-    words: u8*;     // the arguments of the program. Those with "extension" first are for that
-                    // one. Null is the serial program with the name of the guest
+    words: u8*;     // the arguments of the program. "extension" and "interval" choose a part of
+                    // it. Null is the serial program with the name of the guest
     source: u8*;
     options: u8*;   // of the compiler
     isolated: bool; // with the heap addresses of the interpreter
@@ -38,7 +38,7 @@ fn area_opcodes(check: Check*): void {
     native_tests(check, "opcodes/count instructions", "tools/wasm_count_test.tower", 5, "core/utf8");
     opcode_system(check, "wasm32");
     opcode_programs(check);
-    module_unit(check, {name: "opcodes/wasm32/counted_work", source: "tests/native_opcodes/counted_work.tower", newer: true, ..default});
+    unit(check, "opcodes/wasm32/counted_work", "tests/native_opcodes/counted_work.tower");
     recorded_program(check, "opcodes/wasm32/counted_work", "opcodes/wasm32/counted_work {opcode-library}");
     counted_program(check, "opcodes/wasm32/counted_work");
     counted_run(check, "opcodes/wasm32/counted_work", "opcodes/wasm32/counted_work", "", {shows: "The count grows with the work", ..default});
@@ -58,27 +58,28 @@ fn area_opcodes(check: Check*): void {
     // Sites that change places have to be noticed.
     set(check, "place", "opcodes/{opcode-system}/bulk_expression");
     step(check, {name: "{place}: wrong places are noticed", run: "{build}/{place}/program{exe} parser 83 41 1", status: abort_status(check), shows: "Expected changed site to dispatch", ..default});
+    // And a fresh run of another program.
+    set(check, "place", "opcodes/{opcode-system}/loop_store");
+    recorded_program(check, "{place}/other", "opcodes/{opcode-system}/check opcodes/{opcode-system}/span {place}/recorded opcodes/{opcode-system}/store_value/fresh {opcode-library}");
+    step(check, {name: "{place}: a fresh run of another program is noticed", run: "{build}/{place}/other{exe} revisions GDDEH ADDEH", status: abort_status(check), shows: "Wrong selected output byte or stream", ..default});
 }
 
-// The programs that compare. They are the same for every guest.
+// The programs that compare. They are the same for every guest: one for the usual recorder, and one for
+// the serial one, which has functions with the same names.
 fn opcode_programs(check: Check*): void {
-    opcode_unit(check, "check", "tests/native_opcodes/check.tower");
-    opcode_unit(check, "extension", "tests/native_opcodes/extension_receipt.tower");
+    opcode_unit(check, "check", "tests/native_opcodes/programs.tower");
     opcode_unit(check, "serial", "tests/native_opcodes/serial_receipt.tower");
-    opcode_unit(check, "interval", "tests/native_opcodes/interval_receipt.tower");
     opcode_unit(check, "span", "tests/native_opcodes/borrowed_span.tower");
-    opcode_unit(check, "span-serial", "tests/native_opcodes/span_serial.tower");
     if !wasm_guests(check) {
         unit(check, "opcodes/native/absent", "tests/native_opcodes/absent.tower");
         set(check, "opcode-library", "{opcode-library} opcodes/native/absent");
     }
 }
 // As machine code of this computer they are a `test_unit`. WebAssembly without optimizing is
-// compiled only a quarter faster and runs much longer. The checked-in compiler for Linux has too little
-// room for the larger ones.
+// compiled only a quarter faster and runs much longer.
 fn opcode_unit(check: Check*, name: u8*, source: u8*): void {
     set(check, "opcode-unit", name);
-    module_unit(check, {name: "opcodes/{opcode-system}/{opcode-unit}", source: source, plain: !wasm_guests(check), newer: true, ..default});
+    module_unit(check, {name: "opcodes/{opcode-system}/{opcode-unit}", source: source, plain: !wasm_guests(check), ..default});
 }
 
 fn opcode_guests(check: Check*, system: u8*): void {
@@ -206,8 +207,7 @@ fn opcode_guest(check: Check*, guest: OpcodeGuest*): void {
     recorded_guest(check, guest.source, guest.options ?? "", guest.isolated);
     var threads = guest.threads ? " opcodes/threads" : "";
     var serial = guest.words == null;
-    var extension = !serial && text_starts_with(guest.words, "extension");
-    opcode_link(check, "{place}/program", serial ? "serial" : extension ? "extension" : "check", threads);
+    opcode_link(check, "{place}/program", serial ? "serial" : "check", threads);
     if serial { serial_run(check, "{place}", "{place}/program", guest.name); }
     else { opcode_run(check, "{place}", "{place}/program", guest.words); }
     if guest.serial {
@@ -220,29 +220,22 @@ fn opcode_guest(check: Check*, guest: OpcodeGuest*): void {
 
 // Guests that are a part of a larger program: it lends them memory, and repairs them on its own.
 fn opcode_intervals(check: Check*): void {
-    var more = "opcodes/{opcode-system}/span";
     set(check, "place", "opcodes/{opcode-system}/live_heap");
-    opcode_part(check, "{place}/interval", "interval", more);
-    opcode_run(check, "{place}, interval", "{place}/interval", "live_heap");
+    opcode_run(check, "{place}, interval", "{place}/program", "interval live_heap");
     // This one uses pointers of the other program.
     set(check, "guest", "borrowed_span");
     set(check, "place", "opcodes/{opcode-system}/{guest}");
     recorded_guest(check, null, "", false);
-    opcode_part(check, "{place}/serial", "span-serial", more);
+    opcode_link(check, "{place}/serial", "serial", "");
     opcode_run(check, "{place}, serial", "{place}/serial", "borrowed_span");
-    opcode_part(check, "{place}/interval", "interval", more);
-    opcode_run(check, "{place}, interval", "{place}/interval", "borrowed_span");
+    opcode_link(check, "{place}/program", "check", "");
+    opcode_run(check, "{place}, interval", "{place}/program", "interval borrowed_span");
     // The next interval sees a correction before anybody accepts it.
     set(check, "guest", "serial_preview");
     set(check, "place", "opcodes/{opcode-system}/{guest}");
     recorded_guest(check, null, "", false);
     opcode_link(check, "{place}/program", "serial", "");
     serial_run(check, "{place}", "{place}/program", "serial_preview");
-}
-fn opcode_part(check: Check*, name: u8*, program_name: u8*, more: u8*): void {
-    var line: TextBuilder = default; defer line.dispose();
-    line.text("opcodes/{opcode-system}/").text(program_name).text(" {place}/recorded ").text(more).text(" {opcode-library}");
-    recorded_program(check, name, line_text(&line));
 }
 
 // The objects of the guest {guest}.
@@ -254,7 +247,7 @@ fn recorded_guest(check: Check*, source: u8*, options: u8*, isolated: bool): voi
 
 fn opcode_link(check: Check*, name: u8*, program_name: u8*, more: u8*): void {
     var line: TextBuilder = default; defer line.dispose();
-    line.text("opcodes/{opcode-system}/").text(program_name).text(" {place}/recorded {usual}/fresh").text(more).text(" {opcode-library}");
+    line.text("opcodes/{opcode-system}/").text(program_name).text(" opcodes/{opcode-system}/span {place}/recorded {usual}/fresh").text(more).text(" {opcode-library}");
     recorded_program(check, name, line_text(&line));
 }
 fn recorded_program(check: Check*, name: u8*, parts: u8*): void {

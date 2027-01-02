@@ -7,6 +7,7 @@ import foundation_types;
 import operation_body;
 import operation_program;
 import operation_types;
+import scalar_arithmetic;
 import .library.bytes_interface;
 import .library.integer_bits;
 import .library.vector;
@@ -49,16 +50,13 @@ fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: u
     }
     var caller = m.frame;
     if m.depth == 2 { m.call_site = at; }
-    m.depth++;
-    m.frame = m.stack;
-    m.stack += size;
-    defer { m.stack = m.frame; m.frame = caller; m.depth--; }
-    // Preserve a prepared module frame once. Added row slots, later
-    // invocations and all callees still start uninitialized.
+    // A module's frame that a test has prepared stays as it is, once. What the rows add behind it, each
+    // callee and later calls begin unwritten.
     var prepared = r.prepared_root_bytes;
     r.prepared_root_bytes = 0;
     if convert(u64, prepared) > body.frame_bytes { model_broken(m, "Prepared module exceeds its frame", at); return; }
-    fill(m.initialized.data + m.frame + prepared, 0, size - prepared);
+    meaning_enter(m, size, prepared);
+    defer { m.stack = m.frame; m.frame = caller; m.depth--; }
     var values: vector(u64) = default; defer values.dispose();
     if !values.reserve(body.op_count) { meaning_resource(m); return; }
     values.length = body.op_count;
@@ -101,6 +99,7 @@ fn model_row(r: OpModel*, body: Body*, values: u64*, row: u32, start: usize): u3
     } else if op.code == OpCode.Select { values[row] = a != 0 ? b : c; }
     else if op.code == OpCode.Convert { values[row] = meaning_conversion(m, a, &first, &type, at); }
     else if op.code == OpCode.Bits { values[row] = a; }
+    else if op.code == OpCode.TruncSat { values[row] = scalar_saturated(model_class(body, op.a), class, convert(u32, m.width), a); }
     else if op.code == OpCode.MakeType { meaning_fail(m, MeaningOutcome.Trap, "Type construction requires compile-stage capability", at); }
     else if op.code == OpCode.Field { values[row] = (a + op.c) & mask; }
     else if op.code == OpCode.Index || op.code == OpCode.Back {
@@ -140,7 +139,10 @@ fn model_row(r: OpModel*, body: Body*, values: u64*, row: u32, start: usize): u3
         for (var i: u32 = 0 .. op.b) { if !r.results.push(model_value(r, body, values, body.list[op.a + i], at)) { meaning_resource(m); } }
         return 0;
     } else if op.code == OpCode.Trap { meaning_trap(m, a, convert(usize, b)); }
-    // The other rows only name a place or a value.
+    else if op.code == OpCode.Min || op.code == OpCode.Max { scalar_binary(op.code, class, convert(u32, m.width), a, b, &values[row]); }
+    // These only name a place or a value, and are done. Nobody may take another row for one of them.
+    else if op.code != OpCode.Param && op.code != OpCode.Result && op.code != OpCode.Block && op.code != OpCode.Label && op.code != OpCode.End
+        && !scalar_single(op.code, class, a, &values[row]) { model_broken(m, "The model can't compute this row", at); return 0; }
     var bytes = operation_bytes(class, convert(u32, m.width));
     if m.outcome == MeaningOutcome.Running && (facts.effects & OpRegion) == 0 && bytes != 0 && values[row] > (class == OpClass.Bool ? 1 : low_bits_mask(bytes * 8)) {
         model_broken(m, "The value is wider than its type", at);

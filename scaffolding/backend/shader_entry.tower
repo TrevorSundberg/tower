@@ -1,68 +1,14 @@
 import tower;
-import attribute_text;
+import shader_attributes;
 import shader_ir;
 import shader_lowering;
 import shader_uniformity;
+import compiler.attribute_text;
 import compiler.foundation_tags;
 import compiler.foundation_types;
 import compiler.semantic_program_types;
 import library.bytes_types;
 import library.vector;
-
-// Reads the declarations of library.graphics.shader and binds one entry.
-// They are found by name and matched by nominal type.
-struct ShaderProtocol {
-    entry: void*; varyings: void*; vertex: void*; compute: void*;
-    texture: void*; state: void*; image: void*;
-    intrinsics: void*; // Of library.link_name, or null.
-}
-
-var ShaderSlotMaximum: u32 = 16;
-var ShaderWorkgroupMaximum: u32 = 256; // The WebGPU limit for one axis and for the product.
-var ShaderWorkgroupBytes: u32 = 16384;
-var ShaderUniformBytes: u32 = 65536;
-
-fn shader_witness(program: SemanticProgram*, name: u8*): FoundationNode* {
-    foreach (var entity in &program.functions) {
-        var n = sem_get(entity);
-        if n.external && sem_equal(sem_name(n), name) { return n; }
-    }
-    return null;
-}
-fn shader_witness_record(witness: FoundationNode*, index: usize): void* {
-    if witness == null || index >= witness.parameters.length { return null; }
-    var t = &sem_get(witness.parameters.data[index]).type;
-    return t.scalar == SStruct && t.pointers == 1 ? t.record : null;
-}
-
-fn shader_protocol_read(program: SemanticProgram*, protocol: ShaderProtocol*): bool {
-    var entry = shader_witness(program, "tower_shader_entry_v1");
-    if entry == null { return false; }
-    var inputs = shader_witness(program, "tower_shader_stage_inputs_v1");
-    var resources = shader_witness(program, "tower_shader_resources_v1");
-    *protocol = {
-        entry: shader_witness_record(entry, 0), varyings: shader_witness_record(entry, 1),
-        vertex: shader_witness_record(inputs, 0), compute: shader_witness_record(inputs, 1),
-        texture: shader_witness_record(resources, 0), state: shader_witness_record(resources, 1), image: shader_witness_record(resources, 2),
-        intrinsics: attribute_intrinsics(&program.functions)};
-    return protocol.entry != null && protocol.varyings != null && protocol.vertex != null && protocol.compute != null
-        && protocol.texture != null && protocol.state != null && protocol.image != null;
-}
-
-// The entry that `name` selects when it carries a shader attribute.
-fn shader_entry_find(program: SemanticProgram*, name: u8*, protocol: ShaderProtocol*): FoundationNode* {
-    if !shader_protocol_read(program, protocol) { return null; }
-    foreach (var entity in &program.functions) {
-        var n = sem_get(entity);
-        if !n.external && n.body != null && sem_equal(sem_name(n), name) && foundation_attribute_get(n, protocol.entry) != null { return n; }
-    }
-    return null;
-}
-
-fn shader_metadata(value: FoundationNode*, index: usize): FoundationNode* { return sem_get(sem_get(value.items.data[index]).value); }
-fn shader_metadata_word(value: FoundationNode*, index: usize): u32 { return convert(u32, shader_metadata(value, index).bits & 0xffffffff); }
-
-fn shader_record(t: FoundationType*, record: void*): bool { return t.scalar == SStruct && t.pointers == 1 && t.record == record; }
 
 // One to four 32-bit numbers of one type.
 fn shader_lanes(t: FoundationType*, port: ShaderPort*): bool {

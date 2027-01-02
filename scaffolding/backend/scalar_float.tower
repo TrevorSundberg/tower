@@ -1,10 +1,12 @@
 import tower;
 import bindings;
+import codegen_types;
 import context;
 import import_bindings;
 import text;
 import .library.float_bits;
 
+extern fn LLVMGetTarget(module: void*): u8*;
 extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
 extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
 extern fn LLVMBuildFAdd(builder: void*, left: void*, right: void*, name: u8*): void*;
@@ -56,7 +58,7 @@ fn scalar_constrained(b: Backend*, name: u8*, result: void*, left: void*, right:
 fn scalar_float_convert(b: Backend*, value: void*, type: void*, width: u32): void* {
     var converted = value;
     var unordered: void*;
-    if b.scoped_x64_float && b.float_lowering == FloatLowering.Automatic {
+    if b.scoped_float && b.float_lowering == FloatLowering.Automatic {
         if LLVMTypeOf(value) != type {
             var narrow = width == Float32Width;
             converted = scalar_constrained(b, narrow ? "llvm.experimental.constrained.fptrunc" : "llvm.experimental.constrained.fpext",
@@ -73,7 +75,7 @@ fn scalar_float_convert(b: Backend*, value: void*, type: void*, width: u32): voi
 }
 
 fn scalar_float_from_integer(b: Backend*, value: void*, result: void*, signed: bool): void* {
-    if b.scoped_x64_float {
+    if b.scoped_float {
         var name = signed ? "llvm.experimental.constrained.sitofp" : "llvm.experimental.constrained.uitofp";
         return scalar_constrained(b, name, result, value, null, "round.dynamic");
     }
@@ -95,7 +97,7 @@ fn scalar_float_binary(b: Backend*, op: u32, left: void*, right: void*, width: u
     var type = LLVMTypeOf(left);
     var result: void* = null;
     var unordered: void* = null;
-    if b.scoped_x64_float {
+    if b.scoped_float {
         result = scalar_constrained(b, name, type, left, right, "round.dynamic");
         unordered = scalar_constrained(b, "llvm.experimental.constrained.fcmp", type, result, result, "uno");
     } else {
@@ -106,23 +108,52 @@ fn scalar_float_binary(b: Backend*, op: u32, left: void*, right: void*, width: u
     return LLVMBuildSelect(b.builder, unordered, LLVMConstBitCast(nan, type), result, "");
 }
 
-var ScalarMxcsrNearestMasked: u64 = 8064; // 0x1f80, gradual underflow, clear status
+// What the caller of a function has set when a group of operations begins. x64 has it in MXCSR, together
+// with the errors so far, and moves it only to and from memory. arm64 has FPCR, and FPSR for the errors.
+struct FloatScope {
+    strict: void*;
+    arm64: bool;
+    caller: void*;  // MXCSR's place on the stack, or FPCR
+    normal: void*;  // the place with what the operations need. arm64 takes a constant
+    errors: void*;  // FPSR
+}
 
-fn scalar_mxcsr(b: Backend*, intrinsic: void*, slot: void*, strict: void*): void {
-    var call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(intrinsic), intrinsic, &slot, 1, "");
-    LLVMAddCallSiteAttribute(call, BackendFunctionAttributeIndex, strict);
+// Nearest even, gradual underflow, no error stops the program.
+var ScalarMxcsrNormal: u64 = 0x1f80;
+var ScalarFpcrNormal: u64 = 0;
+
+fn scalar_float_register(b: Backend*, scope: FloatScope*, name: u8*, value: void*): void* {
+    var intrinsic = scalar_intrinsic(b, name, null, 0);
+    var call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(intrinsic), intrinsic, &value, value == null ? 0 : 1, "");
+    LLVMAddCallSiteAttribute(call, BackendFunctionAttributeIndex, scope.strict);
+    return call;
+}
+fn scalar_float_scope_enter(b: Backend*, scope: FloatScope*): void {
+    if !scope.arm64 {
+        scalar_float_register(b, scope, "llvm.x86.sse.stmxcsr", scope.caller);
+        scalar_float_register(b, scope, "llvm.x86.sse.ldmxcsr", scope.normal);
+        return;
+    }
+    scope.caller = scalar_float_register(b, scope, "llvm.aarch64.get.fpcr", null);
+    scope.errors = scalar_float_register(b, scope, "llvm.aarch64.get.fpsr", null);
+    scalar_float_register(b, scope, "llvm.aarch64.set.fpcr", LLVMConstInt(b.i64, ScalarFpcrNormal, 0));
+}
+fn scalar_float_scope_leave(b: Backend*, scope: FloatScope*): void {
+    if !scope.arm64 { scalar_float_register(b, scope, "llvm.x86.sse.ldmxcsr", scope.caller); return; }
+    scalar_float_register(b, scope, "llvm.aarch64.set.fpsr", scope.errors);
+    scalar_float_register(b, scope, "llvm.aarch64.set.fpcr", scope.caller);
 }
 
 // The function's LLVM context owns these instructions. Before verification,
 // bracket each straight-line group of constrained calls in the same block.
 // Foreign and indirect calls, runtime traps and all control transfers see the
-// incoming MXCSR, including sticky flags. Stack slots are per invocation.
+// caller's environment, including sticky flags. Stack slots are per invocation.
 fn scalar_float_scope_environment(b: Backend*, function: void*, bind: bool): void {
     var strict = LLVMCreateEnumAttribute(b.context, LLVMGetEnumAttributeKindForName("strictfp", 8), 0);
     LLVMAddAttributeAtIndex(function, BackendFunctionAttributeIndex, strict);
     if !bind {
         // The opcode pass moves these instructions. Scope the final recorder
-        // and repair functions so scheduler calls see the caller's MXCSR.
+        // and repair functions so scheduler calls see the caller's environment.
         for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
             for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
                 if LLVMIsACallInst(inst) != null { LLVMAddCallSiteAttribute(inst,BackendFunctionAttributeIndex,strict); }
@@ -130,13 +161,14 @@ fn scalar_float_scope_environment(b: Backend*, function: void*, bind: bool): voi
         }
         return;
     }
-    var save = scalar_intrinsic(b, "llvm.x86.sse.stmxcsr", null, 0);
-    var load = scalar_intrinsic(b, "llvm.x86.sse.ldmxcsr", null, 0);
+    var scope: FloatScope = {strict: strict, arm64: backend_arm64_target(LLVMGetTarget(b.module)), ..default};
     var entry = LLVMGetFirstBasicBlock(function);
-    LLVMPositionBuilderBefore(b.builder, LLVMGetFirstInstruction(entry));
-    var saved = LLVMBuildAlloca(b.builder, b.i32, "caller.mxcsr");
-    var normal = LLVMBuildAlloca(b.builder, b.i32, "tower.mxcsr");
-    LLVMBuildStore(b.builder, LLVMConstInt(b.i32, ScalarMxcsrNearestMasked, 0), normal);
+    if !scope.arm64 {
+        LLVMPositionBuilderBefore(b.builder, LLVMGetFirstInstruction(entry));
+        scope.caller = LLVMBuildAlloca(b.builder, b.i32, "caller.mxcsr");
+        scope.normal = LLVMBuildAlloca(b.builder, b.i32, "tower.mxcsr");
+        LLVMBuildStore(b.builder, LLVMConstInt(b.i32, ScalarMxcsrNormal, 0), scope.normal);
+    }
     for (var block = entry; block != null; block = LLVMGetNextBasicBlock(block)) {
         var active = false;
         var end = LLVMGetBasicBlockTerminator(block);
@@ -152,12 +184,7 @@ fn scalar_float_scope_environment(b: Backend*, function: void*, bind: bool): voi
             } else { if inst != end { continue; } }
             if active != constrained {
                 LLVMPositionBuilderBefore(b.builder, inst);
-                if constrained {
-                    scalar_mxcsr(b, save, saved, strict);
-                    scalar_mxcsr(b, load, normal, strict);
-                } else {
-                    scalar_mxcsr(b, load, saved, strict);
-                }
+                if constrained { scalar_float_scope_enter(b, &scope); } else { scalar_float_scope_leave(b, &scope); }
                 active = constrained;
             }
         }

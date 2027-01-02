@@ -10,7 +10,8 @@ import steps;
 // area_opcodes.tower and area_generic.tower, one area for each way of recording.
 
 // Where the next guests run: "native" is machine code of this computer, "wasm32" is WebAssembly
-// in {node}. {opcode-library} is what every program with a guest needs.
+// in {node}, and "linux-arm64" is a small machine with such a processor. {opcode-library} is what
+// every program with a guest needs.
 fn opcode_system(check: Check*, system: u8*): void {
     set(check, "opcode-system", system);
     if wasm_guests(check) {
@@ -23,6 +24,11 @@ fn opcode_system(check: Check*, system: u8*): void {
         add_part(check, {name: "opcodes/wasm32/runtime", source: "compiler/units/runtime_browser.tower", ..default});
         return;
     }
+    if arm64_guests(check) {
+        set(check, "triple", "aarch64-unknown-linux-gnu");
+        set(check, "opcode-library", "for/linux-arm64/core/threads for/linux-arm64/core/memory");
+        return;
+    }
     set(check, "triple", "{own-triple}");
     set(check, "opcode-library", "{posix} core/memory");
     if has_part(check, "opcodes/threads") { return; }
@@ -33,6 +39,7 @@ fn opcode_system(check: Check*, system: u8*): void {
     } else { unit(check, "opcodes/threads", "host/work_{os}.tower"); }
 }
 fn wasm_guests(check: Check*): bool { return span_equal(value_of(check, "opcode-system"), "wasm32"); }
+fn arm64_guests(check: Check*): bool { return span_equal(value_of(check, "opcode-system"), "linux-arm64"); }
 
 // Makes {place}/recorded for the guest {guest}, and {usual}/fresh, which is the same for every
 // way of recording. A profile is a file that says how to record.
@@ -65,14 +72,23 @@ fn guest_compiler(line: TextBuilder*, options: u8*): void {
     line.text("{tower} {scaffolding}/tests/{guest-source} --target {triple} --jobs 1 --emit object --foundation {scaffolding}/foundation.tower --numeric-semantics deterministic ").text(options);
 }
 
-// Makes {build}/NAME{exe} or {build}/NAME.wasm. `memory` are the words for the linker about the
-// memory of WebAssembly.
+// Makes {build}/NAME{exe}, {build}/NAME or {build}/NAME.wasm. `memory` are the words for the linker
+// about the memory of WebAssembly.
 fn opcode_program(check: Check*, name: u8*, parts: u8*, memory: u8*): void {
-    if !wasm_guests(check) { program(check, name, parts); return; }
+    var arm64 = arm64_guests(check);
+    if !wasm_guests(check) && !arm64 { program(check, name, parts); return; }
     set(check, "program", name);
     var linked: LinkedParts = default; defer linked_parts_close(&linked);
     link_parts(check, name, parts, &linked);
     var line: TextBuilder = default; defer line.dispose();
+    if arm64 {
+        line.text("{tower} --jobs 1 --link-executable --target {triple}");
+        linked_files(&linked, &line);
+        foreach (var function in &linked.finds) { line.text(" -Wl,--export-dynamic-symbol=").text(function); }
+        line.text(" --sysroot {old-linux-libc}/arm64 -lm -ldl -lpthread -o {build}/{program}");
+        step(check, {name: "{program} (program)", run: line_text(&line), makes: "{program}", ..default});
+        return;
+    }
     line.text("{llvm}/bin/wasm-ld{exe} --no-entry --stack-first ").text(memory);
     line.text(" --export=main --export=malloc --allow-undefined");
     linked_files(&linked, &line);

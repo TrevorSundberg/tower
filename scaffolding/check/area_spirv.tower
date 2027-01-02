@@ -1,4 +1,6 @@
 import tower;
+import library.byte_span;
+import library.text_builder;
 import build;
 import steps;
 
@@ -19,7 +21,7 @@ fn area_spirv(check: Check*): void {
     native_tests(check, "spirv/assembler", "backend/spirv_assembler_test.tower", 3, "");
     native_tests(check, "spirv/reader", "backend/spirv_reader_test.tower", 2, "");
     native_test_rows(check, {name: "spirv/validator", ..default}, "backend/spirv_validator_test.tower", "--no-optimize", 9, "");
-    native_tests(check, "spirv/writer", "backend/spirv_writer_test.tower", 8, "core/utf8");
+    native_test_rows(check, {name: "spirv/writer", ..default}, "backend/spirv_writer_test.tower", "--no-optimize", 8, "core/utf8");
     tool(check, "spirv/every_name", "tests/spirv_every_name.tower");
     step(check, {name: "spirv/every name", makes: "spirv/every_name.spvasm spirv/every_name.spv", shows: "7afd880fe4f2f52a5c5f48366ad439a77c0a374d4a83d52dd154fe8956d49dff",
         run: "{build}/spirv/every_name{exe} {build}/spirv/every_name.spvasm {build}/spirv/every_name.spv", ..default});
@@ -32,6 +34,29 @@ fn area_spirv(check: Check*): void {
     step(check, {name: "spirv/module without rules", status: 1, shows: "every_name.spv: backend/spirv_rules.tower has no row for this instruction: %4 = OpString \"\"",
         run: "{build}/spirv/spirv{exe} check {build}/spirv/every_name.spv", ..default});
     spirv_referees(check);
+
+    entries_from_rows(check);
+}
+
+// The shaders of tests/shader_entries and of the library, in the way of docs/shader-rows.md.
+// area_devices.tower draws with some of these modules.
+fn entries_from_rows(check: Check*): void {
+    set(check, "triple", "{own-triple}");
+    // tests/shader_entries/filter.tower makes vectors with f32_4(...).
+    module_unit(check, {name: "spirv/entries", source: "tests/spirv_entries.tower", newest: true, plain: true, ..default});
+    program(check, "spirv/entries", "spirv/entries core/files-read core/frontend core/evaluation core/memory core/threads");
+    var names = span_split("alias apart check_fragment check_image check_vertex check_words edges field filter_pixel formats gather hole_pixel infinite library_numbers library_scene line_pixel line_vertex math names other_sprite_pixel other_sprite_vertex screen_vertex shrink sprite_pixel sprite_vertex tile_pixel tile_vertex together", " ");
+    var makes: TextBuilder = default; defer makes.dispose();
+    var count: u32 = 0;
+    foreach (var &name in &names) {
+        makes.text("devices/rows/shaders/").text(*name).text(".spv "); count++;
+        set(check, "entry", check_copy(*name));
+        khronos_accepts(check, "devices/rows/shaders/{entry}.spv");
+    }
+    set_number(check, "entries", convert(u64, count));
+    makes.text("devices/rows/shaders/cases");
+    reading_step(check, {name: "spirv/entries give the same as on the processor", run: "{build}/spirv/entries{exe} {scaffolding} {build}/devices/rows/shaders/",
+        makes: line_text(&makes), shows: "{entries} entries give the same", ..default});
 }
 
 // Khronos' programs make the same module from both texts, and Tower makes it from theirs. What

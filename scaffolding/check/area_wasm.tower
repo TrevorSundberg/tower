@@ -2,6 +2,7 @@ import tower;
 import library.byte_span;
 import library.text_builder;
 import library.vector;
+import tools.page_compiler_units;
 import build;
 import steps;
 import used_files;
@@ -53,7 +54,7 @@ struct NamedUnit { name: u8*; source: u8*; }
 
 // What every reactor has, under the names that the website's editable compiler gives them.
 fn compiler_units(check: Check*): void {
-    var units: NamedUnit[18] = {
+    var units: NamedUnit[19] = {
         {"compiler-interpreter", "compiler/units/interpreter_browser.tower"},
         {"compiler-bytecode", "compiler/units/bytecode.tower"},
         {"compiler-parser-nodes", "compiler/units/parser.tower"},
@@ -71,11 +72,10 @@ fn compiler_units(check: Check*): void {
         {"shared-lifecycle", "host/entity_lifecycle.tower"},
         {"compiler-legacy", "host/legacy.tower"},
         {"compiler-utf8", "compiler/utf8.tower"},
-        {"compiler-bytes", "library/bytes.tower"}
+        {"compiler-bytes", "library/bytes.tower"},
+        {"compiler-host", "compiler/units/host_wasi_reactor.tower"}
     };
-    foreach (var &row in &units) { wasm_unit(check, row.name, row.source); }
-    // The Linux bootstrap cannot compile the mutable heap state in host.wasi_memory.
-    module_unit(check, {name: "wasm/compiler-host", source: "compiler/units/host_wasi_reactor.tower", newer: true, ..default});
+    foreach (var &row in &units) { page_unit(check, row.name, row.source); }
     set(check, "allocator", "compiler_runtime_allocate tower_allocate compiler_runtime_reallocate tower_reallocate");
     set(check, "allocator", "{allocator} compiler_runtime_deallocate tower_deallocate");
     bound_unit(check, "wasm/legacy-storage", "host/legacy_storage.tower", "--state compiler-host-debug");
@@ -88,6 +88,12 @@ fn compiler_units(check: Check*): void {
     set(check, "meaning", "{meaning} shared-lifecycle compiler-legacy legacy-storage compiler-utf8 compiler-bytes");
     set(check, "wasi-units", "runtime-allocate runtime-trap compiler-host");
 }
+// A unit that somebody can change and compile again in the page. The compiler of this tree compiles it
+// here, as the page will. So the website has its object for the page, see area_site.tower.
+fn page_unit(check: Check*, name: u8*, source: u8*): void {
+    set(check, "wasm-unit", name);
+    module_unit(check, {name: "wasm/{wasm-unit}", source: source, page: true, small: page_unit_small(name), ..default});
+}
 fn wasm_unit(check: Check*, name: u8*, source: u8*): void {
     set(check, "wasm-unit", name);
     unit(check, "wasm/{wasm-unit}", source);
@@ -98,10 +104,10 @@ fn wasm_test_unit(check: Check*, name: u8*, source: u8*): void {
 }
 
 fn browser_reactors(check: Check*): void {
-    wasm_unit(check, "compiler-ide", "compiler/units/ide.tower");
+    page_unit(check, "compiler-ide", "compiler/units/ide.tower");
     wasm_unit(check, "compiler-ide-checks", "compiler/units/ide_checks.tower");
     wasm_unit(check, "script-ide", "compiler/units/ide_script.tower");
-    wasm_unit(check, "work-host", "compiler/units/work_browser.tower");
+    page_unit(check, "work-host", "compiler/units/work_browser.tower");
     set(check, "page", "--tower-reactor=browser --strip-all --undefined=tw_foreign_call --allow-undefined-symbol=tw_foreign_call");
     set(check, "browser", "compiler-interpreter compiler-parser-nodes compiler-template-build {syntax} {meaning} {wasi-units} work-host");
     link(check, "tower", "{page}", "compiler-ide {browser}", "");
@@ -133,19 +139,15 @@ fn llvm_reactors(check: Check*): void {
     beside_runtime(check, "backend_wasi_common");
     beside_runtime(check, "backend_wasi_common_checks");
     beside_runtime(check, "backend_cli_common");
-    wasm_unit(check, "backend-wasi-common", "{build}/wasm/tower_backend_wasi_common.tower");
-    // This is a large program. The checked-in compiler for Linux is too old for those.
-    var first = value_of(check, "first");
-    set(check, "first", "{tower}");
+    page_unit(check, "backend-wasi-common", "{build}/wasm/tower_backend_wasi_common.tower");
     wasm_test_unit(check, "backend-wasi-common-checks", "{build}/wasm/tower_backend_wasi_common_checks.tower");
-    set(check, "first", first);
     wasm_unit(check, "backend-cli-common", "{build}/wasm/tower_backend_cli_common.tower");
-    wasm_unit(check, "compiler-invocation-host", "host/invocation_execution.tower");
-    wasm_unit(check, "backend-wasm", "compiler/units/backend_wasi_wasm.tower");
-    wasm_unit(check, "backend-native", "compiler/units/backend_wasi_native.tower");
+    page_unit(check, "compiler-invocation-host", "host/invocation_execution.tower");
+    page_unit(check, "backend-wasm", "compiler/units/backend_wasi_wasm.tower");
+    page_unit(check, "backend-native", "compiler/units/backend_wasi_native.tower");
     wasm_unit(check, "backend-cli", "compiler/units/backend_wasi_cli.tower");
     wasm_unit(check, "backend-wasi-driver", "host/llvm_worker_driver.tower");
-    wasm_unit(check, "backend-linker", "backend/linker_tower_wasm.tower");
+    page_unit(check, "backend-linker", "backend/linker_tower_wasm.tower");
     bound_unit(check, "wasm/backend-registry", "backend/target_once_state.tower", "--state backend-registry");
 
     var options: TextBuilder = default; defer options.dispose();
@@ -245,8 +247,7 @@ fn wasi_programs(check: Check*): void {
     link(check, "allocator-tests", "", "allocator-checks allocator-policy allocate-counted runtime-trap", "");
     wasm_test_unit(check, "runtime-checks", "tests/runtime_abi.tower");
     link(check, "runtime-tests", "", "runtime-checks {wasi-units} compiler-utf8 compiler-bytes", "");
-    // Its failure counter also needs mutable module storage.
-    module_unit(check, {name: "wasm/memory-checks", source: "tests/wasi_memory.tower", newer: true, ..default});
+    wasm_unit(check, "memory-checks", "tests/wasi_memory.tower");
     link(check, "memory-tests", "--max-memory=83886080", "memory-checks {wasi-units} compiler-utf8 compiler-bytes", "");
 }
 

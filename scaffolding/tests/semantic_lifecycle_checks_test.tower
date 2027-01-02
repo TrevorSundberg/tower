@@ -1,5 +1,6 @@
 import library.testing;
 import frontend_units;
+import units_open;
 import frontend_units_memory;
 import world_budget;
 import .compiler.component_kinds;
@@ -219,8 +220,8 @@ fn lifecycle_trial(mode: SemanticLifecycleCase, budget: usize, width: u32, root:
         source = "import tower;struct Pair{first:i32;second:i32;}fn value():Pair{return {first:7,second:8};}fn run():i32{var local:Pair=value();var staged=comptime(local);return staged.first+staged.second;}print(run());";
         wanted = "15\n";
     }
-    var batch = frontend_units_create(1, budget, width, 83, 27, bedrock, foundation, root);
-    assert(batch != null, "Lifecycle unit create");
+    var counted = denied_offset != null || units_counted(budget, width);
+    var batch = units_open(1, budget, width, counted, 83, 27, bedrock, foundation, root);
     defer frontend_units_close(batch);
     assert(frontend_units_source(batch, 1, "semantic_lifecycle.tower", source, strlen(source)), "Lifecycle source snapshot");
     if denied_offset != null {

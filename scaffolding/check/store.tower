@@ -140,9 +140,11 @@ fn keep_stock(stock: Stock*, digest: Digest*, limit: u64): bool {
     stock.used += stock.sizes.data[number];
     return true;
 }
-// Removes the rest.
-fn close_stock(stock: Stock*): void {
+// Removes the rest. The result is how many bytes that was.
+fn close_stock(stock: Stock*): u64 {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var gone: u64 = 0;
+    for (var i: usize = 0 .. stock.sizes.length) { if !stock.keep.data[i] { gone += stock.sizes.data[i]; } }
     for (var i: usize = 0 .. stock.list.count) {
         var entry = file_list_name(&stock.list, i);
         var number: u32;
@@ -153,15 +155,17 @@ fn close_stock(stock: Stock*): void {
         tree_remove(path.data);
     }
     forget_stock(stock);
+    return gone;
 }
 fn forget_stock(stock: Stock*): void {
     file_list_dispose(&stock.list); stock.numbers.dispose();
     vector_dispose(&stock.sizes); vector_dispose(&stock.keep);
 }
-// Keeps the newest that fit into this many bytes. What {build} still has takes no room.
-fn clean_store(results: Results*, limit: u64): void {
+// Keeps the newest that fit into this many bytes. What {build} still has takes no room. The result
+// is how many bytes had to go.
+fn clean_store(results: Results*, limit: u64): u64 {
     var stock: Stock = default;
-    if !open_stock(&stock, results.folder) { return; }
+    if !open_stock(&stock, results.folder) { return 0; }
     var files = results.files;
     foreach (var &item in &files.items) {
         if item.looked && files.build != null && text_starts_with(item.path, files.build) { keep_stock(&stock, &item.content, maxof(u64)); }
@@ -170,5 +174,5 @@ fn clean_store(results: Results*, limit: u64): void {
     for (var i = results.items.length; i > 0; i--) {
         foreach (var &digest in &results.items.data[i - 1].made) { keep_stock(&stock, digest, limit); }
     }
-    close_stock(&stock);
+    return close_stock(&stock);
 }

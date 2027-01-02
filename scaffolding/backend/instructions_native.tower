@@ -1,0 +1,18 @@
+import tower;
+import isa;
+import isa_arm64;
+import isa_x64;
+import object_code;
+import object_code_types;
+import text;
+
+// The instructions that Tower reads by its own tables, and the files that hold them, for
+// disassembly.tower. It belongs to the compilers that make programs for these processors, so the
+// lists of LLVM's processors import it. targets_wasm.tower has neither, because a page that only
+// makes WebAssembly would load them for nothing.
+export fn backend_instruction_table(triple: u8*, table: IsaTable*): IsaInstruction {
+    if backend_prefix(triple, "x86_64") { return x64_table(table) ? x64_instruction : null; }
+    if backend_prefix(triple, "aarch64") || backend_prefix(triple, "arm64") { return arm64_table(table) ? arm64_instruction : null; }
+    return null;
+}
+export fn backend_object_read(object: ObjectReader*, data: u8*, length: usize): bool { return object_open(object, {data: data, length: length}); }

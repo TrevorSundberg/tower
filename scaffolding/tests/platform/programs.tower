@@ -16,10 +16,11 @@ import wide_product_checks;
 import gpu_device_checks;
 import gpu_screen_checks;
 import gpu_draw_checks;
+import gpu_case_checks;
 import sprite_checks;
 
 // The checks of the platform modules, in one program, so that the library compiles once. The
-// first argument names a check, and those of program, requests, closing and process take the
+// first argument names a check, and those of program, requests, closing, process and gpu-cases take the
 // arguments after it. An unknown name ends with 2. "alone" before the path of this program and
 // a name runs the check in a folder of its own, see own_copy.tower.
 //
@@ -42,6 +43,7 @@ fn run_checks(name: u8*): void {
     if name == "gpu-device" { gpu_device_conformance(1); }
     if name == "gpu-screen" { gpu_screen_conformance(); }
     if name == "gpu-draw" { gpu_draw_conformance(); }
+    if name == "gpu-cases" { gpu_case_conformance(); }
     if name == "sprites" { sprite_conformance(); }
 }
 run_named(run_checks);

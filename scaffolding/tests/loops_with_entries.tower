@@ -34,13 +34,24 @@ fn around(turns: u32, inside: bool): u32 {
     if i < turns { jump(outer); }
     return sum;
 }
+// Structs that come and go by value: the compiler copies them in front of the first statement.
+struct Turns { count: u32; sum: u32; }
+fn counted(turns: Turns): Turns {
+    var result: Turns = {count: 0, sum: turns.sum};
+    label(again);
+    result.sum += turns.count;
+    turns.count--;
+    if turns.count != 0 { jump(again); }
+    var turns = result;    // Foundation's text gives the parameter another name.
+    return turns;
+}
 // The fast interpreter has the variables of a function with labels in registers, and the tests compare
 // the whole memory. So this overwrites what the other one left on the stack.
 fn clear_stack(): u8 { var bytes: u8[256] = default; return bytes[0]; }
 
-var right: u32[5] = {3701, 1451, 6, 258, 314};
-var results: u32[5] = {two_entries(3, false), two_entries(3, true), two_entries(1, true), around(2, false), around(2, true)};
+var right: u32[6] = {3701, 1451, 6, 258, 314, 110};
+var results: u32[6] = {two_entries(3, false), two_entries(3, true), two_entries(1, true), around(2, false), around(2, true), counted({4, 100}).sum};
 var failures: u32 = 0;
-for (var i: u32 = 0; i < 5; i++) { if results[i] != right[i] { failures++; } }
+for (var i: u32 = 0; i < 6; i++) { if results[i] != right[i] { failures++; } }
 clear_stack();
 print(failures);

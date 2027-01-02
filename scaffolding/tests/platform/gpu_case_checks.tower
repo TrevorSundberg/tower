@@ -1,0 +1,203 @@
+import tower;
+import library.testing;
+import library.program;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.file_requests;
+import library.float_math;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+import library.libc;
+import library.text_builder;
+import library.vector;
+import graphics_adapter;
+
+// Runs compute shaders of tests/shader_entries on the target's library/graphics/gpu_device.tower,
+// and compares what they write with what the processor has written. All of that comes from the
+// file "shaders/cases" beside the program. tests/spirv_entries.tower makes it.
+//
+// "gpu-cases 1000" runs each shader a thousand times and says how long the device needed.
+//
+// The file consists of u32 words. For each shader it has
+//     1, and 0 behind the last shader
+//     its name and its code for this device, each as its length in bytes and its bytes, filled up to a word
+//     how many workgroups there are in x and in y
+//     1 if it computes with sin and the like, where each device has other last bits
+//     how many buffers it gets
+// and for each buffer
+//     its binding, its GpuSlotKind, and how many words it has
+//     the words that the shader finds there
+//     if the shader can write them, what the processor leaves there
+
+struct GpuCase { name: ByteSpan; x: u32; y: u32; near: bool; layout: GpuLayout*; pipeline: GpuComputePipeline*; buffers: CaseBuffer[8]; count: u32; }
+struct CaseBuffer { binding: u32; kind: GpuSlotKind; count: u32; before: u32*; after: u32*; read: GpuReadback*; }
+
+var requests: FileRequests = default;
+var file: FileTicket = default;
+var content: ByteBuffer = default;
+var at: usize = 0;
+var device: GpuDevice* = null;
+var cases: vector(GpuCase) = default;
+var current: usize = 0;     // the shader that runs now
+var running: bool = false;
+var times: u32 = 1;
+var stage: u32 = 0;
+var RowWords: u32 = 64;     // of a texture, through which a buffer comes back
+
+// ---- The file ----------------------------------------------------------------
+
+fn words_of_case(count: u32): u32* {
+    var start = at;
+    at += convert(usize, count) * 4;
+    assert(at <= content.length, "the file with the shaders is complete");
+    return bits(u32*, content.data + start);
+}
+fn word_of_case(): u32 { return *words_of_case(1); }
+fn bytes_of_case(): ByteSpan {
+    var length = word_of_case();
+    return {bits(u8*, words_of_case((length + 3) / 4)), convert(usize, length)};
+}
+fn read_cases(): void {
+    while word_of_case() != 0 {
+        var case: GpuCase = {name: bytes_of_case(), ..default};
+        var code = bytes_of_case();
+        case.x = word_of_case(); case.y = word_of_case(); case.near = word_of_case() != 0; case.count = word_of_case();
+        var slots: GpuSlot[8]; assert(case.count <= 8, "a shader has at most eight buffers");
+        for (var i: u32 = 0 .. case.count) {
+            var buffer = &case.buffers[i];
+            buffer.binding = word_of_case(); buffer.kind = convert(GpuSlotKind, word_of_case()); buffer.count = word_of_case();
+            buffer.before = words_of_case(buffer.count);
+            if buffer.kind == GpuSlotKind.Storage { buffer.after = words_of_case(buffer.count); }
+            slots[i] = {binding: buffer.binding, kind: buffer.kind, stages: GpuStageCompute};
+        }
+        var shader = gpu_device_shader(device, code.data, code.length);
+        assert(shader != null, "the device takes the code");
+        case.layout = gpu_device_layout(device, &slots[0], convert(usize, case.count));
+        case.pipeline = gpu_device_compute_pipeline(device, case.layout, shader);
+        gpu_device_release_shader(device, shader);
+        assert(vector_push(&cases, case), "memory");
+    }
+    assert(at == content.length, "nothing follows the last shader");
+}
+
+// ---- A shader ----------------------------------------------------------------
+
+fn run_case(case: GpuCase*): void {
+    var buffers: GpuBuffer*[8]; var values: GpuSlotValue[8] = default;
+    for (var i: u32 = 0 .. case.count) {
+        var one = &case.buffers[i]; var size = convert(usize, one.count) * 4;
+        // Its copy to a texture takes whole rows.
+        var whole = convert(usize, (one.count + RowWords - 1) / RowWords * RowWords) * 4;
+        buffers[i] = gpu_device_buffer(device, one.kind == GpuSlotKind.Uniform ? GpuUniform : one.kind == GpuSlotKind.Storage ? GpuStorage | GpuCopySource : GpuStorage, whole);
+        gpu_device_write_buffer(device, buffers[i], 0, bits(void*, one.before), size);
+        values[i] = {binding: one.binding, buffer: buffers[i], size: convert(u64, size), ..default};
+    }
+    var bindings = gpu_device_bindings(device, case.layout, &values[0], convert(usize, case.count));
+    var frame = gpu_device_begin(device);
+    assert(frame != null, "a frame begins");
+    var pass = gpu_frame_compute(frame);
+    gpu_set_compute_pipeline(pass, case.pipeline);
+    gpu_compute_bindings(pass, case.layout, bindings, 0);
+    for (var i: u32 = 0 .. times) { gpu_dispatch(pass, case.x, case.y, 1); }
+    gpu_end_compute(pass);
+    for (var i: u32 = 0 .. case.count) {
+        var one = &case.buffers[i]; var rows = (one.count + RowWords - 1) / RowWords;
+        if one.kind == GpuSlotKind.Storage {
+            var texture = gpu_device_texture_2d(device, RowWords, rows, 0);
+            gpu_frame_buffer_to_texture(frame, buffers[i], 0, texture, 0, 0, RowWords, rows);
+            one.read = gpu_frame_read(frame, texture, 0, 0, RowWords, rows);
+            assert(one.read != null, "the words come back");
+            gpu_device_release_texture(device, texture);
+        }
+        gpu_device_release_buffer(device, buffers[i]);
+    }
+    gpu_device_release_bindings(device, bindings);
+    assert(gpu_frame_end(frame, null) == GpuStatus.Ready, "a frame ends");
+}
+fn case_ended(case: GpuCase*): bool {
+    for (var i: u32 = 0 .. case.count) { if case.buffers[i].read != null && gpu_readback_bytes(device, case.buffers[i].read, false) == null { return false; } }
+    for (var i: u32 = 0 .. case.count) {
+        var one = &case.buffers[i];
+        if one.read == null { continue; }
+        var words = bits(u32*, gpu_readback_bytes(device, one.read, false));
+        for (var k: u32 = 0 .. one.count) { if !same_word(words[k], one.after[k], case.near) { wrong_word(case, one.binding, k, words[k], one.after[k]); } }
+        gpu_readback_release(device, one.read);
+    }
+    if times > 1 {
+        var stats: GpuDeviceStats; gpu_device_stats(device, &stats);
+        var line: TextBuilder = default; defer line.dispose();
+        line.text(case.name).text(": ").value(stats.gpu_ns / times).text(" ns");
+        program_print(line.c_text());
+    }
+    return true;
+}
+fn same_word(got: u32, want: u32, near: bool): bool {
+    if got == want || !near { return got == want; }
+    var b = f32_abs(bits(f32, want));
+    return f32_abs(bits(f32, got) - bits(f32, want)) <= (b > 1.0 ? b : 1.0) / 4096.0;
+}
+fn wrong_word(case: GpuCase*, binding: u32, at: u32, got: u32, want: u32): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(case.name).text(" writes ").value(got).text(" as word ").value(at).text(" of binding ").value(binding).text(", and the processor writes ").value(want);
+    if case.near { line.text(". As floats: ").value(bits(f32, got)).text(" and ").value(bits(f32, want)); }
+    program_print(line.c_text());
+    assert(false, "a shader gives the same numbers as the processor");
+}
+
+// ---- Steps -------------------------------------------------------------------
+
+fn case_start(context: void*): bool {
+    var base: ByteBuffer = default; var folder: ByteBuffer = default; var word: ByteBuffer = default;
+    defer { bytes_dispose(&base); bytes_dispose(&folder); bytes_dispose(&word); }
+    assert(executable_directory(&base) && path_join(&folder, base.data, "shaders"), "names its folder");
+    if program_argument(1, &word) && word.data[0] >= b'1' && word.data[0] <= b'9' { times = convert(u32, atoi(word.data)); }
+    var options: FileRequestOptions = {content: folder.data, ..default};
+    assert(file_requests_open(&requests, &options), "opens files");
+    file = file_request_read(&requests, "cases", 10000000);
+    var gpu: GpuDeviceOptions = {adapter: asked_adapter(), validation: true, ..default};
+    device = gpu_device_open(&gpu);
+    return device != null;
+}
+fn case_frame(context: void*, frame: ProgramFrame*): bool {
+    file_requests_update(&requests);
+    if device_opening(device) { return true; }
+    match stage {
+        0 => {
+            if !file_request_done(&requests, file) { return true; }
+            assert(file_request_take(&requests, file, &content) == 0, "reads \"shaders/cases\"");
+            read_cases();
+            stage = 1;
+        }
+        1 => {
+            foreach (var &case in &cases) {
+                var state = gpu_compute_pipeline_state(device, case.pipeline);
+                if state == GpuPipelineState.Refused { program_print(gpu_device_detail(device)); }
+                assert(state != GpuPipelineState.Refused, "the driver takes the shaders");
+                if state == GpuPipelineState.Checking { return true; }
+            }
+            stage = 2;
+        }
+        _ => {
+            if running && !case_ended(&cases.data[current]) { return true; }
+            if running { current++; }
+            running = current < cases.length;
+            if running { run_case(&cases.data[current]); return true; }
+            device_finished(device);
+            return false;
+        }
+    }
+    return true;
+}
+fn case_stop(context: void*): void {
+    gpu_device_close(device);
+    file_requests_close(&requests);
+    if stage != 2 || running { return; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("PASS GPU cases: ").value(cases.length).text(" shaders");
+    program_print(line.c_text());
+}
+var program: Program = {start: case_start, frame: case_frame, stop: case_stop, frame_rate: 60, ..default};
+fn gpu_case_conformance(): void { program_run(&program); }

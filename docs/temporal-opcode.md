@@ -72,11 +72,13 @@ ranges for the interpreters.
 For a generic Windows x64 guest, request `tower.temporal.opcodes.v2`
 with `--target x86_64-pc-windows-msvc` and object output. The profile
 selects the generic lowering before the backend checks the target.
-The backend accepts all five Temporal profiles on x64 Windows for
-both the MSVC and GNU target triples. WebAssembly accepts only the
-opcode profiles. Generic x64 recording and repair functions bracket
-constrained floating-point operations with the same MXCSR save,
-rounding mode and restore as ordinary x64 code. The
+The backend accepts all five Temporal profiles on x64 and arm64, for
+Linux with the GNU C library, for macOS, and on x64 for both the MSVC
+and GNU target triples of Windows. WebAssembly accepts only the
+opcode profiles. Generic recording and repair functions bracket
+constrained floating-point operations with the same save, rounding
+mode and restore as ordinary code. On x64 that is MXCSR, on arm64
+FPCR and FPSR. The
 [linked instrumenter](../scaffolding/tests/native_generic/linked.tower)
 accepts an optional guest target after the input and output bitcode
 paths. Its default is x86-64 GNU/Linux. The target must match the
@@ -2618,8 +2620,10 @@ Temporal skip the other one.
    while its operations are ready and affected. Preserve each possible
    convergence point, branch join, step charge, trap, reader change and
    ordered effect. Keep the bits or an exact representation needed for
-   the digest and inspection. If a private value can become observable,
-   retain it or divide the block there. No replay to reconstruct history.
+   the digest. If a private value can become observable, retain it or
+   divide the block there. No replay to reconstruct history. Only the
+   inspector may run one private call again from its recorded inputs, to
+   show what happened inside it (`AGENTS.md`).
 4. Keep independent calls separate even when batching them for a worker
    or shader. Validate producer identities and revisions, then publish
    in occurrence order. No escaping scratch, hidden shared stores or

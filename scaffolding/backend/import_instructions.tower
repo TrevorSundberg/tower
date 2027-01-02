@@ -783,7 +783,7 @@ fn bi_instruction(c: BackendImport*, instruction: void*, block: void*): void* {
     selected = op >= 20;
     selected &&= op <= 22;
     if selected {
-        return bi_shift(c, op, a, b, type, LLVMGetOperand(instruction, 1));
+        return bi_shift(c, op, a, b, type);
     }
     var binary: u32 = 99;
     selected = op == 8;

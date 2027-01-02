@@ -14,6 +14,7 @@ var StressIndependentBodies: usize = 16;
 var StressWideDeclarations: usize = 350;
 var StressFunctionCount: usize = 300;
 var StressWideArguments: usize = 64;
+var StressWideCalls: usize = 5;
 var StressCommentFunctions: usize = 128;
 var StressOutput: u32 = 1;
 var StressOutputLimit: usize = 65536;
@@ -142,23 +143,21 @@ fn stress_comment_functions(out: ByteBuffer*): void {
     stress_functions(out, StressCommentFunctions, "f", true);
     stress_name(out, "print(f", StressCommentFunctions - 1, "());\n");
 }
+// Five calls in each other, and each argument is the result of a call. So 320 values are kept at once.
 fn stress_wide_registers(out: ByteBuffer*): void {
     stress_text(out, "fn f(");
     for (var index: usize = 0; index < StressWideArguments; index++) {
         if index != 0 { stress_text(out, ","); }
         stress_name(out, "a", index, ": i32");
     }
-    stress_name(out, "): i32 { return a", StressWideArguments - 1, "; } print(f(");
-    for (var argument: usize = 0; argument < StressWideArguments; argument++) {
-        if argument != 0 { stress_text(out, ","); }
+    stress_name(out, "): i32 { return a", StressWideArguments - 1, "; } fn g(a: i32): i32 { return a; } print(");
+    for (var depth: usize = 0; depth < StressWideCalls; depth++) {
         stress_text(out, "f(");
-        for (var index: usize = 0; index < StressWideArguments; index++) {
-            if index != 0 { stress_text(out, ","); }
-            stress_number(out, index);
-        }
-        stress_text(out, ")");
+        for (var index: usize = 0; index < StressWideArguments - 1; index++) { stress_name(out, "g(", index, "),"); }
     }
-    stress_text(out, "));\n");
+    stress_name(out, "g(", StressWideArguments - 1, ")");
+    for (var depth: usize = 0; depth < StressWideCalls; depth++) { stress_text(out, ")"); }
+    stress_text(out, ");\n");
 }
 fn stress_emit_chain(kind: StressChain, operators: bool): void {
     var source: ByteBuffer = default; defer bytes_dispose(&source);

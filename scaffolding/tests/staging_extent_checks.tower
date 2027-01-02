@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import units_open;
 import body_runs;
 import integer_argument_checks;
 import compiler_dependency_units;
@@ -74,8 +75,7 @@ fn staging_extent_observe(root: u8*, bedrock: u8*, foundation: u8*, width: u32, 
     defer work_gate_close(observer.gate);
     meeting_open(&observer.meeting, 1);
     defer meeting_close(&observer.meeting);
-    var batch = frontend_units_create(1, workers, width, 81, 23, bedrock, foundation, root);
-    units_check(batch != null, "Staging module batch");
+    var batch = units_open(1, workers, width, units_counted(workers, width), 81, 23, bedrock, foundation, root);
     defer frontend_units_close(batch);
     var source = "import tower; import tests.staging_extent_helpers; fn answer():i32{return check_extents();}";
     units_check(units_source(batch, 1, root, "/staging_modules.tower", source, strlen(source)), "Staging module source");
@@ -124,7 +124,7 @@ fn staging_extent_long_initializer(root: u8*, bedrock: u8*, foundation: u8*, esc
     units_check(!text.failed && vector_push(&text.text, 0), "Large initializer source");
     if escape {
         var offset: usize = 0;
-        integer_argument_failure(root, bedrock, foundation, text.text.data,
+        integer_argument_failure_as(true, root, bedrock, foundation, text.text.data,
             "Taking this address prevents compile-time capture",
             8, 1, &offset);
         return;
@@ -159,12 +159,12 @@ fn staging_flat_initializer(root: u8*, bedrock: u8*, foundation: u8*): void {
         format_unsigned(&out, convert(u64, count - 1));
         format_text(&out, "]);");
         units_check(!source.failed && vector_push(&source.text, 0), "Flat initializer source terminator");
-        body_runs_trial_output(source.text.data, workers, 4, bedrock, foundation, root, &canonical, "65\n43\n");
+        body_runs_trial_as(workers > 1, source.text.data, workers, 4, bedrock, foundation, root, &canonical, "65\n43\n");
 
         source.text.length = last;
         format_text(&out, "Bytes++};");
         units_check(!source.failed && vector_push(&source.text, 0), "Mutating initializer source terminator");
-        integer_argument_failure(root, bedrock, foundation, source.text.data,
+        integer_argument_failure_as(workers > 1, root, bedrock, foundation, source.text.data,
             "This write prevents compile-time capture",
             4, workers, &offset);
     }

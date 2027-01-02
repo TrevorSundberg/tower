@@ -1,0 +1,27 @@
+import tower;
+import frontend_units;
+
+// tests/language_worlds.tower, or a function that always says false in a program without that module.
+extern fn language_world(library: u8*, bedrock: u8*, foundation: u8*, world: void**, modules: void**): bool;
+
+// A batch like that of frontend_units_create, for tests that check each of many small programs several times. Reading
+// the language takes thirty times as long as such a program. So only one of its runs is `counted`: it reads the
+// language, and everything counts in the budget of its batch. The units of the others know the language already, if
+// the check has named a file with it. The test compares the results of all runs. A program that only imports
+// Foundation gains nothing.
+fn units_open(count: usize, workers: usize, width: u32, counted: bool, revision: u64, profile: u64, bedrock: u8*, foundation: u8*, root: u8*): void* {
+    var batch = frontend_units_create(count, workers, width, revision, profile, bedrock, foundation, root);
+    units_check(batch != null, "A new batch of units");
+    if !counted { units_know_language(batch, count, bedrock, foundation, root); }
+    return batch;
+}
+// For a batch that somebody else has made, as long as its units have no sources.
+fn units_know_language(batch: void*, count: usize, bedrock: u8*, foundation: u8*, root: u8*): void {
+    for (var i: usize = 1; i <= count; i++) {
+        var world: void* = null; var modules: void* = null;
+        if !language_world(root, bedrock, foundation, &world, &modules) { return; }
+        units_check(frontend_units_begin_with(batch, i, world, modules), "A unit takes a world that knows the language");
+    }
+}
+// Which run that is, when a test has all numbers of workers and both sizes of a pointer.
+fn units_counted(workers: usize, width: u32): bool { return workers == 4 && width == 8; }

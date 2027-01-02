@@ -24,13 +24,14 @@ struct ProjectSources {
     names: TextMap;                 // name to its index in files
     builtins: u32;                  // so many files at the front are the compiler's own modules
     units: vector(ProjectUnit*);
+    read: vector(ByteBuffer);       // the paths of the files that the texts came from
 }
 var ProjectFileLimit: usize = 67108864;
 
 fn project_sources_close(sources: ProjectSources*): void {
     foreach (var file in &sources.files) { bytes_dispose(&file.name); bytes_dispose(&file.text); free(file); }
     foreach (var unit in &sources.units) { bytes_dispose(&unit.entry); bytes_dispose(&unit.object); free(unit); }
-    vector_dispose(&sources.files); vector_dispose(&sources.units); sources.names.dispose();
+    vector_dispose(&sources.files); vector_dispose(&sources.units); sources.names.dispose(); tool_words_close(&sources.read);
 }
 
 // Turns the path of scaffolding/builtin_modules.txt into the folder of the sources. The
@@ -44,6 +45,13 @@ fn project_fault(problem: u8*, name: u8*): bool { puts(problem); puts(name); ret
 fn project_read(path: u8*, limit: usize, out: ByteBuffer*): bool {
     var error = file_read_all(path, limit, out);
     return error == 0 || project_fault(file_error_text(error), path);
+}
+// Reads a file for the project and notes its path.
+fn project_take(sources: ProjectSources*, path: u8*, out: ByteBuffer*): bool {
+    var kept: ByteBuffer = default; defer bytes_dispose(&kept);
+    if !project_read(path, ProjectFileLimit, out) || !path_append(&kept, path) || !vector_push(&sources.read, kept) { return false; }
+    kept = default;
+    return true;
 }
 
 // Adds a file. One that is there already must have the same text.
@@ -77,7 +85,7 @@ fn project_source(sources: ProjectSources*, name: u8*): bool {
     if sources.names.get(name, text_length(name), &index) { return true; }
     var path: ByteBuffer = default; var text: ByteBuffer = default;
     defer { bytes_dispose(&path); bytes_dispose(&text); }
-    return path_join(&path, sources.root, name) && project_read(path.data, ProjectFileLimit, &text)
+    return path_join(&path, sources.root, name) && project_take(sources, path.data, &text)
         && project_add(sources, name, text.data, text.length);
 }
 
@@ -135,45 +143,70 @@ fn path_folder(path: u8*): ByteSpan {
     return {data: path, length: end == 0 ? 0 : end - 1};
 }
 
-// Adds the source that an object was compiled from, and everything that it imports. The module itself
-// is the last source in the first rule of OBJECT.d. What isn't a source may follow, such as the
-// compiler's image of the language. Any second rule watches missing imports.
-// In the project, the unit is a small file in units/ that imports the module. A module outside of the source tree
-// was made during the build. Then its text goes into units/, and so do files beside it that it
-// imports.
-fn project_unit(sources: ProjectSources*, object: u8*): ProjectUnit* {
-    var path: ByteBuffer = default; var input: ByteBuffer = default; var words: vector(ByteBuffer) = default;
-    defer { bytes_dispose(&path); bytes_dispose(&input); tool_words_close(&words); }
-    if !path_append(&path, object) || !path_append(&path, ".d") || !project_read(path.data, ProjectFileLimit, &input) { return null; }
-    var module: u8* = null;
-    if tool_depfile_parse(input.data, input.length, &words, true) {
-        foreach (var &word in &words) {
-            for (var at: usize = 0 .. word.length) { if word.data[at] == b'\\' { word.data[at] = b'/'; } }
-            if span_ends_with(word.data, ".tower") { module = word.data; }
-        }
+// The files of a unit as OBJECT.d has them, which the compiler wrote. Its first rule has every file
+// that the unit was compiled from, with the module itself as the last source. What isn't a source may
+// follow, such as the compiler's image of the language. After --depfile-missing a second rule has the
+// names that the unit's imports looked for in vain.
+struct UnitFiles {
+    names: vector(ByteBuffer);
+    used: usize;    // so many of them, at the front, are files
+    made: bool;     // the module was made during the build, outside of the source tree
+}
+fn unit_files_close(files: UnitFiles*): void { tool_words_close(&files.names); }
+fn unit_files(root: u8*, object: u8*, files: UnitFiles*): bool {
+    var path: ByteBuffer = default; var input: ByteBuffer = default; var first: vector(ByteBuffer) = default; var words: vector(ByteBuffer) = default;
+    defer { bytes_dispose(&path); bytes_dispose(&input); tool_words_close(&first); tool_words_close(&words); }
+    if !path_append(&path, object) || !path_append(&path, ".d") || !project_read(path.data, ProjectFileLimit, &input) { return false; }
+    if tool_depfile_parse(input.data, input.length, &first, true) && tool_depfile_words(input.data, input.length, &words) {
+        for (var i: usize = 0 .. first.length) { if span_ends_with(first.data[i].data, ".tower") { files.used = i + 1; } }
     }
-    if module == null {
-        project_fault("Not a list of the files that a unit was compiled from:", path.data);
-        return null;
+    if files.used == 0 { return project_fault("Not a list of the files that a unit was compiled from:", path.data); }
+    for (var i: usize = 0 .. words.length) {
+        // The word behind the first rule is the target of the second one.
+        if i >= files.used && i <= first.length { continue; }
+        var word = &words.data[i];
+        for (var at: usize = 0 .. word.length) { if word.data[at] == b'\\' { word.data[at] = b'/'; } }
+        if !vector_push(&files.names, *word) { return false; }
+        *word = default;
     }
-    var made = path_below(module, sources.root) == null;
-    foreach (var &word in &words) {
-        if span_ends_with(word.data, ".tower") && !(made && word.data == module)
-            && !project_import(sources, word.data, made ? path_folder(module) : default) { return null; }
-    }
+    files.made = path_below(unit_module(files), root) == null;
+    return true;
+}
+fn unit_module(files: UnitFiles*): u8* { return files.names.data[files.used - 1].data; }
 
-    // units/NAME.tower and NAME.o, without the prefix that one recipe gives its objects.
+// In the project a unit is units/NAME.tower, and its object NAME.o, without the prefix that one
+// recipe gives its objects.
+fn unit_object(object: u8*): u8* {
     var folder = path_folder(object);
     var name = object + (folder.length == 0 ? 0 : folder.length + 1);
-    if text_starts_with(name, "tower-") { name += text_length("tower-"); }
-    var entry: TextBuilder = default; var text: TextBuilder = default;
-    defer { entry.dispose(); text.dispose(); }
+    return text_starts_with(name, "tower-") ? name + text_length("tower-") : name;
+}
+fn unit_entry(object: u8*, entry: TextBuilder*): void {
+    var name = unit_object(object);
     entry.text("units/");
     for (var at: usize = 0; at + 2 < text_length(name); at++) { entry.byte(name[at] == b'-' ? b'_' : name[at]); }
     entry.text(".tower");
+}
+
+// Adds the source that an object was compiled from, and everything that it imports. The unit is a
+// small file that imports the module. A module that was made during the build has no place in the
+// project. Then its text goes into units/, and so do files beside it that it imports.
+fn project_unit(sources: ProjectSources*, object: u8*): ProjectUnit* {
+    var files: UnitFiles = default; defer unit_files_close(&files);
+    if !unit_files(sources.root, object, &files) { return null; }
+    var module = unit_module(&files);
+    for (var i: usize = 0 .. files.used) {
+        var file = files.names.data[i].data;
+        if span_ends_with(file, ".tower") && !(files.made && file == module)
+            && !project_import(sources, file, files.made ? path_folder(module) : default) { return null; }
+    }
+    var entry: TextBuilder = default; var text: TextBuilder = default;
+    defer { entry.dispose(); text.dispose(); }
+    unit_entry(object, &entry);
     text.text("// Compiler build unit. Imports define its complete source closure.\n// Edit the owning Tower unit or remaining platform manifest;\n// the published project follows it. Browser edits to these imports also rebuild.\n");
-    if made {
-        if !project_read(module, ProjectFileLimit, &input) { return null; }
+    if files.made {
+        var input: ByteBuffer = default; defer bytes_dispose(&input);
+        if !project_take(sources, module, &input) { return null; }
         text.text({data: input.data, length: input.length});
     } else {
         var source = path_below(module, sources.root);
@@ -188,7 +221,7 @@ fn project_unit(sources: ProjectSources*, object: u8*): ProjectUnit* {
     if unit == null { return null; }
     *unit = default;
     if !vector_push(&sources.units, unit) { free(unit); return null; }
-    return path_append(&unit.entry, entry.c_text()) && path_append(&unit.object, name) ? unit : null;
+    return path_append(&unit.entry, entry.c_text()) && path_append(&unit.object, unit_object(object)) ? unit : null;
 }
 
 // beside is the folder of a module that was made during the build. Otherwise it is empty.
@@ -204,6 +237,6 @@ fn project_import(sources: ProjectSources*, path: u8*, beside: ByteSpan): bool {
     defer { bytes_dispose(&own); bytes_dispose(&text); }
     if beside.length != 0 { name = path_below(path, beside); }
     if name == null { return project_fault("The compiler project has no place for this file, which a unit imports:", path); }
-    return path_join(&own, "units", name) && project_read(path, ProjectFileLimit, &text)
+    return path_join(&own, "units", name) && project_take(sources, path, &text)
         && project_add(sources, own.data, text.data, text.length);
 }

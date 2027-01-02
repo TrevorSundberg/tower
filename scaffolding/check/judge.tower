@@ -1,0 +1,677 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.computer;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.process_environment;
+import library.sha256;
+import library.text_builder;
+import library.vector;
+import depfile;
+import digests;
+import emulated;
+import machines;
+import order;
+import results;
+import shared;
+import steps;
+import store;
+
+// Decides what counts: what a step gets, whether it has passed, which files it has read, and whether
+// a result of an earlier run or of another clone still holds. Every result belongs to this file and
+// to the others that judges() names, so after a change here every step runs again.
+//
+// When a step starts, how long it waits and what is printed is up to engine.tower. That one asks
+// here, and it only reads what a judge holds: see only_asks.tower. So a mistake there can take time
+// or end the check, but no wrong result is kept.
+
+enum Stage: u8 { Open, Running, Ended, Passed, Failed }
+
+// One step of the table.
+struct Trial {
+    plan: PlannedStep*;
+    paths: StepPaths*;
+    stage: Stage;
+    key: Digest;
+    list: u32;                  // what its depfile named when it passed, see results.tower
+    notes: u8*;                 // those of its result
+    kept: bool;                 // it has run here, and its result has this place in results.items
+    result: usize;
+    // while it runs
+    process: ChildProcess;
+    machine: Machine*;          // or the emulator that runs it. See emulated.tower
+    job: MachineJob;
+    trouble: u8*;               // why it was stopped
+    status: i32;                // how it ended
+    began: u64;                 // 0 if it did not run
+    ended: u64;
+    used: ProcessUsage;
+    least: u64;                 // the least memory that the computer had left meanwhile
+    again: bool;                // it failed for lack of that, so this is its second try
+}
+
+struct Judge {
+    check: Check*;
+    files: Files*;
+    results: Results*;
+    shared: Shared;             // results of other clones
+    order: Order;
+    trials: vector(Trial);      // one for each step of the table, in its order
+    passed: usize;              // how many of them
+    others: usize;              // and how many of those by a result of another clone
+    state: u8*;                 // the folder of this check. Holds steps/ and output/
+    fresh: bool;                // ignore what was kept
+    path: u8*;                  // PATH of the steps
+    environment: Environment;   // what every step gets
+    base: Digest;               // what counts for every step: system, PATH, the files of judges()
+    machines: Machines;
+    // Null, or called before a step starts and after it passed. The result is null or what
+    // is wrong. Such a judge keeps no results: strict.tower.
+    before: function(u8*, Judge*, usize);
+    after: function(u8*, Judge*, usize);
+    context: void*;             // for those two
+}
+
+// Puts the table in order and has a trial for each step. False if the table has a fault.
+fn open_trials(judge: Judge*): bool {
+    var check = judge.check;
+    read_machines(check);
+    judge.order.check = check;
+    judge.order.files = judge.files;
+    order_steps(&judge.order);
+    if check.faults.length != 0 { return false; }
+    for (var i: usize = 0 .. check.steps.length) {
+        var trial = vector_extend(&judge.trials);
+        if trial == null { no_memory(); }
+        trial.plan = &check.steps.data[i];
+        trial.paths = &judge.order.paths.data[i];
+        trial.list = NoList;
+        if emulated(check, trial.plan.row.machine) { trial.job.system = trial.plan.row.machine; }
+    }
+    return true;
+}
+// Prepares what all steps have in common.
+fn open_judge(judge: Judge*): void {
+    clean_build(judge);
+    open_environment(judge);
+    var state: Sha256; sha256_init(&state);
+    mix_digest(&state, &judge.shared.judges);
+    mix_number(&state, convert(u64, judge.check.system) * 2 + (judge.check.arm64 ? 1 : 0));
+    mix_text(&state, judge.path);
+    // Everything runs with the system's own libraries, so an update of it repeats every step.
+    var own = value_of(judge.check, "system-files");
+    var names_of_files = span_split(own == null ? "" : own, " ");
+    foreach (var &name in &names_of_files) {
+        if name.length == 0 { continue; }
+        var digest = file_digest(judge.files, file_number(judge.files, *name));
+        mix_digest(&state, &digest);
+    }
+    // PATH names LLVM's folder. A download never changes there, and may still be missing now.
+    var llvm = value_of(judge.check, "llvm");
+    if llvm != null && !(judge.files.tools != null && text_starts_with(llvm, judge.files.tools)) {
+        var digest = file_digest(judge.files, file_number(judge.files, llvm));
+        mix_digest(&state, &digest);
+    }
+    judge.base = finish_digest(&state);
+}
+
+// Removes what is below {build} although no step makes it: an earlier table did, or a step
+// that does not say so. Otherwise it could decide what a step finds in a folder.
+fn clean_build(judge: Judge*): void {
+    var list: FileList = default; var path: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&path); }
+    if directory_list(judge.order.build, true, &list) != 0 { return; }
+    // Sorted by name, so what is in a folder comes after it.
+    for (var i = list.count; i > 0; i--) {
+        if !path_join(&path, judge.order.build, file_list_name(&list, i - 1)) { no_memory(); }
+        var full: ByteSpan = {data: path.data, length: path.length};
+        var maker: usize;
+        if maker_of(&judge.order, full, &maker) { continue; }
+        var number: u32;
+        if judge.files.names.get(path.data, path.length, &number) { forget_files(judge.files, number); }
+        if !list.entries[i - 1].directory { file_remove(path.data); }
+        else if !makes_in(&judge.order, full) { directory_remove(path.data); }
+    }
+}
+
+// What a step gets from this computer, besides PATH. It has no home folder of a user, because
+// nobody would notice that something there decides a result.
+fn open_environment(judge: Judge*): void {
+    // Some steps crash on purpose.
+    computer_without_core_dumps();
+    var windows: u8* = "SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT OS NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER PROCESSOR_LEVEL PROCESSOR_REVISION ALLUSERSPROFILE PROGRAMDATA PUBLIC PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 COMMONPROGRAMFILES COMMONPROGRAMFILES(X86) COMMONPROGRAMW6432";
+    var names = span_split(judge.check.system == CheckSystem.Windows ? windows : "", " ");
+    foreach (var &name in &names) {
+        if name.length == 0 { continue; }
+        var text = check_copy(*name); defer free(text);
+        var value = getenv(text);
+        if value == null { continue; }
+        var line: TextBuilder = default; defer line.dispose();
+        line.text(text).text("=").text(value);
+        if !judge.environment.change(line.span()) { no_memory(); }
+    }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("PATH=").text(judge.path);
+    if !judge.environment.change(line.span()) { no_memory(); }
+    // A compiler then gives back all its memory, and stops if somebody in it still holds something: host/driver_entry.tower.
+    if !judge.environment.change("TOWER_CHECK_CLOSE=1") { no_memory(); }
+}
+
+// What curl and npm need to know about the network of this computer. Windows takes names in small
+// letters for the same.
+fn add_network(judge: Judge*, environment: Environment*): void {
+    var names: u8*[10] = {"HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+        "https_proxy", "all_proxy", "no_proxy"};
+    for (var i: usize = 0 .. judge.check.system == CheckSystem.Windows ? 7 : countof(names)) {
+        var value = getenv(names[i]);
+        if value == null { continue; }
+        var line: TextBuilder = default; defer line.dispose();
+        if !environment.change(line.text(names[i]).text("=").text(value).span()) { no_memory(); }
+    }
+}
+
+// A folder or file name for a step: readable, short, and different for each.
+fn place_name(name: u8*, out: TextBuilder*): void {
+    var plain = true;
+    var length: usize = 0;
+    var hash: u32 = 2166136261;
+    for (; name[length] != 0; length++) {
+        var c = name[length];
+        hash = (hash ^ convert(u32, c)) * 16777619;
+        var good = (c >= b'a' && c <= b'z') || (c >= b'0' && c <= b'9') || c == b'-' || c == b'_' || c == b'.';
+        if length >= 48 { plain = false; continue; }
+        if !good && c != b'/' { plain = false; }
+        // "a/b" and "a.b" would be the same without the number.
+        if c == b'.' { plain = false; }
+        out.byte(good ? c : c == b'/' ? b'.' : b'_');
+    }
+    if !plain { out.text("-").hex(convert(u64, hash), 8); }
+}
+fn step_place(judge: Judge*, trial: Trial*, kind: u8*, ending: u8*): u8* {
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(judge.state).text(kind);
+    place_name(trial.plan.row.name, &path);
+    path.text(ending);
+    return check_copy(path.span());
+}
+fn output_path(judge: Judge*, trial: Trial*): u8* { return step_place(judge, trial, "/output/", ".txt"); }
+fn errors_path(judge: Judge*, trial: Trial*): u8* { return step_place(judge, trial, "/output/", ".errors.txt"); }
+fn compares_output(row: Step*): bool { return row.prints != null || row.prints_file != null; }
+// Otherwise its error output goes where the other one goes.
+fn apart_errors(row: Step*): bool { return compares_output(row) && !row.together; }
+
+// What a step is, without the contents of its files.
+fn step_key(judge: Judge*, trial: Trial*): Digest {
+    var row = &trial.plan.row;
+    var state: Sha256; sha256_init(&state);
+    mix_digest(&state, &judge.base);
+    mix_text(&state, row.name);
+    var shared = &judge.shared;
+    foreach (var word in &trial.plan.words) { mix_shared(shared, &state, word); }
+    mix_number(&state, 0);
+    foreach (var word in &trial.plan.environment) { mix_shared(shared, &state, word); }
+    mix_number(&state, 0);
+    var texts: u8*[7] = {row.folder, row.depfile, row.input, row.shows, row.prints, row.prints_file, row.machine};
+    foreach (var text in &texts) { mix_shared(shared, &state, text); }
+    mix_number(&state, convert(u64, bits(u32, row.status)));
+    mix_number(&state, (row.fails ? 1 : 0) + (row.silent ? 2 : 0) + (row.together ? 4 : 0));
+    foreach (var number in &trial.paths.reads) {
+        var digest = file_digest(judge.files, number);
+        mix_shared(shared, &state, file_path(judge.files, number));
+        mix_digest(&state, &digest);
+    }
+    // A result has what they contain, in this order.
+    mix_number(&state, 0);
+    foreach (var number in &trial.paths.makes) { mix_shared(shared, &state, file_path(judge.files, number)); }
+    if trial.job.system != null { mix_digest(&state, &shared.machines); }
+    return finish_digest(&state);
+}
+// The contents of a list of files. False if one of them is made by a step that has not
+// passed yet, so nobody knows yet what it will be. Nor does anybody know what a file is that
+// lies in {build} and that no step makes. But a compiler may have looked for one there in vain.
+fn list_digest(judge: Judge*, numbers: vector(u32)*, out: Digest*): bool {
+    var state: Sha256; sha256_init(&state);
+    foreach (var number in numbers) {
+        var path = file_path(judge.files, number);
+        var maker: usize;
+        var built = text_starts_with(path, judge.order.build);
+        var made = built && maker_of(&judge.order, path, &maker);
+        if made && judge.trials.data[maker].stage != Stage.Passed { return false; }
+        var digest = file_digest(judge.files, number);
+        if built && !made && !no_digest(&digest) { return false; }
+        mix_digest(&state, &digest);
+    }
+    *out = finish_digest(&state);
+    return true;
+}
+fn outputs_are(judge: Judge*, trial: Trial*, made: vector(Digest)*): bool {
+    if made.length != trial.paths.makes.length { return false; }
+    for (var i: usize = 0 .. made.length) {
+        var digest = file_digest(judge.files, trial.paths.makes.data[i]);
+        if no_digest(&digest) || !same_digest(&digest, &made.data[i]) { return false; }
+    }
+    return true;
+}
+fn kept_result(judge: Judge*, trial: Trial*): Result* {
+    if judge.fresh || trial.plan.row.always { return null; }
+    for (var result = newest_result(judge.results, trial.plan.row.name); result != null; result = older_result(judge.results, result)) {
+        if !same_digest(&result.key, &trial.key) { continue; }
+        var read: Digest = default;
+        if result.list != NoList && (!list_digest(judge, &judge.results.lists.data[result.list].numbers, &read) || !same_digest(&read, &result.read)) { continue; }
+        if result.made.length != trial.paths.makes.length { continue; }
+        if outputs_are(judge, trial, &result.made) || take_outputs(judge.state, judge.files, &trial.paths.makes, &result.made) { return result; }
+    }
+    return null;
+}
+fn shares(judge: Judge*): bool { return judge.shared.folder != null && !judge.fresh && judge.before == null; }
+// A result of another clone that counts here too. From now on this clone has it as well.
+fn shared_result(judge: Judge*, trial: Trial*): Result* {
+    if !shares(judge) || trial.plan.row.always { return null; }
+    var folder = shared_path(&judge.shared, "/results/", &trial.key); defer free(folder);
+    var list: FileList = default; var path: ByteBuffer = default; var found: SharedResult = default;
+    defer { file_list_dispose(&list); bytes_dispose(&path); found.clear(); }
+    if directory_list(folder, false, &list) != 0 { return null; }
+    for (var i: usize = 0 .. list.count) {
+        var name: LineReader = {text: file_list_name(&list, i), good: true, ..default};
+        var wanted = name.digest(b'.');
+        if path_ends_with(file_list_name(&list, i), ".d") { continue; }
+        if !path_join(&path, folder, file_list_name(&list, i)) { no_memory(); }
+        if !name.good || !read_shared(&judge.shared, judge.files, path.data, &found) { continue; }
+        var read: Digest = default;
+        if found.numbers.length != 0 && !list_digest(judge, &found.numbers, &read) { continue; }
+        if !same_digest(&read, &wanted) || !take_shared(&judge.shared, judge.files, &trial.paths.makes, trial.plan.row.depfile, path.data, &found) { continue; }
+        file_set_modified(path.data, clock_unix_seconds() * 1000000000);     // so that it is not removed as old
+        var result = found.result;
+        found.result = default;
+        result.name = trial.plan.row.name; result.key = trial.key; result.read = read;
+        result.list = listing_number(judge.results, &found.numbers);
+        keep_result(judge.results, &result);
+        store_outputs(judge.state, judge.files, &trial.paths.makes, &result.made);
+        judge.others++;
+        return newest_result(judge.results, result.name);
+    }
+    return null;
+}
+
+// True once every step has passed that this one needs. Until then nobody knows what it will read.
+fn is_open(judge: Judge*, trial: Trial*): bool {
+    foreach (var need in &trial.plan.needs) { if judge.trials.data[need].stage != Stage.Passed { return false; } }
+    return trial.stage != Stage.Running && trial.stage != Stage.Passed;
+}
+fn pass(judge: Judge*, trial: Trial*, result: Result*): void {
+    trial.stage = Stage.Passed;
+    trial.list = result.list;
+    trial.notes = result.notes;
+    judge.passed++;
+}
+// Whether an earlier result still holds, or one of another clone. Then the step has passed.
+fn find_result(judge: Judge*, index: usize): bool {
+    var trial = &judge.trials.data[index];
+    if !is_open(judge, trial) { trap("engine.tower wants a result too early or twice", 0); }
+    trial.key = step_key(judge, trial);
+    var result = kept_result(judge, trial);
+    if result == null { result = shared_result(judge, trial); }
+    if result == null { return false; }
+    pass(judge, trial, result);
+    return true;
+}
+// The file that a clone locks while it runs the step, or null if nothing is shared.
+fn running_path(judge: Judge*, trial: Trial*): u8* {
+    if judge.shared.folder == null { return null; }
+    var path = shared_path(&judge.shared, "/running/", &trial.key);
+    if make_parent(path) == 0 { return path; }
+    free(path);
+    return null;
+}
+
+// Its last result, whether that still holds or not. Null if it has none.
+fn last_result(judge: Judge*, trial: Trial*): Result* { return newest_result(judge.results, trial.plan.row.name); }
+// Whether it read one of these files or folders the last time. They are marked by their numbers.
+fn has_read(judge: Judge*, trial: Trial*, files: bool*): bool {
+    foreach (var number in &trial.paths.reads) { if files[number] { return true; } }
+    var earlier = last_result(judge, trial);
+    if earlier == null || earlier.list == NoList { return false; }
+    foreach (var number in &judge.results.lists.data[earlier.list].numbers) { if files[number] { return true; } }
+    return false;
+}
+// When this file of {repo} changes, every step runs again.
+fn judges_everything(judge: Judge*, name: ByteSpan): bool {
+    if !span_starts_with(name, "scaffolding/") || !span_ends_with(name, ".tower") { return false; }
+    var module = span_slice(name, strlen("scaffolding/"), name.length - strlen(".tower"));
+    var lists: u8*[2] = {judges(), judges_on(judge.check.system)};
+    foreach (var list in &lists) {
+        var words = span_split(list, " ");
+        foreach (var &word in &words) { if span_equal(*word, module) { return true; } }
+    }
+    return false;
+}
+
+fn file_problem(what: u8*, path: u8*, error: u32): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(what).text(" ").text(path);
+    if error != 0 { line.text(": ").text(file_error_text(error)); }
+    return check_copy(line.span());
+}
+// Null if it runs now. Otherwise what is in the way.
+fn start_step(judge: Judge*, trial: Trial*): u8* {
+    var row = &trial.plan.row;
+    foreach (var number in &trial.paths.makes) {
+        var path = file_path(judge.files, number);
+        // {tools} belongs to other clones, too. There the step itself knows what may go.
+        var shared = judge.files.tools != null && text_starts_with(path, judge.files.tools);
+        var error = shared ? 0 : tree_remove(path);
+        if error == 0 { error = make_parent(path); }
+        if error != 0 { return file_problem("cannot replace", path, error); }
+        forget_files(judge.files, number);
+    }
+    var own = step_place(judge, trial, "/steps/", ""); defer free(own);
+    var temporary = step_place(judge, trial, "/steps/", ".tmp"); defer free(temporary);
+    var output = output_path(judge, trial); defer free(output);
+    var errors = errors_path(judge, trial); defer free(errors);
+    var folders: u8*[2] = {own, temporary};
+    foreach (var folder in &folders) {
+        var error = tree_remove(folder);
+        if error == 0 { error = directory_create(folder); }
+        if error != 0 { return file_problem("cannot empty", folder, error); }
+    }
+    file_remove(errors);
+    var error = make_parent(output);
+    if error != 0 { return file_problem("cannot write", output, error); }
+    var options: ProcessOptions = {folder: row.folder == null ? own : row.folder, output: output, tree: true, ..default};
+    if row.folder != null && text_starts_with(row.folder, judge.order.build) { directory_create(row.folder); }
+    if apart_errors(row) { options.errors = errors; }
+    var input = step_place(judge, trial, "/output/", ".input"); defer free(input);
+    var typed: u8* = row.input == null ? "" : row.input;
+    error = file_write_atomic(input, typed, text_length(typed));
+    if error != 0 { return file_problem("cannot write", input, error); }
+    options.input = input;
+
+    var environment: Environment = default; defer environment.dispose();
+    foreach (var text in &judge.environment.texts) { if !environment.change(text) { no_memory(); } }
+    var names: u8*[7] = {"TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"};
+    var windows = judge.check.system == CheckSystem.Windows;
+    for (var i: usize = 0 .. windows ? countof(names) : 4) {
+        var line: TextBuilder = default; defer line.dispose();
+        line.text(names[i]).text("=").text(temporary);
+        if !environment.change(line.span()) { no_memory(); }
+    }
+    if row.network { add_network(judge, &environment); }
+    foreach (var text in &trial.plan.environment) { if !environment.change(text) { no_memory(); } }
+    options.environment = environment.list();
+
+    var arguments = alloc(u8*, trial.plan.words.length + 1); defer free(arguments);
+    if arguments == null || options.environment == null { no_memory(); }
+    for (var i: usize = 0 .. trial.plan.words.length) { arguments[i] = trial.plan.words.data[i]; }
+    arguments[trial.plan.words.length] = null;
+    trial.began = clock_now();
+    trial.used = default;
+    if trial.job.system == null { return process_open(&trial.process, arguments, &options) ? null : "the system refused to start it"; }
+    // A machine has only the files that the row names.
+    foreach (var number in &trial.paths.reads) {
+        var path = file_path(judge.files, number);
+        if exists(path) { add_text(&trial.job.reads, path); }
+    }
+    foreach (var number in &trial.paths.makes) { add_text(&trial.job.makes, file_path(judge.files, number)); }
+    trial.machine = judge.machines.start(judge.check, judge.state, &trial.job, &trial.plan.words, &trial.plan.environment, &options);
+    return trial.machine == null ? judge.machines.problem : null;
+}
+
+// What stays free when a step starts.
+fn spare_memory(computer: Computer*): u64 { return computer.memory / 32; }
+// The least memory that was left while a step ran.
+fn note_memory(trial: Trial*, computer: Computer*): void {
+    if computer.free_memory < trial.least { trial.least = computer.free_memory; }
+}
+// A program that got no memory may say so, end without a word or not even start. So a step that has
+// failed gets a second try, but only if the computer had hardly any left meanwhile. Nothing else
+// runs twice after a failure, so that none is hidden.
+fn tries_again(trial: Trial*, computer: Computer*): bool { return !trial.again && trial.least < spare_memory(computer); }
+
+// Starts a step. Null if it runs now. Otherwise what is in the way, and it has failed.
+fn start_trial(judge: Judge*, index: usize, computer: Computer*): u8* {
+    var trial = &judge.trials.data[index];
+    if !is_open(judge, trial) { trap("engine.tower starts a step too early or twice", 0); }
+    if trial.stage == Stage.Failed {
+        if !tries_again(trial, computer) { trap("engine.tower starts a step that has failed", 0); }
+        trial.again = true;
+    }
+    trial.least = computer.free_memory;
+    trial.trouble = null;
+    var system = trial.job.system;      // The line below first clears everything
+    trial.job = {system: system, ..default};
+    var problem = judge.before == null ? null : judge.before(judge, index);
+    if problem == null { problem = start_step(judge, trial); }
+    trial.stage = problem == null ? Stage.Running : Stage.Failed;
+    trial.ended = clock_now();
+    return problem;
+}
+
+// Looks at what a step has used so far. False if the system does not tell.
+fn look_at_trial(trial: Trial*): bool {
+    var used: ProcessUsage = default;
+    if trial.machine != null ? !trial.machine.usage(&used) : !process_usage(&trial.process, &used) { return false; }
+    trial.used = used;
+    return true;
+}
+// Ends a step. Whatever it has done by then, it does not pass.
+fn stop_trial(trial: Trial*, why: u8*): void {
+    trial.trouble = why;
+    if trial.machine != null { trial.machine.stop(); } else { process_stop(&trial.process); }
+}
+// Whether a step has ended by now. Then judge_trial says what that means.
+fn trial_ended(trial: Trial*): bool {
+    if trial.machine != null {
+        if !trial.machine.ended(&trial.status, &trial.used.processor, &trial.trouble) { return false; }
+    } else {
+        if !process_ended(&trial.process) { return false; }
+        trial.used = trial.process.used;
+        trial.status = trial.process.status;
+    }
+    trial.stage = Stage.Ended;
+    trial.ended = clock_now();
+    return true;
+}
+
+// Whether this step comes after the other one in every run, not only by chance in this one.
+fn comes_after(judge: Judge*, trial: Trial*, other: usize): bool {
+    var seen = alloc(bool, judge.trials.length); defer free(seen);
+    var open: vector(usize) = default; defer vector_dispose(&open);
+    if seen == null { no_memory(); }
+    fill(seen, 0, judge.trials.length);
+    foreach (var index in &trial.plan.needs) { if !vector_push(&open, index) { no_memory(); } }
+    while open.length != 0 {
+        open.length--;
+        var index = open.data[open.length];
+        if index == other { return true; }
+        if seen[index] { continue; }
+        seen[index] = true;
+        foreach (var next in &judge.trials.data[index].plan.needs) { if !vector_push(&open, next) { no_memory(); } }
+    }
+    return false;
+}
+
+struct FoundFiles { judge: Judge*; trial: Trial*; numbers: vector(u32); folder: u8*; unknown: u8*; other: u8*; there: bool; }
+fn found_file(context: void*, text: ByteSpan): void { found_path(context, text, false); }
+fn found_probe(context: void*, text: ByteSpan): void { found_path(context, text, true); }
+fn found_path(context: void*, text: ByteSpan, probe: bool): void {
+    var found = bits(FoundFiles*, context);
+    var path = plain_path(text); defer free(path);
+    if !absolute_path(path) {
+        var full: ByteBuffer = default; defer bytes_dispose(&full);
+        if !path_join(&full, found.folder, path) { no_memory(); }
+        free(path);
+        path = plain_path({data: full.data, length: full.length});
+    }
+    var files = found.judge.files;
+    var number = file_number(files, path);
+    var digest = file_digest(files, number);
+    // Windows and macOS may open Data.txt as data.txt. Reject an actual
+    // read under the wrong name. A failed import only watches the exact
+    // spelling in Git, whose digest changes when that file appears.
+    if !probe {
+        if !no_digest(&digest) { found.there = true; }
+        else if files.repo != null && found.other == null && text_starts_with(path, files.repo) && exists(path) { found.other = check_copy(path); }
+    }
+    foreach (var made in &found.trial.paths.makes) { if made == number { return; } }
+    foreach (var read in &found.trial.paths.reads) { if read == number { return; } }
+    if text_starts_with(path, found.judge.order.build) && found.unknown == null {
+        // A file that no step makes may still be missing: the compiler has looked for it in vain.
+        var maker: usize;
+        var known = maker_of(&found.judge.order, path, &maker) ? comes_after(found.judge, found.trial, maker) : no_digest(&digest);
+        if !known { found.unknown = check_copy(path); }
+    }
+    if !vector_push(&found.numbers, number) { no_memory(); }
+}
+
+// Null if it passed. Otherwise what is wrong.
+fn judge_step(judge: Judge*, trial: Trial*, result: Result*): u8* {
+    var row = &trial.plan.row;
+    var line: TextBuilder = default; defer line.dispose();
+    if trial.trouble != null { return trial.trouble; }
+    var status = trial.status;
+    if row.fails ? status < 1 || status > 126 : status != row.status {
+        line.format("exit status {}").value(status);
+        if row.fails { line.text(" instead of a failure"); } else if row.status != 0 { line.format(" instead of {}").value(row.status); }
+        if status == 127 { line.text(". The program is missing or cannot run here"); }
+        return check_copy(line.span());
+    }
+    var output: ByteBuffer = default; var errors: ByteBuffer = default;
+    defer { bytes_dispose(&output); bytes_dispose(&errors); }
+    var output_file = output_path(judge, trial); defer free(output_file);
+    var errors_file = errors_path(judge, trial); defer free(errors_file);
+    var limit: usize = 1 << 30;
+    var error = file_read_all(output_file, limit, &output);
+    if error != 0 { return file_problem("cannot read", output_file, error); }
+    if apart_errors(row) { error = file_read_all(errors_file, limit, &errors); }
+    if error != 0 { return file_problem("cannot read", errors_file, error); }
+    if row.silent && errors.length != 0 { return "it wrote error output, but its row says silent: true"; }
+    if row.silent && !compares_output(row) && output.length != 0 { return "it printed something, but its row says silent: true"; }
+    if row.shows != null {
+        var texts = span_lines(row.shows);
+        foreach (var &text in &texts) {
+            if span_contains({data: output.data, length: output.length}, *text) || span_contains({data: errors.data, length: errors.length}, *text) { continue; }
+            line.text("it did not print: ").text(*text);
+            return check_copy(line.span());
+        }
+    }
+    if compares_output(row) {
+        var file: ByteBuffer = default; defer bytes_dispose(&file);
+        var wanted: ByteSpan = default;
+        if row.prints_file != null {
+            error = file_read_all(row.prints_file, limit, &file);
+            if error != 0 { return file_problem("cannot read", row.prints_file, error); }
+            wanted = {data: file.data, length: file.length};
+        } else { wanted = row.prints; }
+        if !same_output({data: output.data, length: output.length}, wanted, &line) { return check_copy(line.span()); }
+    }
+    foreach (var number in &trial.paths.makes) {
+        var digest = file_digest(judge.files, number);
+        if no_digest(&digest) { line.text("it did not make ").text(file_path(judge.files, number)); return check_copy(line.span()); }
+        if !vector_push(&result.made, digest) { no_memory(); }
+    }
+    if row.depfile != null && judge.before == null {
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        error = file_read_all(row.depfile, limit, &text);
+        if error != 0 { return file_problem("cannot read", row.depfile, error); }
+        var own = step_place(judge, trial, "/steps/", ""); defer free(own);
+        var found: FoundFiles = {judge: judge, trial: trial, folder: row.folder == null ? own : row.folder, ..default};
+        if !is_utf8({data: text.data, length: text.length}) { return file_problem("a name in it is not UTF-8:", row.depfile, 0); }
+        if !read_depfile_inputs({data: text.data, length: text.length}, &found, found_file, found_probe) { return file_problem("not in Make's format:", row.depfile, 0); }
+        // A compiler can name files that it looked for in vain, but not only those.
+        if !found.there { return file_problem("none of these files exists:", row.depfile, 0); }
+        if found.unknown != null {
+            line.text("it read ").text(found.unknown).text(", which its row does not mention");
+            return check_copy(line.span());
+        }
+        if found.other != null {
+            line.text("it read ").text(found.other).text(", but Git has no file of that name. Look at upper and lower case");
+            return check_copy(line.span());
+        }
+        vector_sort_u32(found.numbers.data, found.numbers.length);
+        var kept: usize = 0;
+        for (var i: usize = 0 .. found.numbers.length) {
+            if i == 0 || found.numbers.data[i] != found.numbers.data[i - 1] { found.numbers.data[kept++] = found.numbers.data[i]; }
+        }
+        found.numbers.length = kept;
+        result.list = listing_number(judge.results, &found.numbers);
+        if result.list != NoList && !list_digest(judge, &judge.results.lists.data[result.list].numbers, &result.read) { return "it read a file that no step makes any more"; }
+    }
+    var notes: TextBuilder = default; defer notes.dispose();
+    if trial.job.system != null { notes.text("@").text(trial.job.system); }
+    var lines = span_lines({data: output.data, length: output.length});
+    foreach (var &text in &lines) {
+        if !span_starts_with(*text, "uses: ") && !span_starts_with(*text, "missing: ") { continue; }
+        if notes.buffer.length != 0 { notes.text("|"); }
+        for (var i: usize = 0 .. text.length) { if text.data[i] != b'|' && text.data[i] >= b' ' { notes.byte(text.data[i]); } }
+    }
+    result.notes = check_copy(notes.span());
+    return null;
+}
+// CRLF counts as LF, and the last line end does not count. Says where they differ first.
+fn same_output(text: ByteSpan, wanted: ByteSpan, problem: TextBuilder*): bool {
+    var i: usize = 0; var j: usize = 0;
+    var line: u32 = 1;
+    loop {
+        while i + 1 < text.length && text.data[i] == b'\r' && text.data[i + 1] == b'\n' { i++; }
+        while j + 1 < wanted.length && wanted.data[j] == b'\r' && wanted.data[j + 1] == b'\n' { j++; }
+        if i == text.length || j == wanted.length { break; }
+        if text.data[i] != wanted.data[j] { break; }
+        if text.data[i] == b'\n' { line++; }
+        i++; j++;
+    }
+    // The last line end may be missing in one of them. What comes after it is the difference.
+    if j == wanted.length && i < text.length && text.data[i] == b'\n' { i++; line++; }
+    else if i == text.length && j < wanted.length && wanted.data[j] == b'\n' { j++; line++; }
+    if i == text.length && j == wanted.length { return true; }
+    problem.format("its output differs from what it must be, first in line {}").value(line);
+    problem.text("\n    must be: "); rest_of_line(wanted, j, problem);
+    problem.text("\n    printed: "); rest_of_line(text, i, problem);
+    return false;
+}
+fn rest_of_line(text: ByteSpan, at: usize, out: TextBuilder*): void {
+    if at == text.length { out.text("(nothing more)"); return; }
+    while at > 0 && text.data[at - 1] != b'\n' { at--; }
+    for (var i = at; i < text.length && i < at + 300 && text.data[i] != b'\n' && text.data[i] != b'\r'; i++) { out.byte(text.data[i]); }
+}
+
+// Null if a step that has ended has passed. Then its result is kept. Otherwise what is wrong.
+fn judge_trial(judge: Judge*, index: usize): u8* {
+    var trial = &judge.trials.data[index];
+    if trial.stage != Stage.Ended { trap("engine.tower wants to know too early whether a step has passed", 0); }
+    // Another step may have looked for these files while this one ran. What it saw counts no more.
+    foreach (var number in &trial.paths.makes) { forget_files(judge.files, number); }
+    var result: Result = {name: trial.plan.row.name, key: trial.key, list: NoList, time: trial.ended - trial.began,
+        processor: trial.used.processor, memory: trial.used.memory, notes: "", ..default};
+    var problem = judge_step(judge, trial, &result);
+    if problem == null && judge.after != null { problem = judge.after(judge, index); }
+    if problem != null { trial.stage = Stage.Failed; return problem; }
+    if judge.before == null && !trial.plan.row.always {
+        keep_result(judge.results, &result);
+        store_outputs(judge.state, judge.files, &trial.paths.makes, &result.made);
+        trial.result = judge.results.items.length - 1;
+        trial.kept = true;
+    }
+    // Its files are gone when nobody needs them. A failed step keeps them.
+    var kinds: u8*[2] = {"", ".tmp"};
+    foreach (var kind in &kinds) { var own = step_place(judge, trial, "/steps/", kind); tree_remove(own); free(own); }
+    pass(judge, trial, &result);
+    return null;
+}
+// Offers steps that have passed here to the other clones. Only another look at the files under test
+// makes it certain that nobody had written into them by then.
+fn offer_results(judge: Judge*, steps: vector(usize)*): void {
+    var shared = &judge.shared;
+    if shared.repo != null {
+        var look = folder_look(shared.repo);
+        if !same_digest(&look.all, &shared.look) { return; }
+    }
+    foreach (var index in steps) {
+        var trial = &judge.trials.data[index];
+        if trial.kept { share_result(shared, judge.files, judge.results, &trial.paths.makes, trial.plan.row.depfile, &judge.results.items.data[trial.result]); }
+    }
+}

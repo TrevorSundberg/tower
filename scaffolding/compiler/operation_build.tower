@@ -1,8 +1,10 @@
 import tower;
+import attribute_text;
 import component_kinds;
 import foundation_tags;
 import foundation_types;
 import operation_body;
+import operation_names;
 import operation_types;
 import .library.byte_span;
 import .library.entity_types;
@@ -13,6 +15,7 @@ import .library.work_vector;
 import .library.work_vector_types;
 
 extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
 extern fn semantic_aggregate(type: FoundationType*): bool;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn semantic_size(type: FoundationType*): usize;
@@ -28,6 +31,8 @@ struct OpBuilder {
     writer: BodyWriter;        // Set its budget before the first function. It outlives the builder.
     pointer_bytes: u32;
     checks_indices: bool;      // An index outside of its array traps.
+    cards: bool;               // Calls become operations that only graphics cards have.
+    intrinsics: void*;         // From attribute_intrinsics.
     // Why there are no rows, and where. Without a text, writer.error tells it.
     problem: u8*; place: usize;
     start: usize;              // Of the function, in the source.
@@ -41,6 +46,8 @@ struct OpBuilder {
     labels: work_vector(u32);            // The row of a label, by the number of its statement.
     jumps: work_vector(OpJump);
     signatures: work_vector(FoundationType);   // Those of functions and syntax that this function names.
+    mark: vector(u8);                    // The name in front of the function that is called.
+    named: OpNamed[OpNamedCount];
     classes: OpClass[FoundationScalarLimit];
 }
 struct OpVariable {
@@ -66,7 +73,7 @@ struct OpJump { row: u32; label: usize; }
 fn operation_builder_dispose(b: OpBuilder*): void {
     body_writer_dispose(&b.writer);
     b.variables.dispose(); b.unread.dispose(); b.blocks.dispose(); b.values.dispose(); b.labels.dispose(); b.jumps.dispose();
-    b.signatures.dispose();
+    b.signatures.dispose(); b.mark.dispose();
 }
 
 // `function` has a body, or is the root of the program for its own code. Whether `body` has the
@@ -80,7 +87,7 @@ fn operation_build(b: OpBuilder*, function: void*, body: Body*): bool {
     var code = b.root ? n : sem_get(n.body);
     body_begin(&b.writer, code.items.length);
     b.writer.frame_bytes = convert(u64, n.frame_size);
-    b.writer.error = b.variables.reserve_result(b.writer.budget, n.locals.length);
+    if !build_failed(b) { b.writer.error = b.variables.reserve_result(b.writer.budget, n.locals.length); }
     if build_failed(b) { return false; }
     b.variables.length = n.locals.length;
     if n.locals.length != 0 { fill(b.variables.data, 0, n.locals.length * sizeof(OpVariable)); }
@@ -417,6 +424,8 @@ fn build_binary(b: OpBuilder*, n: FoundationNode*): u32 {
     return build_add(b, convert(OpCode, convert(u32, OpCode.Add) + n.op), build_type(b, &n.type), left, right, 0);
 }
 fn build_call(b: OpBuilder*, n: FoundationNode*): u32 {
+    var named = n.value == null && !n.script_call ? build_named(b, sem_get(n.binding)) : null;
+    if named != null { return build_named_call(b, n, named.code); }
     var target = n.value != null ? build_value(b, n.value) : build_function(b, n.binding, n.script_call);
     var first = b.values.length;
     foreach (var argument in &n.items) { build_push(b, &b.values, build_value(b, argument)); }
@@ -425,6 +434,60 @@ fn build_call(b: OpBuilder*, n: FoundationNode*): u32 {
     var list = build_list(b, b.values.data + first, count);
     b.values.length = first;
     return build_add(b, OpCode.Call, build_type(b, &n.type), target, list, count);
+}
+// The operation that a function of the library stands for, or null.
+fn build_named(b: OpBuilder*, function: FoundationNode*): OpNamed* {
+    var count = function.parameters.length + 1;
+    if count >= OpNamedKinds || !function.external && function.attributes.length == 0 { return null; }
+    b.mark.length = 0;
+    var wrong = attribute_intrinsic(function, b.intrinsics, &b.mark);
+    if wrong != null { b.place = function.start; build_problem(b, wrong); return null; }
+    if !function.external && b.mark.length == 0 { return null; }
+    var name = function.external ? sem_name(function) : b.mark.data;
+    var classes: OpClass[OpNamedKinds] = default;
+    classes[0] = build_class(b, &function.type);
+    for (var i: usize = 1 .. count) { classes[i] = build_class(b, &sem_get(function.parameters.data[i - 1]).type); }
+    foreach (var &line in &b.named) {
+        if line.cards && !b.cards || !operation_is_named(line, name, &classes[0], count) { continue; }
+        var last = count == 1 ? null : &sem_get(function.parameters.data[count - 2]).type;
+        return line.takes[count - 1] != b'c' || build_is_color(last) ? line : null;
+    }
+    return null;
+}
+fn build_is_color(type: FoundationType*): bool {
+    if type.scalar != SStruct || type.pointers != 1 || sem_get(type.record).items.length != 4 { return false; }
+    foreach (var field in &sem_get(type.record).items) { if sem_get(field).type.scalar != SF32 || sem_get(field).type.pointers != 0 { return false; } }
+    return true;
+}
+fn build_named_call(b: OpBuilder*, n: FoundationNode*, code: OpCode): u32 {
+    var values: u32[OpNamedKinds] = default;
+    for (var i: usize = 0 .. n.items.length) { values[i] = build_value(b, n.items.data[i]); }
+    if build_failed(b) { return 0; }
+    var type = build_type(b, &n.type);
+    if code == OpCode.TextureSize { return build_add(b, code, type, values[0], values[1], build_axis(b, values[2])); }
+    if code == OpCode.ImageSize { return build_add(b, code, type, values[0], build_axis(b, values[1]), 0); }
+    var reads = code == OpCode.Sample || code == OpCode.SampleLevel || code == OpCode.LoadTexel;
+    if !reads && code != OpCode.StoreTexel { return build_add(b, code, type, values[0], values[1], 0); }
+    // The last argument is the address of a color. It has a row for each part.
+    var last = n.items.length - 1; var color = values[last];
+    var made: u32[4] = default; var places: u32[4] = default;
+    var pointer = sem_get(n.items.data[last]).type; pointer.pointers = 0;
+    var fields = &sem_get(pointer.record).items;
+    if reads {
+        build_add(b, code, 0, values[0], build_list(b, &values[1], convert(u32, last - 1)), convert(u32, last - 1));
+        for (var i: u32 = 0 .. 4) { made[i] = build_add(b, OpCode.Result, convert(u16, OpClass.F32), i, 0, 0); }
+    }
+    for (var i: usize = 0 .. 4) {
+        var field = sem_get(fields.data[i]);
+        places[i] = build_add(b, OpCode.Field, build_pointer(b, &field.type), color, build_member(b, &pointer, fields.data[i]), convert(u32, field.byte_offset));
+        if reads { build_store(b, places[i], made[i]); } else { values[last + i] = build_load(b, places[i], &field.type); }
+    }
+    return reads ? 0 : build_add(b, code, 0, values[0], build_list(b, &values[1], convert(u32, last + 3)), convert(u32, last + 3));
+}
+fn build_axis(b: OpBuilder*, value: u32): u32 {
+    var constant = build_failed(b) || (value & OpConstantBit) == 0 ? null : &b.writer.constants.data[value & ~OpConstantBit];
+    if constant != null && constant.kind == OpConstantKind.Number && constant.bits < 2 { return convert(u32, constant.bits); }
+    return build_problem(b, "The axis must be the constant 0 or 1");
 }
 // The type of the constant says nothing about how to call it. Its symbol does.
 fn build_function(b: OpBuilder*, function: void*, slot: bool): u32 {
@@ -475,6 +538,7 @@ fn build_name(b: OpBuilder*, declaration: void*, n: FoundationNode*, row: u32): 
 
 // Void has no values, so it stays without a class.
 fn build_prepare(b: OpBuilder*): void {
+    operation_names(&b.named[0]);
     b.classes[SBool] = OpClass.Bool;
     b.classes[SI8] = OpClass.I8; b.classes[SI16] = OpClass.I16; b.classes[SI32] = OpClass.I32; b.classes[SI64] = OpClass.I64;
     b.classes[SU8] = OpClass.U8; b.classes[SU16] = OpClass.U16; b.classes[SU32] = OpClass.U32; b.classes[SU64] = OpClass.U64;

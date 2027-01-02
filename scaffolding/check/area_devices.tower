@@ -108,11 +108,8 @@ fn graphics(check: Check*): void {
     // SwiftShader and the loader of Vulkan come with the browser of the tests.
     set(check, "swiftshader", loader_path(check, "{chromium}/vk_swiftshader_icd.json"));
     set(check, "layers", loader_path(check, "{vulkan-layers}"));
-    if windows {
-        // The loader has to lie beside the program.
-        step(check, {name: "devices/vulkan-1.dll", run: "{check} do copy {chromium}/vulkan-1.dll {build}/devices/vulkan-1.dll",
-            makes: "devices/vulkan-1.dll", ..default});
-    }
+    set(check, "drawn", "devices");
+    if windows { vulkan_loader(check); }
     if check.system == CheckSystem.MacOS {
         // Programs look for the name that the Vulkan SDK gives it.
         step(check, {name: "devices/libvulkan.1.dylib", run: "{check} do copy {chromium}/libvulkan.dylib {build}/devices/libvulkan.1.dylib",
@@ -144,6 +141,7 @@ fn graphics(check: Check*): void {
     }
     atlas(check);
     frames(check);
+    drawing_from_rows(check);
     // The shader of the other example with images, as a function for the processor.
     native_tests(check, "devices/array-mip", "examples/shader_compute/array_mip/reduce_test.tower", 2, "");
 }
@@ -152,7 +150,7 @@ fn no_driver(more: u8*): u8* { return joined("VK_DRIVER_FILES=none.json VK_ICD_F
 // The loader of Vulkan and SwiftShader, and where the system looks for them.
 fn vulkan_files(check: Check*): u8* {
     match check.system {
-        CheckSystem.Windows => { return " {build}/devices/vulkan-1.dll {chromium}/vk_swiftshader.dll"; }
+        CheckSystem.Windows => { return " {build}/{drawn}/vulkan-1.dll {chromium}/vk_swiftshader.dll"; }
         CheckSystem.Linux => { return " {chromium}/libvulkan.so.1 {chromium}/libvk_swiftshader.so"; }
         _ => { return " {build}/devices/libvulkan.1.dylib {chromium}/libvk_swiftshader.dylib"; }
     }
@@ -163,6 +161,21 @@ fn vulkan_folders(check: Check*): u8* {
         CheckSystem.Linux => { return " LD_LIBRARY_PATH={chromium}:{vulkan-layers}"; }
         _ => { return " DYLD_LIBRARY_PATH={build}/devices:{vulkan-layers}"; }
     }
+}
+// The same with the shaders that spirv/entries makes, without LLVM. docs/shader-rows.md describes them.
+fn drawing_from_rows(check: Check*): void {
+    set(check, "drawn", "devices/rows"); set(check, "platform", "rows/programs"); set(check, "window", " with shaders from rows");
+    if check.system == CheckSystem.Windows { vulkan_loader(check); }
+    step(check, {name: "devices/rows/programs", run: "{check} do link {build}/devices/programs{exe} {build}/devices/rows/programs{exe}", makes: "devices/rows/programs{exe}", ..default});
+    drawing(check, "gpu-draw", "PASS GPU drawing");
+    drawing(check, "gpu-cases", "PASS GPU cases: 8 shaders");
+    drawing(check, "sprites", "PASS sprites");
+    set(check, "drawn", "devices");
+}
+// It has to lie beside the program, and so does the folder with the shaders.
+fn vulkan_loader(check: Check*): void {
+    step(check, {name: "{drawn}/vulkan-1.dll", run: "{check} do copy {chromium}/vulkan-1.dll {build}/{drawn}/vulkan-1.dll",
+        makes: "{drawn}/vulkan-1.dll", ..default});
 }
 // A program that calls Vulkan itself. So it needs only what a tool does: with the modules for
 // programs with a window, gpu_draw would come from two places.
@@ -183,10 +196,10 @@ fn atlas(check: Check*): void {
     set(check, "shader", "{build}/devices/shaders/atlas.spv");
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {scaffolding}/examples/shader_compute/atlas_mip/select_native.tower --emit shader --shader-stage compute --symbol selected");
-    line.text(" --shader-asset atlas_mip --workgroup-size 8x8x1 --target x86_64-pc-linux-gnu --api vulkan --shader-tools {spirv}");
+    line.text(" --shader-asset atlas_mip --workgroup-size 8x8x1 --target x86_64-pc-linux-gnu --api vulkan");
     line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/library/graphics/providers/catalog.tower -o {shader} --depfile {shader}.d");
-    step(check, {name: "devices/atlas (shader)", run: line_text(&line), makes: "{shader} {shader}.manifest", depfile: "{shader}.d", reads: "{spirv}/bin", ..default});
-    step(check, {name: "devices/atlas is valid", run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {shader}", silent: true, ..default});
+    step(check, {name: "devices/atlas (shader)", run: line_text(&line), makes: "{shader} {shader}.manifest", depfile: "{shader}.d", ..default});
+    khronos_accepts(check, "devices/shaders/atlas.spv");
     set(check, "platform", "atlas"); set(check, "window", "");
     drawing_with(check, "atlas", "{shader}", "PASS atlas");
 }
@@ -209,12 +222,10 @@ fn stage_shader(check: Check*, name: u8*, source: u8*, entry: u8*, stage: u8*): 
     line.text("{tower} {scaffolding}/{source} --target vulkan1.1 --entry {entry}");
     if stage != null { line.text(" --shader-stage ").text(stage); }
     line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {shader} --depfile {shader}.d");
-    // The compiler looks for spirv-val in PATH.
-    step(check, {name: "devices/{compiled} (shader)", run: line_text(&line), makes: "{shader}", depfile: "{shader}.d", reads: "{spirv}/bin",
-        with: check.system == CheckSystem.Windows ? "PATH={spirv}/bin;{llvm}/bin" : "PATH={spirv}/bin:{llvm}/bin", ..default});
-    step(check, {name: "devices/{compiled} is valid", run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {shader}", silent: true, ..default});
+    step(check, {name: "devices/{compiled} (shader)", run: line_text(&line), makes: "{shader}", depfile: "{shader}.d", ..default});
+    khronos_accepts(check, "devices/shaders/{compiled}.spv");
 }
-// The same for one that area_shaders.tower compiles and shows to spirv-val.
+// The same for one that area_shaders.tower compiles.
 fn checked_shader(check: Check*, entry: u8*): void {
     set(check, "entry", entry);
     step(check, {name: "devices/{entry} (shader)", run: "{check} do copy {build}/shaders/{entry}.spv {build}/devices/shaders/{entry}.spv",
@@ -239,7 +250,7 @@ fn drawing_step(check: Check*, row: Step, environment: u8*): void {
     line.text(vulkan_folders(check));
     row.with = check_copy(line.span());
     line.clear();
-    line.text(row.reads == null ? "" : row.reads).text(" {build}/devices/shaders {vulkan-layers}").text(vulkan_files(check));
+    line.text(row.reads == null ? "" : row.reads).text(" {build}/{drawn}/shaders {vulkan-layers}").text(vulkan_files(check));
     row.reads = line_text(&line);
     step(check, row);
 }

@@ -489,11 +489,12 @@ case discards a preview, enters the other path, restores and re-enters
 it, then edits the coordinator input. Every accepted revision must agree
 with fresh execution and preserve effect order.
 
-The check links each guest with one of two test programs. Both targets
-use `extension_receipt.tower` for extensions and `check.tower` for display
-and replay. The latter imports the worker cases from
-`worker_receipt.tower`. Keeping those cases out of the extension driver
-lets both programs fit the compiler's memory budget. Both use
+The check links each guest with one test program, `programs.tower`. Its
+first argument chooses `extension_receipt.tower` for extensions,
+`interval_receipt.tower` for a guest that is a part of a larger program, and
+otherwise `check.tower` for display and replay. The latter imports the worker
+cases from `worker_receipt.tower`. They were two programs until both fit into
+the compiler's memory budget. They use
 `edit_checks.tower` for byte and effect comparisons and
 `replay_checks.tower` for the site and filter checks.
 

@@ -206,10 +206,12 @@ fn driver_requests(check: Check*): void {
     program(check, "driver/requests", "driver/requests {counted} core/frontend core/evaluation core/memory");
     step(check, {name: "driver/requests own what they open", run: "{build}/driver/requests{exe} {resources}", shows: "Tower CLI request ownership passed", ..default});
     // The same as test blocks. They use modules of the driver, so one program has all of these.
-    driver_source(check, "request-tests", "import tests.driver_request_{os-family}; import tests.driver_request_test;");
-    native_test_rows(check, {name: "driver/driver_request_test.tower", with: "TOWER_DRIVER_REQUEST_ROOT={resources}", reads: "{resources}", ..default},
+    tool(check, "driver/validator", "tests/driver_validator.tower");
+    driver_source(check, "request-tests", "import tests.driver_request_{os-family}; import tests.driver_request_test; import tests.driver_spirv_test;");
+    native_test_rows(check, {name: "driver/driver_request_test.tower", with: "TOWER_DRIVER_REQUEST_ROOT={resources} TOWER_DRIVER_VALIDATOR={build}/driver/validator{exe}", reads: "{resources}",
+        shows: "a shader: the compiler wrote wrong SPIR-V. The module has no entry: the end of the module\nWith --shader-tools SDK_ROOT, spirv-val of that SDK has the last word\nspirv-val accepts this SPIR-V, so it was written. Please report that: a shader\nspirv-val failed for a shader", ..default},
         "{build}/driver/request-tests.tower", "--test-suffix _ci_test.tower --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower",
-        5, "{counted} core/frontend core/evaluation");
+        7, "{counted} core/frontend core/evaluation core/shader-emission");
 }
 
 // area_language.tower has the other tests of the formatter.
@@ -264,9 +266,14 @@ fn code_of_floats(check: Check*): void {
         "tests/float_width_conversion_native_test.tower", "--test-suffix _native_test.tower", 3, "");
     // The caller may have changed how the processor rounds. Code with the same bits everywhere
     // must neither notice that nor change it.
-    module_unit(check, {name: "driver/float-environment", source: "tests/float_environment_{os-family}.tower", newer: true, ..default});
+    unit(check, "driver/float-environment", "tests/float_environment_{os-family}.tower");
     native_test_rows(check, {name: "driver/f32_lowering_native_test.tower", ..default},
         "tests/f32_lowering_native_test.tower", "--test-suffix _native_test.tower --numeric-semantics deterministic", 1, "driver/float-environment");
+    // arm64 has other registers for that. Every computer tries them in a small machine with such a processor.
+    step(check, {name: "driver/float-environment on arm64 (program)", makes: "driver/float-environment-arm64", depfile: "{build}/driver/float-environment-arm64.d",
+        run: "{tower} {scaffolding}/tests/float_environment_program.tower --target aarch64-unknown-linux-gnu --numeric-semantics deterministic --sysroot {linux-libc}/arm64 --link {linux-libc}/arm64/lib/libm.so.6 --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/driver/float-environment-arm64 --depfile {build}/driver/float-environment-arm64.d", ..default});
+    step(check, {name: "driver/float-environment on arm64", run: "{build}/driver/float-environment-arm64", machine: "linux-arm64",
+        with: "QEMU_LD_PREFIX={linux-libc}/arm64", reads: "{linux-libc}/arm64", prints: "The code rounds as everywhere, and its caller as before", ..default});
     native_tests(check, "driver/dynamic_shift_words_test.tower", "tests/dynamic_shift_words_test.tower", 1, "");
     native_tests(check, "driver/signed_shift_constants_test.tower", "tests/signed_shift_constants_test.tower", 1, "");
     // No comparison calls the slow function of the runtime, which would give the same answers.
@@ -287,6 +294,10 @@ fn code_of_floats(check: Check*): void {
     machine_code(check, "selected_scalar_product", "{how}", product);
     step(check, {name: "driver/product, deterministic", silent: true,
         run: "{check} do output +stmxcsr -product_sum64 -tower_strict_float_binary -- {llvm}/bin/llvm-objdump{exe} -dr {code}", ..default});
+    machine_code(check, "selected_scalar_product", "arm64",
+        "--target {for} --emit object --symbol selected_product --object-target aarch64-unknown-linux-gnu --numeric-semantics {how}");
+    step(check, {name: "driver/product for arm64, deterministic", silent: true,
+        run: "{check} do output +FPCR +FPSR -product_sum64 -tower_strict_float_binary -- {llvm}/bin/llvm-objdump{exe} -dr {code}", ..default});
     // Callers from C can link the four conversions without Tower's runtime.
     machine_code(check, "float_width_conversion", "{for}", "--library --target {for}");
     step(check, {name: "driver/conversions need no runtime", run: "{llvm}/bin/llvm-nm{exe} -u {code}", silent: true, ..default});

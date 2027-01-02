@@ -219,6 +219,10 @@ fn llvm_targets(check: Check*): void {
     step(check, {name: "core/registry targets", makes: "core/registry/tower_backend_native_targets.tower",
         run: "{build}/core/foreign{exe} --llvm-targets {scaffolding}/targets/llvm {build}/core/registry/tower_backend_native_targets.tower",
         ..default});
+    // The same with lists that are right, empty and wrong.
+    test_unit(check, "core/registry-checks", "tests/target_registry_checks.tower");
+    program(check, "core/registry-checks", "core/registry-checks core/runtime");
+    step(check, {name: "core/registry checks", run: "{build}/core/registry-checks{exe}", shows: "LLVM configured target registry checks passed", ..default});
 }
 fn registry_unit(check: Check*, name: u8*, source: u8*): void {
     set(check, "registry-unit", name);
@@ -304,7 +308,7 @@ fn language_runtimes(check: Check*): void {
         set(check, "runtime-target", resource.target);
         set(check, "runtime-source", resource.source);
         var line: TextBuilder = default; defer line.dispose();
-        line.text("{first} {scaffolding}/{runtime-source} --jobs 1 --target {runtime-target} --library --emit llvm");
+        line.text(first_with_language(check)).text(" {scaffolding}/{runtime-source} --jobs 1 --target {runtime-target} --library --emit llvm");
         line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
         line.text(" -o {build}/core/{runtime} --depfile {build}/core/{runtime}.d");
         step(check, {name: "core/{runtime}", run: line_text(&line), makes: "core/{runtime}", depfile: "{build}/core/{runtime}.d", ..default});
@@ -334,7 +338,7 @@ fn process_libraries(check: Check*): void {
         set(check, "process-output", span_equal(resource.file, "bytes.obj")
             ? "core/{process-file}" : "compiler/share/tower/targets/{process-file}");
         var line: TextBuilder = default; defer line.dispose();
-        line.text("{first} {scaffolding}/{process-source} --jobs 1 --target {process-target} --library --emit object");
+        line.text(first_with_language(check)).text(" {scaffolding}/{process-source} --jobs 1 --target {process-target} --library --emit object");
         line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
         line.text(" -o {build}/{process-output} --depfile {build}/core/{process-file}.d");
         step(check, {name: "{process-output}", makes: "{process-output}", run: line_text(&line),

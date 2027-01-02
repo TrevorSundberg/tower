@@ -1,6 +1,6 @@
 # The old tests of linking, of packages and of programs for other systems. See parity.tower.
 # Linkers. The old check ran one linker on Linux only.
-check-linux-linkers.sh: the compiler and the editor module are the ones that were tested	linkers/images have their known bytes	every step names the compiler that it uses, so nothing has to be compared
+check-linux-linkers.sh: the compiler and the editor module are the ones that were tested	engines/the code is the one in the list	every step names the compiler that it uses, so nothing has to be compared
 check-macho-linker.sh: x64 raw, archives, workers, overlap, cancellation, signatures and failures	linkers/macOS x64, raw
 check-macho-linker.sh: x64 raw, the image says the same as the one of ld64.lld	linkers/macOS x64, raw, means what LLD's means
 check-macho-linker.sh: x64 raw, the image has the pinned digest	linkers/macOS x64, raw, is what the compiler links	and the image of the compiler has the pinned digest
@@ -13,12 +13,12 @@ check-macho-linker.sh: arm64 raw, the image has the pinned digest	linkers/macOS 
 check-macho-linker.sh: arm64 optimized, archives, workers, overlap, cancellation, signatures and failures	linkers/macOS arm64, optimized
 check-macho-linker.sh: arm64 optimized, the image says the same as the one of ld64.lld	linkers/macOS arm64, optimized, means what LLD's means
 check-macho-linker.sh: arm64 optimized, the image has the pinned digest	linkers/macOS arm64, optimized, is what the compiler links	and the image of the compiler has the pinned digest
-check-macho-linker.sh: cli-arm64-optimized of the command line, its format and its pinned digest	linkers/images have their known bytes	linkers/cli-arm64-optimized makes it
-check-macho-linker.sh: cli-arm64-raw of the command line, its format and its pinned digest	linkers/images have their known bytes	linkers/cli-arm64-raw makes it
-check-macho-linker.sh: cli-windows-optimized.exe of the command line, its format and its pinned digest	linkers/images have their known bytes	linkers/cli-windows-optimized.exe makes it
-check-macho-linker.sh: cli-windows-raw.exe of the command line, its format and its pinned digest	linkers/images have their known bytes	linkers/cli-windows-raw.exe makes it
-check-macho-linker.sh: cli-x64-optimized of the command line, its format and its pinned digest	linkers/images have their known bytes	linkers/cli-x64-optimized makes it
-check-macho-linker.sh: cli-x64-raw of the command line, its format and its pinned digest	linkers/images have their known bytes	linkers/cli-x64-raw makes it
+check-macho-linker.sh: cli-arm64-optimized of the command line, its format and its pinned digest	engines/the code is the one in the list	linkers/cli-arm64-optimized makes it
+check-macho-linker.sh: cli-arm64-raw of the command line, its format and its pinned digest	engines/the code is the one in the list	linkers/cli-arm64-raw makes it
+check-macho-linker.sh: cli-windows-optimized.exe of the command line, its format and its pinned digest	engines/the code is the one in the list	linkers/cli-windows-optimized.exe makes it
+check-macho-linker.sh: cli-windows-raw.exe of the command line, its format and its pinned digest	engines/the code is the one in the list	linkers/cli-windows-raw.exe makes it
+check-macho-linker.sh: cli-x64-optimized of the command line, its format and its pinned digest	engines/the code is the one in the list	linkers/cli-x64-optimized makes it
+check-macho-linker.sh: cli-x64-raw of the command line, its format and its pinned digest	engines/the code is the one in the list	linkers/cli-x64-raw makes it
 tower-driver-tests --linking: a native archive with an exported callback	linkers/linux-x64/foreign runs	for five systems, and each is linked by LLD too
 tower-driver-tests --linking: a WebAssembly archive with the built-in linker, twice the same bytes	linkers/a file called tower-input.o is linked	linked once from linkers/wasm32/foreign.a and once from a copy of it called tower-input.o
 tower-driver-tests --linking: WASI commands with the packaged library	linkers/wasm32/memory runs	and linkers/wasm32/files.wasm

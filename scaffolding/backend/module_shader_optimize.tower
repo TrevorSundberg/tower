@@ -630,20 +630,6 @@ fn so_rewrite(m: SmModule*, e: SmExpr*): SmExpr* {
         // 0 - x is -x and all-ones ^ x is ~x for integers.
         if e.op == SmOp.Sub && so_literal_is(e.left, 0) { return sm_unary(m, SmOp.Negate, e.right, e.type); }
         if e.op == SmOp.Xor && so_literal_is(e.left, 4294967295) { return sm_unary(m, SmOp.BitNot, e.right, e.type); }
-        // i32 right shift by a constant: i32(u32(s ^ 0x80000000) / 2^k) - 2^(31-k).
-        if e.op == SmOp.Sub && e.type.kind == SmKind.I32 && e.left.kind == SmExprKind.Convert {
-            var quotient = e.left.left;
-            if quotient.kind == SmExprKind.Binary && (quotient.op == SmOp.Div || quotient.op == SmOp.ShiftRight) && quotient.type.kind == SmKind.U32 {
-                var k = quotient.op == SmOp.Div ? so_power_of_two(quotient.right) : quotient.right.kind == SmExprKind.Literal ? convert(u32, quotient.right.bits & 31) : 0;
-                var unsigned = quotient.left;
-                if k != 0 && unsigned.kind == SmExprKind.Convert && unsigned.left.kind == SmExprKind.Binary {
-                    var flipped = unsigned.left;
-                    if flipped.op == SmOp.Xor && so_literal_is(flipped.right, 0x80000000) && so_literal_is(e.right, convert(u64, 1) << convert(u64, 31 - k)) {
-                        return sm_binary(m, SmOp.ShiftRight, flipped.left, sm_literal(m, m.u32_type, convert(u64, k)), e.type);
-                    }
-                }
-            }
-        }
         // Unsigned division and multiplication by powers of two are shifts.
         if e.type.kind == SmKind.U32 && (e.op == SmOp.Div || e.op == SmOp.Mul) {
             var k = so_power_of_two(e.right);

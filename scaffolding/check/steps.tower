@@ -102,9 +102,12 @@ struct BuildPart {
     names: u8*;     // the words after the two files of host/runtime_bind.tower, or null
     main: bool;     // its statements outside of functions run when the program starts
     runtime: bool;  // it defines memcpy and the like, so Clang must not put calls to them in
-    newer: bool;    // a library with variables that change. The checked-in compiler for Linux is too old for that
     text: bool;     // a checker reads its text, so the compiler writes that beside the object
     plain: bool;    // it is not optimized, because only tests need it
+    newest: bool;   // it says something that the first compiler does not understand
+    page: bool;     // the compiler of this tree makes it, as a page makes it again after a change. The
+                    // SHA-256 of its LLVM text is written beside the object, as {build}/NAME.o.text
+    small: bool;    // its size counts more than its speed
 }
 
 // The computer that runs the check.
@@ -315,12 +318,11 @@ fn made_files(check: Check*, step: u8*, makes: u8*, out: vector(u8*)*): bool {
 }
 
 // The compiler then also names the places where an import looked for a file in vain. So a step runs
-// again when a file appears there, because that one hides the module that it took until now. The
-// checked-in compiler does not have this option yet. Once it does, this holds for {first} too.
+// again when a file appears there, because that one hides the module that it took until now.
 fn name_missing_files(check: Check*, words: vector(u8*)*): void {
     var compiles = false;
     for (var i: usize = 0 .. words.length) {
-        compiles ||= same_text(words.data[i], value_of(check, "tower"));
+        compiles ||= same_text(words.data[i], value_of(check, "tower")) || same_text(words.data[i], value_of(check, "first"));
         if !compiles || !span_equal(words.data[i], "--depfile") { continue; }
         if !vector_push(words, null) { no_memory(); }
         for (var to = words.length - 1; to > i; to--) { words.data[to] = words.data[to - 1]; }

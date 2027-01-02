@@ -64,7 +64,7 @@ fn embed(path: u8*, manifest: u8*, entry: u8*, output: u8*): i32 {
         && shader_field(&module, ";\nvar input: GpuGraphicsShaderInput = {data: ") && wgsl_literal(&module, &code)
         && shader_field(&module, ", capacity: length, offset: 0, size: length, format: ShaderArtifact.BrowserWgsl, stage: WordShaderStage.")
         && shader_field(&module, vertex ? "Vertex" : "Fragment")
-        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, true, graphics))
+        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, true, &graphics))
         && shader_field(&module, "\", graphics: default};\nfn package_input")
         && shader_field(&module, "(): GpuGraphicsShaderInput* { return &input; }\n");
     if !ok || !driver_write_file(output, module.data, module.length) { puts("cannot write graphics package module"); return 1; }

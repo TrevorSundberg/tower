@@ -1,0 +1,69 @@
+import tower;
+import proof_program;
+import utility_checks;
+import .compiler.bytecode_program;
+import .compiler.bytecode_types;
+import .compiler.compiler_kernel;
+import .compiler.operation_program;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_pool;
+
+// Four threads write the rows of one program, and then its bytecode. area_threads.tower runs this with the
+// checker for data races. The suites of execution/ compare what comes out with every number of threads.
+//
+// rows_threads SCAFFOLDING FILE
+
+extern fn puts(text: u8*): i32;
+var Threads: usize = 4;
+
+fn rows_kernel(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    if kernel.kind == CompilerKernelKind.Lower { operation_rows_kernel(bits(OpLane*, kernel.payload)); }
+    else { bytecode_kernel(bits(ByteLane*, kernel.payload)); }
+}
+fn written(ok: bool, problem: u8*): void { if !ok { trap(problem ?? "no memory", 0); } }
+
+// A thread is worth its start from about 16 functions on. So the program gets some more, and calls them all.
+var MoreFunctions: u8 = 64;
+fn append(text: ByteBuffer*, piece: u8*): void { utility_check(bytes_append(text, piece, strlen(piece)), "no memory"); }
+fn add_functions(text: ByteBuffer*): void {
+    for (var i: u8 = 0; i < MoreFunctions; i++) {
+        var number: u8[3] = {b'0' + i / 10, b'0' + i % 10, 0};
+        append(text, "fn more_"); append(text, &number[0]); append(text, "(x: i32): i32 { return x * 3 + 1; }\n");
+        append(text, "print(more_"); append(text, &number[0]); append(text, "(7));\n");
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("Usage: rows_threads SCAFFOLDING FILE"); return 2; }
+    var root: ProofRoot = {path: argv[1], ..default};
+    var text: ByteBuffer = default;
+    utility_check(driver_read_file(argv[2], &text), "the file");
+    add_functions(&text);
+    var file = proof_compile(&root, argv[2], text.data, text.length, 8);
+    utility_check(file != null, "no memory");
+    written(file.error == null, file.error);
+
+    var gate = work_signal_open(); defer work_signal_close(gate);
+    utility_check(gate != null, "no memory");
+    work_signal_post(gate);
+    var budget: WorkBudget = default;
+    utility_check(work_budget_init(&budget, 1, ~convert(usize, 0), 1) && work_budget_synchronize(&budget, gate, work_signal_wait, work_signal_post), "budget");
+    var pool: WorkPool;
+    utility_check(work_pool_open_kernel(&pool, Threads, rows_kernel), "threads");
+    var rows: OpProgram = {budget: &budget, kind: CompilerKernelKind.Lower, pointer_bytes: 8, checks_indices: true, ..default};
+    written(operation_program(&rows, &pool, file.program.root), rows.problem);
+    var code: ByteProgram = {budget: &budget, kind: CompilerKernelKind.CompileUnit, ..default};
+    written(bytecode_program(&code, &pool, &rows), code.problem);
+    // A lane is the work of one thread.
+    utility_check(rows.lanes.length == Threads && code.lanes.length == Threads, "all threads had work");
+    work_pool_close(&pool);
+    bytecode_program_dispose(&code); operation_program_dispose(&rows);
+    utility_check(work_budget_dispose(&budget), "all memory is given back");
+    bytes_dispose(&text); proof_release(file); proof_root_close(&root);
+    puts("Four threads have written the rows and the bytecode");
+    return 0;
+}

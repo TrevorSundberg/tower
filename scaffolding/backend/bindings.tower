@@ -183,8 +183,6 @@ extern fn LLVMCreateBinary(buffer: void*, context: void*, error: u8**): void*;
 
 extern fn LLVMDisposeBinary(binary: void*): void;
 
-extern fn LLVMBinaryGetType(binary: void*): u32;
-
 extern fn LLVMObjectFileCopySectionIterator(binary: void*): void*;
 
 extern fn LLVMObjectFileIsSectionIteratorAtEnd(binary: void*, iterator: void*): i32;
@@ -199,19 +197,9 @@ extern fn LLVMGetSectionSize(iterator: void*): u64;
 
 extern fn LLVMGetSectionContents(iterator: void*): u8*;
 
-extern fn LLVMGetSectionAddress(iterator: void*): u64;
-
 extern fn LLVMObjectFileCopySymbolIterator(binary: void*): void*;
 
-extern fn LLVMObjectFileIsSymbolIteratorAtEnd(binary: void*, iterator: void*): i32;
-
 extern fn LLVMDisposeSymbolIterator(iterator: void*): void;
-
-extern fn LLVMMoveToNextSymbol(iterator: void*): void;
-
-extern fn LLVMGetSymbolName(iterator: void*): u8*;
-
-extern fn LLVMGetSymbolAddress(iterator: void*): u64;
 
 extern fn LLVMCreateDisasm(triple: u8*, info: void*, tag_type: i32, op_info: void*, symbol_lookup: void*): void*;
 

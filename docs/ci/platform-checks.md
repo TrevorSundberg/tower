@@ -15,7 +15,8 @@ folder and with every commit checked out. With the old setting it finds none ins
 another folder, and while a commit from before the hooks is checked out, and then pushes without a word. A hook of your
 own stays, so start `.githooks/NAME` from it.
 
-The first start compiles it with the checked-in compiler, and so does the first one after its sources change.
+The first start downloads the [first compiler](../../bootstrap/README.md#the-first-compiler), which has 5 MB, and
+compiles the check with it. That takes one to two minutes, and so does the first start after its sources change.
 
 | Command | What has to pass |
 | --- | --- |
@@ -24,9 +25,12 @@ The first start compiles it with the checked-in compiler, and so does the first 
 | `sh .githooks/check --land` | Every commit of the clone. It puts them on top of `main`, checks and pushes them, and starts again if somebody was faster. |
 
 A result counts until something that its test reads changes. A push right after a commit therefore takes
-seconds, and after a change on `main` only the tests that it affects run again. When something has failed before `main`
-moves, the check runs the rest with the files that it has. They can't land any more, and so you see everything that is
-wrong at once.
+seconds, and after a change on `main` only the tests that it affects run again.
+
+When `main` moves during a check, the tests that read one of its new files end, and no more of them begin. The others go
+on, because what they find out counts for the new files too. As soon as none of them waits for a processor, the check
+starts again with the new `main`. When something has failed before that, the check runs the rest with the files that it
+has. They can't land any more, and so you see everything that is wrong at once.
 
 A commit that only passes together with the next one can't land. `git reset --soft COMMIT^` and `git commit` make one
 commit of it and of all that come after it. That also saves time when several of them change the compiler, because then
@@ -70,10 +74,10 @@ again when you push to your fork.
 
 ## What each computer runs
 
-Every computer runs the [complete check](check.md) itself. That needs a compiler in `bootstrap/` for the computer, so
-for now it is Windows x64 and Linux x64. The one for Linux loads LLVM's library, which comes with
-`sudo apt-get install clang-19`. A check covers the system that it runs on, and the last line of a landing names it.
-A [workflow](../native-download.md#tests-on-githubs-computers) starts it on GitHub's computers for the other systems.
+Every computer runs the [complete check](check.md) itself: Windows, and Linux and macOS on x64 and arm64. The [first
+compiler](../../bootstrap/README.md#the-first-compiler) for it comes with the first check. A check covers the system that
+it runs on, and the last line of a landing names it. A [workflow](../native-download.md#tests-on-githubs-computers)
+starts it on GitHub's computers for the systems that Jenkins doesn't have.
 `scaffolding/check/parity` says which step replaces which test of the old recipe.
 
 `bash build.sh` starts the same check in Docker, also on Windows and macOS. What it finds out stays: on Windows in the

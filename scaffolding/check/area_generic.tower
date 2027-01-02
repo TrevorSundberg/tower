@@ -38,9 +38,26 @@ fn area_generic(check: Check*): void {
     generic_system(check);
 }
 
+// An arm64 processor has other registers for how it rounds, and a division by zero doesn't stop a
+// program there. So a guest with every kind of float and with traps runs in a small machine with
+// such a processor. A computer that has one runs all guests. Comes after area_release, which makes
+// the libraries for arm64.
+fn area_generic_arm64(check: Check*): void {
+    opcode_system(check, "linux-arm64");
+    test_unit(check, "generic/{opcode-system}/check", "tests/native_generic/check.tower");
+    unit(check, "generic/{opcode-system}/no-probe", "tests/native_generic/process_probe_none.tower");
+    set(check, "generic-library", "{opcode-library}");
+    generic_guest(check, "generic_guards", null, "", "");
+    var line: TextBuilder = default; defer line.dispose();
+    guard_inputs(line.text("{build}/{place}/program "));
+    step(check, {name: "{place}", run: line_text(&line), machine: "linux-arm64", with: "QEMU_LD_PREFIX={old-linux-libc}/arm64",
+        reads: "{old-linux-libc}/arm64", shows: " differential passed", ..default});
+    set(check, "triple", "{own-triple}");
+}
+
 fn generic_system(check: Check*): void {
     // Without optimizing, its 445 runs take seven times as long.
-    module_unit(check, {name: "generic/{opcode-system}/check", source: "tests/native_generic/check.tower", newer: true, ..default});
+    unit(check, "generic/{opcode-system}/check", "tests/native_generic/check.tower");
     unit(check, "generic/{opcode-system}/no-probe", "tests/native_generic/process_probe_none.tower");
     unit(check, "generic/{opcode-system}/foreign", "tests/native_generic/foreign_callee.tower");
     set(check, "generic-library", wasm_guests(check) ? "{opcode-library}" : "opcodes/threads {opcode-library}");
@@ -88,7 +105,7 @@ fn generic_guests(check: Check*): void {
     guard_inputs(&guards);
     copy_inputs(&copies);
 
-    var guests: GenericGuest[134] = {
+    var guests: GenericGuest[135] = {
         {name: "compiler_join", words: "compiler_enum", source: "compiler_source_repair/enum_scan.tower", ..default},
         {name: "source_scan", words: "compiler_resize", source: "compiler_source_repair/source_scan.tower", ..default},
         {name: "import_scan", words: "compiler_resize", source: "compiler_source_repair/import_scan.tower", ..default},
@@ -240,6 +257,7 @@ fn generic_guests(check: Check*): void {
         {name: "worker_parallel", words: "revisions", more: edits, only: "native", ..default},
         {name: "worker_posts", words: "revisions", more: edits, only: "native", ..default},
         {name: "worker_return", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_store", words: "revisions hex:00800011 hex:00030211 hex:00800011 hex:01030212 hex:00030212 hex:00000212 hex:01030112 hex:01030212 sweep:hex:00030211", more: edits, only: "native", ..default},
         {name: "worker_nested_return", words: "revisions", more: edits, only: "native", ..default},
         {name: "paired_phi", words: phi, more: edits, only: "native", ..default},
         {name: "store_phi", words: phi, more: edits, only: "native", ..default},

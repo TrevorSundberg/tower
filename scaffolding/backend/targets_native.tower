@@ -1,4 +1,5 @@
 import tower;
+import instructions_native;
 
 // Explicitly linked upstream targets; no compiler-host target inference.
 

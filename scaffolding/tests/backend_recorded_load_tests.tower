@@ -22,11 +22,10 @@ struct IntegerCall { name: u8*; zero_poison: bool; }
 fn check_recorded_loads(): bool {
     return recorded_load(RecordedStore.Separate) && recorded_load(RecordedStore.Unknown)
         && recorded_load(RecordedStore.Same) && recorded_calls() && recorded_string_calls()
-        && recorded_integer_calls() && recorded_callbacks() && generic_windows_float();
+        && recorded_integer_calls() && recorded_callbacks() && recorded_float_scopes();
 }
 
-// The backend and driver share both supported x64 Windows triples.
-// An x64 target with a different ABI still has to reject the profile.
+// The driver asks the same function which targets can record.
 fn recorded_target_profiles(target: u8*, supported: bool): bool {
     var profiles: BackendExecutionProfile[5] = {BackendExecutionProfile.TemporalScalarV1,
         BackendExecutionProfile.TemporalFrameV1, BackendExecutionProfile.TemporalOpcodesV1,
@@ -41,12 +40,18 @@ fn recorded_target_profiles(target: u8*, supported: bool): bool {
     return true;
 }
 
+fn recorded_float_scopes(): bool {
+    return recorded_target_profiles("x86_64-pc-windows-msvc", true) && recorded_target_profiles("x86_64-w64-windows-gnu", true)
+        && recorded_target_profiles("x86_64-apple-macos11", true) && recorded_target_profiles("arm64-apple-macos11", true)
+        && recorded_target_profiles("aarch64-unknown-linux-gnu", true) && recorded_target_profiles("x86_64-unknown-freebsd", false)
+        && recorded_float_scope("x86_64-pc-windows-msvc", "llvm.x86.sse.stmxcsr", "llvm.x86.sse.ldmxcsr", 2)
+        && recorded_float_scope("arm64-apple-macos11", "llvm.aarch64.get.fpcr", "llvm.aarch64.set.fpcr", 2)
+        && recorded_float_scope("aarch64-unknown-linux-gnu", "llvm.aarch64.get.fpsr", "llvm.aarch64.set.fpsr", 1);
+}
+
 // V2's generic recorder and repair helpers must both scope constrained
-// operations after lowering.
-fn generic_windows_float(): bool {
-    var target = "x86_64-pc-windows-msvc";
-    if !recorded_target_profiles(target, true) || !recorded_target_profiles("x86_64-w64-windows-gnu", true)
-        || !recorded_target_profiles("x86_64-apple-macos11", false) { return false; }
+// operations after lowering. `loads_of_scope` says how often a scope sets what it has saved.
+fn recorded_float_scope(target: u8*, save_name: u8*, load_name: u8*, loads_of_scope: usize): bool {
     var b = backend_open(target);
     if b == null { return false; }
     defer backend_close(b);
@@ -60,8 +65,8 @@ fn generic_windows_float(): bool {
     LLVMBuildStore(b.builder, LLVMBuildBitCast(b.builder, rounded, b.i32, ""), cell);
     LLVMBuildRetVoid(b.builder);
     if !backend_optimize(b, false) || !backend_verify(b) { return false; }
-    var save = LLVMGetNamedFunction(b.module, "llvm.x86.sse.stmxcsr");
-    var load = LLVMGetNamedFunction(b.module, "llvm.x86.sse.ldmxcsr");
+    var save = LLVMGetNamedFunction(b.module, save_name);
+    var load = LLVMGetNamedFunction(b.module, load_name);
     if save == null || load == null || LLVMGetNamedFunction(b.module, "tower_generic_run_v1") == null { return false; }
     var saves: usize = 0;
     var loads: usize = 0;
@@ -74,8 +79,8 @@ fn generic_windows_float(): bool {
         saves++;
     }
     for (var use = LLVMGetFirstUse(load); use != null; use = LLVMGetNextUse(use)) { loads++; }
-    // Each scope loads the deterministic mode and restores the old one.
-    return distinct && loads == 2*saves;
+    // Each scope loads the deterministic mode and restores the old one. Errors are only restored.
+    return distinct && loads == loads_of_scope * saves;
 }
 
 // A mutable function pointer invokes a second callback supplied as data.

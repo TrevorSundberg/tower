@@ -104,8 +104,7 @@ struct Backend {
     resource_error: WorkBudgetError;
     uses_constrained_float: bool;
     has_checked_signed_narrowing: bool;
-    scoped_x64_float: bool;
-    has_shift_bias: bool;
+    scoped_float: bool; // See backend_scoped_float_target.
     baseline_avx2: bool;
     x86_sse2: bool;
     arm_neon: bool;
@@ -134,7 +133,6 @@ struct Backend {
     rounds: bool; // The target has instructions for ceil, floor, trunc and nearest (SSE4.1, arm64, wasm). Else their Tower bodies run.
     reload: BackendReloadPlan*; // Borrowed through lowering; see backend_enable_reload.
     reload_slots: vector(BackendAssociation); // Host: dynamic function -> slot global.
-    size_pipeline: bool; // Browser Wasm libraries run the Os pipeline for cold and edited units alike.
 }
 
 fn backend_observe(b: Backend*, phase: BackendPhase, entering: bool): void {

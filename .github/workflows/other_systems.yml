@@ -116,9 +116,8 @@ jobs:
           STEPS: ${{ inputs.steps }}
         run: |
           IFS=';' read -ra steps <<< "$STEPS"
-          if [ -z "$RELEASE" ]; then exec sh .githooks/check "${steps[@]}"; fi
-          export TOWER_FIRST_ROOT=$RUNNER_TEMP/archive
-          exec "$TOWER_FIRST_ROOT/check.exe" "${steps[@]}"
+          [ -z "$RELEASE" ] || export TOWER_FIRST_ROOT=$RUNNER_TEMP/archive
+          exec sh .githooks/check "${steps[@]}"
       - if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

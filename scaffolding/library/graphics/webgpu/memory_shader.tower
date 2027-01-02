@@ -29,7 +29,7 @@ fn browser_shader_input_error(input: GpuGraphicsShaderInput*): u8* {
         || input.size == 0 || input.size > input.capacity - input.offset { return "Invalid WebGPU shader byte span"; }
     if (input.graphics.position_only && input.graphics.flat_indices || input.graphics.flat_rgb && (input.graphics.flat_indices || input.graphics.position_only)) { return "Conflicting graphics interfaces"; }
     if !input.graphics.flat_rgb && !input.graphics.flat_indices && input.graphics.location != 0 { return "Perspective varying must use location zero"; }
-    var entry = package_device_entry(input.stage, true, input.graphics);
+    var entry = package_device_entry(input.stage, true, &input.graphics);
     if input.device_entry == null { return "Missing WebGPU device entry"; }
     for (var i: usize = 0; true; i++) {
         if entry[i] != input.device_entry[i] { return "Wrong WebGPU package device entry"; }

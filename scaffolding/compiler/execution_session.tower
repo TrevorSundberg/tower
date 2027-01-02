@@ -253,6 +253,18 @@ fn execution_session_recorder(execution: ExecutionSession*): bool {
     }
     return execution.fast != null;
 }
+// Puts the program in front of its first instruction again, without an engine. What ran before is gone,
+// also the memory of the program.
+fn execution_session_restart(execution: ExecutionSession*): bool {
+    if execution.bytecode != null { bytecode_engine_dispose(execution.bytecode); execution.bytecode = null; }
+    if execution.fast != null { fast_interpreter_dispose(execution.fast); execution.fast = null; }
+    var machine = &execution.machine;
+    var budget = machine.budget; var checked_indexing = machine.checked_indexing; var host = machine.host;
+    interpreter_storage_dispose(machine);
+    *machine = {budget: budget, checked_indexing: checked_indexing, host: host, stack: InterpreterRootBase, heap: InterpreterStackBytes, ..default};
+    execution.started = false;
+    return execution_session_start(execution);
+}
 fn execution_session_unstarted(execution: ExecutionSession*): bool {
     return execution.graph_temporal == null && execution.machine.steps == 0 && execution_session_start(execution);
 }

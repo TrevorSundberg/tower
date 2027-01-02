@@ -49,6 +49,12 @@ export fn dynamic_platform_launch(rt: DynamicRuntime*): bool {
     return work_thread_start(bits(void*, rt), dynamic_worker) != null;
 }
 
+// Code that is not optimized has to be there soon. LLVM's quick writer makes it many times faster
+// than the usual one, which takes its time also for code that it leaves slow.
+fn dynamic_native_open(optimize: bool): void* {
+    return backend_open_codegen_cpu(dynamic_native_target(), optimize ? BackendCodegen.Default : BackendCodegen.None, "generic");
+}
+
 // One throwaway unoptimized and optimized build, so LLVM registers its lazily
 // made static objects before the exit handler is registered again.
 export fn dynamic_platform_warm(rt: DynamicRuntime*, g: DynamicGeneration*): void {
@@ -56,10 +62,10 @@ export fn dynamic_platform_warm(rt: DynamicRuntime*, g: DynamicGeneration*): voi
     defer dynamic_built(rt);
     var program = &g.program.program;
     for (var pass: usize = 0; pass < 2; pass++) {
-        var b = backend_open(dynamic_native_target());
+        var b = dynamic_native_open(pass == 1);
         if b == null { return; }
         defer backend_close(b);
-        if backend_error(b)[0] == 0 && backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true) {
+        if backend_error(b)[0] == 0 && backend_retain_ir(b, false) && backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true) {
             backend_optimize(b, pass == 1) && backend_emit(b);
         }
     }
@@ -93,10 +99,11 @@ export fn dynamic_platform_build(rt: DynamicRuntime*, root: DynamicRoot*, g: Dyn
         return DynamicBuild.Failed;
     }
     var program = &g.program.program;
-    var b = backend_open(dynamic_native_target());
+    var b = dynamic_native_open(optimize);
     if b == null { dynamic_report(rt, true, key, "cannot open the code generator", ~convert(u64, 0), null); return DynamicBuild.Failed; }
     defer backend_close(b);
-    if backend_error(b)[0] != 0 || !backend_set_numeric_semantics(b, rt.numeric_semantics)
+    // Nobody reads LLVM's text here, so it does not print it.
+    if backend_error(b)[0] != 0 || !backend_retain_ir(b, false) || !backend_set_numeric_semantics(b, rt.numeric_semantics)
         || (rt.checked_indexing && !backend_set_checked_indexing(b))
         || !backend_enable_reload(b, &plan.backend)
         || !backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true)

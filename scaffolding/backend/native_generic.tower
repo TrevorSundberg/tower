@@ -2426,6 +2426,6 @@ fn native_generic_lower(b: Backend*): bool {
     if error != null {
         var message = LLVMGetErrorMessage(error); backend_fail(b, message); LLVMDisposeErrorMessage(message); return false;
     }
-    if b.scoped_x64_float { scalar_float_finish_scopes(b); }
+    if b.scoped_float { scalar_float_finish_scopes(b); }
     return true;
 }

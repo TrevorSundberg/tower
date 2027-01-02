@@ -1,0 +1,12 @@
+import tower;
+import .library.byte_span;
+
+// Everybody who opens the page loads its compilers. So their units are compiled for size, except for
+// those in which the page spends its time: syntax trees, entities, the interpreters, and two tiny
+// ones that all others call. `name` is that of the unit's object, without ".o". The page gets this
+// with project.json, and compiles its units the same way.
+fn page_unit_small(name: ByteSpan): bool {
+    var fast: u8*[6] = {"compiler-parser-nodes", "compiler-entities", "compiler-interpreter", "compiler-bytecode", "compiler-host", "compiler-bytes"};
+    foreach (var other in &fast) { if span_equal(name, other) { return false; } }
+    return true;
+}

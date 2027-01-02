@@ -142,3 +142,10 @@ fn scalar_convert(from: OpClass, to: OpClass, pointer_bytes: u32, x: u64, result
     *result = (negative ? 0 - size : size) & mask;
     return size > (negative ? mask - high : high) ? ScalarFault.ConversionRange : ScalarFault.None;
 }
+// A float as the nearest number of an integer type, without any fault. Here a NaN gives 0.
+fn scalar_saturated(from: OpClass, to: OpClass, pointer_bytes: u32, x: u64): u64 {
+    var layout = float_layout(operation_bytes(from, pointer_bytes) * 8);
+    var result: u64;
+    scalar_convert(from, to, pointer_bytes, x, &result);
+    return (x & (layout.sign - 1)) > layout.infinity ? 0 : result;
+}

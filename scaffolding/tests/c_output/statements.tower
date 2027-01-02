@@ -46,7 +46,10 @@ fn always(): i32 { if true { return 42; } }
 fn forever(): i32 { loop { if false { break; } return 17; } return 1; }
 fn dead(): i32 { if false { jump(unused); } return 5; label(unused); return 9; }
 fn backwards(): i32 { jump(last); label(first); return 7; label(last); jump(first); }
+struct Turns { count: i32; sum: i32; }
+fn counted(turns: Turns): Turns { label(again); turns.sum = turns.sum + turns.count; turns.count = turns.count - 1; var more = turns.count != 0; if more { jump(again); } return turns; }
 print(choose(false)); print(always()); print(forever()); print(dead()); print(backwards());
+{ var turns: Turns; turns.count = 4; turns.sum = 100; var last = counted(turns); print(last.sum); }
 
 // Addresses as text.
 { var p: u8* = null; print(p); p = bits(u8*, convert(usize, 4660)); print(p); }

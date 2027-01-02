@@ -112,7 +112,7 @@ fn standalone_in_webassembly(check: Check*): void {
     set(check, "triple", "wasm32-unknown-unknown");
     set(check, "wasi-system", "wasip1-threads");
     unit(check, "wasm/intgine-scene", "benchmarks/intgine/standalone/scene_abi.tower");
-    module_unit(check, {name: "wasm/intgine-states", source: "benchmarks/intgine/standalone/states_workers.tower", names: "compiler_runtime_trap tower_trap", newer: true, ..default});
+    module_unit(check, {name: "wasm/intgine-states", source: "benchmarks/intgine/standalone/states_workers.tower", names: "compiler_runtime_trap tower_trap", ..default});
     link(check, "intgine-states", "--shared-memory --tower-reactor=work-tests --export=_start -z stack-size=2097152 {workers}",
         "intgine-states intgine-scene runtime-allocate", "");
     set(check, "triple", computer);
@@ -231,7 +231,7 @@ fn recordings(check: Check*): void {
     set(check, "guest", "coordinates");
     set(check, "place", "intgine/coordinates");
     opcode_objects(check, "../benchmarks/intgine/fixed_point/coordinates.tower", "", "{scaffolding}/tests/native_generic/execution.profile");
-    module_unit(check, {name: "intgine/coordinate-repair", source: "benchmarks/intgine/fixed_point/coordinate_repair.tower", plain: true, newer: true, ..default});
+    test_unit(check, "intgine/coordinate-repair", "benchmarks/intgine/fixed_point/coordinate_repair.tower");
     opcode_program(check, "intgine/coordinate-edits", "intgine/coordinate-repair {place}/recorded {usual}/fresh opcodes/threads {opcode-library}", "");
     step(check, {name: "intgine/coordinate edits", run: "{build}/intgine/coordinate-edits{exe}",
         shows: "record occurrences=12\ndispatch revision=25 coordinate=1 rows=5 of 12\naccepted rev=26 changed_at=0 guest=0", ..default});

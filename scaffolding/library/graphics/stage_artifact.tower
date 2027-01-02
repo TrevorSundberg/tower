@@ -26,8 +26,10 @@ fn gpu_shader_artifact(frame: GpuFrame*, product: GpuStageArtifact*): GpuShaderS
     if product == null || product.data == null || product.size == 0 {
         trap("Missing compiled graphics artifact", 0);
     }
-    var input = graphics_code_input(&product.header[0], product.data, product.size, 0, convert(WordShaderStage, product.header[1]));
-    if input.data == null { trap("Invalid compiled graphics artifact", 0); }
+    var input: GpuGraphicsShaderInput = default;
+    if !graphics_code_read(&input, &product.header[0], product.data, product.size, 0, convert(WordShaderStage, product.header[1])) {
+        trap("Invalid compiled graphics artifact", 0);
+    }
     var shader = gpu_graphics_module(frame, &input);
     if shader == null { trap("Graphics provider rejected the compiled stage", 0); }
     return {module: shader, entry: input.device_entry};

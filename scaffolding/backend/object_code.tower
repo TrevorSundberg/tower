@@ -1,0 +1,204 @@
+import tower;
+import elf_types;
+import macho_types;
+import object_code_types;
+import pe_types;
+import .library.byte_span;
+import .library.stable_sort;
+import .library.vector;
+
+// Finds the machine code in an object, a program or a library for Windows, Linux or macOS, and the
+// names of its functions. It is for showing them. The linkers have readers of their own, which also
+// check and keep what a program needs. All processors of Tower write the smallest byte first.
+
+fn object_number(r: ObjectReader*, at: u64, width: u64): u64 {
+    var end = convert(u64, r.file.length);
+    if at > end || width > end - at { r.wrong = true; return 0; }
+    var value: u64 = 0;
+    for (var i: u64 = 0 .. width) { value |= convert(u64, r.file.data[convert(usize, at + i)]) << (i * 8); }
+    return value;
+}
+fn object_bytes(r: ObjectReader*, at: u64, size: u64): ByteSpan {
+    var end = convert(u64, r.file.length);
+    if at > end || size > end - at { r.wrong = true; return default; }
+    return {data: r.file.data + convert(usize, at), length: convert(usize, size)};
+}
+// A name up to its zero, but at most so many bytes.
+fn object_name(r: ObjectReader*, at: u64, most: u64): ByteSpan {
+    var name = object_bytes(r, at, 0);
+    while !r.wrong && name.length < most && at + name.length < r.file.length && name.data[name.length] != 0 { name.length++; }
+    return name;
+}
+fn object_section(r: ObjectReader*, number: u64, name: ByteSpan, address: u64, bytes: ByteSpan): void {
+    *vector_extend(&r.sections) = {number: convert(u32, number), name: name, address: address, bytes: bytes};
+}
+fn object_symbol(r: ObjectReader*, section: u64, address: u64, name: ByteSpan): void {
+    if name.length != 0 { *vector_extend(&r.names) = {section: convert(u32, section), address: address, name: name}; }
+}
+
+// Where ELF has what we need. The fields of a section are those of its header.
+struct ElfPlaces {
+    word: u64;    // the size of an address
+    table: u64; section_bytes: u64; count: u64; texts: u64;
+    flags: u64; address: u64; offset: u64; size: u64; link: u64; header_bytes: u64;
+    symbol_bytes: u64; value: u64; info: u64; section: u64;
+}
+fn elf_places(wide: bool): ElfPlaces {
+    if !wide {
+        return {word: 4, table: 32, section_bytes: 46, count: 48, texts: 50, flags: 8, address: 12, offset: 16, size: 20, link: 24, header_bytes: 40,
+            symbol_bytes: 16, value: 4, info: 12, section: 14};
+    }
+    return {word: ElfAddressBytes, table: ElfHeaderAt.Sections, section_bytes: ElfHeaderAt.SectionSize, count: ElfHeaderAt.SectionCount, texts: ElfHeaderAt.Names,
+        flags: ElfSectionAt.Flags, address: ElfSectionAt.Address, offset: ElfSectionAt.Offset, size: ElfSectionAt.Size, link: ElfSectionAt.Link, header_bytes: ElfSectionBytes,
+        symbol_bytes: ElfSymbolBytes, value: ElfSymbolAt.Value, info: ElfSymbolAt.Info, section: ElfSymbolAt.Section};
+}
+fn object_elf(r: ObjectReader*): void {
+    var p = elf_places(object_number(r, ElfHeaderAt.Class, 1) == ElfClass64);
+    var table = object_number(r, p.table, p.word);
+    if table == 0 { return; }
+    var stride = object_number(r, p.section_bytes, ElfHalfBytes);
+    if stride < p.header_bytes { r.wrong = true; return; }
+    var count = object_number(r, p.count, ElfHalfBytes);
+    var names = object_number(r, p.texts, ElfHalfBytes);
+    // Larger numbers stand in the first section.
+    if count == 0 { count = object_number(r, table + p.size, p.word); }
+    if names == ElfExtended { names = object_number(r, table + p.link, ElfWordBytes); }
+    var texts = object_number(r, table + names * stride + p.offset, p.word);
+    for (var i: u64 = 0; i < count && !r.wrong; i++) {
+        var at = table + i * stride;
+        if (object_number(r, at + p.flags, p.word) & ElfFlagExecute) == 0 || object_number(r, at + ElfSectionAt.Type, ElfWordBytes) == ElfSectionType.NoBits { continue; }
+        object_section(r, i, object_name(r, texts + object_number(r, at, ElfWordBytes), maxof(u64)), object_number(r, at + p.address, p.word),
+            object_bytes(r, object_number(r, at + p.offset, p.word), object_number(r, at + p.size, p.word)));
+    }
+    // In an object the address of a symbol counts from the start of its section, and that is at 0.
+    for (var i: u64 = 0; i < count && !r.wrong; i++) {
+        var at = table + i * stride;
+        if object_number(r, at + ElfSectionAt.Type, ElfWordBytes) != ElfSectionType.Symbols { continue; }
+        var first = object_number(r, at + p.offset, p.word);
+        var end = first + object_number(r, at + p.size, p.word);
+        texts = object_number(r, table + object_number(r, at + p.link, ElfWordBytes) * stride + p.offset, p.word);
+        // The numbers of more than 65,279 sections stand in a table of their own.
+        var large: u64 = 0;
+        for (var k: u64 = 0; k < count && !r.wrong; k++) {
+            var other = table + k * stride;
+            if object_number(r, other + ElfSectionAt.Type, ElfWordBytes) == ElfSectionType.SymbolIndexes && object_number(r, other + p.link, ElfWordBytes) == i {
+                large = object_number(r, other + p.offset, p.word);
+            }
+        }
+        for (var symbol = first; symbol < end && !r.wrong; symbol += p.symbol_bytes) {
+            var section = object_number(r, symbol + p.section, ElfHalfBytes);
+            if section == ElfExtended && large != 0 { section = object_number(r, large + (symbol - first) / p.symbol_bytes * ElfWordBytes, ElfWordBytes); }
+            if section == ElfUndefined || (object_number(r, symbol + p.info, 1) & ElfTypeMask) == ElfTypeFile { continue; }
+            object_symbol(r, section, object_number(r, symbol + p.value, p.word), object_name(r, texts + object_number(r, symbol, ElfWordBytes), maxof(u64)));
+        }
+    }
+}
+var ElfTypeFile: u64 = 4;
+
+// An object with more than 65,279 sections begins with this number, and its fields lie elsewhere.
+var LargeObjectSignature: u64 = 4294901760;
+var LargeMachineAt: u64 = 6;
+var LargeSectionsAt: u64 = 44;
+var LargeSymbolsAt: u64 = 48;
+var LargeSymbolCountAt: u64 = 52;
+var LargeTableAt: u64 = 56;
+var LargeSymbolBytes: u64 = 20;
+var PeImageSignature: u64 = 23117;    // MZ
+var PeImageBase32At: u64 = 28;
+
+// Names of more than 8 bytes stand behind the symbols.
+fn coff_name(r: ObjectReader*, at: u64, texts: u64): ByteSpan {
+    if object_number(r, at, PeWord) == 0 { return object_name(r, texts + object_number(r, at + PeWord, PeWord), maxof(u64)); }
+    var name = object_name(r, at, PeNameBytes);
+    if name.length < 2 || name.data[0] != b'/' { return name; }
+    var place: u64 = 0;
+    for (var i: usize = 1 .. name.length) { place = place * 10 + name.data[i] - b'0'; }
+    return object_name(r, texts + place, maxof(u64));
+}
+fn object_coff(r: ObjectReader*): void {
+    var image = object_number(r, 0, PeHalf) == PeImageSignature;
+    var header = image ? object_number(r, PeDosPointerAt, PeWord) + PeSignatureBytes : 0;
+    var large = object_number(r, 0, PeWord) == LargeObjectSignature;
+    var optional = header + PeObjectHeaderBytes;
+    var table = large ? LargeTableAt : optional + object_number(r, header + PeObjectAt.Optional, PeHalf);
+    var count = large ? object_number(r, LargeSectionsAt, PeWord) : object_number(r, header + PeObjectAt.Sections, PeHalf);
+    var symbols = object_number(r, large ? LargeSymbolsAt : header + PeObjectAt.Symbols, PeWord);
+    var size = large ? LargeSymbolBytes : PeSymbolBytes;
+    var texts = symbols + object_number(r, large ? LargeSymbolCountAt : header + PeObjectAt.SymbolCount, PeWord) * size;
+    var base = !image ? 0 : object_number(r, optional, PeHalf) == PeMagic64 ? object_number(r, optional + PeOptionalAt.ImageBase, PeAddress) : object_number(r, optional + PeImageBase32At, PeWord);
+    for (var i: u64 = 0; i < count && !r.wrong; i++) {
+        var at = table + i * PeSectionBytes;
+        if (object_number(r, at + PeSectionAt.Flags, PeWord) & PeCode) == 0 { continue; }
+        // In a program the rest of the last page is no code.
+        var length = object_number(r, at + PeSectionAt.Size, PeWord); var used = object_number(r, at + PeSectionAt.VirtualSize, PeWord);
+        if image && used < length { length = used; }
+        object_section(r, i + 1, coff_name(r, at, texts), base + object_number(r, at + PeSectionAt.Address, PeWord), object_bytes(r, object_number(r, at + PeSectionAt.Data, PeWord), length));
+    }
+    if symbols == 0 { return; }
+    // Some symbols have more entries behind them, and the last byte says how many.
+    for (var at = symbols; at < texts && !r.wrong; at += size * (1 + object_number(r, at + size - 1, 1))) {
+        var section = object_number(r, at + PeSymbolAt.Section, large ? PeWord : PeHalf);
+        if section == 0 || section > count { continue; }
+        var begin = object_number(r, table + (section - 1) * PeSectionBytes + PeSectionAt.Address, PeWord);
+        object_symbol(r, section, base + begin + object_number(r, at + PeSymbolAt.Value, PeWord), coff_name(r, at, texts));
+    }
+}
+
+enum MachoSegmentAt: u64 { Sections = 64 }
+enum MachoSymbolsAt: u64 { Table = 8, Count = 12, Texts = 16 }
+fn object_macho(r: ObjectReader*): void {
+    var number: u64 = 0;
+    var at = MachoHeaderBytes;
+    for (var i: u64 = 0; i < object_number(r, MachoHeaderAt.Commands, MachoWord) && !r.wrong; i++) {
+        var command = object_number(r, at, MachoWord);
+        if command == MachoCommand.Segment {
+            for (var k: u64 = 0; k < object_number(r, at + MachoSegmentAt.Sections, MachoWord) && !r.wrong; k++) {
+                var section = at + MachoSegmentBytes + k * MachoSectionBytes;
+                number++;
+                if (object_number(r, section + MachoSectionAt.Flags, MachoWord) & MachoOnlyCode) == 0 { continue; }
+                object_section(r, number, object_name(r, section, MachoNameBytes), object_number(r, section + MachoSectionAt.Address, MachoAddress),
+                    object_bytes(r, object_number(r, section + MachoSectionAt.Data, MachoWord), object_number(r, section + MachoSectionAt.Size, MachoAddress)));
+            }
+        }
+        if command == MachoCommand.Symbols {
+            var symbols = object_number(r, at + MachoSymbolsAt.Table, MachoWord); var texts = object_number(r, at + MachoSymbolsAt.Texts, MachoWord);
+            for (var k: u64 = 0; k < object_number(r, at + MachoSymbolsAt.Count, MachoWord) && !r.wrong; k++) {
+                var symbol = symbols + k * MachoSymbolBytes;
+                // Not those for debuggers.
+                if (object_number(r, symbol + MachoSymbolAt.Type, 1) & (MachoDebug | MachoTypeMask)) != MachoDefined { continue; }
+                object_symbol(r, object_number(r, symbol + MachoSymbolAt.Section, 1), object_number(r, symbol + MachoSymbolAt.Value, MachoAddress),
+                    object_name(r, texts + object_number(r, symbol, MachoWord), maxof(u64)));
+            }
+        }
+        var bytes = object_number(r, at + MachoWord, MachoWord);
+        if bytes < 2 * MachoWord { r.wrong = true; }
+        at += bytes;
+    }
+}
+var MachoOnlyCode: u64 = 2147483648;
+
+// Reads a file. False if it is none of these or has a fault.
+fn object_open(r: ObjectReader*, file: ByteSpan): bool {
+    *r = default;
+    r.file = file;
+    if file.length < PeObjectHeaderBytes { return false; }
+    var first = object_number(r, 0, 4);
+    if first == ElfMagic { object_elf(r); }
+    else if first == MachoMagic { object_macho(r); }
+    else if object_is_coff(r) { object_coff(r); }
+    else { return false; }
+    if r.names.length != 0 {
+        var scratch: vector(CodeName) = default; defer vector_dispose(&scratch);
+        if !vector_reserve(&scratch, r.names.length) { return false; }
+        stable_sort(r.names.data, scratch.data, r.names.length);
+    }
+    return !r.wrong;
+}
+// An object for Windows begins with the number of its processor.
+fn object_is_coff(r: ObjectReader*): bool {
+    if object_number(r, 0, PeHalf) == PeImageSignature { return object_number(r, object_number(r, PeDosPointerAt, PeWord), PeWord) == PeSignature; }
+    var processors: u64[4] = {PeMachineX64, 43620, 332, 452};    // x64, arm64, x86 and ARMv7
+    var machine = object_number(r, object_number(r, 0, PeWord) == LargeObjectSignature ? LargeMachineAt : 0, PeHalf);
+    foreach (var known in &processors) { if known == machine { return true; } }
+    return false;
+}

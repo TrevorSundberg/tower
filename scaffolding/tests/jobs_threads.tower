@@ -1,0 +1,42 @@
+import tower;
+import utility_checks;
+import .library.atomics;
+import .library.jobs;
+
+// library.jobs with real threads. area_threads.tower runs it with the checker for data races. Nothing
+// in the library itself does: a game calls it in every frame, for many short batches.
+
+extern fn puts(text: u8*): i32;
+var Workers: u32 = 4;
+var Batches: u32 = 400;
+var Numbers: u32 = 200;
+var LongPause: u32 = 20000;   // Ten times JobSpins, so the workers have gone to sleep.
+
+struct Batch {
+    factor: u32;
+    numbers: u32[Numbers];    // Each piece writes its own part.
+    sums: u32[Workers];       // Each worker has one, without a lock.
+}
+fn batch_piece(context: void*, worker: u32, begin: u32, end: u32): void {
+    var batch = bits(Batch*, context);
+    for (var i = begin; i < end; i++) { batch.numbers[i] = i * batch.factor; batch.sums[worker] += i; }
+}
+
+export fn main(): i32 {
+    var jobs: Jobs;
+    utility_check(jobs_open(&jobs, Workers) && jobs.workers == Workers, "four workers");
+    var seed: u32 = 1; var batch: Batch = default;
+    for (var round: u32 = 1 .. Batches + 1) {
+        var count = utility_random(&seed) % Numbers + 1; var grain = utility_random(&seed) % 9 + 1;
+        batch.factor = round; batch.sums = default;
+        for (var i: u32 = 0; i < LongPause && round % 8 == 0; i++) { tower_atomic_relax(); }
+        jobs_run_on(&jobs, round % (Workers + 1), count, grain, batch_piece, bits(void*, &batch));
+        var sum: u32 = 0;
+        foreach (var part in &batch.sums) { sum += part; }
+        utility_check(sum == count * (count - 1) / 2, "a piece ran twice, or never");
+        for (var i: u32 = 0 .. count) { utility_check(batch.numbers[i] == i * round, "the numbers of this batch"); }
+    }
+    jobs_close(&jobs);
+    puts("Four workers have done all batches");
+    return 0;
+}

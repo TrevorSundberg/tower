@@ -1,6 +1,7 @@
 import library.testing;
 import module_loop_query_checks;
 import frontend_units;
+import units_open;
 import .library.vector;
 import .library.work_budget;
 
@@ -68,8 +69,7 @@ fn module_loop_query_checks(root: u8*): void {
         var first_offset: usize = 0;
         for (var width: u32 = 4; width <= 8; width *= 2) {
             for (var workers: usize = 1; workers <= 4; workers *= 4) {
-                var batch = frontend_units_create(1, workers, width, 1, 1, bedrock.data, foundation.data, root);
-                units_check(batch != null, "Module loop query batch");
+                var batch = units_open(1, workers, width, units_counted(workers, width), 1, 1, bedrock.data, foundation.data, root);
                 defer frontend_units_close(batch);
                 units_check(units_source(batch, 1, root, cases[index].path, source.data, strlen(source.data)), "Loop query input");
                 while !frontend_units_step(batch, true) {}

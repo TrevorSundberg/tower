@@ -4,6 +4,12 @@ import .backend.shader_stage;
 import .compiler.operation_body;
 import .compiler.operation_types;
 
+extern fn `llvm.fabs.f32`(x: f32): f32; extern fn `llvm.sqrt.f32`(x: f32): f32; extern fn `llvm.floor.f32`(x: f32): f32; extern fn `llvm.ceil.f32`(x: f32): f32;
+extern fn `llvm.trunc.f32`(x: f32): f32; extern fn `llvm.rint.f32`(x: f32): f32; extern fn `llvm.sin.f32`(x: f32): f32; extern fn `llvm.cos.f32`(x: f32): f32;
+extern fn `llvm.exp.f32`(x: f32): f32; extern fn `llvm.exp2.f32`(x: f32): f32; extern fn `llvm.log.f32`(x: f32): f32; extern fn `llvm.log2.f32`(x: f32): f32;
+extern fn `llvm.pow.f32`(x: f32, y: f32): f32;
+extern fn tanf(x: f32): f32; extern fn asinf(x: f32): f32; extern fn acosf(x: f32): f32; extern fn atanf(x: f32): f32; extern fn atan2f(y: f32, x: f32): f32;
+
 // Runs what backend/device_fit.tower has made, for one invocation, as simple as possible. Where a
 // graphics card could do anything, it stops with a text: for an address outside of its memory, a
 // division by 0, a number that does not fit, and for every row that no card knows.
@@ -245,9 +251,31 @@ fn device_float(code: OpCode, to: OpClass, x: f32, y: f32, fault: u8**): u32 {
     if code == OpCode.Max { return bits(u32, x != x || y > x ? y : x); }
     if code == OpCode.Convert && to == OpClass.I32 && x >= -2147483648.0 && x < 2147483648.0 { return bits(u32, convert(i32, x)); }
     if code == OpCode.Convert && to == OpClass.U32 && x > -1.0 && x < 4294967296.0 { return convert(u32, x); }
-    // No two cards agree on the last bits of these. So the result only says which function it was and
-    // for which numbers.
-    if convert(u32, code) >= convert(u32, OpCode.Abs) && convert(u32, code) <= convert(u32, OpCode.Pow) { return bits(u32, x) * 31 + bits(u32, y) + convert(u32, code); }
+    if convert(u32, code) >= convert(u32, OpCode.Abs) && convert(u32, code) <= convert(u32, OpCode.Pow) { return bits(u32, device_function(code, x, y)); }
     *fault = code == OpCode.Convert ? "This conversion is undefined" : "No card knows this operation";
     return 0;
+}
+// As a program for the processor computes them. No two cards agree on the last bits of most.
+fn device_function(code: OpCode, x: f32, y: f32): f32 {
+    match code {
+        OpCode.Abs => { return `llvm.fabs.f32`(x); }
+        OpCode.Sqrt => { return `llvm.sqrt.f32`(x); }
+        OpCode.Floor => { return `llvm.floor.f32`(x); }
+        OpCode.Ceil => { return `llvm.ceil.f32`(x); }
+        OpCode.Trunc => { return `llvm.trunc.f32`(x); }
+        OpCode.Nearest => { return `llvm.rint.f32`(x); }
+        OpCode.InverseSqrt => { return 1.0 / `llvm.sqrt.f32`(x); }
+        OpCode.Sin => { return `llvm.sin.f32`(x); }
+        OpCode.Cos => { return `llvm.cos.f32`(x); }
+        OpCode.Tan => { return tanf(x); }
+        OpCode.Asin => { return asinf(x); }
+        OpCode.Acos => { return acosf(x); }
+        OpCode.Atan => { return atanf(x); }
+        OpCode.Atan2 => { return atan2f(x, y); }
+        OpCode.Exp => { return `llvm.exp.f32`(x); }
+        OpCode.Exp2 => { return `llvm.exp2.f32`(x); }
+        OpCode.Log => { return `llvm.log.f32`(x); }
+        OpCode.Log2 => { return `llvm.log2.f32`(x); }
+        _ => { return `llvm.pow.f32`(x, y); }
+    }
 }

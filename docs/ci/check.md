@@ -6,12 +6,7 @@ One program checks this project. It is written in Tower and does the same on eve
 sh .githooks/check
 ```
 
-This compiles it when it is missing or older than its sources, and starts it. Without that script, compile it yourself and start it in the clone. On Windows, `PATH` needs the folder with `LLVM-C.dll` and `clang.exe` for that:
-
-```sh
-bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --foundation scaffolding/foundation.tower \
-    --providers scaffolding/host/tool_targets.tower --link bootstrap/windows-x64/lib/kernel32.lib
-```
+This compiles it when it is missing or older than its sources, and starts it. The [first compiler](../../bootstrap/README.md#the-first-compiler) does that, and comes with the first start.
 
 | Command | What it does |
 | --- | --- |
@@ -58,7 +53,7 @@ A step runs again only when something changed that it depends on: its command, i
 
 Three more things belong to every step:
 
-- **The check itself.** When the part of it that decides whether something passed or still counts changes, every step runs again. These files are listed in `judges()` in [digests.tower](../../scaffolding/check/digests.tower), and a row fails when one is forgotten there.
+- **The check itself.** When the part of it that decides whether something passed or still counts changes, every step runs again. These files are listed in `judges()` in [digests.tower](../../scaffolding/check/digests.tower), and a row fails when one is forgotten there. Of the modules of the library in that list only what these files use counts, see [used_parts.tower](../../scaffolding/check/used_parts.tower). [engine.tower](../../scaffolding/check/engine.tower) is not one of them: it only decides which step runs when, how many run at once and what is printed, so a change there runs no step again. Everything else it asks [judge.tower](../../scaffolding/check/judge.tower). When a line of engine.tower sets something of a step that only the judge may set, such as that it has passed, the table is wrong and no check begins. When it asks the judge too early or in the wrong order, the check ends with an error.
 - **The system.** After an update of Windows, of macOS or of Linux and its C library, every step runs again. [values.tower](../../scaffolding/check/values.tower) lists the files that tell.
 - **`{check}`**, for the many rows that start it. So its program has few modules, and a row fails when it gets another one.
 
@@ -68,7 +63,7 @@ A program that looks through a folder ("every test below `tests/`") needs that f
 
 The site packs the library, the examples and the digests of all its files into a few files, and every page loads them. So the pages also tell which modules, examples and digests they have used, and the list names these, with the names of all modules, because a new one can hide another. If somebody loads such a file and doesn't tell, all of it counts. The output of each step has a line for that: "Parts of builtin-sources.json that this check depends on: 31", or "This check depends on all of …" with the reason. With `--strict` the server makes such a file from the parts that the list names, and every other module has a text that does not compile.
 
-An import of a module looks beside its own file before it looks in the library. So a new file can hide the one that a step used until now. The table lets the new compiler name these places too (`--depfile-missing`), and a file that appears there makes the step run again. The checked-in compiler can't do that before its next version.
+An import of a module looks beside its own file before it looks in the library. So a new file can hide the one that a step used until now. The table lets every compiler name these places too (`--depfile-missing`), and a file that appears there makes the step run again.
 
 For a Tower test, `module_tests` and `native_tests` in [build.tower](../../scaffolding/check/build.tower) get all of that from the compiler, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses. If a row without a `depfile` starts a compiler or Node and forgets a file that another one imports, `check/tables of every system` names both.
 
@@ -107,7 +102,7 @@ The compiler of this tree compiles itself for all five systems, in the same way 
 
 ## Results of other clones
 
-What passed in one clone also counts in all others on this computer, if everything named above has the same contents there. The last line of a check says how many results came that way. If two clones want the same step, one runs it, and the other does something else until it is done. `--fresh` and `--strict` take nothing from others.
+What passed in one clone also counts in all others on this computer, if everything named above has the same contents there. The last line of a check says how many results came that way. If two clones want the same step, one runs it, and the other does something else until it is done. Results are shared only after another look at the files under test. If that takes longer than ten seconds, the other one runs the step itself. `--fresh` and `--strict` take nothing from others.
 
 The path of a clone makes no difference, and a depfile gets the path of the clone that takes it. But if another output holds the path of its clone, every clone has to make its own. This happens when a program writes down the names of its files. Then let the step run in `{build}` with short names, and name the files again in `reads`:
 
@@ -117,7 +112,7 @@ step(check, {name: "a.lib", run: "{llvm}/bin/lld-link{exe} /lib /out:a.lib a/one
 
 ## When the compiler writes other code
 
-[generated_code.tsv](../../scaffolding/check/generated_code.tsv) lists, for each small program in [tests/engines](../../scaffolding/tests/engines) and for every target, how many bytes the compiler writes without and with optimizing, and their digest. So a change that you did not expect cannot go unnoticed: `engines/the code is the one in the list` fails, and names the targets and the bytes. If you want the change, one command makes the list anew:
+[generated_code.tsv](../../scaffolding/check/generated_code.tsv) lists, for each small program in [tests/engines](../../scaffolding/tests/engines) and for every target, how many bytes the compiler writes without and with optimizing, and their digest. Its last lines are whole programs for macOS and Windows, which Tower's own linkers have made. So a change that you did not expect cannot go unnoticed: `engines/the code is the one in the list` fails, and names the targets and the bytes. If you want the change, one command makes the list anew:
 
 ```sh
 sh .githooks/check --renew
@@ -139,15 +134,15 @@ A new program needs two files and no row: `NAME.tower`, and `NAME.expected` with
 
 The programs whose names begin with `speed_` are there to count how many instructions they take. A count is the same on every computer, busy or not, so a loss of 2% shows, which no clock can promise. The counts stand in `generated_code.tsv` too, and a change of the compiler that changes them needs the new list in its commit, whether they rise or fall. Otherwise a later loss hides behind an earlier gain.
 
-The counts for bytecode and WebAssembly are exact. Those for Linux x64 and arm64 come from the clock of an emulator that gives each instruction one nanosecond. A little of what the system does in between is in them. So the list keeps its number as long as the new one is less than 1% away.
+The counts for bytecode and WebAssembly are exact. Each instruction is 1, also one of bytecode that takes up two places. The engine for bytecode knows its own steps only roughly, because a piece without a jump backwards or a call costs it nothing. So [bytecode_count.tower](../../scaffolding/tools/bytecode_count.tower) compiles its loop a second time, with a count. Those for Linux x64 and arm64 come from the clock of an emulator that gives each instruction one nanosecond. A little of what the system does in between is in them. So the list keeps its number as long as the new one is less than 1% or less than 100,000 instructions away.
 
 A count does not see what one instruction costs: caches, alignment, and instructions that take long. Compare times for that, on a computer that does nothing else.
 
 ## Downloads
 
-Nothing has to be installed, except on Linux: `sudo apt-get install clang-19`. The compiler in `bootstrap/linux-x64` starts only with the LLVM library of Ubuntu or Debian, which has a part that the downloaded one does not have, and Clang links the first program of the check. Both end with the next first compiler. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already. For a commit, a push or `--land` they count only where a step looks at the version: LLVM, Node, the browser, the shader tools and QEMU. So nobody gets a commit into `main` that passes only with a compiler of their own.
+Nothing has to be installed. The first compiler, LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. Those of the first compiler are in [first.txt](../../bootstrap/first.txt), for each system. All of them land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already. For a commit, a push or `--land` they count only where a step looks at the version: LLVM, Node, the browser, the shader tools and QEMU. So nobody gets a commit into `main` that passes only with a compiler of their own.
 
-Linux has to have glibc 2.34 or later, so Ubuntu 22.04, Debian 12 or RHEL 9. The first compiler and Microsoft's shader compiler need that. The browser's folder also has the libraries and fonts of a desktop that it needs, so it runs on a server and in a container too. What the computer has itself comes first, because the driver of a graphics card needs that.
+Linux has to have glibc 2.34 or later, so Ubuntu 22.04, Debian 12 or RHEL 9. Microsoft's shader compiler needs that. The browser's folder also has the libraries and fonts of a desktop that it needs, so it runs on a server and in a container too. What the computer has itself comes first, because the driver of a graphics card needs that.
 
 In a container the check uses only the processors and the memory that the container may use, such as with `docker run --cpus 6 --memory 6g`. [build.sh](../../build.sh) starts it so in a small Debian. Keep `~/.cache` in a volume, not in a mounted folder of Windows or macOS, which is many times slower.
 
@@ -223,7 +218,7 @@ Drivers forgive a lot. So the programs that use Vulkan run with [Khronos' valida
 | `steps/` | what a failed step left behind |
 | `output/` | what each step printed the last time |
 | `store/` | what the steps made for earlier contents of the files, up to 2 GiB. Nothing when less than 15 GiB are free |
-| `common/` | results that count in all clones, and what those steps made. The oldest go when that is more than 6 GiB or an eighth of what is free |
+| `common/` | results that count in all clones, and what those steps made. When that is more than 6 GiB or an eighth of what is free, those go that save the least processor time for their room, and among equals those that nobody has used for longer. What a clone also has in its own `store/` takes no room here, so it counts for nothing and stays |
 
 The same file has several names in `build/`, `store/` and `common/`, so it takes room only once.
 

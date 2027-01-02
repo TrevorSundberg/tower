@@ -1,0 +1,67 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.vector;
+import digests;
+import used_files;
+import used_parts;
+
+// Every result belongs to the files in judges(). engine.tower is not one of them, so a change there
+// runs no step again. For that it must not be able to change what counts as passed. So it imports
+// judge.tower, but none of the others, and it only reads what a judge and its trials hold.
+//
+// This gives the first line of a file that does more, or an empty one. It knows a judge and a trial
+// by these two names. So it finds what somebody does by mistake, and not what he hides.
+fn judging_line(text: ByteSpan): ByteSpan {
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        var end = line.length; var note: usize;
+        if span_find(*line, "//", 0, &note) { end = note; }
+        var code = span_slice(*line, 0, end);
+        if imports_judging(code) || sets_judged(code, "judge") || sets_judged(code, "trial") { return *line; }
+    }
+    return default;
+}
+fn imports_judging(line: ByteSpan): bool {
+    var name: ByteBuffer = default; defer bytes_dispose(&name);
+    for (var at: usize = 0; next_import(line, &at, &name);) {
+        var module = span_slice({data: name.data, length: name.length}, 0, name.length - 6);     // without ".tower"
+        var words = span_split(judges(), " ");
+        foreach (var &word in &words) {
+            if span_starts_with(*word, "check/") && span_equal(span_slice(*word, 6, word.length), module) && !span_equal(module, "judge") { return true; }
+        }
+    }
+    return false;
+}
+// Whether a line sets something of it: "work.trial.status = 0;", "engine.judge.passed++;" or "*trial = default;".
+fn sets_judged(line: ByteSpan, name: u8*): bool {
+    for (var at: usize = 0; span_find(line, name, at, &at);) {
+        var start = at;
+        at += text_length(name);
+        if (start != 0 && word_byte(line.data[start - 1])) || (at < line.length && word_byte(line.data[at])) { continue; }
+        // To the end of what is named there, such as .trials.data[index].stage.
+        var end = at; var depth: u32 = 0;
+        for (; end < line.length; end++) {
+            var c = line.data[end];
+            if c == b'[' { depth++; } else if c == b']' && depth != 0 { depth--; }
+            else if depth == 0 && c != b'.' && !word_byte(c) { break; }
+        }
+        // A pointer may get another judge or trial. What it points to may not.
+        for (; end == at && start != 0; start--) {
+            var c = line.data[start - 1];
+            if c == b']' { depth++; } else if c == b'[' && depth != 0 { depth--; }
+            else if depth == 0 && c != b'.' && !word_byte(c) { break; }
+        }
+        if end == at && (start == 0 || line.data[start - 1] != b'*') { continue; }
+        while end < line.length && line.data[end] == b' ' { end++; }
+        if sets(span_slice(line, end, line.length)) { return true; }
+    }
+    return false;
+}
+// Whether what follows a name sets it. A comparison does not.
+fn sets(rest: ByteSpan): bool {
+    var signs: u8*[13] = {"++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", "="};
+    foreach (var sign in &signs) { if span_starts_with(rest, sign) { return !span_starts_with(rest, "=="); } }
+    return false;
+}

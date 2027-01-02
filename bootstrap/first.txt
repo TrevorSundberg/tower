@@ -1,0 +1,6 @@
+# SYSTEM URL SHA256 REVISION
+windows-x64 https://github.com/TrevorSundberg/tower/releases/download/first-87d9a4340/windows-x64.tar.gz 69c501a77bbcaed8ffccd4293261226f92f7be905b8c53ec74417e3bd00c9e46 87d9a434013def4aad8d2d1b8811088c18d5a957
+linux-x64 https://github.com/TrevorSundberg/tower/releases/download/first-87d9a4340/linux-x64.tar.gz ab07ba0cf7b11186edd766c3a86be645ff356469b9e53847938a500732edb687 87d9a434013def4aad8d2d1b8811088c18d5a957
+linux-arm64 https://github.com/TrevorSundberg/tower/releases/download/first-87d9a4340/linux-arm64.tar.gz 337c1860ef8af54dd5a3ad804b0d8b81d1fcaa75cfd2f2d9a372f0422dfa745e 87d9a434013def4aad8d2d1b8811088c18d5a957
+macos-x64 https://github.com/TrevorSundberg/tower/releases/download/first-87d9a4340/macos-x64.tar.gz c7ea95dce96ceafba626ee9c626b5f6e26f9be275ccd055f63d4d7fd82e4287f 87d9a434013def4aad8d2d1b8811088c18d5a957
+macos-arm64 https://github.com/TrevorSundberg/tower/releases/download/first-87d9a4340/macos-arm64.tar.gz d63eee93d05824877ee71499bcf6078c8a70fba0909c7bc74fc6c973c5b6c37d 87d9a434013def4aad8d2d1b8811088c18d5a957

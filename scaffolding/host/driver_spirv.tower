@@ -49,10 +49,10 @@ fn shader_sdk_input(inputs: DriverArguments*, sdk: u8*, suffix: u8*): u8* {
     driver_error("Missing shader SDK input: ", path); return null;
 }
 
-// --shader-tools names the SDK with spirv-val. Without it that one comes from PATH.
+// --shader-tools names an SDK. Its spirv-val then looks at the module too.
 fn driver_spirv_request(request: DriverRequest*, program: SemanticProgram*): i32 {
     var root = request.options.shader_tools;
-    if root == null { return driver_spirv_output(request, program, "spirv-val"); }
+    if root == null { return driver_spirv_output(request, program, null); }
     var sdk: ByteBuffer = default;
     defer bytes_dispose(&sdk);
     var tools: DriverArguments = {ok: true, ..default};
@@ -62,27 +62,35 @@ fn driver_spirv_request(request: DriverRequest*, program: SemanticProgram*): i32
     return validator == null ? 1 : driver_spirv_output(request, program, validator);
 }
 
-// Writes the module of this text to the file `binary`, and lets the validator look at it.
+fn driver_spirv_fault(source: u8*, line: usize, fault: u8*, word: ByteSpan): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    var complete = driver_text(&text, ": the compiler wrote wrong SPIR-V. ")
+        && (line == 0 || driver_text(&text, "Its line ") && host_json_unsigned(&text, convert(u64, line)) && driver_text(&text, ": "))
+        && driver_text(&text, fault) && driver_text(&text, ": ") && bytes_append(&text, word.data, word.length) && host_text_terminate(&text);
+    driver_error(source, complete ? text.data : ": the compiler wrote wrong SPIR-V");
+}
+
+// Writes the module of this text to the file `binary`, if Tower's own validator has nothing against it.
+// `validator` is the spirv-val that somebody asked for with --shader-tools, or null. Only if that one
+// accepts a module, Tower's may be wrong about it.
 fn driver_assemble_spirv(inputs: DriverArguments*, assembly: ByteBuffer*, source: u8*, binary: u8*, validator: u8*): i32 {
     var module: ByteBuffer = default;
     defer bytes_dispose(&module);
     var word: ByteSpan; var line: usize;
     var fault = driver_assemble_shader(assembly, &module, &word, &line);
+    if fault != null { driver_spirv_fault(source, line, fault, word); return 1; }
+    fault = driver_validate_shader(&module, &word);
     if fault != null {
-        var place: ByteBuffer = default;
-        defer bytes_dispose(&place);
-        if host_json_unsigned(&place, convert(u64, line)) && driver_text(&place, ": ") && driver_text(&place, fault)
-            && driver_text(&place, ": ") && bytes_append(&place, word.data, word.length) && host_text_terminate(&place) {
-            driver_message(2, source, ": the compiler wrote wrong SPIR-V. Its line ", false);
-            driver_error(place.data, "");
-        }
-        return 1;
+        driver_spirv_fault(source, 0, fault, word);
+        if validator == null { driver_error("With --shader-tools SDK_ROOT, spirv-val of that SDK has the last word", ""); return 1; }
     }
     if !driver_write_file(binary, module.data, module.length) { driver_error("Cannot write shader output: ", binary); return 1; }
+    if validator == null { return 0; }
     var validate: u8*[5] = {validator, "--target-env", "vulkan1.1", binary, null};
     var status = driver_platform_run_with_input(&validate[0], inputs);
     if status != 0 { driver_error("spirv-val failed for ", source); return status; }
-
+    if fault != null { driver_error("spirv-val accepts this SPIR-V, so it was written. Please report that: ", source); }
     return 0;
 }
 

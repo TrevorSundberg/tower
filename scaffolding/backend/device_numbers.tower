@@ -109,6 +109,8 @@ fn fit_typed(f: DeviceFit*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u3
 }
 fn fit_add(f: DeviceFit*, code: OpCode, class: OpClass, a: u32, b: u32, c: u32): u32 { return fit_typed(f, code, convert(u16, class), a, b, c); }
 fn fit_constant(f: DeviceFit*, class: OpClass, number: u32): u32 {
+    // No language for cards has a constant that is infinite or a NaN. But each can take its bits.
+    if class == OpClass.F32 && (number & FitInfinite) == FitInfinite { return fit_add(f, OpCode.Bits, class, fit_u32(f, number), 0, 0); }
     return fit_failed(f) ? 0 : body_constant(&f.writer, {bits: convert(u64, number), type: convert(u16, class), kind: OpConstantKind.Number, ..default});
 }
 fn fit_u32(f: DeviceFit*, number: u32): u32 { return fit_constant(f, OpClass.U32, number); }
@@ -222,6 +224,7 @@ fn fit_cast(f: DeviceFit*, value: u32, class: OpClass): u32 {
     return fit_add(f, OpCode.Bits, class, value, 0, 0);
 }
 var FitOne: u32 = 1065353216;   // 1 as an f32
+var FitInfinite: u32 = 2139095040;   // Infinity. A NaN has these bits and more.
 
 // The same bits as another old class. Both classes are old, the value is new.
 fn fit_bits(f: DeviceFit*, value: u32, from: OpClass, to: OpClass): u32 {
@@ -255,4 +258,12 @@ fn fit_rounded(f: DeviceFit*, value: u32, to: OpClass): u32 {
     if width < 32 { return result; }
     var above = fit_compare(f, OpCode.Ge, value, fit_constant(f, OpClass.F32, bits(u32, limit)));
     return fit_select(f, above, fit_constant(f, class, signed ? 2147483647 : maxof(u32)), result);
+}
+// The same, but a NaN gives 0. Cards differ in what they compare it to, so its bits decide.
+fn fit_saturated(f: DeviceFit*, value: u32, to: OpClass): u32 {
+    var result = fit_rounded(f, value, to);
+    if !operation_signed(to) { return result; }
+    var size = fit_compute(f, OpCode.And, fit_cast(f, value, OpClass.U32), fit_u32(f, 2147483647));
+    var number = fit_compare(f, OpCode.Le, size, fit_u32(f, 2139095040));
+    return fit_select(f, number, result, fit_constant(f, device_class(to), 0));
 }

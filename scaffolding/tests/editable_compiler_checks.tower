@@ -12,6 +12,7 @@ import .library.vector;
 import .tools.builtin_module_inventory;
 import .tools.compiler_project_test_sources;
 import .tools.editable_compiler_files;
+import .tools.tool_words;
 
 // What the page gets to build its own compiler. Run it in an empty folder:
 //
@@ -87,12 +88,7 @@ fn write_list(object: u8*, files: u8**, count: usize, extra: u8*): void {
     text.text("ignored.o:");
     for (var i: usize = 0 .. count) {
         text.text(i % 2 == 0 ? " " : " \\\n  ");
-        for (var at: usize = 0; files[i][at] != 0; at++) {
-            var byte = files[i][at];
-            if byte == b' ' || byte == b'#' || byte == b'\\' || byte == b':' { text.byte(b'\\'); }
-            if byte == b'$' { text.byte(b'$'); }
-            text.byte(byte);
-        }
+        tool_depfile_path(&text, files[i]);
     }
     text.text("\n").text(extra);
     put_text(path.text(object).text(".d").c_text(), text.c_text());
@@ -122,6 +118,8 @@ fn check_units(): void {
     assert(has_file(&sources, "units/first_unit.tower", text.text(heading).text("import tower;\nimport .deep.one;\n").c_text()), "a unit imports its module");
     assert(has_file(&sources, "leaf # $.tower", "import tower;\n") && has_file(&sources, "deep/one.tower", "import .leaf;\n")
         && sources.files.length == 3, "exactly the files that the unit needs");
+    assert(sources.read.length == 2 && sources.read.data[0].data == "case/source/leaf # $.tower" && sources.read.data[1].data == "case/source/deep/one.tower",
+        "the files that the project was made from");
     assert(project_unit(&sources, "case/build/tower-first-unit.o") == unit && sources.units.length == 1 && sources.files.length == 3, "twice the same unit");
 
     // A module that was made during the build, and one beside it.
@@ -130,7 +128,7 @@ fn check_units(): void {
     text.clear();
     unit = project_unit(&sources, "case/build/second.o");
     assert(unit != null && has_file(&sources, "units/second.tower", text.text(heading).text("import beside;\n").c_text())
-        && has_file(&sources, "units/beside.tower", "var marker: i32 = 42;\n") && sources.files.length == 5, "a unit with text of its own");
+        && has_file(&sources, "units/beside.tower", "var marker: i32 = 42;\n") && sources.files.length == 5 && sources.read.length == 4, "a unit with text of its own");
 
     // What has no place in the project stops the packager.
     files[2] = "case/source/deep/one.tower";
@@ -152,6 +150,20 @@ fn check_units(): void {
         && !project_add(&sources, "units/beside.tower", "changed", 7) && has_file(&sources, "units/beside.tower", "var marker: i32 = 42;\n"), "two texts for one path");
     var broken: u8[1] = {255};
     assert(!project_add(&sources, "../up.tower", "", 0) && !project_add(&sources, "bad.tower", &broken[0], 1), "a wrong path or text");
+}
+
+// The second rule of a list has the names that imports looked for in vain. They are no sources.
+fn check_missing_names(): void {
+    var sources: ProjectSources = {root: "case/source", ..default}; defer project_sources_close(&sources);
+    var names: u8*[3] = {"case/source/leaf # $.tower", "case/source/deep/one.tower", "case/share/tower/language.image"};
+    write_list("case/build/third.o", &names[0], 3, "ignored.o: case\\\\source\\\\deep\\\\leaf.tower case/source/deep/tower.tower\n");
+    var files: UnitFiles = default; defer unit_files_close(&files);
+    assert(unit_files(sources.root, "case/build/third.o", &files) && files.used == 2 && !files.made, "the files of a unit");
+    assert(files.names.length == 4 && files.names.data[2].data == "case/source/deep/leaf.tower" && files.names.data[3].data == "case/source/deep/tower.tower", "names without a file");
+    assert(unit_module(&files) == "case/source/deep/one.tower", "the module of a unit");
+    var unit = project_unit(&sources, "case/build/third.o");
+    assert(unit != null && unit.entry.data == "units/third.tower" && sources.files.length == 3
+        && file_of(&sources, "deep/leaf.tower") == null, "a name without a file got into the project");
 }
 
 // Every source of some objects, to compile them from there and compare.
@@ -176,6 +188,7 @@ fn editable_compiler_checks(): i32 {
     if program_argument(1, &folder) { return write_units(root.data, folder.data) ? 0 : 1; }
     check_sources(root.data);
     check_units();
+    check_missing_names();
     program_print("PASS sources and units of the editable compiler");
     return 0;
 }

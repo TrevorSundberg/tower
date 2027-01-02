@@ -1,6 +1,7 @@
 import library.testing;
 import staged_capture_identity;
 import frontend_units;
+import units_open;
 import frontend_units_memory;
 import semantic_lifecycle_output_test;
 import .compiler.format_types;
@@ -98,8 +99,7 @@ fn staged_capture_identity(root: u8*): void {
 
 fn capture_trial(root: u8*, workers: usize, bedrock: u8*, foundation: u8*, entry: u8*, provider: u8*,
     source: u8*, changed: u8*, canonical: vector(u8)*): void {
-    var batch = frontend_units_create(1, workers, 8, 1, 1, bedrock, foundation, root);
-    assert(batch != null, "Fresh capture unit");
+    var batch = units_open(1, workers, 8, workers == 4, 1, 1, bedrock, foundation, root);
     defer frontend_units_close(batch);
     assert(frontend_units_source(batch, 1, entry, source, strlen(source)), "Capture entry");
     var environment = frontend_units_environment(batch, 1);

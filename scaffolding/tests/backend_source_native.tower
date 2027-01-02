@@ -15,5 +15,7 @@ fn backend_source_selected(guest: u8*, output: u8*, width: u8*, workers: u8*, mo
     var checks: ConstantAddressChecks = {verified: constant_operand_verified, operand: constant_operand_check,
         compiled: constant_address_check};
     var argc: i32 = guest == null ? 4 : (mode == null ? 8 : 9);
-    assert(backend_source_native_run(argc, &args[0], &checks) == 0, "Backend source session result");
+    var failed = backend_source_native_run(argc, &args[0], &checks);
+    if failed != 0 { print(failed); }   // its number in backend_source_test.tower
+    assert(failed == 0, "Backend source session result");
 }

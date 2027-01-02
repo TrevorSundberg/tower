@@ -1,0 +1,199 @@
+import tower;
+import bytecode_text;
+import execution_fast_storage;
+import execution_support;
+import execution_world;
+import frontend_units;
+import refused_memory;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
+import .host.driver_request;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn compiler_world_create_result(limit: usize, budget: WorkBudget*, output: void**): WorkBudgetError;
+extern fn bytecode_engine_create(machine: IMState*, workers: usize): void*;
+
+// Refuses memory to a program that runs from rows: each single time that somebody asks for some
+// while its rows and its bytecode are written, while the engine starts and while the program runs.
+// Then the program has to stop with a message. Nothing else of it may happen any more, nothing runs
+// it in another way instead, and all memory comes back.
+struct RefusedProgram {
+    memory: RefusedMemory;
+    root: void*; width: u32;
+    threads: bool;               // It has some of its own.
+    wanted: ByteBuffer;          // What it prints.
+    baseline: WorkBudgetSnapshot;
+    writing: u64; running: u64;  // How many refusals there were.
+}
+
+fn refused_line(text: ByteBuffer*, before: u8*, number: u32, behind: u8*): void { code_number_text(text, before, convert(u64, number)); code_text(text, behind); }
+// Calls that need more room than a program has at first, and a value of every kind that bytecode keeps
+// somewhere.
+fn refused_source(text: ByteBuffer*, functions: u32): void {
+    code_text(text, "import tower;\n");
+    for (var i: u32 = 0 .. functions) {
+        refused_line(text, "fn part", i, "(x: i32): i32 { var kept = x; var p = &kept; ");
+        refused_line(text, "for (var k = 0 .. ", i % 5, ") { *p = *p * 3 + k; } ");
+        refused_line(text, "if kept > 50 { return kept - x; } return kept + ", i, "; }\n");
+    }
+    code_text(text, "fn deep(n: i32, sum: i64): i64 { if n == 0 { return sum; } return deep(n - 1, sum * 3 + convert(i64, n)) + 1; }\n");
+    code_text(text, "fn kind(): type { var value: type = i32; return value; }\n");
+    code_text(text, "fn block(count: usize): i32 { var memory = alloc(i32, count); if memory == null { print(404); return 0; }\n");
+    code_text(text, "    memory[count - 1] = 5; var last = memory[count - 1]; free(memory); return last; }\n");
+    code_text(text, "fn with(f: function(i32, i32), x: i32): i32 { return f(x); }\n");
+    code_text(text, "var total = 0;\n");
+    for (var i: u32 = 0 .. functions) { refused_line(text, "total += part", i, "("); refused_line(text, "", i, ");\n"); }
+    code_text(text, "print(total); print(deep(100, 1)); var large: u64 = 81985529216486895; print(large);\n");
+    code_text(text, "var word: u8* = \"A text\"; print(word[2]); print(kind() == i32);\n");
+    code_text(text, "print(block(100000)); print(with(total > 3 ? part3 : part4, 7));\n");
+    bytes_append(text, "", 1);
+}
+
+fn refused_open(p: RefusedProgram*, trial: ExecutionSession*): void { fast_storage_open(trial, p.root, p.width); }
+// Whatever happened, all memory of this run comes back.
+fn refused_close(p: RefusedProgram*, trial: ExecutionSession*): void {
+    execution_session_close(trial);
+    var now = fast_storage_snapshot(&p.memory.budget);
+    execution_check(now.used_bytes == p.baseline.used_bytes && now.live == p.baseline.live, "A run without memory gives everything back");
+}
+// The program has ended for lack of memory, and stays ended.
+fn refused_stopped(p: RefusedProgram*, trial: ExecutionSession*, always: bool): void {
+    var m = &trial.machine;
+    execution_check(m.failed && m.done, "Refused memory ends the program");
+    // A message needs memory, too.
+    if always { execution_check(trial.error.length == 0, "No memory, no message"); }
+    else {
+        var message = trial.error.data ?? "none";
+        // The scheduler of threads doesn't say why it can't go on.
+        var right = strstr(message, "Cannot allocate") == message && m.storage_error == WorkBudgetError.Exhausted
+            || p.threads && strstr(message, "Cannot") == message && strstr(message, "guest thread") != null;
+        if !right { execution_error("The message doesn't speak of memory: ", message); }
+        execution_check(right, "A message about memory");
+    }
+    execution_check(trial.output.length <= p.wanted.length && memcmp(trial.output.data ?? "", p.wanted.data, trial.output.length) == 0, "What was printed before is right");
+    var steps = m.steps; var printed = trial.output.length; var place = m.error_offset;
+    execution_session_step(trial, FastStorageStepLimit);
+    execution_check(!execution_session_fast(trial) && !execution_session_recorder(trial), "Nothing else begins to run it");
+    execution_check(m.steps == steps && trial.output.length == printed && m.error_offset == place, "A program without memory does nothing more");
+}
+fn refused_ended(p: RefusedProgram*, trial: ExecutionSession*): void {
+    execution_check(trial.machine.done && !trial.machine.failed && execution_bytes_equal(trial.output.data, trial.output.length, p.wanted.data, p.wanted.length), "With enough memory the program does what it should");
+}
+// The same, but `alloc` has given null, and the program has seen it.
+fn refused_noticed(p: RefusedProgram*, trial: ExecutionSession*): void {
+    var output = trial.output.data; var wanted = p.wanted.data;
+    var at: usize = 0;
+    while at < trial.output.length && at < p.wanted.length && output[at] == wanted[at] { at++; }
+    var instead = "404\n0\n";
+    var length = strlen(instead);
+    execution_check(trial.machine.done && at + length <= trial.output.length && memcmp(output + at, instead, length) == 0
+        && execution_bytes_equal(output + at + length, trial.output.length - at - length, wanted + at + 2, p.wanted.length - at - 2), "A program without the memory that it asks for goes on without it");
+}
+
+// At each place, or at every seventh.
+fn refused_writing(p: RefusedProgram*, workers: usize, always: bool, step: u64): void {
+    for (var place: u64 = 0;; place += step) {
+        var trial: ExecutionSession = default;
+        refused_open(p, &trial);
+        var before = fast_storage_snapshot(&p.memory.budget);
+        refused_memory_at(&p.memory, place, always);
+        trial.bytecode = bytecode_engine_create(&trial.machine, workers);
+        if !refused_memory_end(&p.memory) {
+            execution_check(trial.bytecode != null, "The program has bytecode");
+            execution_drive(&trial, 1000, FastStorageStepLimit * 10);
+            refused_ended(p, &trial);
+            refused_close(p, &trial);
+            return;
+        }
+        p.writing++;
+        execution_check(trial.bytecode == null && trial.machine.steps == 0, "Bytecode is there as a whole, or not at all");
+        refused_stopped(p, &trial, always);
+        var after = fast_storage_snapshot(&p.memory.budget);
+        execution_check(after.used_bytes == before.used_bytes + trial.error.reservation.bytes, "Only the message is left of an attempt without memory");
+        refused_close(p, &trial);
+    }
+}
+fn refused_running(p: RefusedProgram*, always: bool): void {
+    var noticed = false;
+    for (var place: u64 = 0;; place++) {
+        var trial: ExecutionSession = default;
+        refused_open(p, &trial);
+        trial.bytecode = bytecode_engine_create(&trial.machine, 1);
+        execution_check(trial.bytecode != null, "The program has bytecode");
+        refused_memory_at(&p.memory, place, always);
+        execution_drive(&trial, 7, FastStorageStepLimit * 10);
+        if !refused_memory_end(&p.memory) {
+            refused_ended(p, &trial);
+            refused_close(p, &trial);
+            break;
+        }
+        p.running++;
+        if trial.machine.failed { refused_stopped(p, &trial, always); } else { refused_noticed(p, &trial); noticed = true; }
+        refused_close(p, &trial);
+    }
+    execution_check(noticed || always || p.threads, "The program itself has been refused memory");
+}
+
+// A program with threads has nothing new for the writer of its bytecode. And one that four threads
+// write is only there for that.
+fn refused_program(request: DriverRequest*, source: u8*, width: u32, workers: usize, threads: bool): void {
+    var p: RefusedProgram = {width: width, threads: threads, ..default};
+    var world: void* = null;
+    execution_check(refused_memory_open(&p.memory, FastStorageBudgetBytes)
+        && compiler_world_create_result(1, &p.memory.budget, &world) == WorkBudgetError.None, "A world with its own memory");
+    var modules = frontend_modules_create();
+    execution_world_prepare(world, modules, request);
+    var checked: ExecutionSession = default;
+    execution_compile(&checked, source, width, modules);
+    p.root = checked.program.root;
+    // The graph interpreter says what is right.
+    var graph: ExecutionSession = default;
+    refused_open(&p, &graph);
+    execution_drive(&graph, 1000, FastStorageStepLimit * 10);
+    execution_check(graph.machine.done && !graph.machine.failed && bytes_append(&p.wanted, graph.output.data, graph.output.length), "The graph interpreter runs the program");
+    execution_session_close(&graph);
+    p.baseline = fast_storage_snapshot(&p.memory.budget);
+
+    if workers != 1 { refused_writing(&p, workers, false, 7); }
+    else {
+        if !threads { refused_writing(&p, 1, false, 1); refused_writing(&p, 1, true, 1); }
+        refused_running(&p, false); refused_running(&p, true);
+    }
+    var line: ByteBuffer = default; defer bytes_dispose(&line);
+    code_number_text(&line, "Refused memory for ", convert(u64, width));
+    code_text(&line, threads ? " byte pointers, with threads: " : workers == 1 ? " byte pointers: " : " byte pointers, four write: ");
+    if p.writing != 0 { code_number_text(&line, "", p.writing); code_text(&line, p.running == 0 ? " times while the bytecode was written" : " times while the bytecode was written, "); }
+    if p.running != 0 { code_number_text(&line, "", p.running); code_text(&line, " times while the program ran"); }
+    code_text(&line, ". It always ended with a message and gave everything back.");
+    bytes_append(&line, "", 1);
+    puts(line.data);
+
+    bytes_dispose(&p.wanted);
+    execution_session_close(&checked);
+    frontend_modules_destroy(modules);
+    execution_check(frontend_world_clear(world) && compiler_world_dispose(world) && refused_memory_close(&p.memory), "The world gives its memory back");
+}
+fn execution_refused_memory_tests(request: DriverRequest*): void {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    refused_source(&source, 5);
+    // Each of four threads writes at least a few of them.
+    var large: ByteBuffer = default; defer bytes_dispose(&large);
+    refused_source(&large, 60);
+    var threads: vector(u8) = default; defer vector_dispose(&threads);
+    units_read(request.root, "/tests/guest_threads.tower", &threads);
+    var with_threads: ByteBuffer = default; defer bytes_dispose(&with_threads);
+    code_text(&with_threads, threads.data); code_text(&with_threads, "\none_after_the_other(); inside_of_each_other(); deep_in_turns();\n");
+    bytes_append(&with_threads, "", 1);
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
+        refused_program(request, source.data, width, 1, false);
+        refused_program(request, large.data, width, 4, false);
+        refused_program(request, with_threads.data, width, 1, true);
+    }
+}

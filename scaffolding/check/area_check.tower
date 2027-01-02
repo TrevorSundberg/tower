@@ -1,9 +1,13 @@
 import tower;
 import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
 import library.file_tree;
 import library.text_builder;
 import build;
 import digests;
+import only_asks;
 import steps;
 import used_files;
 
@@ -21,7 +25,7 @@ fn area_check(check: Check*): void {
     }
     fast_tool(check, "check/engine", "check/engine_checks.tower"); // it hashes many files, and so does the next one
     var judging = judging_files(check);
-    var groups = span_split("results failures hanging order surroundings strict sharing", " ");
+    var groups = span_split("results failures hanging order surroundings strict sharing waiting", " ");
     foreach (var &group in &groups) {
         set(check, "group", check_copy(*group));
         step(check, {name: "check/engine {group}", run: "{build}/check/engine{exe} {group} {build}/check/engine{exe}",
@@ -62,11 +66,18 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/folders with odd names", run: "{table} do odd-folders {repo}", shows: "Every row keeps the names of folders whole", ..default});
     // These tests open no files and don't look at a clock, but some of the modules do.
     modules_tests(check, "check/tests of its modules", "check",
-        "steps rows build digests order depfile used_files systems parity forgotten tested_lists lines times first_run packages", "{host-files} clock_{os}");
+        "steps rows build digests order depfile used_files systems parity forgotten tested_lists lines times first_run packages only_asks used_parts", "{host-files} clock_{os}");
     step(check, {name: "check/again until it passes", run: "{check} do again 0 0 0 -- {build}/check/engine{exe} child third tries.txt",
         prints: "Exit status 4. The next try begins in 0 seconds.\nExit status 4. The next try begins in 0 seconds.\n", ..default});
     step(check, {name: "check/again but not for ever", run: "{check} do again 0 -- {build}/check/engine{exe} child exit 5", status: 5,
         prints: "Exit status 5. The next try begins in 0 seconds.\n", ..default});
+    step(check, {name: "check/digest in the place of a file", run: "{check} do digest {build}/check/abc.txt -- {check} do write {build}/check/abc.txt abc",
+        makes: "check/abc.txt", ..default});
+    step(check, {name: "check/digest of a file", silent: true,
+        run: "{check} do lines {build}/check/abc.txt 1ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad$", ..default});
+    step(check, {name: "check/digest of a file that nobody makes", run: "{check} do digest nowhere.txt -- {build}/check/engine{exe} child exit 0", status: 1,
+        shows: "The command made no nowhere.txt", ..default});
+    step(check, {name: "check/digest after a failure", run: "{check} do digest nowhere.txt -- {build}/check/engine{exe} child exit 5", status: 5, ..default});
     // A command that installs nothing, and packages that another lock names.
     tool(check, "check/packages", "check/packages_main.tower");
     step(check, {name: "check/packages that are missing", run: "{build}/check/packages{exe} installed {repo}/playground/package-lock.json nowhere -- {build}/check/engine{exe} child exit 0", status: 1,
@@ -78,7 +89,7 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/lines that a file lacks", run: "{check} do lines {scaffolding}/check/lines.tower '+fn no_such_function('", status: 1,
         shows: "lines.tower has no line like fn no_such_function(", ..default});
     step(check, {name: "check/lines of a command", run: "{check} do output +42$ -43 -- {first} {scaffolding}/tests/driver_inputs/statement.tower --interpret", silent: true, ..default});
-    first_compiler_files(check);
+    digest_of_a_changed_file(check);
 }
 
 // Rows start {check} for small things, and all of them run again when it changes. So it may only use
@@ -93,15 +104,18 @@ fn look_at_helpers(check: Check*): void {
 }
 
 // The files of judges() and judges_on(), so that one which is gone is a fault of the table. Another
-// fault is a module that the engine imports and that is neither in the first list nor in `others`.
+// fault is a module that the engine imports and that is neither in a list of digests.tower nor in
+// `others`, and one of the check in `others` that does more than to ask: see only_asks.tower.
 fn judging_files(check: Check*): u8* {
-    // These decide the words and files of a step, which its key has, or what is printed and how fast.
-    var others = "bedrock foundation foundation_syntax tower types check/emulated check/emulator check/emulator_protocol check/machines check/pace check/programs check/steps library/atomics library/bytes_types library/clock library/computer library/decimal_text library/fixed_decimal library/float_bits library/float_decimal library/float_text library/hex_text library/integer_bits library/json library/json_types library/json_writer library/libc library/loopback library/platform library/stable_sort library/text_builder library/threads";
+    // These decide the words and files of a step, which its key has, or when it runs and what is printed.
+    var others = "bedrock foundation foundation_syntax tower types check/engine check/pace check/programs check/steps library/atomics library/bytes_types library/clock library/computer library/decimal_text library/fixed_decimal library/float_bits library/float_decimal library/float_text library/hex_text library/integer_bits library/json library/json_types library/json_writer library/libc library/loopback library/platform library/stable_sort library/text_builder library/threads";
     var used = span_split(with_used(check, "check/engine", "scaffolding/check/engine.tower"), " ");
     foreach (var &path in &used) {
         if path.length == 0 { continue; }
         var name = check_copy(span_slice(*path, text_length("{repo}/scaffolding/"), path.length - text_length(".tower"))); defer free(name);
-        if !in_words(judges(), name) && !in_words(others, name) { check_fault(check, "check/engine", "judges() in digests.tower lacks", name); }
+        if in_words(judges(), name) || in_words(machine_judges(), name) { continue; }
+        if !in_words(others, name) { check_fault(check, "check/engine", "judges() in digests.tower lacks", name); }
+        else if span_starts_with(name, "check/") { look_at_asking(check, *path); }
     }
     var reads: TextBuilder = default; defer reads.dispose();
     var lists: u8*[2] = {judges(), judges_on(check.system)};
@@ -112,20 +126,18 @@ fn judging_files(check: Check*): u8* {
     return check_copy(reads.span());
 }
 
-// The compilers in Git are as they were published: every file has its digest in the list beside it.
-// Once bootstrap/first.txt names archives instead, their digests are there and "tools/first"
-// compares them.
-fn first_compiler_files(check: Check*): void {
-    var list = filled(check, null, "{repo}/bootstrap/first.txt"); defer free(list);
-    if file_exists(list) { return; }
-    var compilers = span_split("linux-x64 windows-x64", " ");
-    foreach (var &compiler in &compilers) {
-        set(check, "compiler", check_copy(*compiler));
-        step(check, {name: "check/first compiler for {compiler}", run: "{check} do digests {repo}/bootstrap/{compiler}/SHA256SUMS {repo}/bootstrap/{compiler}", silent: true, ..default});
-    }
-    // The digest of "the first compiler", and a file that differs in one byte.
+fn look_at_asking(check: Check*, path: ByteSpan): void {
+    var text: ByteBuffer = default; var file = filled(check, null, check_copy(path)); defer { bytes_dispose(&text); free(file); }
+    if file_read_all(file, 1 << 24, &text) != 0 { return; }      // Without a copy of the repository, only the names of the steps are wanted
+    var line = judging_line({data: text.data, length: text.length});
+    if line.length != 0 { check_fault(check, "check/engine", "only judge.tower may do this:", check_copy(line)); }
+}
+
+// A file that differs in one byte has another digest than the one in the list, which is that of
+// "the first compiler".
+fn digest_of_a_changed_file(check: Check*): void {
     step(check, {name: "check/list with a digest", run: "{check} do write {build}/check/changed/SHA256SUMS 'd3fd391f56c718d93b3cddf28046a3f00c8290c815f8a292ee71beedde8faf7c  tower'", makes: "check/changed/SHA256SUMS", ..default});
     step(check, {name: "check/file with a changed byte", run: "{check} do write {build}/check/changed/tower 'the first compileR'", makes: "check/changed/tower", ..default});
-    step(check, {name: "check/first compiler with a changed byte", run: "{check} do digests {build}/check/changed/SHA256SUMS {build}/check/changed", status: 1,
+    step(check, {name: "check/changed byte is noticed", run: "{check} do digests {build}/check/changed/SHA256SUMS {build}/check/changed", status: 1,
         shows: "These files have other digests than", ..default});
 }

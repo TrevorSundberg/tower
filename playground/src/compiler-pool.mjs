@@ -48,15 +48,15 @@ export async function compilerPool({count, createWorker, module, files, grammar,
     }
     await Promise.all(ready);
     return {
-      run(laneIndex,unit,entry,collect,previousRaw) {
+      run(laneIndex,unit,{entry,small},collect,previousText) {
         if (closed) return Promise.reject(new Error('Compiler workers stopped'));
         const lane = lanes[laneIndex];
         if (lane.resolve) return Promise.reject(new Error('Compiler worker is busy'));
         lane.unit = unit;
-        lane.checking = !!previousRaw;
+        lane.checking = !!previousText;
         return new Promise((resolve,reject) => {
           lane.resolve = resolve; lane.reject = reject;
-          lane.worker.postMessage({type:'compile',unit,entry,revision,profile,collect,previousRaw});
+          lane.worker.postMessage({type:'compile',unit,entry,small,revision,profile,collect,previousText});
         });
       },
       close,

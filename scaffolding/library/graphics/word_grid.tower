@@ -28,7 +28,7 @@ struct PackageGraphicsInterface {
     read_only_float4: bool; float4_group: u32; float4_binding: u32;
 }
 
-fn package_device_entry(stage: WordShaderStage, browser: bool, graphics: PackageGraphicsInterface): u8* {
+fn package_device_entry(stage: WordShaderStage, browser: bool, graphics: PackageGraphicsInterface*): u8* {
     if browser && (graphics.flat_indices || graphics.flat_rgb) { return stage == WordShaderStage.Vertex ? "vs" : "fs"; }
     return "main";
 }
