@@ -10,6 +10,7 @@ import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.children;
 import ..library.flexbox.events;
+import ..library.flexbox.pixels;
 
 extern fn YGNodeSetChildren(parent: ReferenceNode*, list: ReferenceNode**, count: usize): void;
 extern fn YGNodeRemoveAllChildren(parent: ReferenceNode*): void;
@@ -20,28 +21,73 @@ struct Totals {
     calls: usize; visits: usize; state: usize; trace: usize; events: usize;
 }
 
-fn slot_case(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals*): void {
+enum PeerGroup: u8 { Mixed, Wrap, Capped }
+
+// Number the row, alignment, gap, available width and sibling order
+// independently. The enclosing column can stretch the row or leave
+// the row to determine its own width under the maximum.
+fn capped_row(tree: FlexTree*, key: usize): usize {
+    var style = key % 8;
+    var align = key / 8 % 3;
+    var cap = key / 24 % 3;
+    var group = key / 72 % 3;
+    var id = flex_add(tree, 1);
+    var row = flex_edit(tree, id);
+    row.axis = FlexAxis.Row;
+    if key / 864 % 2 == 1 { row.align = FlexAlign.Start; }
+    row.items = align == 0 ? FlexAlign.Start : align == 1 ? FlexAlign.Stretch : FlexAlign.Center;
+    row.max_width = cap == 0 ? flex_percent(80) : cap == 1 ? flex_points(15) : flex_percent(100);
+    if group != 0 {
+        row.gap = flex_points(group == 1 ? 0 : 3);
+        var peer = flex_edit(tree, flex_add(tree, id));
+        peer.width = flex_points(11);
+        peer.height = flex_points(3);
+        if style == 0 { peer.shrink = 1; }
+    }
+    var column = flex_add(tree, id);
+    var panel = flex_edit(tree, column);
+    if style != 0 { panel.shrink = 1; }
+    if style == 2 { panel.grow = 1; }
+    if style == 3 { panel.max_width = flex_percent(62.5); }
+    if style == 4 { panel.max_width = flex_points(15); }
+    if style == 5 { panel.max_height = flex_points(10); }
+    if style == 6 { panel.wrap = FlexWrap.Wrap; }
+    if style == 7 { panel.width = flex_points(18); }
+    return column;
+}
+
+fn outside_item(tree: FlexTree*): void {
+    var item = flex_edit(tree, flex_add(tree, 1));
+    item.width = flex_points(26);
+    item.height = flex_points(6);
+}
+
+fn slot_case(group: PeerGroup, seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals*): void {
     var key = seed - 1;
+    var capped = group == PeerGroup.Capped;
+    var mixed = group == PeerGroup.Mixed;
+    var wrap = group == PeerGroup.Wrap;
     var shape = key % 10;
     var style = key / 10 % 8;
     var flow = key / 80 % 4;
     var widths: f32[4] = { 37, 13, 5, 0 };
-    var across = widths[key / 320 % 4];
-    var first = key / 1280 % 2 == 0;
-    var percent = key / 2560 % 2 == 1;
-    var nodes: FlexNode[5];
+    var across = widths[(capped ? key / 216 : key / 320) % 4];
+    var first = (capped ? key / 1728 : key / 1280) % 2 == 0;
+    var percent = capped ? key % 8 == 7 : key / 2560 % 2 == 1;
+    var duplicate = mixed && shape == 7;
+    var nodes: FlexNode[6];
     var links: FlexLink[2];
     var tree = flex_tree(&nodes[0], countof(nodes));
-    if shape == 7 { flex_share_storage(&tree, &links[0], countof(links)); }
+    if duplicate { flex_share_storage(&tree, &links[0], countof(links)); }
     tree.scale = 0;
-    tree.grid_lanes = shape >= 6 && shape <= 8;
+    tree.grid_lanes = mixed && shape >= 6 && shape <= 8;
     tree.fused_sizes = fused;
     var root = flex_edit(&tree, flex_add(&tree, 0));
     var tracks: FlexTrack[2] = default;
     tracks[0].min = { unit: FlexTrackUnit.Points, value: 15 };
     tracks[1].min = { unit: FlexTrackUnit.Points, value: 11 };
     var grid: FlexGrid = default;
-    if shape >= 6 {
+    if mixed && shape >= 6 {
         root.grid = &grid;
         if shape == 9 { root.display_grid = true; }
         else { root.display_lanes = true; }
@@ -52,27 +98,39 @@ fn slot_case(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals
             grid.columns.tracks = { data: &tracks[0], count: 1 };
         }
     }
-    if shape == 1 || shape == 3 || shape == 4 { root.items = FlexAlign.Start; }
-    if shape == 2 || shape == 3 || shape == 4 { root.axis = FlexAxis.Row; }
-    if shape == 4 { root.wrap = FlexWrap.Wrap; }
     var parent: usize = 1;
-    if shape == 5 {
-        parent = flex_add(&tree, 1);
-        var middle = flex_edit(&tree, parent);
-        middle.axis = FlexAxis.Row;
-        middle.items = FlexAlign.Start;
-        middle.max_width = flex_percent(80);
+    if mixed {
+        if shape == 1 || shape == 3 || shape == 4 { root.items = FlexAlign.Start; }
+        if shape == 2 || shape == 3 || shape == 4 { root.axis = FlexAxis.Row; }
+        if shape == 4 { root.wrap = FlexWrap.Wrap; }
+        if shape == 5 {
+            parent = flex_add(&tree, 1);
+            var middle = flex_edit(&tree, parent);
+            middle.axis = FlexAxis.Row;
+            middle.items = FlexAlign.Start;
+            middle.max_width = flex_percent(80);
+        }
+    } else if wrap {
+        root.axis = flow == 1 ? FlexAxis.RowReverse : FlexAxis.Row;
+        root.wrap = shape == 6 ? FlexWrap.Reverse : FlexWrap.Wrap;
+        root.items = shape == 1 || shape == 4 ? FlexAlign.Stretch : shape == 2 ? FlexAlign.Center : FlexAlign.Start;
+        if shape == 7 { root.overflow = FlexOverflow.Scroll; }
+        if shape == 9 { root.max_width = flex_points(across); }
+        if shape == 3 || shape == 4 { outside_item(&tree); }
     }
-    var id = flex_add(&tree, parent);
-    var panel = flex_edit(&tree, id);
-    if style == 1 { panel.width = flex_points(18); }
-    if style == 2 || style == 5 { panel.max_width = flex_points(15); }
-    if style == 3 || style == 6 { panel.max_width = flex_percent(62.5); }
-    if style == 4 || style == 5 { panel.max_height = flex_points(10); }
-    if style == 6 { panel.height = flex_points(10); }
-    if style == 7 { panel.grow = 1; panel.shrink = 1; panel.max_height = flex_points(12); }
-    if flow == 1 || flow == 3 { panel.wrap = FlexWrap.Wrap; }
-    if flow >= 2 { panel.axis = FlexAxis.ColumnReverse; }
+    var id = capped ? capped_row(&tree, key) : flex_add(&tree, parent);
+    if !capped {
+        var panel = flex_edit(&tree, id);
+        if style == 1 { panel.width = flex_points(18); }
+        if style == 2 || style == 5 { panel.max_width = flex_points(15); }
+        if style == 3 || style == 6 { panel.max_width = flex_percent(62.5); }
+        if style == 4 || style == 5 { panel.max_height = flex_points(10); }
+        if style == 6 { panel.height = flex_points(10); }
+        if style == 7 { panel.grow = 1; panel.shrink = 1; panel.max_height = flex_points(12); }
+        if wrap { panel.wrap = flow == 3 ? FlexWrap.Reverse : FlexWrap.Wrap; }
+        else if flow == 1 || flow == 3 { panel.wrap = FlexWrap.Wrap; }
+        if flow >= 2 { panel.axis = FlexAxis.ColumnReverse; }
+    }
     var a = flex_add(&tree, id);
     var b = flex_add(&tree, id);
     var label = first ? a : b;
@@ -88,12 +146,13 @@ fn slot_case(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals
     var local: Trace = { intrinsic: { width: 16, height: 8 }, response: Response.Constrained, ..default };
     var remote = local;
     flex_set_measure(&tree, label, bits(usize, &local), trace_measure);
-    var refs: ReferenceNode*[6];
+    if wrap && shape == 5 { outside_item(&tree); }
+    var refs: ReferenceNode*[7];
     var cfg = oracle_open(&tree, &refs[0], countof(refs));
     if tree.fused_sizes != fused { trap("Inconsistent arithmetic mode", 0); }
     YGNodeSetContext(refs[label], &remote);
     YGNodeSetMeasureFunc(refs[label], reference_measure);
-    if shape == 7 {
+    if duplicate {
         var ids: usize[2] = { 2, 2 };
         var copies: ReferenceNode*[2] = { refs[2], refs[2] };
         if !flex_set_children(&tree, 1, &ids[0], 2) { trap("Duplicate list", 0); }
@@ -114,6 +173,8 @@ fn slot_case(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals
         var dir = pass >= 3 && pass <= 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
         var owner: FlexSize = { width: pass >= 2 && pass <= 4 ? across + 3 : across,
             height: pass >= 2 && pass <= 4 ? 11 : 26 };
+        if wrap && shape == 8 { owner.height = FlexUndefined; }
+        if wrap && shape == 9 { owner.width = FlexUndefined; }
         if pass == 4 {
             local.intrinsic = { width: 9, height: 13 };
             remote.intrinsic = local.intrinsic;
@@ -153,7 +214,7 @@ fn slot_case(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals
     totals.histories++;
     totals.nodes += state.visits;
     totals.passes += state.pass;
-    if shape == 7 {
+    if duplicate {
         flex_remove_children(&tree, 1);
         YGNodeRemoveAllChildren(refs[1]);
         YGNodeFreeRecursive(refs[2]);
@@ -162,15 +223,22 @@ fn slot_case(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Totals
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc < 2 || argc > 3 { return 2; }
+    if argc < 2 || argc > 4 { return 2; }
     var fused = strcmp(argv[1], "1") == 0;
     if !fused && strcmp(argv[1], "0") != 0 { return 2; }
-    var wrong = argc > 2 && strcmp(argv[2], "--wrong") == 0;
-    var low: usize = argc > 2 && !wrong ? convert(usize, seed_value(argv[2])) : 1;
-    var high: usize = argc > 2 ? low : 5120;
-    if low < 1 || low > 5120 { return 2; }
+    var group = PeerGroup.Mixed;
+    if argc > 2 && strcmp(argv[2], "--wrap") == 0 { group = PeerGroup.Wrap; }
+    if argc > 2 && strcmp(argv[2], "--cap") == 0 { group = PeerGroup.Capped; }
+    var index: i32 = group == PeerGroup.Mixed ? 2 : 3;
+    if argc > index + 1 { return 2; }
+    var wrong = argc > index && strcmp(argv[index], "--wrong") == 0;
+    var detail = argc > index && !wrong;
+    var limit: usize = group == PeerGroup.Capped ? 3456 : 5120;
+    var low: usize = detail ? convert(usize, seed_value(argv[index])) : 1;
+    var high: usize = argc > index ? low : limit;
+    if low < 1 || low > limit { return 2; }
     var total: Totals = default;
-    for (var seed = low; seed <= high; seed++) { slot_case(seed, fused, argc > 2 && !wrong, wrong, &total); }
+    for (var seed = low; seed <= high; seed++) { slot_case(group, seed, fused, detail, wrong, &total); }
     printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", "columns", total.histories, total.passes, total.nodes,
         "reference_calls", convert(u32, total.calls), convert(u32, total.visits));
     printf("%s state=%zu calls=%zu events=%zu %s=%u fused=%u\n", "columns", total.state, total.trace, total.events, "failures",

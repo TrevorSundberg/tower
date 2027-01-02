@@ -277,7 +277,7 @@ enum LabelKind: u8 { Fixed, Words, Half, Nonnegative }
 struct LabelTrial {
     tree: FlexTree; nodes: FlexNode[8];
     kind: LabelKind; response: FlexSize; calls: usize; last: FlexConstraint;
-    first_width: FlexConstraint;
+    first_width: FlexConstraint; first_height: FlexConstraint;
 }
 
 fn label_begin(t: LabelTrial*, w: f32, h: f32): FlexStyle* {
@@ -294,7 +294,7 @@ fn label_begin(t: LabelTrial*, w: f32, h: f32): FlexStyle* {
 
 fn label_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var t = bits(LabelTrial*, context);
-    if t.calls == 0 { t.first_width = x; }
+    if t.calls == 0 { t.first_width = x; t.first_height = y; }
     t.calls++;
     t.last = y;
     if t.kind == LabelKind.Half { return { width: x.value / 2, height: y.value / 2 }; }
@@ -6410,4 +6410,126 @@ test() {
         assert(flex_near(right ? box.margin.right : box.margin.left, 4.4));
         assert(flex_near(box.position.left, rtl ? (right ? 29.6 : 34) : (right ? 0 : 4.4)));
     }
+}
+
+// A wrapped column must supply its own height when only the row width is known.
+test() {
+    var t: LabelTrial = default;
+    var row = label_begin(&t, FlexUndefined, FlexUndefined);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.items = FlexAlign.Start;
+    var panel = label_box(&t, 1);
+    panel.wrap = FlexWrap.Wrap;
+    panel.width = flex_points(18);
+    t.response = { width: 16, height: 8 };
+    label_add(&t, 2);
+    flex_layout(&t.tree, 1, 37, FlexUndefined, FlexDirection.Ltr);
+    assert(t.first_height.mode == FlexMode.Undefined && t.calls == 2);
+    assert(t.nodes[0].layout.size.height == 8 && t.nodes[1].layout.size.height == 8);
+}
+
+// Stretch the only flexible column at its allocation. The label and the
+// fixed peer cannot fit together under the 12-point height limit.
+test() {
+    var t: LabelTrial = default;
+    var row = label_begin(&t, FlexUndefined, FlexUndefined);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    var panel = label_box(&t, 1);
+    panel.wrap = FlexWrap.Wrap;
+    panel.max_height = flex_points(12);
+    panel.grow = 1;
+    panel.shrink = 1;
+    t.response = { width: 16, height: 8 };
+    label_add(&t, 2);
+    column_rectangle(&t.tree, 2, 17, 5);
+    flex_layout(&t.tree, 1, 37, 26, FlexDirection.Ltr);
+    assert(t.first_width.value == 37 && t.calls == 2);
+    assert(t.nodes[1].layout.size.height == 8 && t.nodes[3].layout.position.left == 16);
+}
+
+// The last fit sees 62.5% of a 17-point occupied line. Applying the
+// maximum again during placement would leave only 6.640625 points.
+test() {
+    var t: LabelTrial = default;
+    var row = label_begin(&t, FlexUndefined, FlexUndefined);
+    t.tree.scale = 0;
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.items = FlexAlign.Start;
+    row.max_width = flex_points(37);
+    var panel = label_box(&t, 1);
+    panel.wrap = FlexWrap.Wrap;
+    panel.max_width = flex_percent(62.5);
+    t.response = { width: 16, height: 8 };
+    label_add(&t, 2);
+    column_rectangle(&t.tree, 2, 17, 5);
+    flex_layout(&t.tree, 1, FlexUndefined, 26, FlexDirection.Ltr);
+    assert(t.nodes[0].layout.raw.width == 10.625 && !t.nodes[0].layout.overflow);
+    assert(t.nodes[1].layout.raw.width == 10.625 && t.calls == 3);
+}
+
+// A fixed-width panel shrinks after its peer and the row gap take their share.
+// Query its label at that allocation and update the padding when it grows back.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    t.tree.scale = 0;
+    t.response = { width: 16, height: 8 };
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.max_width = flex_percent(80);
+    row.gap = flex_points(3);
+    column_rectangle(&t.tree, 2, 11, 3);
+    var panel = label_box(&t, 2);
+    panel.width = flex_points(18);
+    panel.shrink = 1;
+    var label = label_add(&t, 4);
+    flex_set(&label.padding, FlexEdge.Top, flex_percent(12.5));
+    var peer = label_box(&t, 4);
+    peer.width = flex_points(17);
+    peer.height = flex_points(5);
+    flex_set(&peer.margin, FlexEdge.Start, flex_percent(6.25));
+    for (var pass = 0; pass < 2; pass++) {
+        flex_layout(&t.tree, 1, 37, 26, FlexDirection.Ltr);
+        assert(t.calls == 1 && t.first_width.mode == FlexMode.Exactly);
+        assert(t.first_width.value == t.nodes[3].layout.size.width && t.first_width.value < 16);
+    }
+    flex_layout(&t.tree, 1, 40, 11, FlexDirection.Ltr);
+    assert(t.calls == 3 && t.nodes[3].layout.size.width == 18);
+    assert(t.nodes[4].layout.padding.top == 2.25);
+}
+
+// The two occurrences use the current width for placement. The owner
+// change is within cache tolerance, so the published margin remains 4.
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, FlexUndefined, FlexUndefined);
+    var links: FlexLink[4];
+    flex_share_storage(&t.tree, &links[0], countof(links));
+    t.tree.scale = 0;
+    root.axis = FlexAxis.RowReverse;
+    root.items = FlexAlign.Center;
+    root.wrap = FlexWrap.Wrap;
+    var peer = label_box(&t, 1);
+    peer.width = flex_points(17);
+    peer.height = flex_points(5);
+    flex_set(&peer.margin, FlexEdge.Bottom, flex_percent(5));
+    t.response = { width: 16, height: 8 };
+    label_add(&t, 1);
+    var ids: usize[3] = { 2, 2, 3 };
+    assert(flex_set_children(&t.tree, 1, &ids[0], countof(ids)));
+    var step: f32 = 1.0 / 131072.0;
+    flex_layout(&t.tree, 1, 80, 24, FlexDirection.Ltr);
+    flex_layout(&t.tree, 1, 80 + step, 23, FlexDirection.Ltr);
+    flex_layout(&t.tree, 1, 80 + step, 23, FlexDirection.Ltr);
+    t.response = { width: 9, height: 13 };
+    flex_dirty(&t.tree, 3);
+    flex_layout(&t.tree, 1, 80 - step * 5, 23, FlexDirection.Ltr);
+    var box = t.nodes[1].layout;
+    assert(box.margin.bottom == 4);
+    assert(bits(u32, box.position.top) == 0x40000004);
+    assert(bits(u32, box.position.bottom) == 0x407ffff8);
 }

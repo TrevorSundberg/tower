@@ -1266,9 +1266,37 @@ in the owner suite. `open` has no credited equivalent.
   fell to zero out of 5,120. Each mode compares 30,720 layouts, 125,952
   node observations, 48,248 C++ measurements and 260,444 event visits.
   Use seeds 155 and 156 to contrast a wrapping parent with a capped row.
-- [ ] Extend the column fit to parents without a definite height, multiple
-  flexible siblings and stretch alignment. Separate stress runs still
-  disagree with C++ on some layout flags, callback constraints and visits.
+- [x] Fit a wrapping column when the row supplies only one dimension.
+  [Fixed peer](../scaffolding/tests/flexbox/fixed_peer.tower) with
+  `--wrap` compares 5,120 histories, 30,720 layouts, 132,096 nodes,
+  69,312 reference measurements and 250,248 visits per x64 mode.
+  Both modes went from 1,600 failing histories to zero. Seed 19 keeps
+  the height offer undefined. Seed 40 takes 62.5% of 17 once to get
+  10.625. On seed 2960, step 4, a cached peer retains its earlier
+  percentage margin when a fused width changes by one float step.
+- [x] Keep the height and width offers of a capped row through shrink,
+  stretch and non-stretch alignment. The same driver with `--cap`
+  compares 3,456 histories, 20,736 layouts, 117,504 nodes, 39,252
+  reference measurements and 309,534 visits per x64 mode. Both modes
+  went from 1,764 failing histories to zero. Seed 948 has a loose row
+  with a fixed sibling and a column capped at 62.5%. A separate
+  80-history comparison verifies alignment through transparent groups.
+  These counts overlap other drivers. The [portable checks](../scaffolding/library/flexbox/sizing_test.tower)
+  exercise the height offer, line stretch, occupied width and resizing.
+- [x] Keep a cached percentage margin when a new width is within the
+  cache tolerance. Place each repeated slot using the current width.
+  The two widths can differ by one float step. In both x64 modes the
+  2,304 nearby-width histories match across 23,040 layouts, 69,120
+  node observations, 15,164 reference measurements and 98,288 visits.
+  The portable repeated-child regression distinguishes the published
+  four-point margin from the slightly smaller placement offset.
+- [ ] Resolve the remaining absolute cases with percentage margins
+  under constrained and unconstrained ancestors. Of 15,360 histories,
+  4,384 still differ per x64 mode. Check seed 5188 with a 96-point
+  maximum and a fixed 52 by 40 child, including later cache hits.
+- [ ] Combine several shrinking measured columns in one wrapped row
+  with repeated slots, changing siblings and nested percentage limits.
+  Check both the cached edges and what callbacks see during placement.
 - [x] Resolve [near ties across lanes](../scaffolding/tests/flexbox/lane_ties.tower).
   Three positions can each be close to the next while the first and
   last are too far apart to tie. Select in cursor order relative to
@@ -3573,7 +3601,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 373 library tests, the 282 checks in the
+Run the 378 library tests, the 282 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -3581,13 +3609,13 @@ eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 94 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 738 declarations with one and
+compiler's semantic memory budget. CTest runs these 743 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
-  and 314 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 319 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 155 style, configuration and event checks
   and 143 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -4282,6 +4310,14 @@ for mode in 0 1; do
   rc=0
   FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" --wrong > "$out/peer-negative-$mode.log" || rc=$?
   test "$rc" = 1 && grep -Fxq "columns state=1 calls=0 events=0 failures=1 fused=$mode" "$out/peer-negative-$mode.log" || exit 1
+  for group in wrap cap; do
+    FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" "--$group" || exit 1
+    rc=0
+    FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" "--$group" --wrong > "$out/$group-negative-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -Fxq "columns state=1 calls=0 events=0 failures=1 fused=$mode" "$out/$group-negative-$mode.log" || exit 1
+  done
+  FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" --wrap 2960 || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" --cap 948 || exit 1
   for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
     if [[ "$name" != basis_offers && "$name" != stretch_column && "$name" != signed_wrap ]]; then
