@@ -93,6 +93,14 @@ fn flex_prepare(node: FlexNode*, width: f32, direction: FlexDirection): void {
     node.layout.border = flex_sides(&node.style.border, width, rtl, false);
 }
 
+// A measurement hit reuses the dimensions without replacing public
+// edges. Resolve new percentages locally until the next actual fit.
+fn flex_restore_measured_edges(node: FlexNode*, width: f32): void {
+    if node.measure != null && !flex_same(node.history.edge_width, width) {
+        flex_prepare(node, node.history.edge_width, node.owner_direction);
+    }
+}
+
 fn flex_constrain(size: f32, available: f32, frame: f32): FlexConstraint {
     if size == size { return { value: flex_max(size - frame, 0), mode: FlexMode.Exactly }; }
     if available == available { return { value: flex_max(available - frame, 0), mode: FlexMode.AtMost }; }
@@ -625,7 +633,9 @@ fn flex_basis_width(flow: FlexFlow*): f32 {
 // Line breaking needs every margin. A query while fitting one item
 // can still read the previous layout of the next item on the same line.
 fn flex_pending_edges(flow: FlexFlow*, child: FlexNode*): bool {
-    return flow.defer_edges && !flow.refit && !child.item.measured && !child.style.contents;
+    if flow.refit || child.style.contents { return false; }
+    if !child.item.measured { return flow.defer_edges; }
+    return child.measure != null && !flex_same(child.history.edge_width, flex_basis_width(flow));
 }
 
 // Upstream: yoga@2026-12-25 yoga/algorithm/FlexLine.cpp calculateFlexLine adapted

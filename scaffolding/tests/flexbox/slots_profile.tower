@@ -45,15 +45,20 @@ fn check_words(extra: u32, limit: u32): bool {
 // At every repeat count up to the grid cap, test an exact fit and
 // the first rejected size. Exercise 32-bit products wrapping to zero
 // or to a small nonzero count without allocating the declared tracks.
-fn check_repeat_limits(): bool {
+fn check_repeat_limit(limit: i32): bool {
     var groups: i32 = 2;
     while groups <= 10000 {
         var extra = (groups - 1) * 104;
-        var used = convert(usize, 1048576 - extra);
-        if flex_repeat_extra(used, 104, groups, 1048576) != extra { return false; }
-        if flex_repeat_extra(used + 1, 104, groups, 1048576) != -1 { return false; }
+        var used = convert(usize, limit - extra);
+        if flex_repeat_extra(used, 104, groups, limit) != extra { return false; }
+        if flex_repeat_extra(used + 1, 104, groups, limit) != -1 { return false; }
         groups++;
     }
+    return true;
+}
+
+fn check_repeat_limits(): bool {
+    if !check_repeat_limit(1048576) || !check_repeat_limit(2147483646) { return false; }
     return flex_repeat_extra(1048576, 1048576, 1, 1048576) == 0 &&
         flex_repeat_extra(524288, 524288, 2, 1048576) == 524288 &&
         flex_repeat_extra(524288, 524288, 8193, 1048576) == -1 &&
@@ -61,8 +66,20 @@ fn check_repeat_limits(): bool {
         flex_repeat_extra(1048576, 1048576, 8193, 1048576) == -1;
 }
 
+// Include an implicit prefix entering a previously full strip, and a
+// suffix whose candidate end no longer fits a signed coordinate.
+fn check_track_bounds(): bool {
+    var limit: i32 = 2147483646;
+    return flex_axis_end(0, 0, 1048577, limit) == 1048577 &&
+        flex_axis_end(0, limit, -1, limit) == limit &&
+        flex_axis_end(-1, limit, 1, limit) == -1 &&
+        flex_axis_end(-9999, 1, 2147473647, limit) == 2147473647 &&
+        flex_axis_end(-9999, 1, 2147473648, limit) == -1 &&
+        flex_axis_end(0, 1, 2147493646, limit) == -1;
+}
+
 fn test_word_limits(): u32 {
-    if !check_repeat_limits() { return 0; }
+    if !check_track_bounds() || !check_repeat_limits() { return 0; }
     var total: u32 = 5;
     while total <= 4095 {
         if !check_short_prefix(total) { return 0; }

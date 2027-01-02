@@ -4020,3 +4020,122 @@ test() {
     assert(flex_node(&b.tree, box).layout.position.top == 12, "line after measured peer");
     assert(flex_node(&b.tree, label).layout.size.height == 12, "first stretch of measured peer");
 }
+
+struct MarginSample { prior: FlexNode*; seen: f32; cutoff: f32; label: SlotLabel; }
+
+fn measure_peer_margin(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var sample = bits(MarginSample*, context);
+    sample.seen = sample.prior.layout.margin.top;
+    sample.label.height = sample.seen > sample.cutoff ? 15 : 5;
+    return slot_label(bits(usize, &sample.label), x, y);
+}
+
+fn margin_peers(b: Branch*, first: usize, second: usize, text: SlotLabel*, sample: MarginSample*, cutoff: f32): void {
+    flex_set(&flex_edit(&b.tree, first).margin, FlexEdge.Top, flex_percent(12.5));
+    *text = { width: 7, height: 11, ..default };
+    *sample = { prior: flex_node(&b.tree, first), cutoff: cutoff, ..default };
+    sample.label.width = 10;
+    flex_set_measure(&b.tree, first, bits(usize, text), slot_label);
+    flex_set_measure(&b.tree, second, bits(usize, sample), measure_peer_margin);
+}
+
+// The first layout measures A at 8.25 and then 13.75 points wide.
+// When only B changes, a cache hit for the first A must leave the
+// last measured margin visible to B. Its height moves A to lane one.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    b.config.scale = 0;
+    b.config.grid_lanes = true;
+    var columns: FlexTrack[2] = default;
+    columns[0].min = { unit: FlexTrackUnit.Percent, value: 37.5 };
+    columns[1].min = { unit: FlexTrackUnit.Percent, value: 62.5 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: countof(columns) };
+    var root = branch_box(&b, 0, 22, FlexUndefined);
+    var panel = flex_edit(&b.tree, root);
+    panel.display_lanes = true;
+    panel.grid = &grid;
+    var first = branch_add(&b, root);
+    var second = branch_add(&b, root);
+    var text: SlotLabel = default;
+    var sample: MarginSample = default;
+    margin_peers(&b, first, second, &text, &sample, 1.4);
+    var slots: usize[3] = { first, second, first };
+    assert(flex_set_children(&b.tree, root, &slots[0], countof(slots)));
+
+    branch_layout_at(&b, root, 62, 34);
+    assert(text.calls == 2 && sample.label.calls == 1 && sample.seen == 1.03125);
+    assert(sample.prior.layout.position.left == 8.25 && sample.prior.layout.margin.top == 1.71875);
+    branch_consume(&b.tree, root);
+    assert(flex_mark_dirty(&b.tree, second));
+    for (var pass = 0; pass < 2; pass++) {
+        branch_layout_at(&b, root, 62, 34);
+        assert(sample.seen == 1.71875, "last measured margin of a repeated lane item");
+        assert(text.calls == 2 && sample.label.calls == 2);
+        assert(flex_node(&b.tree, second).layout.size.height == 15);
+        branch_result(&b, first, 13.0625, 8.25, 11);
+        assert(flex_has_new_layout(&b.tree, first) == (pass == 0));
+        branch_consume(&b.tree, root);
+    }
+}
+
+// The first A contributes a one-point margin to the automatic row.
+// B still sees the last measurement of A in the fourteen-point column.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    b.config.scale = 0;
+    var columns: FlexTrack[3] = default;
+    columns[0].min = { unit: FlexTrackUnit.Points, value: 8 };
+    columns[1].min = { unit: FlexTrackUnit.Points, value: 10 };
+    columns[2].min = { unit: FlexTrackUnit.Points, value: 14 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: countof(columns) };
+    var root = branch_box(&b, 0, 32, FlexUndefined);
+    var panel = flex_edit(&b.tree, root);
+    panel.items = FlexAlign.Start;
+    panel.display_grid = true;
+    panel.grid = &grid;
+    var first = branch_add(&b, root);
+    var second = branch_add(&b, root);
+    var text: SlotLabel = default;
+    var sample: MarginSample = default;
+    margin_peers(&b, first, second, &text, &sample, 1.4);
+    var slots: usize[3] = { first, second, first };
+    assert(flex_set_children(&b.tree, root, &slots[0], countof(slots)));
+    branch_layout_at(&b, root, 32, FlexUndefined);
+    assert(sample.seen == 1 && flex_node(&b.tree, root).layout.size.height == 12.75);
+    assert(flex_mark_dirty(&b.tree, second));
+    for (var pass = 0; pass < 2; pass++) {
+        branch_layout_at(&b, root, 32, FlexUndefined);
+        assert(text.calls == 2 && sample.label.calls == 2 && sample.seen == 1.75);
+        assert(flex_node(&b.tree, second).layout.size.height == 15);
+        assert(flex_node(&b.tree, root).layout.size.height == 15);
+    }
+}
+
+// A one-step increase in row width still reuses A's measured size.
+// A larger change must refresh both its margin and B's response.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    b.config.scale = 0;
+    var root = branch_add(&b, 0);
+    var row = flex_edit(&b.tree, root);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    var first = branch_add(&b, root);
+    var second = branch_add(&b, root);
+    var text: SlotLabel = default;
+    var sample: MarginSample = default;
+    margin_peers(&b, first, second, &text, &sample, 2.75);
+    var widths: f32[4] = { 22, 22, bits(f32, bits(u32, convert(f32, 22)) + 1), 24 };
+    for (var pass: usize = 0; pass < countof(widths); pass++) {
+        if pass != 0 { assert(flex_mark_dirty(&b.tree, second)); }
+        branch_layout_at(&b, root, widths[pass], 34);
+        assert(text.calls == (pass == 3 ? 2 : 1) && sample.label.calls == pass + 1);
+        assert(sample.seen == (pass == 3 ? 3 : 2.75), "last measured margin during basis collection");
+        assert(flex_node(&b.tree, second).layout.size.height == (pass == 3 ? 15 : 5));
+    }
+}

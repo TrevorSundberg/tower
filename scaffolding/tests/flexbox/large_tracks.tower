@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+// Run one large axis at a time. Keep the boundary independent of library limits.
+// large_tracks columns|rows template|automatic small|below|at|above [--wrong]
+// large_tracks columns|rows areas|implicit small|below|at|above
+import tower;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import oracle;
+
+fn large_point_track(value: f32): FlexTrack {
+    return { min: { unit: FlexTrackUnit.Points, value: value }, ..default };
+}
+
+// A leading implicit item takes the last entry in the automatic pattern.
+// A line of -2 selects the last explicit track. A -1 start adds a new one.
+fn large_axis(axis: u8*, kind: u8*, n: usize, wrong: bool): i32 {
+    var cols = strcmp(axis, "columns") == 0;
+    var auto_list = strcmp(kind, "automatic") == 0;
+    var tail = strcmp(kind, "implicit") == 0;
+    var rectangle = tail || strcmp(kind, "areas") == 0;
+    if !cols && strcmp(axis, "rows") != 0 { return 2; }
+    if !auto_list && !rectangle && strcmp(kind, "template") != 0 { return 2; }
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[countof(nodes) + 1];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var root = flex_add(&tree, 0);
+    var child = flex_add(&tree, root);
+    flex_set_display(&tree, root, FlexDisplay.Grid);
+    flex_set_gap(&tree, root, cols ? FlexGutter.Column : FlexGutter.Row, flex_points(1));
+    var container: FlexGrid = default;
+    var cell: FlexGrid = default;
+    var first = large_point_track(3);
+    var cross = large_point_track(5);
+    var unit = large_point_track(1);
+    if !flex_replace_tracks(&tree, root, &container, cols, false, { data: &first, count: 1 }) ||
+        !flex_replace_tracks(&tree, root, &container, !cols, false, { data: &cross, count: 1 }) ||
+        !flex_replace_tracks(&tree, root, &container, cols, true, { data: &unit, count: 1 }) ||
+        !flex_set_grid_line(&tree, child, &cell, cols, auto_list,
+            { value: auto_list ? 1 : (tail ? -1 : -2), ..default }) { return 2; }
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: kind, seed: n, verbose: true, ..default };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    YGNodeCalculateLayout(refs[root], owner.width, owner.height, convert(u32, FlexDirection.Ltr));
+    flex_layout(&tree, root, owner.width, owner.height, FlexDirection.Ltr);
+    compare_nodes(&tree, &refs[0], &c, true);
+    var data: FlexTrack* = null;
+    if !rectangle {
+        data = alloc(FlexTrack, n);
+        if data == null { return 2; }
+    }
+    defer free(data);
+    // Grow, discard the last track, then grow without rewriting it.
+    var sizes: usize[3] = {n, n - 1, n};
+    for (var step: usize = 0; step < (rectangle ? 1 : countof(sizes)); step++) {
+        var count = tail ? n - 1 : sizes[step];
+        var accepted = false;
+        c.node = root;
+        if rectangle {
+            var width: usize = cols ? count : 1;
+            var height: usize = cols ? 1 : count;
+            YGNodeStyleSetGridTemplateAreasCount(refs[root], height, width, 0);
+            accepted = flex_resize_areas(&tree, root, &container,
+                { width: convert(i32, width), height: convert(i32, height), ..default });
+            compare_flag(&c, "template-size", container.areas.count == 0 &&
+                container.areas.width == convert(i32, width) && container.areas.height == convert(i32, height));
+        } else {
+            if auto_list {
+                if cols { YGNodeStyleSetGridAutoColumnsCount(refs[root], count); }
+                else { YGNodeStyleSetGridAutoRowsCount(refs[root], count); }
+            } else {
+                if cols { YGNodeStyleSetGridTemplateColumnsCount(refs[root], count); }
+                else { YGNodeStyleSetGridTemplateRowsCount(refs[root], count); }
+            }
+            accepted = flex_resize_tracks(&tree, root, &container, cols, auto_list, { data: data, count: count });
+            if accepted {
+                var direction = cols ? &container.columns : &container.rows;
+                var list = auto_list ? direction.automatic : direction.tracks;
+                compare_flag(&c, "authored-list", list.count == count && list.data == data);
+                compare_number(&c, "retained-first", data[0].min.value, auto_list ? 1 : 3);
+                // An absent track and a declared zero can have the same layout.
+                var last = data[count - 1];
+                compare_flag(&c, "empty-track", !last.range && last.min.unit == FlexTrackUnit.Points &&
+                    last.min.value != last.min.value);
+            }
+        }
+        printf("COUNT %s target=%zu step=%zu declared=%zu %s yoga-dirty=%u accepted=%u\n",
+            axis, n, step, count, kind, convert(u32, YGNodeIsDirty(refs[root])), convert(u32, accepted));
+        compare_flag(&c, "count-accepted", accepted);
+        compare_nodes(&tree, &refs[0], &c, false);
+        if !rectangle && step == 0 {
+            var i = count - 1;
+            var points = convert(u32, FlexTrackUnit.Points);
+            if auto_list {
+                if cols { YGNodeStyleSetGridAutoColumn(refs[root], i, points, 7); }
+                else { YGNodeStyleSetGridAutoRow(refs[root], i, points, 7); }
+            } else {
+                if cols { YGNodeStyleSetGridTemplateColumn(refs[root], i, points, 7); }
+                else { YGNodeStyleSetGridTemplateRow(refs[root], i, points, 7); }
+            }
+            if accepted && !flex_set_track(&tree, root, cols, auto_list, i, large_point_track(wrong ? 8 : 7)) { return 2; }
+        }
+        // Record Yoga first, even if the local implicit grid cannot be placed.
+        YGNodeCalculateLayout(refs[root], owner.width, owner.height, convert(u32, FlexDirection.Ltr));
+        var extent = cols ? YGNodeLayoutGetWidth(refs[root]) : YGNodeLayoutGetHeight(refs[root]);
+        var offset = cols ? YGNodeLayoutGetLeft(refs[child]) : YGNodeLayoutGetTop(refs[child]);
+        var size = cols ? YGNodeLayoutGetWidth(refs[child]) : YGNodeLayoutGetHeight(refs[child]);
+        printf("YOGA %s step=%zu extent=%zu start=%zu %s cell=%u overflow=%u\n",
+            axis, step, convert(usize, extent), convert(usize, offset), kind, convert(u32, size),
+            convert(u32, YGNodeLayoutGetHadOverflow(refs[root])));
+        if !accepted { return 1; }
+        flex_layout(&tree, root, owner.width, owner.height, FlexDirection.Ltr);
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    if !rectangle {
+        // Repeat the restored count without a dirtying setter.
+        compare_nodes(&tree, &refs[0], &c, false);
+        YGNodeCalculateLayout(refs[root], owner.width, owner.height, convert(u32, FlexDirection.Ltr));
+        flex_layout(&tree, root, owner.width, owner.height, FlexDirection.Ltr);
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    printf("TOTAL %s target=%zu observations=%zu errors=%zu %s fused=%u wrong=%u\n",
+        axis, n, c.visits, c.errors, kind, convert(u32, tree.fused_sizes), convert(u32, wrong));
+    return c.errors == 0 ? 0 : 1;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 4 || argc > 5 { return 2; }
+    var wrong = argc == 5 && strcmp(argv[4], "--wrong") == 0;
+    if argc == 5 && (!wrong || (strcmp(argv[2], "template") != 0 && strcmp(argv[2], "automatic") != 0)) { return 2; }
+    var boundary: usize = 1048576;
+    var n = boundary;
+    if strcmp(argv[3], "small") == 0 { n = 8; }
+    else if strcmp(argv[3], "below") == 0 { n--; }
+    else if strcmp(argv[3], "above") == 0 { n++; }
+    else if strcmp(argv[3], "at") != 0 { return 2; }
+    return large_axis(argv[1], argv[2], n, wrong);
+}

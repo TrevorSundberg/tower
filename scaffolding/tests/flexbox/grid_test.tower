@@ -332,6 +332,63 @@ test() {
     assert(strip.limit == 10000 && strip.extra == 9999);
 }
 
+// Check a template and an implicit row past the old million-track
+// boundary. Placement itself needs no array of empty cells.
+test() {
+    var grid: FlexGrid = default;
+    var item: FlexGrid = default;
+    var size = 1048576;
+    grid.areas.width = size;
+    grid.areas.height = size + 1;
+    item.columns.start = flex_grid_line(-1, false);
+    item.rows.start = flex_grid_line(-1, false);
+    var strips = flex_test_strips(&grid, &item, 1);
+    assert(strips.columns.limit == size + 1 && strips.rows.limit == size + 2);
+    item.area = "implicit";
+    strips = flex_test_strips(&grid, &item, 1);
+    assert(strips.columns.limit == size + 2 && strips.rows.limit == size + 3);
+
+    // The largest legal span still precedes both fractional probes.
+    grid.areas.width = FlexTrackLimit;
+    item.area = null;
+    item.columns.start = flex_grid_line(1, false);
+    item.columns.end = flex_grid_line(-1, false);
+    strips = flex_test_strips(&grid, &item, 1);
+    assert(strips.columns.first == 0 && strips.columns.limit == 2147483646);
+    var lane = flex_range(item.columns, strips.columns.limit);
+    assert(lane.first == 0 && lane.span == 2147483646);
+    var past: FlexRange = { first: 2147483646, span: 10000, ..default };
+    assert(flex_range_end(&past) == 2147493646 && !flex_intersects(&lane, &past));
+    if sizeof(usize) > 4 { assert(flex_band_count(FlexTrackLimit, FlexTrackLimit) == 4294967292); }
+    var maximum: usize = 0;
+    maximum--;
+    var strides: usize[3] = { sizeof(FlexTrack), sizeof(FlexArea), sizeof(FlexBand) };
+    foreach (var stride in &strides) {
+        var capacity = maximum / stride;
+        assert(flex_grid_storage_fits(capacity, stride));
+        assert(!flex_grid_storage_fits(capacity + 1, stride));
+    }
+}
+
+// A valid 10,000-group auto-fill can expand beyond a million tracks.
+// Check indexing of the last copy and the following authored track.
+test() {
+    var tree: FlexTree = default;
+    var node: FlexNode = default;
+    var grid: FlexGrid = default;
+    var tracks: FlexTrack[106];
+    for (var i: usize = 0; i < countof(tracks); i++) { tracks[i] = flex_test_track(1); }
+    tracks[104] = flex_test_track(2);
+    tracks[105] = flex_test_track(3);
+    grid.columns.tracks = { data: &tracks[0], count: countof(tracks) };
+    grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 105 };
+    var strip = flex_strip(&node, &grid, true);
+    flex_repeat(&tree, &strip, &node, 2000000, FlexUndefined);
+    assert(strip.limit == 1050001 && strip.extra == 1049895);
+    assert(flex_track_at(&strip, 1049999).min.value == 2);
+    assert(flex_track_at(&strip, 1050000).min.value == 3);
+}
+
 // Automatic positions, single cells and two-item placements. Exercise
 // both complementary one-axis restrictions before mixing them.
 test() {

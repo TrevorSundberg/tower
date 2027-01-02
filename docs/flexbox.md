@@ -634,16 +634,22 @@ for both modes, dense packing, repetition, spans, absolute overlays and RTL.
 
 Grid track bands use a local array for up to 16 total tracks and one
 temporary allocation per larger grid pass. Repeated child slots can
-use additional order storage. The current implementation caps each
-axis at 1,048,576 tracks and auto-repetition at 10,000 groups.
-Count only the groups after the first as additional tracks. The
-[repeat check](../scaffolding/library/flexbox/slots.tower) computes
-this count in 64 bits before comparing it with the unused capacity,
-including on 32-bit targets.
-Resize and replacement reject a larger list before reading any entry,
-dirtying the node or changing its grid. The checked replacement returns
-`FlexErrorKind.Argument`. Keep the expanded grid within the same limit.
-Repetition and implicit placement can still exceed it during layout.
+use additional order storage. Auto-repetition stops at 10,000 groups.
+Only groups after the first add tracks. Explicit tracks, repetitions
+and implicit tracks share a signed line index. Reserve one more line
+than there are tracks, so a strip can represent at most 2,147,483,646
+tracks. Practical limits are much lower. A layout must be able to
+allocate all row and column bands at once.
+
+The [bounds checks](../scaffolding/library/flexbox/slots.tower) use
+64-bit intermediates for repeated counts and implicit ends. Both
+the borrowed lists and combined band storage must fit the target
+address space. Resize and replacement reject invalid list storage
+before reading entries, changing the grid or dirtying the node.
+Checked replacement reports `FlexErrorKind.Argument`. Expansion past
+the line range or inability to allocate the bands traps during layout.
+Yoga uses signed line arithmetic too. Equivalence near the signed
+ceiling and under allocation failure remains unverified.
 The comparison reader accepts at most 256 nodes per tree and 32 authored
 tracks per node. The library and fixture reader both have gaps below.
 
@@ -1373,6 +1379,29 @@ in the owner suite. `open` has no credited equivalent.
   matched 320 layouts, 1,600 final node states, 614 measurements,
   3,626 visits and 3,070 callback-time node observations. Skipping
   the re-enable changes both configuration and geometry.
+- [x] Read one label’s percentage margin from another label’s
+  [measurement callback](../scaffolding/tests/flexbox/inner_slots.tower).
+  With slots A, B, A, dirty B and retain both offers for A. Stack
+  advancement uses the current lane width. B reads A’s edges from
+  the last actual measurement. The [three-node test](../scaffolding/tests/flexbox/children_test.tower)
+  observes 1.71875 points, giving B height 15 instead of 5. Changing
+  track widths, edit timing, slot order, direction and scale exposed
+  72 failing histories of 128 per x64 mode on 49ffd538. Restoring the
+  measured edges after stacking left two histories with incorrect
+  callback reads after a direct layout hit. Both paths now agree on
+  1,024 layouts, 5,120 final nodes, 1,999 measurements, 13,726 visits
+  and 9,995 node observations at measurement start per mode.
+- [x] Exercise the same [sibling reads](../scaffolding/tests/flexbox/children_test.tower)
+  in an ordinary grid and a flex row. In an automatic grid row with
+  columns 8, 10 and 14, the repeated first label contributes one
+  point of margin to the first cell. On a cached retry the middle
+  label sees 1.75. Its height and the row height become 15. In a
+  flex row, increase width 22 by one binary32 step. The cached label
+  still exposes 2.75. Widen to 24 and it exposes 3. Preserve these
+  reads while resolving percentages against the current width for
+  line breaks, free space and placement. Both x64 modes matched C++
+  on four grid histories and the row history, including the cold
+  layout, the clean repeat, stretch and distinct-child controls.
 - [ ] Extend interrupted callbacks to more lines and arbitrary failures.
   A Linux x64 diagnostic stopped at the third baseline in final
   alignment. Both sides retained provisional tops 7.5 and 31.
@@ -1485,6 +1514,19 @@ in the owner suite. `open` has no credited equivalent.
   before switching to grid. The old placement put it at zero.
   Matched 12,288 histories, 98,304 layouts and 276,480 observations
   per mode. Each history exposed a difference on `49244912`.
+- [x] Compare [large lists, templates and implicit placement](../scaffolding/tests/flexbox/large_tracks.tower)
+  above and below 1,048,576 tracks on both axes. One new implicit track
+  past that count starts at 2,097,154 with a three-point first track,
+  one-point automatic tracks and one-point gaps. Include shrinking and
+  regrowing an authored list, then repeat the layout without edits.
+  The 32 histories matched 112 layouts and 384 node observations per
+  x64 mode. On 49ffd538 six count changes failed and two layouts trapped.
+- [x] Resize [auto-fill groups](../scaffolding/tests/flexbox/large_repeat.tower)
+  across the old limit. Repeat 105 tracks with an optional 45-track
+  prefix and a trailing seven-point track. Test 10,001 requested groups
+  against the 10,000-group limit. The four histories matched 24 layouts
+  and 192 node observations per mode, through 1,050,046 tracks. Run
+  these two native drivers one axis at a time outside the portable suite.
 - [x] Compare [fractional grid tracks](../scaffolding/tests/flexbox/grid_fractional.tower)
   across 1,536 histories per mode, including 5,536 callbacks and
   40,160 visits. Keep the initial offer and the later track size
@@ -3683,23 +3725,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 390 library tests, the 291 checks in the
+Run the 390 library tests, the 294 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 68 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-98 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
+101 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 764 declarations with one and
+compiler's semantic memory budget. CTest runs these 769 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
   and 331 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 161 style, configuration and event checks
-  and 146 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 150 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -4361,7 +4403,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns slot_directions inner_slots callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns slot_directions inner_slots large_tracks large_repeat callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4435,6 +4477,36 @@ for mode in 0 1; do
   FLEXBOX_FUSED_SIZES=$mode "$out/inner_slots-$mode" "$mode" --toggle --wrong > "$out/toggle-negative-$mode.log" || rc=$?
   test "$rc" = 1 && grep -Fq 'local-lanes mismatch' "$out/toggle-negative-$mode.log" || exit 1
   grep -Eq '^DIFF view seed=6 pass=8 .* (left|top|width|height) ' "$out/toggle-negative-$mode.log" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/inner_slots-$mode" "$mode" --sibling || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=$mode "$out/inner_slots-$mode" "$mode" --sibling --wrong > "$out/sibling-negative-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -q '^DIFF state seed=6 pass=1 node=3 left ' "$out/sibling-negative-$mode.log" || exit 1
+  for name in large_tracks large_repeat; do
+    clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections \
+      "$out/$name.o" "$out/precision-host.o" "$out/text-util.o" "$lib" -o "$out/$name-$mode" || exit 1
+  done
+  for axis in columns rows; do
+    for list in template automatic areas implicit; do
+      for size in small below at above; do
+        FLEXBOX_FUSED_SIZES=$mode "$out/large_tracks-$mode" "$axis" "$list" "$size" || exit 1
+      done
+      rc=0
+      log="$out/large-$mode-$axis-$list.log"
+      FLEXBOX_FUSED_SIZES=$mode "$out/large_tracks-$mode" "$axis" "$list" small --wrong > "$log" || rc=$?
+      case "$list" in
+        template|automatic)
+          test "$rc" = 1 && grep -Fxq "TOTAL $axis target=8 observations=18 errors=8 $list fused=$mode wrong=1" "$log" || exit 1;;
+        *) test "$rc" = 2 || exit 1;;
+      esac
+    done
+    for shape in plain exact; do
+      FLEXBOX_FUSED_SIZES=$mode "$out/large_repeat-$mode" "$axis" "$shape" || exit 1
+      rc=0
+      log="$out/large-$mode-$axis-$shape.log"
+      FLEXBOX_FUSED_SIZES=$mode "$out/large_repeat-$mode" "$axis" "$shape" --wrong > "$log" || rc=$?
+      test "$rc" = 1 && grep -Fxq "TOTAL $axis layouts=6 visits=48 errors=6 $shape fused=$mode wrong=1" "$log" || exit 1
+    done
+  done
   for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
     if [[ "$name" != basis_offers && "$name" != stretch_column && "$name" != signed_wrap ]]; then

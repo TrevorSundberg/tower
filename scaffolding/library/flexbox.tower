@@ -1525,6 +1525,9 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
         // subsequent fit. Do not restore a layout keyed to its old owner.
         if (basis_only || direct) && measured && node.measure != null &&
             node.last_direction != node.owner_direction { node.cached = false; }
+        // Keep this offer for basis arithmetic. A later callback can
+        // still read the last real measurement of a cached sibling.
+        if measured { flex_restore_measured_edges(node, width); }
         if direct && node.parent != flex_event_id(tree, parent) {
             if !measured { node.layout.direction = previous.direction; }
             if !flow.preview {
@@ -5132,9 +5135,9 @@ fn flex_grid_finish_width(child: FlexNode*): void {
 // Wait for placement before asking for a contribution to the column width.
 fn flex_grid_widths(tree: FlexTree*, node: FlexNode*, head: usize,
     columns: FlexStrip*, rows: FlexStrip*, inner: FlexSize, resolved: bool): void {
-    var rank = 1;
+    var rank: u32 = 1;
     while rank != 0 {
-        var pending = 0;
+        var pending: u32 = 0;
         for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
             var id = flex_grid_enter(tree, key);
             defer { flex_grid_leave(tree, key, id); }
@@ -5189,10 +5192,12 @@ fn flex_grid_probe_height(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, id:
     }
     var outer = flex_bound(child, false, flex_or(height, 0), FlexUndefined)
         + flex_span(child.layout.margin, false);
-    // A cached preview uses the current margins for its contribution.
-    // The next cell still sees the edges from the last rejected offer.
-    if !publish && tree.retain_completed && child.rejected_edges && !child.measured_edges {
-        flex_prepare(child, child.history.edge_width, child.last_direction);
+    // The contribution uses this area. The next label observes the
+    // most recent measurement, including a retained rejected offer.
+    if !publish {
+        if tree.retain_completed && child.rejected_edges && !child.measured_edges {
+            flex_prepare(child, child.history.edge_width, child.last_direction);
+        } else { flex_restore_measured_edges(child, width); }
     }
     return outer;
 }
@@ -5201,9 +5206,9 @@ fn flex_grid_probe_height(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, id:
 // percentage basis for margins and padding on both axes.
 fn flex_grid_heights(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, head: usize,
     columns: FlexStrip*, rows: FlexStrip*, available: f32): void {
-    var rank = 1;
+    var rank: u32 = 1;
     while rank != 0 {
-        var pending = 0;
+        var pending: u32 = 0;
         for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
             var id = flex_grid_enter(tree, key);
             defer { flex_grid_leave(tree, key, id); }
@@ -5341,9 +5346,9 @@ fn flex_lane_contribution(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, id:
 }
 
 fn flex_lane_intrinsics(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, strip: FlexStrip*, head: usize, along: f32): void {
-    var rank = 1;
+    var rank: u32 = 1;
     while rank != 0 {
-        var pending = 0;
+        var pending: u32 = 0;
         for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
             var id = flex_grid_enter(tree, key);
             defer { flex_grid_leave(tree, key, id); }
@@ -5410,11 +5415,11 @@ fn flex_grid_position(child: FlexNode*, width: f32, area_width: f32, rtl: bool, 
 fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*, strip: FlexStrip*,
     owner: FlexSize, request: FlexSize, preview: bool, first_hidden: usize): void {
     flex_init_lanes(tree, flow.first, strip);
-    var n = strip.limit - strip.first;
+    var n = flex_band_count(strip.limit - strip.first, 0);
     var local: FlexBand[16];
     strip.bands = &local[0];
     if n > 16 {
-        strip.bands = alloc(FlexBand, convert(usize, n));
+        strip.bands = alloc(FlexBand, n);
         if strip.bands == null { trap("Grid lane allocation failed", 0); }
     }
     defer { if strip.bands != &local[0] { free(strip.bands); } }
@@ -5465,6 +5470,7 @@ fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*
         }
         child.item.basis = at;
         var end = at + flex_along(measured, !horizontal) + flex_margin_span(child, !horizontal, area.width);
+        flex_restore_measured_edges(child, area.width);
         used = flex_max(used, end);
         var next = end + gap;
         if next < lower_bound { lower_bound = next; }
@@ -5496,7 +5502,9 @@ fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*
         child.item.offered = FlexUndefined;
         // Repeated slots share one layout. Stacking or placing a different
         // occurrence may have resolved its edges for another column.
-        if horizontal && tree.order != null { flex_prepare(child, area.width, node.layout.direction); }
+        if (horizontal && tree.order != null) || (child.measure != null && !flex_same(child.history.edge_width, area.width)) {
+            flex_prepare(child, area.width, node.layout.direction);
+        }
         // Stacking resolved margins for this area. A measured cache hit
         // can restore older edges before we position the child.
         var margins = horizontal ? child.layout.margin : flex_sides(&child.style.margin, area.width, rtl, true);
@@ -5610,14 +5618,14 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         return;
     }
     flex_grid_place(tree, flow.first, grid, &columns, &rows);
+    var count = flex_band_count(columns.limit - columns.first, rows.limit - rows.first);
     var reordered = flex_grid_visit_order(tree, &flow, grid.by_column);
     if measure_columns { flex_grid_widths(tree, node, flow.first, &columns, &rows, inner, false); }
     if flex_invalid_offer(tree) { return; }
-    var count = columns.limit - columns.first + rows.limit - rows.first;
     var local: FlexBand[16];
     var bands = &local[0];
     if count > 16 {
-        bands = alloc(FlexBand, convert(usize, count));
+        bands = alloc(FlexBand, count);
         if bands == null { trap("Grid track allocation failed", 0); }
     }
     defer { if bands != &local[0] { free(bands); } }
@@ -5879,6 +5887,10 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
         node.dirty = false;
         node.new_layout = true;
         node.layout.size = node.layout.raw;
+        // Grid positioning resolves the margin for the current area before
+        // calling us. A direct cache hit skips the measured-leaf path that
+        // restores the last measured edges for subsequent callbacks.
+        if request_reason == FlexReason.Grid { flex_restore_measured_edges(node, owner.width); }
         if tree.events != null { flex_report_layout(tree, id, node, true); }
         return false;
     }

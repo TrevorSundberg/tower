@@ -22,6 +22,9 @@ var RepeatLeaf: usize = convert(usize, Order.BAA) + 1;
 var OuterLanes: usize = RepeatLeaf * 2;
 var PixelScale: usize = OuterLanes * 2;
 var Histories: usize = PixelScale * 2;
+var WideFirst: usize = Histories;
+var SecondEdit: usize = WideFirst * 2;
+var SiblingHistories: usize = SecondEdit * 2;
 var LaneFeature: u32 = 2;
 var NativeMeasureStart: u32 = 5;
 
@@ -120,7 +123,25 @@ fn install(tree: FlexTree*, refs: ReferenceNode**, parent: usize, a: usize, b: u
     }
 }
 
-fn run_history(seed: usize, detail: bool, wrong: bool, toggle: bool, totals: Totals*): void {
+// D can inspect C during measurement. A cache hit for C in the first
+// lane may leave the edges of its second occurrence visible to D.
+struct Sibling { first: FlexNode*; trace: Trace*; invert: bool; }
+
+fn sibling_size(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var pair = bits(Sibling*, context);
+    var tall = pair.first.layout.margin.top > 1.4;
+    pair.trace.intrinsic.height = tall != pair.invert ? 15 : 5;
+    return trace_measure(bits(usize, pair.trace), x, y);
+}
+
+fn native_sibling(node: ReferenceNode*, width: f32, wm: u32, height: f32, hm: u32): f64 {
+    var first = YGNodeGetChild(YGNodeGetOwner(node), 0);
+    var margin = YGNodeLayoutGetMargin(first, convert(u32, FlexEdge.Top));
+    YGNodeGetContext(node).intrinsic.height = margin > 1.4 ? 15 : 5;
+    return reference_measure(node, width, wm, height, hm);
+}
+
+fn run_history(seed: usize, detail: bool, wrong: bool, toggle: bool, sibling: bool, totals: Totals*): void {
     var key = seed - 1;
     var order = convert(Order, key % RepeatLeaf);
     var inner = (key & RepeatLeaf) == 0 ? Order.AB : Order.ABA;
@@ -164,8 +185,9 @@ fn run_history(seed: usize, detail: bool, wrong: bool, toggle: bool, totals: Tot
     }
     var grid: FlexGrid = default;
     var columns: FlexTrack[2] = default;
-    columns[0].min = {unit: FlexTrackUnit.Percent, value: 37.5};
-    columns[1].min = {unit: FlexTrackUnit.Percent, value: 62.5};
+    var wide = (key & WideFirst) != 0;
+    columns[0].min = {unit: FlexTrackUnit.Percent, value: wide ? 62.5 : 37.5};
+    columns[1].min = {unit: FlexTrackUnit.Percent, value: wide ? 37.5 : 62.5};
     grid.columns.tracks = {data: &columns[0], count: countof(columns)};
     var stack = flex_edit(&tree, panel);
     stack.display_lanes = true;
@@ -200,6 +222,11 @@ fn run_history(seed: usize, detail: bool, wrong: bool, toggle: bool, totals: Tot
         YGNodeSetContext(refs[labels[i]], &peer[i]);
         YGNodeSetMeasureFunc(refs[labels[i]], reference_measure);
     }
+    var pair: Sibling = {first: flex_node(&tree, labels[0]), trace: &local[1], invert: false};
+    if sibling {
+        flex_set_measure(&tree, labels[1], bits(usize, &pair), sibling_size);
+        YGNodeSetMeasureFunc(refs[labels[1]], native_sibling);
+    }
     install(&tree, &refs[0], panel, labels[0], labels[1], inner);
     install(&tree, &refs[0], root, panel, labels[2], order);
 
@@ -209,7 +236,7 @@ fn run_history(seed: usize, detail: bool, wrong: bool, toggle: bool, totals: Tot
     var reasons: VisitFailures = default;
     var own: Observed = default;
     var native: Observed = default;
-    var watch: Watch = {tree: &tree, local: &own, peer: &native, perturb: wrong && !toggle, ..default};
+    var watch: Watch = {tree: &tree, local: &own, peer: &native, perturb: wrong && !toggle && !sibling, ..default};
     watch.reads = {name: "view", seed: seed, verbose: detail || wrong, ..default};
     var hook: VisitHook = {context: bits(usize, &watch), publish: check_view, log: &native};
     YGConfigSetContext(config, &hook);
@@ -247,10 +274,12 @@ fn run_history(seed: usize, detail: bool, wrong: bool, toggle: bool, totals: Tot
                 compare_flag(&state, "dirty-config", node.dirty == YGNodeIsDirty(refs[n]));
             }
         }
-        if phase == 3 || phase == 4 {
-            var change: usize = phase == 3 ? 2 : 0;
+        var edit_sibling = sibling && phase == ((key & SecondEdit) == 0 ? 1 : 3);
+        if phase == 3 || phase == 4 || edit_sibling {
+            var change: usize = edit_sibling ? 1 : (phase == 3 ? 2 : 0);
             var id = labels[change];
-            local[change].intrinsic.height = phase == 3 ? 17 : 3;
+            pair.invert = wrong && edit_sibling;
+            if !edit_sibling { local[change].intrinsic.height = phase == 3 ? 17 : 3; }
             peer[change].intrinsic = local[change].intrinsic;
             if !flex_mark_dirty(&tree, id) { trap("Measured label rejected", 0); }
             YGNodeMarkDirty(refs[id]);
@@ -317,7 +346,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     if !fused && strcmp(argv[1], "0") != 0 { return 2; }
     if fused != oracle_fused_sizes() { return 2; }
     var toggle = argc >= 3 && strcmp(argv[2], "--toggle") == 0;
-    var arg: i32 = toggle ? 3 : 2;
+    var sibling = argc >= 3 && strcmp(argv[2], "--sibling") == 0;
+    var limit = sibling ? SiblingHistories : Histories;
+    var arg: i32 = toggle || sibling ? 3 : 2;
     if argc > arg + 1 { return 2; }
     var single = argc > arg;
     var wrong = single && strcmp(argv[arg], "--wrong") == 0;
@@ -327,14 +358,14 @@ export fn main(argc: i32, argv: u8**): i32 {
         for (var p = argv[arg]; *p != 0; p++) {
             if *p < 48 || *p > 57 { return 2; }
             first = first * 10 + convert(usize, *p - 48);
-            if first > Histories { return 2; }
+            if first > limit { return 2; }
         }
         if first == 0 { return 2; }
     }
-    var last = single ? first : Histories;
+    var last = single ? first : limit;
     var total: Totals = default;
     for (var seed = first; seed <= last; seed++) {
-        run_history(seed, single && !wrong, wrong, toggle, &total);
+        run_history(seed, single && !wrong, wrong, toggle, sibling, &total);
     }
     printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", "lanes", last - first + 1,
         total.layouts, total.nodes, "calls", convert(u32, total.requests), convert(u32, total.visits));

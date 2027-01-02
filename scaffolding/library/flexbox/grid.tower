@@ -26,7 +26,9 @@ struct FlexStrip {
     intrinsic_offer: bool; maximize_rows: bool; pending_max: bool; pending_growth: bool;
 }
 
-var FlexTrackLimit: i32 = 1048576;
+// The last one-based line and the span iterator's end marker must
+// both fit a signed line index. Storage is checked separately.
+var FlexTrackLimit: i32 = 2147483646;
 
 // Preserve the content extent until a bound actually binds. The grid's
 // own border box is checked separately after intrinsic track sizing.
@@ -40,9 +42,29 @@ fn flex_grid_content(node: FlexNode*, row: bool, span: f32, owner: f32): f32 {
     return size == border ? span : size - frame;
 }
 
-// Validate the count before reading track entries or editing a node.
+// Validate the byte count on the target before reading a borrowed
+// list or allocating the two axes together.
+fn flex_grid_storage_fits(count: usize, stride: usize): bool {
+    var maximum: usize = 0;
+    maximum--;
+    return stride != 0 && count <= maximum / stride;
+}
+
 fn flex_valid_track_storage(list: FlexTracks): bool {
-    return list.count <= convert(usize, FlexTrackLimit) && (list.count == 0 || list.data != null);
+    return list.count <= convert(usize, FlexTrackLimit) && (list.count == 0 || list.data != null) &&
+        flex_grid_storage_fits(list.count, sizeof(FlexTrack));
+}
+
+fn flex_valid_template(areas: FlexTemplate): bool {
+    return areas.width >= 0 && areas.height >= 0 && areas.width <= FlexTrackLimit && areas.height <= FlexTrackLimit &&
+        (areas.count == 0 || areas.names != null) && flex_grid_storage_fits(areas.count, sizeof(FlexArea));
+}
+
+fn flex_band_count(columns: i32, rows: i32): usize {
+    // The two nonnegative line counts fit together even in a 32-bit usize.
+    var count = convert(usize, columns) + convert(usize, rows);
+    if !flex_grid_storage_fits(count, sizeof(FlexBand)) { trap("Grid track storage too large", 0); }
+    return count;
 }
 
 fn flex_strip(node: FlexNode*, grid: FlexGrid*, horizontal: bool): FlexStrip {
@@ -252,8 +274,7 @@ fn flex_set_grid_area(tree: FlexTree*, id: usize, storage: FlexGrid*, name: u8*)
 // Reuse the same writable buffer or supply disjoint slots. Grid names
 // remain borrowed. A larger template starts with empty new rectangles.
 fn flex_resize_areas(tree: FlexTree*, id: usize, storage: FlexGrid*, areas: FlexTemplate): bool {
-    if storage == null || areas.width < 0 || areas.height < 0 || areas.width > FlexTrackLimit ||
-        areas.height > FlexTrackLimit || (areas.count != 0 && areas.names == null) { return false; }
+    if storage == null || !flex_valid_template(areas) { return false; }
     flex_assign_areas(&flex_node(tree, id).style, storage, areas);
     flex_dirty(tree, id);
     return true;
@@ -276,7 +297,7 @@ fn flex_set_template_area(tree: FlexTree*, id: usize, storage: FlexGrid*, slots:
     var style = &flex_node(tree, id).style;
     if style.grid == null || storage == null || slots == null || area.name == null { return false; }
     var list = style.grid.areas;
-    if index >= list.count || list.count > capacity || list.names == null { return false; }
+    if index >= list.count || list.count > capacity || !flex_valid_template(list) { return false; }
     list.names = slots;
     flex_assign_areas(style, storage, list);
     slots[index] = area;
@@ -348,11 +369,17 @@ fn flex_range(axis: FlexTrackAxis, count: i32): FlexRange {
     return { first: x, span: span, locked: start || end };
 }
 
+// A candidate can extend beyond the final signed line while searching
+// for a free cell. Narrow only after checking both implicit ends.
+fn flex_range_end(lane: FlexRange*): i64 {
+    return convert(i64, lane.first) + convert(i64, lane.span);
+}
+
 fn flex_reach(strip: FlexStrip*, lane: FlexRange): void {
     if lane.first < strip.first { strip.first = lane.first; }
-    var end = lane.first + lane.span;
-    if end > strip.limit { strip.limit = end; }
-    if strip.limit - strip.first > FlexTrackLimit { trap("Too many grid tracks", 0); }
+    var end = flex_axis_end(strip.first, strip.limit, flex_range_end(&lane), FlexTrackLimit);
+    if end < 0 { trap("Too many grid tracks", 0); }
+    strip.limit = end;
 }
 
 fn flex_lane(item: FlexItem*, horizontal: bool): FlexRange* {
@@ -360,7 +387,7 @@ fn flex_lane(item: FlexItem*, horizontal: bool): FlexRange* {
 }
 
 fn flex_intersects(a: FlexRange*, b: FlexRange*): bool {
-    return a.first < b.first + b.span && b.first < a.first + a.span;
+    return convert(i64, a.first) < flex_range_end(b) && convert(i64, b.first) < flex_range_end(a);
 }
 
 // Return the first line past all currently intersecting rectangles. When
@@ -408,8 +435,7 @@ fn flex_area_lines(item: FlexItem*, areas: FlexTemplate*, name: u8*, width: i32,
 
 fn flex_grid_place(tree: FlexTree*, head: usize, grid: FlexGrid*, columns: FlexStrip*, rows: FlexStrip*): void {
     var areas = &grid.areas;
-    if areas.width < 0 || areas.height < 0 || areas.width > FlexTrackLimit || areas.height > FlexTrackLimit ||
-        (areas.count > 0 && areas.names == null) { trap("Invalid grid template", 0); }
+    if !flex_valid_template(*areas) { trap("Invalid grid template", 0); }
     if columns.limit < areas.width { columns.limit = areas.width; }
     if rows.limit < areas.height { rows.limit = areas.height; }
     var width = columns.limit;
@@ -478,7 +504,7 @@ fn flex_grid_place(tree: FlexTree*, head: usize, grid: FlexGrid*, columns: FlexS
             }
         } else {
             while true {
-                if col + x.span > across.limit { row++; col = across.first; }
+                if col > across.limit - x.span { row++; col = across.first; }
                 x.first = col;
                 y.first = row;
                 var next = flex_obstacle(tree, head, item, across.horizontal);
@@ -621,8 +647,8 @@ fn flex_grid_needs_size(queries: FlexGridQueries): bool {
 // A span contributes once per sizing purpose, even when several of its
 // tracks share the same rule. Keep the original intrinsic offer through
 // later passes that can resolve percentages against a definite size.
-fn flex_grid_queries(strip: FlexStrip*, child: FlexNode*, lane: FlexRange, available: f32, rank: i32,
-    pending: i32*): FlexGridQueries {
+fn flex_grid_queries(strip: FlexStrip*, child: FlexNode*, lane: FlexRange, available: f32, rank: u32,
+    pending: u32*): FlexGridQueries {
     var automatic = false;
     var percent = false;
     var max_floor = false;
@@ -643,18 +669,20 @@ fn flex_grid_queries(strip: FlexStrip*, child: FlexNode*, lane: FlexRange, avail
         (minimum.unit == FlexUnit.Unset || minimum.unit == FlexUnit.Auto);
     // Measure shorter spans first. After flexible minima, an indefinite
     // axis needs a further max-content offer for fractional expansion.
-    var step = automatic || percent || max_floor || growth ? lane.span : 0;
+    var step = automatic || percent || max_floor || growth ? convert(u32, lane.span) : 0;
+    // Use unsigned ranks so both fractional passes sort after every span.
+    var floor_pass = convert(u32, FlexTrackLimit) + 1;
     if flexible {
         var probe = size.unit == FlexUnit.Points || (lane.span == 1 && automatic && content);
-        if probe && rank <= FlexTrackLimit + 1 {
-            step = FlexTrackLimit + 1;
+        if probe && rank <= floor_pass {
+            step = floor_pass;
             if rank == step && available != available { *pending = step + 1; }
-        } else { step = available != available ? FlexTrackLimit + 2 : 0; }
+        } else { step = available != available ? floor_pass + 1 : 0; }
     }
     if step > rank && (*pending == 0 || step < *pending) { *pending = step; }
     if step != rank { return default; }
-    if step == FlexTrackLimit + 1 { return { intrinsic_floor: true, ..default }; }
-    if step == FlexTrackLimit + 2 { return { max_content: true, ..default }; }
+    if step == floor_pass { return { intrinsic_floor: true, ..default }; }
+    if step == floor_pass + 1 { return { max_content: true, ..default }; }
 
     var spanning = lane.span > 1;
     var queries: FlexGridQueries = default;
@@ -1485,7 +1513,7 @@ fn flex_stack(strip: FlexStrip*, lane: FlexRange*, cursor: i32*, lower_bound: f3
     var count = strip.limit - strip.first;
     var attempts = lane.locked ? 1 : count - lane.span + 1;
     var start = lane.locked ? lane.first - strip.first : *cursor;
-    if start + lane.span > count { start = 0; }
+    if start > count - lane.span { start = 0; }
     var chosen = start;
     var best = flex_lane_height(strip, start, lane.span);
     var lowest = best;

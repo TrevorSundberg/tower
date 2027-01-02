@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+// large_repeat columns|rows plain|exact [--wrong]
+// Track the last repeated group and the authored trailing track across resizes.
+import tower;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.grid;
+import ..library.flexbox.pixels;
+import oracle;
+
+var LargeRepeatGroup: usize = 105;
+var LargeRepeatPrefix: usize = (1048576 - 1) % LargeRepeatGroup;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 3 || argc > 4 { return 2; }
+    var columns = strcmp(argv[1], "columns") == 0;
+    var exact = strcmp(argv[2], "exact") == 0;
+    var wrong = argc == 4 && strcmp(argv[3], "--wrong") == 0;
+    if (!columns && strcmp(argv[1], "rows") != 0) || (!exact && strcmp(argv[2], "plain") != 0) ||
+        (argc == 4 && !wrong) { return 2; }
+
+    // 9,986 groups of 105 plus 45 leading tracks and one trailer reach
+    // 1,048,576. Without the prefix the same resize crosses that boundary.
+    var group = LargeRepeatGroup;
+    var prefix: usize = exact ? LargeRepeatPrefix : 0;
+    var trailer = prefix + group;
+    var tracks: FlexTrack[LargeRepeatPrefix + LargeRepeatGroup + 1] = default;
+    for (var i: usize = 0; i <= trailer; i++) {
+        var length: f32 = i == trailer ? 7 : i == prefix ? 2 : i + 1 == trailer ? 3 : 1;
+        tracks[i].min = { unit: FlexTrackUnit.Points, value: length };
+    }
+    var grid: FlexGrid = default;
+    // The first and last track of the last group and the trailing track.
+    var starts: i32[3] = { -convert(i32, group) - 2, -3, -2 };
+    var cells: FlexGrid[countof(starts)] = default;
+    var nodes: FlexNode[countof(cells) + 1];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var root = flex_add(&tree, 0);
+    flex_set_display(&tree, root, FlexDisplay.Grid);
+    flex_set_gap(&tree, root, columns ? FlexGutter.Column : FlexGutter.Row, flex_points(1));
+    if !flex_replace_tracks(&tree, root, &grid, columns, false, { data: &tracks[0], count: trailer + 1 }) ||
+        !flex_set_grid_repeat(&tree, root, &grid, columns, { mode: FlexRepeatMode.Fill, start: prefix, count: group }) { return 2; }
+    for (var i: usize = 0; i < countof(cells); i++) {
+        var id = flex_add(&tree, root);
+        if !flex_set_grid_line(&tree, id, &cells[i], columns, false, { value: starts[i], ..default }) ||
+            !flex_set_grid_line(&tree, id, &cells[i], !columns, false, { value: 1, ..default }) { return 2; }
+    }
+    var refs: ReferenceNode*[countof(nodes) + 1];
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: argv[1], seed: prefix, verbose: true, ..default };
+    // 108 points of tracks plus 105 one-point gaps in each stride.
+    var stride = 2 * group + 3;
+    var fixed = 2 * prefix + 7;
+    var demands: usize[6] = {9986, 9987, 9987, 10000, 10001, 9986};
+    var groups: usize[countof(demands)] = {9986, 9986, 9987, 10000, 10000, 9986};
+    for (var step: usize = 0; step < countof(demands); step++) {
+        var points = fixed + stride * demands[step] - (step == 1 ? 1 : 0);
+        var owner: FlexSize = { width: columns ? convert(f32, points) : 5, height: columns ? 5 : convert(f32, points) };
+        if wrong && step + 1 == countof(demands) {
+            var altered = tracks[trailer];
+            altered.min.value = 8;
+            if !flex_set_track(&tree, root, columns, false, trailer, altered) { return 2; }
+        }
+        compare_nodes(&tree, &refs[0], &c, false);
+        YGNodeCalculateLayout(refs[root], owner.width, owner.height, convert(u32, FlexDirection.Ltr));
+        var last = 2 * prefix + stride * groups[step];
+        var positions: usize[countof(cells)] = { last - stride, last - 4, last };
+        var sizes: usize[countof(cells)] = {2, 3, 7};
+        for (var i: usize = 0; i < countof(cells); i++) {
+            c.node = i + 2;
+            var ref = refs[c.node];
+            compare_number(&c, "Yoga-start", columns ? YGNodeLayoutGetLeft(ref) : YGNodeLayoutGetTop(ref),
+                convert(f32, positions[i]));
+            compare_number(&c, "Yoga-size", columns ? YGNodeLayoutGetWidth(ref) : YGNodeLayoutGetHeight(ref),
+                convert(f32, sizes[i]));
+        }
+        var end = refs[tree.count];
+        var offset = columns ? YGNodeLayoutGetLeft(end) : YGNodeLayoutGetTop(end);
+        printf("YOGA %s prefix=%zu step=%zu offer=%zu %s tracks=%u trailer=%u\n",
+            argv[1], prefix, step, points, argv[2], convert(u32, prefix + groups[step] * group + 1), convert(u32, offset));
+        flex_layout(&tree, root, owner.width, owner.height, FlexDirection.Ltr);
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    printf("TOTAL %s layouts=%zu visits=%zu errors=%zu %s fused=%u wrong=%u\n",
+        argv[1], countof(demands), c.visits, c.errors, argv[2], convert(u32, tree.fused_sizes), convert(u32, wrong));
+    return c.errors == 0 ? 0 : 1;
+}

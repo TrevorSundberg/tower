@@ -26,6 +26,15 @@ fn flex_visible_words(used: u32, extra: u32): u32 {
     return extra + 4;
 }
 
+// The starting line may move left of zero. Neither the exclusive
+// end nor its distance from that starting line may wrap on expansion.
+fn flex_axis_end(first: i32, prior: i32, end: i64, limit: i32): i32 {
+    if first > 0 || prior < 0 || limit < 0 { return -1; }
+    if end < convert(i64, prior) { end = convert(i64, prior); }
+    if end > convert(i64, limit) + convert(i64, first) { return -1; }
+    return convert(i32, end);
+}
+
 // The first group already occupies part of the declared axis. Even on
 // 32-bit targets compute the extra tracks before narrowing to an index.
 // Both factors are bounded by positive i32 counts. A negative result
