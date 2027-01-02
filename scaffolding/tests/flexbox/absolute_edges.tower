@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+// Percentage margins for the overlay, the in-flow body and both.
+// Vary the finite offer around the cache tolerance and revisit a content-sized owner.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct Totals { histories: usize; layouts: usize; visits: usize; failures: usize; fields: usize; }
+
+fn run(code: usize, detail: bool, wrong: bool, totals: Totals*): void {
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5] = default;
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    if (code & 1) != 0 { tree.errata |= FlexAbsoluteInnerSize; }
+    // The same containing block is either the root or an item of a
+    // row or column. Exercise stretching and fitting on the cross axis.
+    var outer = (code >> 10) % 5;
+    var group = code / 5120;
+    var owner: usize = 0;
+    if outer != 0 {
+        owner = flex_add(&tree, 0);
+        var line = flex_edit(&tree, owner);
+        line.axis = outer <= 2 ? FlexAxis.Column : FlexAxis.Row;
+        line.items = (outer & 1) != 0 ? FlexAlign.Stretch : FlexAlign.Start;
+    }
+    var block = flex_add(&tree, owner);
+    var root = flex_edit(&tree, block);
+    root.axis = convert(FlexAxis, (code >> 1) & 3);
+    root.items = FlexAlign.Start;
+    var dir = (code & 8) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    if (code & 16) != 0 {
+        flex_set(&root.border, FlexEdge.All, flex_points(2));
+        flex_set(&root.padding, FlexEdge.All, flex_points(4));
+    }
+    var item = flex_add(&tree, block);
+    var body = flex_edit(&tree, item);
+    body.width = flex_points(52);
+    body.height = flex_points(40);
+    var parent = block;
+    if (code & 32) != 0 {
+        parent = item;
+        body.position = FlexPosition.Static;
+        body.direction = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    }
+    var cap = (code >> 6) & 3;
+    if (cap & 1) != 0 { root.max_width = flex_points(96); }
+    if (cap & 2) != 0 { root.max_height = flex_points(88); }
+    var mode = (code >> 8) & 3;
+    var overlay = flex_add(&tree, parent);
+    var label = flex_edit(&tree, overlay);
+    label.position = FlexPosition.Absolute;
+    if mode < 3 {
+        label.width = flex_percent(50);
+        label.height = flex_percent(50);
+    }
+    if mode == 1 || mode == 3 {
+        flex_set(&label.inset, FlexEdge.Start, flex_percent(25));
+        flex_set(&label.inset, FlexEdge.Top, flex_percent(25));
+    }
+    if mode >= 2 {
+        flex_set(&label.inset, FlexEdge.End, flex_percent(12.5));
+        flex_set(&label.inset, FlexEdge.Bottom, flex_percent(12.5));
+    }
+    if group != 1 {
+        flex_set(&label.margin, FlexEdge.Start, flex_percent(7.5));
+        flex_set(&label.margin, FlexEdge.End, flex_percent(3.125));
+        flex_set(&label.margin, FlexEdge.Top, flex_percent(6.25));
+        flex_set(&label.margin, FlexEdge.Bottom, flex_percent(-2.5));
+        flex_set(&label.margin, FlexEdge.Left, flex_points(3));
+    }
+    if group != 0 {
+        flex_set(&body.margin, FlexEdge.Start, flex_percent(12.5));
+        flex_set(&body.margin, FlexEdge.End, flex_percent(-5));
+        flex_set(&body.margin, FlexEdge.Top, flex_percent(6.25));
+    }
+    var cfg = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "absolute", seed: code, verbose: true, ..default };
+    var step: f32 = 1.0 / 131072.0;
+    var widths: f32[10] = { 80, 80 + step, 80 + step, 80 - step * 13, 80,
+        80 + step * 14, FlexUndefined, 128, FlexUndefined, 80 };
+    var heights: f32[10] = { 120, 122, 122, 120, 122, 120, 120, 112, FlexUndefined, 120 };
+    for (var pass: usize = 0; pass < countof(widths); pass++) {
+        var old = c.errors;
+        compare_tree(&tree, &refs[0], &c, { width: widths[pass], height: heights[pass] }, dir);
+        if c.errors != old || detail {
+            printf("PASS %s seed=%zu pass=%zu state=%zu %s=%u events=%u\n", c.name, code, pass, c.errors - old, "calls", 0, 0);
+        }
+        if wrong && pass == 1 {
+            c.node = overlay;
+            compare_number(&c, "control", nodes[overlay - 1].layout.size.width + 1, YGNodeLayoutGetWidth(refs[overlay]));
+        }
+    }
+    totals.histories++;
+    totals.layouts += c.pass;
+    totals.visits += c.visits;
+    totals.fields += c.errors;
+    if c.errors != 0 { totals.failures++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var first: usize = 0;
+    if argc == 2 && !wrong {
+        var digit = argv[1];
+        if *digit == 0 { return 2; }
+        while *digit != 0 {
+            if *digit < 48 || *digit > 57 { return 2; }
+            first = first * 10 + convert(usize, *digit - 48);
+            if first >= 15360 { return 2; }
+            digit++;
+        }
+    }
+    var end: usize = argc == 1 ? 15360 : first + 1;
+    var totals: Totals = default;
+    for (var code = first; code < end; code++) {
+        run(code, argc == 2 && !wrong, wrong, &totals);
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu visits=%zu %s=%u failures=%u\n", "absolute", totals.histories,
+        totals.layouts, totals.visits, "fields", convert(u32, totals.fields), convert(u32, totals.failures));
+    return totals.failures == 0 ? 0 : 1;
+}

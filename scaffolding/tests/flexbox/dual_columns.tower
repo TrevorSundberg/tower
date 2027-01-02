@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MIT
+// Two variable-size labels in distinct columns of the same row.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import trees;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+
+struct Checks {
+    histories: usize; layouts: usize; nodes: usize; failed: usize;
+    fields: usize; requests: usize; stream: usize; measures: usize; visits: usize;
+}
+
+fn dual(seed: usize, fused: bool, detail: bool, wrong: bool, totals: Checks*): void {
+    var key = seed - 1;
+    var wrap = key % 2 != 0;
+    var stretch = key / 2 % 2 != 0;
+    var swap = key / 4 % 2 != 0;
+    var frame = key / 8 % 3;
+    var style = key / 24 % 4;
+    var widths: f32[4] = { 37, 65, 12, 0 };
+    var heights: f32[4] = { 23, 32, 11, 15 };
+    var batch = key / 96;
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var row = flex_add(&tree, 0);
+    if frame != 0 { row = flex_add(&tree, row); }
+    var line = flex_edit(&tree, row);
+    line.axis = FlexAxis.Row;
+    line.items = stretch ? FlexAlign.Stretch : FlexAlign.Start;
+    if wrap { line.wrap = FlexWrap.Wrap; }
+    if frame != 0 { line.max_width = flex_percent(80); }
+    if frame == 2 { line.align = FlexAlign.Start; }
+
+    var local: Trace[2] = default;
+    var remote: Trace[2] = default;
+    var labels: usize[2];
+    var seq: u32 = 0;
+    var ref_seq: u32 = 0;
+    for (var index: usize = 0; index < 2; index++) {
+        var i = swap ? 1 - index : index;
+        var column = flex_add(&tree, row);
+        var box = flex_edit(&tree, column);
+        box.shrink = 1;
+        if i == 0 {
+            if style == 1 { box.max_width = flex_percent(62.5); }
+            if style == 2 { box.width = flex_points(19); }
+            if style == 3 { box.shrink = 2; }
+        }
+        var width: f32 = i == 0 ? 23 : 17;
+        var height: f32 = i == 0 ? 8 : 13;
+        local[i].intrinsic = { width: width, height: height };
+        local[i].response = style == 3 ? Response.FromWidth : Response.Constrained;
+        remote[i] = local[i];
+        local[i].sequence = &seq;
+        remote[i].sequence = &ref_seq;
+        labels[i] = flex_add(&tree, column);
+        flex_set_measure(&tree, labels[i], bits(usize, &local[i]), trace_measure);
+    }
+    var refs: ReferenceNode*[7];
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    if tree.fused_sizes != fused { trap("Arithmetic setting lost", 0); }
+    for (var i: usize = 0; i < 2; i++) {
+        YGNodeSetContext(refs[labels[i]], &remote[i]);
+        YGNodeSetMeasureFunc(refs[labels[i]], reference_measure);
+    }
+    var state: Comparison = { name: "dual", seed: seed, verbose: detail, ..default };
+    var calls: Comparison = { name: "requests", seed: seed, verbose: detail, ..default };
+    var events: Comparison = { name: "visits", seed: seed, verbose: detail, ..default };
+    var failures: VisitFailures = default;
+    var own: Observed = default;
+    var peer: Observed = default;
+    var listener: FlexListener = default;
+    var log = flex_events(&listener, 1);
+    if !flex_listen(&log, bits(usize, &own), capture) { trap("Missing observer", 0); }
+    tree.events = &log;
+    YGNodeSetContext(refs[1], bits(Trace*, &peer));
+    for (var step: usize = 0; step < 6; step++) {
+        var dir = step >= 3 && step <= 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        var width = step >= 2 && step <= 4 ? widths[batch] + 7 : widths[batch];
+        var height = step >= 2 && step <= 4 ? 16 : heights[batch];
+        if step == 4 {
+            local[0].intrinsic = { width: 9, height: 21 };
+            remote[0].intrinsic = local[0].intrinsic;
+            flex_dirty(&tree, labels[0]);
+            YGNodeMarkDirty(refs[labels[0]]);
+        }
+        seq = 0;
+        ref_seq = 0;
+        own = default;
+        peer = { refs: &refs[0], nodes: tree.count, ..default };
+        var fields = state.errors;
+        var requests = calls.errors;
+        var stream = events.errors;
+        flex_layout(&tree, 1, width, height, dir);
+        YGNodeCalculateLayout(refs[1], width, height, convert(u32, dir));
+        var box = &nodes[labels[0] - 1].layout;
+        var previous = box.position.top;
+        if wrong && step == 0 { box.position.top += 1; }
+        compare_nodes(&tree, &refs[0], &state, true);
+        box.position.top = previous;
+        calls.pass = step;
+        for (var i: usize = 0; i < 2; i++) {
+            calls.node = labels[i];
+            compare_calls(&calls, &local[i], &remote[i]);
+            totals.measures += remote[i].count;
+            local[i].count = 0;
+            remote[i].count = 0;
+        }
+        events.pass = step;
+        inspect_events(&events, &own, &peer, &failures, detail);
+        totals.visits += peer.count;
+        if state.errors != fields || calls.errors != requests || events.errors != stream || detail {
+            printf("PASS %s seed=%zu pass=%zu state=%zu %s=%u events=%u\n", state.name, seed, step,
+                state.errors - fields, "calls", convert(u32, calls.errors - requests),
+                convert(u32, events.errors - stream));
+        }
+    }
+    totals.layouts += state.pass;
+    totals.nodes += state.visits;
+    totals.fields += state.errors;
+    totals.requests += calls.errors;
+    totals.stream += events.errors;
+    totals.histories++;
+    if state.errors + calls.errors + events.errors > 0 { totals.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 || argc > 3 { return 2; }
+    var fused = strcmp(argv[1], "1") == 0;
+    if !fused && strcmp(argv[1], "0") != 0 { return 2; }
+    var wrong = argc > 2 && strcmp(argv[2], "--wrong") == 0;
+    var low: usize = argc > 2 && !wrong ? convert(usize, seed_value(argv[2])) : 1;
+    var high: usize = argc > 2 ? low : 384;
+    if low < 1 || low > 384 { return 2; }
+    var total: Checks = default;
+    for (var seed = low; seed <= high; seed++) { dual(seed, fused, argc > 2 && !wrong, wrong, &total); }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", "dual", total.histories,
+        total.layouts, total.nodes, "reference_calls", convert(u32, total.measures), convert(u32, total.visits));
+    printf("%s state=%zu calls=%zu events=%zu %s=%u fused=%u\n", "dual", total.fields, total.requests,
+        total.stream, "failures", convert(u32, total.failed), convert(u32, fused));
+    return total.failed == 0 ? 0 : 1;
+}

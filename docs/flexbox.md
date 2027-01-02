@@ -1290,13 +1290,47 @@ in the owner suite. `open` has no credited equivalent.
   node observations, 15,164 reference measurements and 98,288 visits.
   The portable repeated-child regression distinguishes the published
   four-point margin from the slightly smaller placement offset.
-- [ ] Resolve the remaining absolute cases with percentage margins
-  under constrained and unconstrained ancestors. Of 15,360 histories,
-  4,384 still differ per x64 mode. Check seed 5188 with a 96-point
-  maximum and a fixed 52 by 40 child, including later cache hits.
-- [ ] Combine several shrinking measured columns in one wrapped row
-  with repeated slots, changing siblings and nested percentage limits.
-  Check both the cached edges and what callbacks see during placement.
+- [x] Check [absolute descendants and percentage margins](../scaffolding/tests/flexbox/absolute_edges.tower)
+  under constrained and unconstrained ancestors. Both x64 modes now
+  match all 15,360 histories, 153,600 layouts and 583,680 node
+  observations. In each mode 4,384 histories previously differed.
+  The overlay can sit inside a static child with a different writing
+  direction. Seed 5188 needs a 96-point basis despite the narrower
+  final row. In seed 7200 the column width is initially indefinite
+  and the in-flow child's percentage margin resolves to zero.
+  The separate 16-history cache check covers 160 layouts and 736
+  visits, including a width change of one binary32 step.
+- [x] Combine [two shrinking measured columns](../scaffolding/tests/flexbox/dual_columns.tower)
+  in a row. Alternate the child order and shrink factors, change the
+  offered width and direction, and dirty just one label. Each x64 mode
+  matched 384 histories, 2,304 layouts, 13,056 node observations,
+  5,274 reference measurements and 43,240 visits. Previously 74
+  histories differed. The [portable cases](../scaffolding/library/flexbox/sizing_test.tower)
+  also check the first offer, which can use the row's exact height
+  even when its final lines occupy a different height.
+- [x] Apply the line and container limits independently when the
+  minimum width exceeds the maximum. With a 120-point minimum and
+  a 96-point maximum, a stretched label can use 15 points of margin
+  and 81 points of width. In each x64 mode 2,016 histories with
+  12,096 layouts matched. A further 160 measured controls check
+  960 layouts including right-to-left placement and cache reuse.
+- [x] Keep the first stretch in child order in a wrapping column
+  with automatic widths. A ratio can transfer the measured height
+  before final alignment. The [event tests](../scaffolding/tests/flexbox/events_test.tower)
+  check both cross-size policies and the additional cached visit.
+  The 72 adjacent-item, 48 mixed-sibling and 80 ratio histories
+  matched in both x64 modes. These comparisons overlap.
+- [ ] Combine shrinking measured columns with repeated slots, changing
+  siblings and nested percentage limits in the same layout. Check
+  cached edges and the positions read during callbacks.
+  In a 48 by 24 stretched row with slots A, B, A, the second
+  measurement of B can read A at 0 while Yoga reports 30. Both
+  finish at 30. A separate 96-history check found 32 histories
+  with differences in callback reads, events or new-layout flags.
+  All 4,224 final geometries and 1,304 measurement requests matched.
+  With reversed axes, different alignment, spacing and minimum widths,
+  544 of 1,536 histories still differed. The 1,799 affected layouts
+  include failures of final geometry as well as transient observations.
 - [x] Resolve [near ties across lanes](../scaffolding/tests/flexbox/lane_ties.tower).
   Three positions can each be close to the next while the first and
   last are too far apart to tie. Select in cursor order relative to
@@ -3601,15 +3635,15 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 378 library tests, the 282 checks in the
+Run the 390 library tests, the 285 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-94 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
+94 lifecycle tests, 38 distribution tests, 99 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 743 declarations with one and
+compiler's semantic memory budget. CTest runs these 758 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
@@ -4279,7 +4313,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4318,6 +4352,20 @@ for mode in 0 1; do
   done
   FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" --wrap 2960 || exit 1
   FLEXBOX_FUSED_SIZES=$mode "$out/fixed_peer-$mode" "$mode" --cap 948 || exit 1
+  clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections \
+    "$out"/{absolute_edges,precision-host,text-util}.o "$lib" -o "$out/absolute_edges-$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/absolute_edges-$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/absolute_edges-$mode" 7200 || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=$mode "$out/absolute_edges-$mode" --wrong > "$out/absolute-negative-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -Fxq "TOTAL absolute histories=1 layouts=10 visits=30 fields=1 failures=1" "$out/absolute-negative-$mode.log" || exit 1
+  clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE \
+    "$out"/{dual_columns,precision-host,text-util}.o "$lib" -o "$out/dual_columns-$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/dual_columns-$mode" "$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/dual_columns-$mode" "$mode" 12 || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=$mode "$out/dual_columns-$mode" "$mode" --wrong > "$out/dual-negative-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -Fxq "dual state=1 calls=0 events=0 failures=1 fused=$mode" "$out/dual-negative-$mode.log" || exit 1
   for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
     if [[ "$name" != basis_offers && "$name" != stretch_column && "$name" != signed_wrap ]]; then
