@@ -83,7 +83,7 @@ fn field_report_controls(): bool {
 // export must fail even if the two kernels accept everything left in it.
 // With no source, print the expected names for leanexport and check-lean.
 fn field_names(source: ByteSpan*, report: ByteSpan*): bool {
-    var names: u8*[578] = {
+    var names: u8*[582] = {
         "FieldJoin.expired", "FieldJoin.continued", "FieldJoin.absent", "FieldJoin.backEdge",
         "FieldJoin.exactJoin", "FieldJoin.readable", "FieldJoin.captured", "FieldJoin.shiftSafe",
         "FieldJoin.relaySafe", "FieldJoin.shifted", "FieldJoin.byteCoverage", "FieldJoin.byteSafety",
@@ -250,7 +250,8 @@ fn field_names(source: ByteSpan*, report: ByteSpan*): bool {
         "Utf8Walk.cellMap", "Utf8Walk.mergeReads", "Utf8Walk.accountedWrites",
         "Utf8Walk.cellStep", "Utf8Walk.walkCells", "Utf8Walk.captured",
         "Utf8Walk.sameActions", "Utf8Walk.checkedActions", "Utf8Walk.cleared",
-        "Utf8Walk.changedRejected"};
+        "Utf8Walk.changedRejected", "Utf8Walk.Join.samples", "Utf8Walk.Frame.samples",
+        "Utf8Walk.Frame.rejected", "Utf8Walk.Loads.samples"};
     if !field_report_controls() { puts("Field report controls failed"); return false; }
     if !field_unique(&names[0], countof(names)) {
         puts("Cannot verify the list of distinct field proof names");

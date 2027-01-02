@@ -1,0 +1,135 @@
+import tower;
+import utility_checks;
+
+// Every observed byte must be marked and readable under the original loan.
+fn lean_utf8_loads(): bool {
+    if puts("namespace Utf8Walk.Loads") < 0 { return false; }
+    if puts("open FieldJoin FieldJoin.ByteRange Utf8Plan Frames Physical Join") < 0 { return false; }
+    if puts("set_option maxRecDepth 8192") < 0 { return false; }
+    if puts("set_option maxHeartbeats 5000000") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Reads use the original input origin, including probes after a shift.") < 0 { return false; }
+    if puts("-- The mark and value agree at that address in every RAM realizing the loan.") < 0 { return false; }
+    if puts("abbrev Event := Bool × Nat × Nat × Nat") < 0 { return false; }
+    if puts("def Marked (s : Loan) (e : Event) :=") < 0 { return false; }
+    if puts("  let a := e.2.1") < 0 { return false; }
+    if puts("  let v := e.2.2.1") < 0 { return false; }
+    if puts("  e.2.2.2 = 1 ∧ v < 256 ∧ base s ≤ a ∧ a < base s+s.bound ∧ a < limit s.width ∧") < 0 { return false; }
+    if puts("  (∃ j, j < s.bound ∧ a = base s+j ∧ Safe s j (key s j,v)) ∧") < 0 { return false; }
+    if puts("  ∀ m, input s m → m a = (v,true)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem byte {s : Loan} {x : Step} {k : Nat} (probe : Bool)") < 0 { return false; }
+    if puts("    (inside : x.index+k < s.bound) (read : ByteCursor.ReadAt s x.index (project s x) k) :") < 0 { return false; }
+    if puts("    Marked s (probe,base s+(x.index+k),byteAt s x.index k,1) := by") < 0 { return false; }
+    if puts("  obtain ⟨cell,addr,fit,listed,init,small,allows,value⟩ := read.2.2") < 0 { return false; }
+    if puts("  have same : byteAt s x.index k = src s (x.index+k) := congrArg Prod.snd value") < 0 { return false; }
+    if puts("  refine ⟨rfl,?_,Nat.le_add_right _ _,Nat.add_lt_add_left inside _,?_,") < 0 { return false; }
+    if puts("    ⟨x.index+k,inside,rfl,?_⟩,fun _ ok => physicalByte ok inside read⟩") < 0 { return false; }
+    if puts("  · rw [same]; exact small") < 0 { return false; }
+    if puts("  · unfold base") < 0 { return false; }
+    if puts("    rw [Nat.add_assoc]") < 0 { return false; }
+    if puts("    exact addr") < 0 { return false; }
+    if puts("  · rw [same]") < 0 { return false; }
+    if puts("    exact ⟨cell,addr,fit,listed,init,small,allows,rfl⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem cons {s : Loan} {n v i : Nat} {reject : Bool} {x : Step} {xs : List Step}") < 0 { return false; }
+    if puts("    (bound : n ≤ s.bound) (here : Accounted s n v i reject x)") < 0 { return false; }
+    if puts("    (tail : ∀ e, e ∈ loads s xs → Marked s e) :") < 0 { return false; }
+    if puts("    ∀ e, e ∈ loads s (x::xs) → Marked s e := by") < 0 { return false; }
+    if puts("  obtain ⟨idx,head,_,probes,_,auth⟩ := here") < 0 { return false; }
+    if puts("  subst i") < 0 { return false; }
+    if puts("  intro e seen") < 0 { return false; }
+    if puts("  rw [loads] at seen") < 0 { return false; }
+    if puts("  cases seen with") < 0 { return false; }
+    if puts("  | head =>") < 0 { return false; }
+    if puts("    rw [head]") < 0 { return false; }
+    if puts("    exact byte (x := x) (k := 0) false (Nat.lt_of_lt_of_le auth.1 bound) auth.2.2.1") < 0 { return false; }
+    if puts("  | tail _ more =>") < 0 { return false; }
+    if puts("    have each : ∀ q, q ∈ x.reads → Marked s (true,base s+q.1,q.2,1) := by") < 0 { return false; }
+    if puts("      intro q hit") < 0 { return false; }
+    if puts("      rw [probes] at hit") < 0 { return false; }
+    if puts("      obtain ⟨k,found,rfl⟩ := expectedAt hit") < 0 { return false; }
+    if puts("      have member : k ∈ (project s x).probes := by") < 0 { return false; }
+    if puts("        change k ∈ x.reads.map (fun p => p.1-x.index)") < 0 { return false; }
+    if puts("        rw [probes,relative]") < 0 { return false; }
+    if puts("        exact found") < 0 { return false; }
+    if puts("      obtain ⟨lt,safe⟩ := auth.2.2.2.1 k member") < 0 { return false; }
+    if puts("      exact byte true (Nat.lt_of_lt_of_le lt bound) safe") < 0 { return false; }
+    if puts("    generalize x.reads = ps at each more") < 0 { return false; }
+    if puts("    induction ps with") < 0 { return false; }
+    if puts("    | nil => exact tail e more") < 0 { return false; }
+    if puts("    | cons q ps ih =>") < 0 { return false; }
+    if puts("      rw [List.map_cons,List.cons_append] at more") < 0 { return false; }
+    if puts("      cases more with") < 0 { return false; }
+    if puts("      | head => exact each q (.head _)") < 0 { return false; }
+    if puts("      | tail _ hit => exact ih (fun p h => each p (.tail _ h)) hit") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem walk {s : Loan} {n v i verdict : Nat} {reject : Bool} {xs : List Step}") < 0 { return false; }
+    if puts("    (bound : n ≤ s.bound) (valid : Walk s n reject verdict v i xs) :") < 0 { return false; }
+    if puts("    ∀ e, e ∈ loads s xs → Marked s e := by") < 0 { return false; }
+    if puts("  induction valid with") < 0 { return false; }
+    if puts("  | done => intro e hit; cases hit") < 0 { return false; }
+    if puts("  | stop first _ => exact cons bound first (fun _ hit => by cases hit)") < 0 { return false; }
+    if puts("  | more first _ _ ih => exact cons bound first ih") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Give a concrete model of the marked bytes as well as the general") < 0 { return false; }
+    if puts("-- property. The empty row has no loads and still has an input witness.") < 0 { return false; }
+    if puts("def Checked (s : Loan) (r : Capture) (p : Utf8Witness) :=") < 0 { return false; }
+    if puts("  input s (initialMem r p) ∧") < 0 { return false; }
+    if puts("  ∀ e, e ∈ p.reads → Marked s e ∧ p.base ≤ e.2.1 ∧ e.2.1 < p.stop ∧") < 0 { return false; }
+    if puts("    e.2.1 < limit p.width ∧ initialMem r p e.2.1 = (e.2.2.1,true)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem every {s : Loan} {r : Capture} {p : Utf8Witness}") < 0 { return false; }
+    if puts("    (live : holds s = true)") < 0 { return false; }
+    if puts("    (valid : Walk s s.bound r.1.reject r.1.verdict 0 0 r.1.steps)") < 0 { return false; }
+    if puts("    (joined : Joined s r p) : Checked s r p := by") < 0 { return false; }
+    if puts("  obtain ⟨link,seen,width,_,_,_,first,last,_⟩ := joined") < 0 { return false; }
+    if puts("  have model := initial live link") < 0 { return false; }
+    if puts("  refine ⟨model,?_⟩") < 0 { return false; }
+    if puts("  intro e hit") < 0 { return false; }
+    if puts("  rw [seen.1] at hit") < 0 { return false; }
+    if puts("  have good := walk (Nat.le_refl _) valid e hit") < 0 { return false; }
+    if puts("  refine ⟨good,?_⟩") < 0 { return false; }
+    if puts("  obtain ⟨_,_,lo,hi,room,_,value⟩ := good") < 0 { return false; }
+    if puts("  rw [first,last,width]") < 0 { return false; }
+    if puts("  exact ⟨lo,hi,room,value _ model⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem batch {w : Nat} {rows : List Capture} {packets : List Packet}") < 0 { return false; }
+    if puts("    (ok : (rows.map Prod.fst).all (test w) = true)") < 0 { return false; }
+    if puts("    (joined : Covers w rows packets) :") < 0 { return false; }
+    if puts("    ∀ q, q ∈ packets → Checked (loan w q.1.1.bytes) q.1 q.2 := by") < 0 { return false; }
+    if puts("  intro q hit") < 0 { return false; }
+    if puts("  have member : q.1.1 ∈ rows.map Prod.fst := by") < 0 { return false; }
+    if puts("    rw [joined.1]") < 0 { return false; }
+    if puts("    clear joined") < 0 { return false; }
+    if puts("    induction hit with") < 0 { return false; }
+    if puts("    | head => exact .head _") < 0 { return false; }
+    if puts("    | tail _ _ ih => exact .tail _ ih") < 0 { return false; }
+    if puts("  have correct := Utf8Walk.batch ok _ member") < 0 { return false; }
+    if puts("  exact every correct.1 correct.2 (joined.2 q hit)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Count validator heads and decoder probes separately, without deduplication.") < 0 { return false; }
+    if puts("def counts (q : Packet) :=") < 0 { return false; }
+    if puts("  ((q.2.reads.filter (fun e => !e.1)).length,(q.2.reads.filter Prod.fst).length)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Suite (w : Nat) (packets : List Packet) :=") < 0 { return false; }
+    if puts("  packets.map counts = [(0,0),(1,1),(1,2),(6,9),(3,2),(1,2),(2,2),(2,1),(2,4)] ∧") < 0 { return false; }
+    if puts("  ∀ q, q ∈ packets → Checked (loan w q.1.1.bytes) q.1 q.2") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem samples :") < 0 { return false; }
+    if puts("    Suite 4 source32Physical ∧ Suite 4 reload32Physical ∧") < 0 { return false; }
+    if puts("    Suite 8 source64Physical ∧ Suite 8 reload64Physical := by") < 0 { return false; }
+    if puts("  obtain ⟨_,a,b,c,d⟩ := Join.samples") < 0 { return false; }
+    if puts("  obtain ⟨_,ab,ac,ad,w4,w8⟩ := Utf8Walk.measured") < 0 { return false; }
+    if puts("  refine ⟨⟨rfl,batch w4 a⟩,⟨rfl,batch ?_ b⟩,⟨rfl,batch ?_ c⟩,⟨rfl,batch ?_ d⟩⟩") < 0 { return false; }
+    if puts("  · rw [ab] at w4") < 0 { return false; }
+    if puts("    exact w4") < 0 { return false; }
+    if puts("  · rw [ac] at w8") < 0 { return false; }
+    if puts("    exact w8") < 0 { return false; }
+    if puts("  · rw [ad] at w8") < 0 { return false; }
+    if puts("    exact w8") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("end Utf8Walk.Loads") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.Loads.samples") < 0 { return false; }
+    return true;
+}

@@ -1,0 +1,206 @@
+import tower;
+import utility_checks;
+
+// Check both stack ends from typed frame requests and bind the caller's u32.
+fn lean_utf8_frame(): bool {
+    if puts("namespace Utf8Walk.Frame") < 0 { return false; }
+    if puts("open FieldJoin.ByteRange Frames Physical") < 0 { return false; }
+    if puts("set_option maxRecDepth 8192") < 0 { return false; }
+    if puts("set_option maxHeartbeats 5000000") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Caller and decoder sizes are unrounded. The measured front and back") < 0 { return false; }
+    if puts("-- are the two consecutive, aligned stack tops. Both input guards fit.") < 0 { return false; }
+    if puts("abbrev Geometry (p : Utf8Witness) (offset caller decoder : Nat) :=") < 0 { return false; }
+    if puts("  p.slot = 16+offset ∧ p.slot+4 ≤ 16+caller ∧ p.slot+4 ≤ p.front ∧") < 0 { return false; }
+    if puts("  16 + HolderEntry.rounded caller = p.front ∧") < 0 { return false; }
+    if puts("  p.front + HolderEntry.rounded decoder = p.back ∧") < 0 { return false; }
+    if puts("  p.front ≤ p.back ∧ p.back ≤ HolderEntry.ceiling ∧") < 0 { return false; }
+    if puts("  HolderEntry.ceiling ≤ p.allocation ∧ p.allocation < p.base ∧") < 0 { return false; }
+    if puts("  p.base ≤ p.stop ∧ p.stop < p.allocation+p.extent ∧") < 0 { return false; }
+    if puts("  p.allocation+p.extent ≤ limit p.width") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Only the half-open interval [front,back) may have changed.") < 0 { return false; }
+    if puts("def Local (p : Utf8Witness) (m n : Ram) : Prop :=") < 0 { return false; }
+    if puts("  ∀ a, a < p.front ∨ p.back ≤ a → n a = m a") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem compose {p : Utf8Witness} {m n t : Ram}") < 0 { return false; }
+    if puts("    (x : Local p m n) (y : Local p n t) : Local p m t :=") < 0 { return false; }
+    if puts("  fun a outside => (y a outside).trans (x a outside)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def split (m : Ram) : HolderCoverage.State := (fun x => (m x).1,fun x => (m x).2)") < 0 { return false; }
+    if puts("def pair (s : HolderCoverage.State) : Ram := fun x => (s.1 x,s.2 x)") < 0 { return false; }
+    if puts("def enter (p : Utf8Witness) (size : Nat) (m : Ram) : Ram :=") < 0 { return false; }
+    if puts("  pair (HolderEntry.prepare p.front size (split m))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem fresh {p : Utf8Witness} {size : Nat} (m : Ram)") < 0 { return false; }
+    if puts("    (top : p.front + HolderEntry.rounded size = p.back) (room : p.back ≤ HolderEntry.ceiling) :") < 0 { return false; }
+    if puts("    HolderEntry.enter 1 p.front size (split m) =") < 0 { return false; }
+    if puts("      some (HolderEntry.prepare p.front size (split m)) ∧") < 0 { return false; }
+    if puts("    Local p m (enter p size m) ∧") < 0 { return false; }
+    if puts("    ∀ a, p.front ≤ a → a < p.back → enter p size m a = ((m a).1,false) := by") < 0 { return false; }
+    if puts("  have fits : HolderEntry.Room 1 p.front size := ⟨by decide,top.symm ▸ room⟩") < 0 { return false; }
+    if puts("  refine ⟨HolderEntry.room _ fits,?_,?_⟩") < 0 { return false; }
+    if puts("  · intro a outside") < 0 { return false; }
+    if puts("    unfold enter pair") < 0 { return false; }
+    if puts("    cases outside with") < 0 { return false; }
+    if puts("    | inl lo => rw [HolderEntry.below _ _ lo]; rfl") < 0 { return false; }
+    if puts("    | inr hi =>") < 0 { return false; }
+    if puts("      rw [← top] at hi") < 0 { return false; }
+    if puts("      rw [HolderEntry.above _ hi]") < 0 { return false; }
+    if puts("      rfl") < 0 { return false; }
+    if puts("  · intro a lo hi") < 0 { return false; }
+    if puts("    rw [← top] at hi") < 0 { return false; }
+    if puts("    unfold enter pair") < 0 { return false; }
+    if puts("    rw [HolderEntry.cleared _ lo hi]") < 0 { return false; }
+    if puts("    rfl") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Frame-confined scalar writes. The widths and values are arbitrary.") < 0 { return false; }
+    if puts("theorem store {p : Utf8Witness} {d k : Nat} (m : Ram) (v : Nat)") < 0 { return false; }
+    if puts("    (lo : p.front ≤ d) (hi : d+k ≤ p.back) :") < 0 { return false; }
+    if puts("    Local p m (Utf8Output.Mask.concrete k m d 0 v) := by") < 0 { return false; }
+    if puts("  intro a outside") < 0 { return false; }
+    if puts("  rw [Utf8Output.Mask.passes]") < 0 { return false; }
+    if puts("  apply Utf8Output.outside") < 0 { return false; }
+    if puts("  intro j lt") < 0 { return false; }
+    if puts("  cases outside with") < 0 { return false; }
+    if puts("  | inl small =>") < 0 { return false; }
+    if puts("    exact Nat.ne_of_lt (Nat.lt_of_lt_of_le small (Nat.le_trans lo (Nat.le_add_right _ _)))") < 0 { return false; }
+    if puts("  | inr large =>") < 0 { return false; }
+    if puts("    exact Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.add_lt_add_left lt d) (Nat.le_trans hi large))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem readSame {m n : Ram} {d k : Nat}") < 0 { return false; }
+    if puts("    (same : ∀ i, i < k → n (d+i) = m (d+i)) :") < 0 { return false; }
+    if puts("    Utf8Output.read k n d = Utf8Output.read k m d := by") < 0 { return false; }
+    if puts("  induction k generalizing d with") < 0 { return false; }
+    if puts("  | zero => rfl") < 0 { return false; }
+    if puts("  | succ k ih =>") < 0 { return false; }
+    if puts("    have shifted : ∀ j, j < k → n (d+1+j) = m (d+1+j) := by") < 0 { return false; }
+    if puts("      intro j lt") < 0 { return false; }
+    if puts("      rw [Nat.succ_add]") < 0 { return false; }
+    if puts("      exact same (j+1) (Nat.succ_lt_succ lt)") < 0 { return false; }
+    if puts("    have first : n d = m d := same 0 (Nat.zero_lt_succ _)") < 0 { return false; }
+    if puts("    rw [Utf8Output.read,Utf8Output.read,ih shifted,first]") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Preserved (s : Loan) (p : Utf8Witness) (m n : Ram) :=") < 0 { return false; }
+    if puts("  (∀ j, j < 4 → n (p.slot+j) = m (p.slot+j)) ∧") < 0 { return false; }
+    if puts("  (∀ i, i < s.bound → n (base s+i) = m (base s+i)) ∧") < 0 { return false; }
+    if puts("  Utf8Output.read 4 n p.slot = Utf8Output.read 4 m p.slot ∧") < 0 { return false; }
+    if puts("  (∀ v, Utf8Output.Observed m p.slot v → Utf8Output.Observed n p.slot v) ∧") < 0 { return false; }
+    if puts("  (input s m → input s n)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem preserve {s : Loan} {p : Utf8Witness} {m n : Ram}") < 0 { return false; }
+    if puts("    (cell : p.slot+4 ≤ p.front) (payload : p.back ≤ base s)") < 0 { return false; }
+    if puts("    (effect : Local p m n) : Preserved s p m n := by") < 0 { return false; }
+    if puts("  have same : ∀ j, j < 4 → n (p.slot+j) = m (p.slot+j) :=") < 0 { return false; }
+    if puts("    fun j lt => effect _ (.inl (Nat.lt_of_lt_of_le (Nat.add_lt_add_left lt p.slot) cell))") < 0 { return false; }
+    if puts("  have kept : ∀ i, i < s.bound → n (base s+i) = m (base s+i) :=") < 0 { return false; }
+    if puts("    fun i _ => effect _ (.inr (Nat.le_trans payload (Nat.le_add_right _ i)))") < 0 { return false; }
+    if puts("  have read := readSame same") < 0 { return false; }
+    if puts("  refine ⟨same,kept,read,?_,?_⟩") < 0 { return false; }
+    if puts("  · intro v value") < 0 { return false; }
+    if puts("    refine ⟨?_,value.2.1,read.trans value.2.2⟩") < 0 { return false; }
+    if puts("    intro j lt") < 0 { return false; }
+    if puts("    rw [same j lt]") < 0 { return false; }
+    if puts("    exact value.1 j lt") < 0 { return false; }
+    if puts("  · intro loan") < 0 { return false; }
+    if puts("    refine ⟨loan.1,?_⟩") < 0 { return false; }
+    if puts("    intro i lt") < 0 { return false; }
+    if puts("    rw [kept i lt]") < 0 { return false; }
+    if puts("    exact loan.2 i lt") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Any finite sequence of scalar writes after entry. A write starting") < 0 { return false; }
+    if puts("-- below front, including a decoder write to the caller, is excluded.") < 0 { return false; }
+    if puts("inductive Writes (p : Utf8Witness) : Ram → Ram → Prop where") < 0 { return false; }
+    if puts("  | nil {m} : Writes p m m") < 0 { return false; }
+    if puts("  | step {m n d k v} : Writes p m n → p.front ≤ d → d+k ≤ p.back →") < 0 { return false; }
+    if puts("      Writes p m (Utf8Output.Mask.concrete k n d 0 v)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem confined {p : Utf8Witness} {m n : Ram} (run : Writes p m n) : Local p m n := by") < 0 { return false; }
+    if puts("  induction run with") < 0 { return false; }
+    if puts("  | nil => exact fun _ _ => rfl") < 0 { return false; }
+    if puts("  | step _ lo hi ih => exact compose ih (store _ _ lo hi)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Protected (s : Loan) (p : Utf8Witness) (size : Nat) :=") < 0 { return false; }
+    if puts("  (∀ m n, Local p m n → Preserved s p m n) ∧") < 0 { return false; }
+    if puts("  ∀ m, HolderEntry.enter 1 p.front size (split m) =") < 0 { return false; }
+    if puts("      some (HolderEntry.prepare p.front size (split m)) ∧") < 0 { return false; }
+    if puts("    (∀ a, p.front ≤ a → a < p.back → enter p size m a = ((m a).1,false)) ∧") < 0 { return false; }
+    if puts("    ∀ n, Writes p (enter p size m) n → Preserved s p m n") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem protectedFrame {p : Utf8Witness} {s : Loan} {offset caller decoder : Nat}") < 0 { return false; }
+    if puts("    (sizes : Geometry p offset caller decoder) (aligned : p.base = base s) :") < 0 { return false; }
+    if puts("    Protected s p decoder := by") < 0 { return false; }
+    if puts("  obtain ⟨_,_,slot,_,endAt,_,room,block,origin,_⟩ := sizes") < 0 { return false; }
+    if puts("  have high : p.back ≤ base s := by") < 0 { return false; }
+    if puts("    rw [← aligned]") < 0 { return false; }
+    if puts("    exact Nat.le_trans room (Nat.le_trans block (Nat.le_of_lt origin))") < 0 { return false; }
+    if puts("  refine ⟨fun _ _ => preserve slot high,?_⟩") < 0 { return false; }
+    if puts("  intro m") < 0 { return false; }
+    if puts("  obtain ⟨ok,kept,cleared⟩ := fresh m endAt room") < 0 { return false; }
+    if puts("  exact ⟨ok,cleared,fun _ run => preserve slot high (compose kept (confined run))⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Tested (w offset caller decoder : Nat) (rows : List Join.Packet) : Prop :=") < 0 { return false; }
+    if puts("  ∀ q, q ∈ rows →") < 0 { return false; }
+    if puts("    let s := loan w q.1.1.bytes") < 0 { return false; }
+    if puts("    Geometry q.2 offset caller decoder ∧ Join.Joined s q.1 q.2 ∧ Protected s q.2 decoder") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem batch {w offset caller decoder : Nat} {logical : List Utf8Walk.Capture} {rows : List Join.Packet}") < 0 { return false; }
+    if puts("    (joined : Join.Covers w logical rows)") < 0 { return false; }
+    if puts("    (ok : rows.all (fun q => decide (Geometry q.2 offset caller decoder)) = true) :") < 0 { return false; }
+    if puts("    Tested w offset caller decoder rows := by") < 0 { return false; }
+    if puts("  intro q seen") < 0 { return false; }
+    if puts("  have checked := joined.2 q seen") < 0 { return false; }
+    if puts("  have sizes : Geometry q.2 offset caller decoder := by") < 0 { return false; }
+    if puts("    clear joined") < 0 { return false; }
+    if puts("    induction seen with") < 0 { return false; }
+    if puts("    | head => rw [List.all_cons] at ok; exact of_decide_eq_true (FieldJoin.both ok).1") < 0 { return false; }
+    if puts("    | tail _ _ ih => rw [List.all_cons] at ok; exact ih (FieldJoin.both ok).2") < 0 { return false; }
+    if puts("  exact ⟨sizes,checked,protectedFrame sizes checked.2.2.2.2.2.2.1⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("abbrev Layout := Nat × Nat × Nat") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def matchesLayout (layout : Layout) (w : Nat) (rows : List Join.Packet) :=") < 0 { return false; }
+    if puts("  Tested w layout.1 layout.2.1 layout.2.2 rows") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem samples :") < 0 { return false; }
+    if puts("    matchesLayout source32Layout 4 source32Physical ∧ matchesLayout reload32Layout 4 reload32Physical ∧") < 0 { return false; }
+    if puts("    matchesLayout source64Layout 8 source64Physical ∧ matchesLayout reload64Layout 8 reload64Physical := by") < 0 { return false; }
+    if puts("  obtain ⟨_,a,b,c,d⟩ := Join.samples") < 0 { return false; }
+    if puts("  exact ⟨batch a rfl,batch b rfl,batch c rfl,batch d rfl⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Move the physical destination, argument triples and committed words together.") < 0 { return false; }
+    if puts("-- A range-only check accepts the move. The independent declaration rules it out.") < 0 { return false; }
+    if puts("def shifted (p : Utf8Witness) : Utf8Witness :=") < 0 { return false; }
+    if puts("  { p with slot := p.slot+4, destination := some (p.slot+4)") < 0 { return false; }
+    if puts("           args := p.args.map fun a => (a.1,a.2.1,a.2.2+4)") < 0 { return false; }
+    if puts("           words := p.words.map fun w => {w with address := w.address+4} }") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The two leads in C2 A2 C2 41 42 agree. Keep the recorded value, mark, role,") < 0 { return false; }
+    if puts("-- calls and verdict while moving only the second decoder lead back two bytes.") < 0 { return false; }
+    if puts("def controls (w : Nat) (layout : Layout) (rows : List Join.Packet) : Bool :=") < 0 { return false; }
+    if puts("  (rows.drop 8).any fun q =>") < 0 { return false; }
+    if puts("    let p := q.2") < 0 { return false; }
+    if puts("    let s := loan w q.1.1.bytes") < 0 { return false; }
+    if puts("    let ok := Join.checks s q.1") < 0 { return false; }
+    if puts("    let fits := fun b => decide (Geometry b layout.1 layout.2.1 layout.2.2)") < 0 { return false; }
+    if puts("    let wrong := p.reads.take 4 ++ [(true,p.base,194,1)] ++ p.reads.drop 5") < 0 { return false; }
+    if puts("    let unmarked := p.reads.take 4 ++ [(true,p.base+2,194,0)] ++ p.reads.drop 5") < 0 { return false; }
+    if puts("    ok p && fits p && ok (shifted p) && !(fits (shifted p)) &&") < 0 { return false; }
+    if puts("    !(ok {p with reads := wrong}) && !(ok {p with reads := unmarked}) &&") < 0 { return false; }
+    if puts("    !(ok {p with args := p.args.drop 1}) &&") < 0 { return false; }
+    if puts("    !(ok {p with inputMarks := p.inputMarks.drop 1}) &&") < 0 { return false; }
+    if puts("    !(ok {p with words := p.words.take 3}) &&") < 0 { return false; }
+    if puts("    !(ok {p with words := p.words.map fun c => {c with marks := [1,1,1,0]}}) &&") < 0 { return false; }
+    if puts("    !(fits {p with back := p.back+16})") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem rejected :") < 0 { return false; }
+    if puts("    controls 4 source32Layout source32Physical = true ∧") < 0 { return false; }
+    if puts("    controls 4 reload32Layout reload32Physical = true ∧") < 0 { return false; }
+    if puts("    controls 8 source64Layout source64Physical = true ∧") < 0 { return false; }
+    if puts("    controls 8 reload64Layout reload64Physical = true := ⟨rfl,rfl,rfl,rfl⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("end Utf8Walk.Frame") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.Frame.samples") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.Frame.rejected") < 0 { return false; }
+    return true;
+}

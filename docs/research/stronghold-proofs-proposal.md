@@ -80,6 +80,13 @@ of each call, including clears before failed decodes. The
 [journal](../journal/2027-01-02.md#stronghold--check-the-scalar-stores-of-the-utf-8-decoder)
 distinguishes the nine proven projections from the larger test sweep.
 
+The [physical memory proof](stronghold-safety-goal.md#which-bytes-are-actually-read-and-written)
+checks the absolute addresses, argument bindings, initialized
+loads and four-byte stores against the same execution.
+The [journal](../journal/2027-01-02.md#stronghold--check-the-decoder-arguments-and-memory)
+records the declaration and frame checks and the remaining
+trust in the caller's permission and the projection.
+
 ## Short answer
 
 Yes. Tower is already a language written as a library:

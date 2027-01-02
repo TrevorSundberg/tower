@@ -5,11 +5,20 @@ import proof_program;
 import proof_lean_nat;
 import proof_lean_utf8_walk;
 import proof_lean_utf8_output;
+import proof_lean_utf8_memory;
+import proof_lean_utf8_calls;
+import proof_lean_utf8_frame;
+import proof_lean_utf8_loads;
 import utf8_observations;
+import utf8_layout;
+import .compiler.foundation_memory;
+import .compiler.foundation_types;
 import .compiler.format_types;
 import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
+
+extern fn sem_get(raw: void*): FoundationNode*;
 
 // Group the observer's actions by validator head. An ASCII step contributes
 // an empty row. Keep the actual offsets and bytes, including failed probes.
@@ -38,20 +47,81 @@ fn utf8_actions(events: vector(Utf8Event)*): bool {
     return true;
 }
 
-// Project reads and actions from the same observed execution.
-fn utf8_row(context: void*, input: u8*, length: usize, reject: u32, result: u64, events: vector(Utf8Event)*): bool {
+fn utf8_physical_types(): bool {
+    return puts("namespace Frames") >= 0
+        && puts("structure Utf8Stored where") >= 0
+        && puts("  address : Nat") >= 0 && puts("  bytes : List Nat") >= 0 && puts("  marks : List Nat") >= 0
+        && puts("structure Utf8Witness where") >= 0
+        && puts("  width : Nat") >= 0 && puts("  owner : Nat") >= 0 && puts("  allocation : Nat") >= 0
+        && puts("  extent : Nat") >= 0 && puts("  base : Nat") >= 0 && puts("  stop : Nat") >= 0
+        && puts("  slot : Nat") >= 0 && puts("  front : Nat") >= 0 && puts("  back : Nat") >= 0
+        && puts("  destination : Option Nat") >= 0 && puts("  calls : Nat") >= 0
+        && puts("  reads : List (Bool × Nat × Nat × Nat)") >= 0
+        && puts("  args : List (Nat × Nat × Nat)") >= 0
+        && puts("  inputMarks : List Nat") >= 0 && puts("  words : List Utf8Stored") >= 0;
+}
+
+fn utf8_lanes(bytes: u8*, count: usize): void {
+    lean_text("[");
+    for (var i = 0 .. count) {
+        if i != 0 { lean_text(","); }
+        lean_decimal(convert(u64, bytes[i]));
+    }
+    lean_text("]");
+}
+
+// The input bytes are in Sample. The mark list includes one guard at each
+// end. The word list starts with the caller's declaration, then the actual
+// clear and store callbacks in trace order. No call means no destination.
+fn utf8_witness(a: Utf8Log*, m: Meaning*, length: usize): void {
+    var block = &m.blocks.data[0];
+    lean_text("⟨"); lean_index(m.width); lean_text(","); lean_decimal(block.identity);
+    lean_text(","); lean_index(block.start); lean_text(","); lean_index(block.length);
+    lean_text(","); lean_decimal(a.base); lean_text(","); lean_decimal(a.end);
+    lean_text(","); lean_decimal(a.layout.scalar); lean_text(","); lean_index(a.layout.front);
+    lean_text(","); lean_index(a.layout.back); lean_text(",");
+    if a.calls == 0 { lean_text("none"); }
+    else { lean_text("some "); lean_decimal(a.destination); }
+    lean_text(","); lean_index(a.calls); lean_text(",");
+    lean_text("[");
+    for (var i = 0 .. a.reads.length) {
+        var read = &a.reads.data[i];
+        if i != 0 { lean_text(","); }
+        lean_text(read.probe ? "(true," : "(false,");
+        lean_decimal(read.address); lean_text(","); lean_decimal(convert(u64, read.byte));
+        lean_text(","); lean_decimal(convert(u64, read.mark)); lean_text(")");
+    }
+    lean_text("],[");
+    for (var i = 0 .. a.args.length) {
+        var arg = &a.args.data[i];
+        if i != 0 { lean_text(","); }
+        lean_text("("); lean_decimal(arg.begin); lean_text(","); lean_decimal(arg.left);
+        lean_text(","); lean_decimal(arg.destination); lean_text(")");
+    }
+    lean_text("],");
+    utf8_lanes(m.initialized.data+convert(usize, a.base)-1, length+2);
+    lean_text(",[");
+    for (var i = 0 .. a.words.length) {
+        var w = &a.words.data[i];
+        if i != 0 { lean_text(","); }
+        lean_text("⟨"); lean_decimal(w.address); lean_text(",");
+        utf8_lanes(&w.bytes[0], 4); lean_text(","); utf8_lanes(&w.marks[0], 4); lean_text("⟩");
+    }
+    lean_text("]⟩");
+}
+
+// Project logical and physical rows from the same observed execution.
+fn utf8_row(context: void*, a: Utf8Log*, m: Meaning*, length: usize, reject: u32): bool {
+    var events = &a.trace;
     var rows = bits(usize*, context);
     if *rows != 0 { puts(","); }
     *rows = *rows + 1;
-    lean_text("(⟨[");
-    for (var j = 0 .. length) {
-        if j != 0 { lean_text(","); }
-        lean_decimal(convert(u64, input[j]));
-    }
-    lean_text(reject != 0 ? "],true," : "],false,");
-    lean_decimal(result);
+    lean_text("((⟨");
+    utf8_lanes(m.memory.data+convert(usize, a.base), length);
+    lean_text(reject != 0 ? ",true," : ",false,");
+    lean_decimal(m.result);
     lean_text(",[");
-    var i: usize = 0;
+    var i: usize = 0; var calls: usize = 0; var stores: usize = 0;
     while i < events.length {
         if i != 0 { lean_text(","); }
         var head = &events.data[i++];
@@ -60,6 +130,7 @@ fn utf8_row(context: void*, input: u8*, length: usize, reject: u32, result: u64,
         var advance: u64 = 0;
         var call = i < events.length && events.data[i].kind == Utf8Action.Start;
         if call {
+            calls++;
             lean_text(",true,"); lean_decimal(events.data[i++].value); lean_text(",[");
             if i == events.length || events.data[i++].kind != Utf8Action.Clear { return false; }
             var first = i;
@@ -68,7 +139,7 @@ fn utf8_row(context: void*, input: u8*, length: usize, reject: u32, result: u64,
                 var read = &events.data[i++];
                 lean_text("("); lean_index(read.offset); lean_text(","); lean_decimal(read.value); lean_text(")");
             }
-            if i < events.length && events.data[i].kind == Utf8Action.Store { i++; }
+            if i < events.length && events.data[i].kind == Utf8Action.Store { stores++; i++; }
             if i == events.length || events.data[i].kind != Utf8Action.Finish { return false; }
             advance = events.data[i++].value;
         } else {
@@ -85,17 +156,35 @@ fn utf8_row(context: void*, input: u8*, length: usize, reject: u32, result: u64,
         lean_text("],"); lean_decimal(advance); lean_text("⟩");
     }
     lean_text("]⟩,");
+    if calls != a.calls || calls != a.args.length || a.words.length != 1+calls+stores { return false; }
     if !utf8_actions(events) { return false; }
+    if puts("),") < 0 { return false; }
+    utf8_witness(a, m, length);
     lean_text(")");
     return true;
 }
 
 fn utf8_rows(p: ProofProgram*, name: u8*): bool {
     if p.error != null { puts(p.error); return false; }
-    lean_text("def "); lean_text(name); puts("Captured : List (Sample × List (List Action)) := [");
+    var raw = utf8_select_export(&p.program, "tower_utf8_validate");
+    var decode = utf8_select_export(&p.program, "tower_utf8_decode");
+    var layout: Utf8Layout = default;
+    if !utf8_layout(raw, decode, convert(usize, p.program.pointer_bytes), &layout) { return false; }
+    var caller = sem_get(raw);
+    var scalar = sem_get(sem_get(caller.body).items.data[1]);
+    lean_text("def "); lean_text(name); lean_text("Layout : Nat × Nat × Nat := (");
+    lean_index(scalar.byte_offset); lean_text(","); lean_index(caller.frame_size); lean_text(",");
+    lean_index(sem_get(decode).frame_size);
+    if puts(")") < 0 { return false; }
+    lean_text("def "); lean_text(name); puts("Physical : List ((Sample × List (List Action)) × Utf8Witness) := [");
     var count: usize = 0;
     if !utf8_observe(&p.program, bits(void*, &count), utf8_row) || count != 9 { return false; }
-    if puts("]") < 0 { return false; }
+    return puts("]") >= 0;
+}
+
+fn utf8_logical(name: u8*): bool {
+    lean_text("def "); lean_text(name); lean_text("Captured := Frames."); lean_text(name);
+    if puts("Physical.map Prod.fst") < 0 { return false; }
     lean_text("def "); lean_text(name); lean_text(" : List Sample := "); lean_text(name);
     return puts("Captured.map Prod.fst") >= 0;
 }
@@ -125,8 +214,10 @@ fn lean_utf8_samples(root: ProofRoot*): bool {
     defer bytes_dispose(&source);
     proof_file(root, path.data);
     if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
-    return lean_utf8_walk() && lean_utf8_output()
-        && utf8_pair(root, path.data, &source, 4)
-        && utf8_pair(root, path.data, &source, 8)
-        && lean_utf8_measured() && lean_utf8_verified();
+    return lean_utf8_walk() && lean_utf8_output() && utf8_physical_types()
+        && utf8_pair(root, path.data, &source, 4) && utf8_pair(root, path.data, &source, 8)
+        && puts("end Frames") >= 0 && utf8_logical("source32") && utf8_logical("reload32")
+        && utf8_logical("source64") && utf8_logical("reload64")
+        && lean_utf8_measured() && lean_utf8_verified()
+        && lean_utf8_memory() && lean_utf8_calls() && lean_utf8_frame() && lean_utf8_loads();
 }

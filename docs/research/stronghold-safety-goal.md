@@ -369,9 +369,9 @@ to check the call arguments. `measured` pins nine inputs
 and NUL policies and requires identical projections in all
 four views. `checked` establishes the walk theorem for those
 rows. It assumes the projection is faithful. In particular,
-the proof reconstructs the address from the supplied loan
-and cursor. Tower checks the actual address, allocation and
-output writes in the observed executions.
+the walk reconstructs the address from the supplied loan
+and cursor. The physical proof below compares those addresses
+with the actual observations.
 
 The [larger sweep and replay](../journal/2027-01-02.md#stronghold--verify-the-ordered-reads-of-the-utf-8-validator)
 exercise a separate oracle. A proof for every execution would
@@ -408,14 +408,62 @@ nine captured examples at both widths. `cleared` verifies
 the transition from any prior value through 162 to zero on
 the final example. The actual validator starts with zero.
 
-The observer records both projections from the same execution.
-It checks the address, four initialized bytes and separation
-from the original input. The proof records *cursor positions*
-on writes. It assumes that the observer identifies the correct
-live, exclusive destination and reports every relevant event.
+The logical action lists record *cursor positions* on
+writes. The observer also captures a separate physical
+record from the same execution.
 The [proof replay and controls](../journal/2027-01-02.md#stronghold--check-the-scalar-stores-of-the-utf-8-decoder)
 do not establish caller permission, physical store correctness,
 or admission of the raw compiler module.
+
+### Which bytes are actually read and written
+
+Two different input addresses can contain the same byte.
+In the example above the validator and the decoder both
+read `C2` twice. Redirecting the second decoder lead back
+to the first one changes neither the byte nor the answer.
+`Utf8Walk.Join.samples` checks the role, absolute guest
+address, value and initialization mark of every indexed
+read, in order. It also checks each decoder's three bound
+arguments and matches the declaration, clears and commits
+to their observed four bytes and four marks. The
+[observer](../../scaffolding/tests/utf8_observations.tower)
+collects this evidence during the same execution as the
+logical walk.
+
+The [memory lemmas](../../scaffolding/tests/proof_lean_utf8_memory.tower)
+relate the separate byte and mark passes to a little-endian
+write. For each [matched call](../../scaffolding/tests/proof_lean_utf8_calls.tower)
+the cleared cell reads as zero and the final cell reads as
+the result of the logical step. Both writes preserve the
+whole input, including any consumed prefix. The memory
+witness uses the input and guard marks checked before and
+after the run, plus the first recorded word. The
+[load proof](../../scaffolding/tests/proof_lean_utf8_loads.tower)
+establishes that every observed read, including a failed
+probe, is initialized and inside the original loan at a
+representable address. It gives the same marked value in
+any memory realizing that input.
+
+The [frame proof](../../scaffolding/tests/proof_lean_utf8_frame.tower)
+ties the scalar slot to its offset in the typed caller.
+Entry clears the decoder's marks. Entry and any finite
+sequence of writes confined to the decoder frame preserve
+the caller's scalar and input, including their marks.
+The intentional writes through the output pointer are
+separate. Moving the slot and every use of it together can
+satisfy a range check. It fails the declaration check.
+
+These results use the independently supplied frame sizes
+and declaration offset. They establish the size and
+alignment inequalities and rounded stack ends needed for
+the proof. Different raw sizes can have the same rounded
+end. The theorem does not authenticate the typed graph.
+It assumes faithful translation and complete observations.
+Being inside the cell establishes an address range. A
+caller still has to justify an exclusive, live permission
+to write it. The [journal](../journal/2027-01-02.md#stronghold--check-the-decoder-arguments-and-memory)
+records the distinction between the replayed tables and
+the larger test sweep.
 
 ## Looking up a byte
 

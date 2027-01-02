@@ -1,0 +1,302 @@
+import tower;
+import utility_checks;
+
+// Relate the two passes in meaning_write to initialized little-endian bytes.
+// The disjointness check covers the entire input, even a consumed prefix.
+fn lean_utf8_memory(): bool {
+    if puts("namespace Utf8Output") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The observer uses u64 addresses for both guest pointer widths.") < 0 { return false; }
+    if puts("def limit : Nat := 18446744073709551616") < 0 { return false; }
+    if puts("def output (scalar base stop actual : Nat) : Bool :=") < 0 { return false; }
+    if puts("  decide (actual = scalar ∧ base ≤ stop ∧") < 0 { return false; }
+    if puts("    (base = stop ∨ stop ≤ actual ∨ (actual+4) % limit ≤ base))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Apart (base stop actual : Nat) : Prop :=") < 0 { return false; }
+    if puts("  ∀ x, base ≤ x → x < stop → ∀ y, actual ≤ y → y < actual+4 → x ≠ y") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem interval {b e d : Nat} (order : b ≤ e) :") < 0 { return false; }
+    if puts("    (b = e ∨ e ≤ d ∨ d+4 ≤ b) ↔ Apart b e d := by") < 0 { return false; }
+    if puts("  constructor") < 0 { return false; }
+    if puts("  · intro h x lo hi y first last eq") < 0 { return false; }
+    if puts("    subst y") < 0 { return false; }
+    if puts("    cases h with") < 0 { return false; }
+    if puts("    | inl same => subst e; exact Nat.not_lt_of_ge lo hi") < 0 { return false; }
+    if puts("    | inr separated =>") < 0 { return false; }
+    if puts("      cases separated with") < 0 { return false; }
+    if puts("      | inl left => exact Nat.not_lt_of_ge (Nat.le_trans left first) hi") < 0 { return false; }
+    if puts("      | inr right => exact Nat.not_lt_of_ge (Nat.le_trans right lo) last") < 0 { return false; }
+    if puts("  · intro apart") < 0 { return false; }
+    if puts("    cases Nat.lt_or_ge b e with") < 0 { return false; }
+    if puts("    | inr back => exact .inl (Nat.le_antisymm order back)") < 0 { return false; }
+    if puts("    | inl nonempty =>") < 0 { return false; }
+    if puts("      cases Nat.lt_or_ge d e with") < 0 { return false; }
+    if puts("      | inr before => exact .inr (.inl before)") < 0 { return false; }
+    if puts("      | inl inside =>") < 0 { return false; }
+    if puts("        cases Nat.le_total b d with") < 0 { return false; }
+    if puts("        | inl lo =>") < 0 { return false; }
+    if puts("          have lt : d < d+4 := Nat.lt_add_of_pos_right (Nat.zero_lt_succ _)") < 0 { return false; }
+    if puts("          exact False.elim (apart d lo inside d (Nat.le_refl _) lt rfl)") < 0 { return false; }
+    if puts("        | inr lo =>") < 0 { return false; }
+    if puts("          exact .inr (.inr (Nat.le_of_not_lt (fun h => apart b (Nat.le_refl _) nonempty b lo h rfl)))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The caller's slot lies inside the frame. Its end is below the word limit.") < 0 { return false; }
+    if puts("theorem specification {s b e d front : Nat} (slot : s+4 ≤ front) (room : front < limit) :") < 0 { return false; }
+    if puts("    output s b e d = true ↔ d = s ∧ b ≤ e ∧ Apart b e d := by") < 0 { return false; }
+    if puts("  have word : (s+4) % limit = s+4 := ite_eq_right (Nat.not_le_of_gt (Nat.lt_of_le_of_lt slot room))") < 0 { return false; }
+    if puts("  unfold output") < 0 { return false; }
+    if puts("  constructor") < 0 { return false; }
+    if puts("  · intro ok") < 0 { return false; }
+    if puts("    obtain ⟨same,order,separated⟩ := of_decide_eq_true ok") < 0 { return false; }
+    if puts("    subst d") < 0 { return false; }
+    if puts("    rw [word] at separated") < 0 { return false; }
+    if puts("    exact ⟨rfl,order,(interval order).mp separated⟩") < 0 { return false; }
+    if puts("  · intro h") < 0 { return false; }
+    if puts("    obtain ⟨same,order,apart⟩ := h") < 0 { return false; }
+    if puts("    subst d") < 0 { return false; }
+    if puts("    apply decide_eq_true") < 0 { return false; }
+    if puts("    rw [word]") < 0 { return false; }
+    if puts("    exact ⟨rfl,order,(interval order).mpr apart⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem bytes {s b n d front : Nat} (slot : s+4 ≤ front) (room : front < limit)") < 0 { return false; }
+    if puts("    (ok : output s b (b+n) d = true) :") < 0 { return false; }
+    if puts("    d = s ∧ ∀ i, i < n → ∀ j, j < 4 → b+i ≠ d+j := by") < 0 { return false; }
+    if puts("  obtain ⟨same,_,apart⟩ := (specification slot room).mp ok") < 0 { return false; }
+    if puts("  exact ⟨same,fun i hi j hj => apart _ (Nat.le_add_right b i) (Nat.add_lt_add_left hi b)") < 0 { return false; }
+    if puts("    _ (Nat.le_add_right d j) (Nat.add_lt_add_left hj d)⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- A location retains raw data even when its mark is absent. Pairing") < 0 { return false; }
+    if puts("-- the mark with each byte describes only a completed meaning_write.") < 0 { return false; }
+    if puts("abbrev Memory := Nat → Nat × Bool") < 0 { return false; }
+    if puts("def put (m : Memory) (d v x : Nat) := if x = d then (v % 256,true) else m x") < 0 { return false; }
+    if puts("def write : Nat → Memory → Nat → Nat → Memory") < 0 { return false; }
+    if puts("  | 0, m, _, _ => m") < 0 { return false; }
+    if puts("  | k+1, m, d, v => write k (put m d v) (d+1) (v/256)") < 0 { return false; }
+    if puts("def rest : Nat → Nat → Nat") < 0 { return false; }
+    if puts("  | 0, v => v") < 0 { return false; }
+    if puts("  | k+1, v => rest k (v/256)") < 0 { return false; }
+    if puts("-- meaning_read visits the high byte first. None denotes an absent") < 0 { return false; }
+    if puts("-- mark and excludes any claim about the raw value returned on failure.") < 0 { return false; }
+    if puts("def read : Nat → Memory → Nat → Option Nat") < 0 { return false; }
+    if puts("  | 0, _, _ => some 0") < 0 { return false; }
+    if puts("  | k+1, m, d =>") < 0 { return false; }
+    if puts("    match read k m (d+1) with") < 0 { return false; }
+    if puts("    | none => none") < 0 { return false; }
+    if puts("    | some hi => if (m d).2 then some (hi * 256 + (m d).1) else none") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem outside (k : Nat) (m : Memory) (d v x : Nat)") < 0 { return false; }
+    if puts("    (miss : ∀ j, j < k → x ≠ d+j) : write k m d v x = m x := by") < 0 { return false; }
+    if puts("  induction k generalizing m d v with") < 0 { return false; }
+    if puts("  | zero => rfl") < 0 { return false; }
+    if puts("  | succ k ih =>") < 0 { return false; }
+    if puts("    have tail : ∀ j, j < k → x ≠ (d+1)+j := by") < 0 { return false; }
+    if puts("      intro j hj") < 0 { return false; }
+    if puts("      rw [Nat.succ_add]") < 0 { return false; }
+    if puts("      exact miss (j+1) (Nat.succ_lt_succ hj)") < 0 { return false; }
+    if puts("    rw [write,ih _ _ _ tail,put]") < 0 { return false; }
+    if puts("    exact ite_eq_right (miss 0 (Nat.zero_lt_succ _))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem first (k : Nat) (m : Memory) (d v : Nat) :") < 0 { return false; }
+    if puts("    write (k+1) m d v d = (v % 256,true) := by") < 0 { return false; }
+    if puts("  have miss : ∀ j, j < k → d ≠ (d+1)+j :=") < 0 { return false; }
+    if puts("    fun j _ => Nat.ne_of_lt (Nat.le_add_right (d+1) j)") < 0 { return false; }
+    if puts("  rw [write,outside _ _ _ _ _ miss,put,ite_eq_left rfl]") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem marked (k : Nat) (m : Memory) (d v i : Nat) (inside : i < k) :") < 0 { return false; }
+    if puts("    write k m d v (d+i) = (rest i v % 256,true) := by") < 0 { return false; }
+    if puts("  induction k generalizing i d m v with") < 0 { return false; }
+    if puts("  | zero => cases inside") < 0 { return false; }
+    if puts("  | succ k ih =>") < 0 { return false; }
+    if puts("    cases i with") < 0 { return false; }
+    if puts("    | zero => exact first k m d v") < 0 { return false; }
+    if puts("    | succ i =>") < 0 { return false; }
+    if puts("      rw [write,Nat.add_succ d i,← Nat.succ_add d i]") < 0 { return false; }
+    if puts("      exact ih _ _ _ i (Nat.lt_of_succ_lt_succ inside)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem readback (k : Nat) (m : Memory) (d v : Nat) (small : v < HolderWords.byteCapacity k) :") < 0 { return false; }
+    if puts("    read k (write k m d v) d = some v ∧ rest k v = 0 := by") < 0 { return false; }
+    if puts("  induction k generalizing m d v with") < 0 { return false; }
+    if puts("  | zero =>") < 0 { return false; }
+    if puts("    have z := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ small)") < 0 { return false; }
+    if puts("    subst v") < 0 { return false; }
+    if puts("    exact ⟨rfl,rfl⟩") < 0 { return false; }
+    if puts("  | succ k ih =>") < 0 { return false; }
+    if puts("    obtain ⟨loaded,left⟩ := ih (put m d v) (d+1) (v/256) (HolderWords.byteBound small)") < 0 { return false; }
+    if puts("    refine ⟨?_,left⟩") < 0 { return false; }
+    if puts("    rw [read,first,write,loaded]") < 0 { return false; }
+    if puts("    exact congrArg some (HolderWords.byteSplit v)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The observer checks all four marks and bytes, then a zero remainder.") < 0 { return false; }
+    if puts("def Observed (m : Memory) (d v : Nat) : Prop :=") < 0 { return false; }
+    if puts("  (∀ i, i < 4 → m (d+i) = (rest i v % 256,true) ∧ (m (d+i)).1 < 256) ∧") < 0 { return false; }
+    if puts("  rest 4 v = 0 ∧ read 4 m d = some v") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The loan always covers the original input, including any consumed prefix.") < 0 { return false; }
+    if puts("def Loan (m : Memory) (b n : Nat) (src : Nat → Nat) : Prop :=") < 0 { return false; }
+    if puts("  b+n < limit ∧ ∀ i, i < n → src i < 256 ∧ m (b+i) = (src i,true)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem observed (m : Memory) (d v : Nat) (small : v < 4294967296) :") < 0 { return false; }
+    if puts("    Observed (write 4 m d v) d v := by") < 0 { return false; }
+    if puts("  obtain ⟨back,done⟩ := readback 4 m d v small") < 0 { return false; }
+    if puts("  refine ⟨?_,done,back⟩") < 0 { return false; }
+    if puts("  intro i hi") < 0 { return false; }
+    if puts("  rw [marked _ _ _ _ _ hi]") < 0 { return false; }
+    if puts("  exact ⟨rfl,Nat.mod_lt _ (by decide)⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem preserved {s b n d front : Nat} (slot : s+4 ≤ front) (room : front < limit)") < 0 { return false; }
+    if puts("    (ok : output s b (b+n) d = true) (m : Memory) (v : Nat) :") < 0 { return false; }
+    if puts("    ∀ i, i < n → write 4 m d v (b+i) = m (b+i) :=") < 0 { return false; }
+    if puts("  fun i hi => outside 4 m d v _ ((bytes slot room ok).2 i hi)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem store {s b n d front v : Nat} {m : Memory} {src : Nat → Nat}") < 0 { return false; }
+    if puts("    (slot : s+4 ≤ front) (room : front < limit) (ok : output s b (b+n) d = true)") < 0 { return false; }
+    if puts("    (loan : Loan m b n src) (small : v < 4294967296) :") < 0 { return false; }
+    if puts("    d = s ∧ Observed (write 4 m d v) s v ∧ Loan (write 4 m d v) b n src := by") < 0 { return false; }
+    if puts("  have dst := (bytes slot room ok).1") < 0 { return false; }
+    if puts("  refine ⟨dst,?_,loan.1,?_⟩") < 0 { return false; }
+    if puts("  · rw [← dst]") < 0 { return false; }
+    if puts("    exact observed m d v small") < 0 { return false; }
+    if puts("  · intro i hi") < 0 { return false; }
+    if puts("    rw [preserved slot room ok m v i hi]") < 0 { return false; }
+    if puts("    exact loan.2 i hi") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("end Utf8Output") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("namespace Utf8Output.Mask") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Column-wise AND of two words, starting at their low bits.") < 0 { return false; }
+    if puts("def band : Nat → Nat → Nat → Nat") < 0 { return false; }
+    if puts("  | 0, _, _ => 0") < 0 { return false; }
+    if puts("  | k+1, v, y => band k (v/2) (y/2) * 2 + (if v%2 = 1 ∧ y%2 = 1 then 1 else 0)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem zero (k v : Nat) : band k v 0 = 0 := by") < 0 { return false; }
+    if puts("  induction k generalizing v with") < 0 { return false; }
+    if puts("  | zero => rfl") < 0 { return false; }
+    if puts("  | succ k ih =>") < 0 { return false; }
+    if puts("    rw [band,ih,ite_eq_right (fun h => Nat.noConfusion h.2)]") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem one (v : Nat) : (if v%2 = 1 ∧ 1 = 1 then 1 else 0) = v%2 := by") < 0 { return false; }
+    if puts("  have small := Nat.mod_lt v (show 0 < 2 from by decide)") < 0 { return false; }
+    if puts("  cases h : v%2 with") < 0 { return false; }
+    if puts("  | zero => rfl") < 0 { return false; }
+    if puts("  | succ r =>") < 0 { return false; }
+    if puts("    rw [h] at small") < 0 { return false; }
+    if puts("    have z : r = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (Nat.lt_of_succ_lt_succ small))") < 0 { return false; }
+    if puts("    subst r") < 0 { return false; }
+    if puts("    rfl") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Derive the two-way division law from Init's recursors.") < 0 { return false; }
+    if puts("theorem parts (fuel x : Nat) (h : x < fuel) :") < 0 { return false; }
+    if puts("    Nat.div.go 2 (by decide) fuel x h * 2 +") < 0 { return false; }
+    if puts("    Nat.modCore.go 2 (by decide) fuel x h = x := by") < 0 { return false; }
+    if puts("  induction fuel generalizing x with") < 0 { return false; }
+    if puts("  | zero => exact False.elim (Nat.not_lt_zero _ h)") < 0 { return false; }
+    if puts("  | succ fuel ih =>") < 0 { return false; }
+    if puts("    rw [Nat.div.go,Nat.modCore.go]") < 0 { return false; }
+    if puts("    split") < 0 { return false; }
+    if puts("    next ge => rw [Nat.succ_mul,Nat.add_right_comm,ih,HolderWords.restoreSub ge]") < 0 { return false; }
+    if puts("    next => rw [Nat.zero_mul,Nat.zero_add]") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem halve (v : Nat) : v/2 * 2 + v%2 = v := by") < 0 { return false; }
+    if puts("  rw [HolderWords.divBridge v 2 (by decide),HolderWords.modBridge v 2 (by decide)]") < 0 { return false; }
+    if puts("  exact parts _ _ _") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def allOnes : Nat → Nat → Prop") < 0 { return false; }
+    if puts("  | 0, y => y = 0") < 0 { return false; }
+    if puts("  | k+1, y => y%2 = 1 ∧ allOnes k (y/2)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def radix : Nat → Nat") < 0 { return false; }
+    if puts("  | 0 => 1") < 0 { return false; }
+    if puts("  | k+1 => radix k * 2") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem splitWord (extra k y v : Nat) (ok : allOnes k y) :") < 0 { return false; }
+    if puts("    ∃ q, q * radix k + band (extra+k) v y = v ∧ band (extra+k) v y < radix k := by") < 0 { return false; }
+    if puts("  induction k generalizing y v with") < 0 { return false; }
+    if puts("  | zero =>") < 0 { return false; }
+    if puts("    change y = 0 at ok") < 0 { return false; }
+    if puts("    rw [ok,zero,radix]") < 0 { return false; }
+    if puts("    exact ⟨v, Nat.mul_one _, Nat.zero_lt_succ _⟩") < 0 { return false; }
+    if puts("  | succ k ih =>") < 0 { return false; }
+    if puts("    obtain ⟨q,eq,lt⟩ := ih (y/2) (v/2) ok.2") < 0 { return false; }
+    if puts("    rw [Nat.add_succ extra k,band,ok.1,one,radix]") < 0 { return false; }
+    if puts("    refine ⟨q,?_,?_⟩") < 0 { return false; }
+    if puts("    · rw [Nat.mul_two (radix k),Nat.mul_add,Nat.mul_two,← Nat.add_assoc,") < 0 { return false; }
+    if puts("          Nat.add_add_add_comm,eq,← Nat.mul_two,halve]") < 0 { return false; }
+    if puts("    · have le := Nat.mul_le_mul_right 2 lt") < 0 { return false; }
+    if puts("      rw [Nat.succ_mul] at le") < 0 { return false; }
+    if puts("      exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (Nat.mod_lt _ (by decide)) _) le") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem compare {a b c d : Nat} (eq : a * 256 + b = c * 256 + d)") < 0 { return false; }
+    if puts("    (small : d < 256) : a ≤ c := by") < 0 { return false; }
+    if puts("  apply Nat.le_of_not_gt") < 0 { return false; }
+    if puts("  intro bad") < 0 { return false; }
+    if puts("  have le := Nat.le_trans (Nat.mul_le_mul_right 256 bad) (Nat.le_add_right _ b)") < 0 { return false; }
+    if puts("  rw [Nat.succ_mul,eq] at le") < 0 { return false; }
+    if puts("  exact Nat.not_le_of_gt (Nat.add_lt_add_left small _) le") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem cancel {k x y : Nat} (h : k + x = k + y) : x = y := by") < 0 { return false; }
+    if puts("  induction k with") < 0 { return false; }
+    if puts("  | zero =>") < 0 { return false; }
+    if puts("    rw [Nat.zero_add,Nat.zero_add] at h") < 0 { return false; }
+    if puts("    exact h") < 0 { return false; }
+    if puts("  | succ k ih =>") < 0 { return false; }
+    if puts("    rw [Nat.succ_add,Nat.succ_add] at h") < 0 { return false; }
+    if puts("    exact ih (Nat.succ.inj h)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem byte (v : Nat) : band 64 v 255 = v % 256 := by") < 0 { return false; }
+    if puts("  obtain ⟨q,eq,lt⟩ := splitWord 56 8 255 v ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩") < 0 { return false; }
+    if puts("  have e : q * 256 + band 64 v 255 = v/256 * 256 + v%256 := eq.trans (HolderWords.byteSplit v).symm") < 0 { return false; }
+    if puts("  have same := Nat.le_antisymm (compare e (Nat.mod_lt _ (by decide))) (compare e.symm lt)") < 0 { return false; }
+    if puts("  rw [same] at e") < 0 { return false; }
+    if puts("  exact cancel e") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Project each of the two consecutive passes at a single address x.") < 0 { return false; }
+    if puts("def raw : Nat → Nat → Nat → Nat → Nat → Nat → Nat") < 0 { return false; }
+    if puts("  | 0, _, _, _, _, old => old") < 0 { return false; }
+    if puts("  | k+1, atD, i, v, x, old =>") < 0 { return false; }
+    if puts("    raw k atD (i+1) (v/256) x (if x = atD+i then band 64 v 255 else old)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def fill : Nat → Nat → Nat → Bool → Bool") < 0 { return false; }
+    if puts("  | 0, _, _, old => old") < 0 { return false; }
+    if puts("  | k+1, d, x, old => fill k (d+1) x (if x = d then true else old)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def concrete (k : Nat) (m : Memory) (atD i v x : Nat) :=") < 0 { return false; }
+    if puts("  (raw k atD i v x (m x).1, fill k (atD+i) x (m x).2)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem passes (k : Nat) (m : Memory) (atD i v x : Nat) :") < 0 { return false; }
+    if puts("    concrete k m atD i v x = write k m (atD+i) v x := by") < 0 { return false; }
+    if puts("  induction k generalizing m i v with") < 0 { return false; }
+    if puts("  | zero => rfl") < 0 { return false; }
+    if puts("  | succ k ih =>") < 0 { return false; }
+    if puts("    rw [write,Nat.add_assoc,← ih]") < 0 { return false; }
+    if puts("    unfold concrete") < 0 { return false; }
+    if puts("    rw [raw,fill,byte,put]") < 0 { return false; }
+    if puts("    split <;> rfl") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem four (m : Memory) (d v x : Nat) :") < 0 { return false; }
+    if puts("    concrete 4 m d 0 v x = write 4 m d v x :=") < 0 { return false; }
+    if puts("  passes 4 m d 0 v x") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem readEq (k : Nat) (a b : Memory) (d : Nat) (same : ∀ x, a x = b x) :") < 0 { return false; }
+    if puts("    read k a d = read k b d := by") < 0 { return false; }
+    if puts("  induction k generalizing d with") < 0 { return false; }
+    if puts("  | zero => rfl") < 0 { return false; }
+    if puts("  | succ _ ih => rw [read,read,ih,same]") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem guarded {s b n d front v : Nat} {m : Memory} {src : Nat → Nat}") < 0 { return false; }
+    if puts("    (slot : s+4 ≤ front) (room : front < limit) (ok : output s b (b+n) d = true)") < 0 { return false; }
+    if puts("    (loan : Loan m b n src) (small : v < 4294967296) :") < 0 { return false; }
+    if puts("    d = s ∧ Observed (concrete 4 m d 0 v) s v ∧ Loan (concrete 4 m d 0 v) b n src := by") < 0 { return false; }
+    if puts("  obtain ⟨dst,⟨bytes,done,back⟩,last,kept⟩ := store slot room ok loan small") < 0 { return false; }
+    if puts("  refine ⟨dst,⟨?_,done,?_⟩,last,?_⟩") < 0 { return false; }
+    if puts("  · intro i hi") < 0 { return false; }
+    if puts("    rw [four]") < 0 { return false; }
+    if puts("    exact bytes i hi") < 0 { return false; }
+    if puts("  · exact (readEq 4 _ _ s (four m d v)).trans back") < 0 { return false; }
+    if puts("  · intro i hi") < 0 { return false; }
+    if puts("    rw [four]") < 0 { return false; }
+    if puts("    exact kept i hi") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("end Utf8Output.Mask") < 0 { return false; }
+    return true;
+}
