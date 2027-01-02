@@ -3143,3 +3143,58 @@ test() {
     }
     assert(offers == 3 && layouts == 3);
 }
+
+
+fn event_grid_neighbor(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return *bits(FlexSize*, context);
+}
+
+// Both labels settle during line fitting, before the grid lays out its
+// tile. The row's vertical padding consumes the entire height offer.
+test() {
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    tree.web_basis = true;
+    tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    root.width = flex_points(20);
+    root.height = flex_points(8);
+    var row = flex_edit(&tree, flex_add(&tree, 1));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.items = FlexAlign.Start;
+    flex_set(&row.padding, FlexEdge.Vertical, flex_points(4));
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 6 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 2));
+    panel.display_grid = true;
+    panel.grid = &grid;
+    panel.axis = FlexAxis.Row;
+    panel.align = FlexAlign.Stretch;
+    panel.basis = flex_points(6);
+    panel.max_height = flex_percent(25);
+    var tile = flex_edit(&tree, flex_add(&tree, 3));
+    tile.width = flex_points(6);
+    tile.height = flex_points(10);
+    var labels: FlexSize[2] = {{ width: 7, height: 5 }, { width: 6, height: 4 }};
+    foreach (var &label in &labels) {
+        var id = flex_add(&tree, 2);
+        flex_edit(&tree, id).basis = flex_points(label.width);
+        flex_set_measure(&tree, id, bits(usize, label), event_grid_neighbor);
+    }
+    var log: FlexLog = default;
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    assert(flex_listen(&events, bits(usize, &log), record_flex));
+    tree.events = &events;
+    flex_layout(&tree, 1, 20, 8, FlexDirection.Ltr);
+    expect_flex(&log, 10, 5, FlexEventKind.Visit);
+    expect_flex(&log, 11, 6, FlexEventKind.Visit);
+    assert(log.entries[10].visit == FlexVisit.Layout && log.entries[11].visit == FlexVisit.Layout);
+    assert(events.current.callbacks == 2 && events.current.cached_measures == 8);
+    assert(nodes[1].layout.size.height == 13 && nodes[2].layout.size.height == 0);
+}

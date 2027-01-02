@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import oracle;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct Stats { histories: usize; passes: usize; nodes: usize; calls: usize; errors: usize; }
+
+fn numbers(): usize {
+    var c: Comparison = { name: "scalar", verbose: true, ..default };
+    var huge = convert(f64, bits(f32, 0x7f7fffff));
+    var top = bits(f64, 0x7fefffffffffffff);
+    var inf = bits(f64, 0x7ff0000000000000);
+    var scales: f64[10] = { 0, 1, 1.5, 16777218, 4503599627370496.0, huge, top, 0.000000001, inf, convert(f64, FlexUndefined) };
+    var values: f64[19] = { -huge, huge, -4503599627370495.5, 4503599627370495.5, -16777216.25, -1.25, -3.5001,
+        -0.0001, -0.4999, -0.125, bits(f64, 0x8000000000000000), 0, 1.5, 2.333333333333, top, -top,
+        inf, -inf, convert(f64, FlexUndefined) };
+    for (var i: usize = 0; i < countof(scales); i++) {
+        for (var j: usize = 0; j < countof(values); j++) {
+            for (var m: usize = 0; m < 3; m++) {
+                var mode = convert(FlexSnap, m);
+                c.seed = i; c.pass = j; c.node = m;
+                var got = flex_round(values[j], scales[i], mode);
+                var want = YGRoundValueToPixelGrid(values[j], scales[i], mode == FlexSnap.Up, mode == FlexSnap.Down);
+                compare_number(&c, "rounded", got, want);
+                c.visits++;
+            }
+        }
+    }
+    printf("%s cases=%zu differences=%zu\n", "SCALAR", c.visits, c.errors, 0, "", 0, 0);
+    return c.errors;
+}
+
+fn run(key: usize, scale: f32, place: f32, kind: usize, wrong: bool, total: Stats*): void {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = scale;
+    flex_add(&tree, 0);
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.position = FlexPosition.Absolute;
+    panel.width = flex_points(31.125);
+    panel.height = flex_points(32.375);
+    flex_set(&panel.inset, FlexEdge.Left, flex_points(place));
+    flex_set(&panel.inset, FlexEdge.Top, flex_points(-place));
+    var leaf = flex_edit(&tree, flex_add(&tree, 2));
+    leaf.position = FlexPosition.Absolute;
+    flex_set(&leaf.inset, FlexEdge.Top, flex_points(-0.125));
+    flex_set(&leaf.inset, FlexEdge.Left, flex_points(-1.375));
+    var size: FlexSize = { width: 6.25, height: 4 };
+    if kind != 2 {
+        leaf.width = flex_points(size.width);
+        leaf.height = flex_points(size.height);
+        nodes[2].text = kind == 1;
+    }
+    var refs: ReferenceNode*[4];
+    var cfg = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(cfg, &refs[0]);
+    var local: Trace = { response: Response.Fixed, intrinsic: size, ..default };
+    var native = local;
+    if kind == 2 {
+        flex_set_measure(&tree, 3, bits(usize, &local), trace_measure);
+        YGNodeSetContext(refs[3], &native);
+        YGNodeSetMeasureFunc(refs[3], reference_measure);
+    }
+    var c: Comparison = {name: "pixel", seed: key, verbose: true, ..default};
+    var owner: FlexSize = { width: 96.25, height: 64.75 };
+    var inf = bits(f32, 0x7f800000);
+    var huge = bits(f32, 0x7f7fffff);
+    var input: f32[9] = { -1.375, -1.375, inf, -0.4999, -inf, -huge, FlexUndefined, -1.375, -1.375 };
+    for (var step: usize = 0; step < countof(input); step++) {
+        c.pass = step;
+        var value = input[step];
+        if step >= 2 && step < 8 {
+            var length: FlexLength = { unit: FlexUnit.Points, value: value };
+            flex_set_edge(&tree, 3, FlexEdgeProperty.Inset, FlexEdge.Left, length);
+            YGNodeStyleSetPosition(refs[3], 0, value);
+        }
+        if kind != 2 && (step == 4 || step == 6 || step == 7) {
+            var width = step == 4 ? huge : (step == 6 ? inf : size.width);
+            flex_set_dimension(&tree, 3, FlexDimension.Width, {unit: FlexUnit.Points, value: width});
+            YGNodeStyleSetWidth(refs[3], width);
+        }
+        if step == 8 {
+            tree.scale = 1.5;
+            YGConfigSetPointScaleFactor(cfg, tree.scale);
+        }
+        var before = c.errors;
+        flex_layout(&tree, 1, owner.width, owner.height, FlexDirection.Ltr);
+        YGNodeCalculateLayout(refs[1], owner.width, owner.height, convert(u32, FlexDirection.Ltr));
+        if wrong && step == 0 { nodes[2].layout.size.width += 1; }
+        compare_nodes(&tree, &refs[0], &c, true);
+        compare_calls(&c, &local, &native);
+        total.calls += native.count;
+        local.count = 0; native.count = 0;
+        if c.errors != before || step == 0 {
+            printf("CASE %s key=%zu step=%zu kind=%zu %s scale=%08x parent=%08x\n",
+                "rounding", key, step, kind, "", bits(u32, scale), bits(u32, place));
+            printf("LEAF %s key=%zu step=%zu kind=%zu %s got=%08x ref=%08x\n", "rounding", key, step, kind,
+                "width", bits(u32, nodes[2].layout.size.width), bits(u32, YGNodeLayoutGetWidth(refs[3])));
+        }
+        total.passes++;
+        if wrong { break; }
+    }
+    total.histories++;
+    total.nodes += c.visits;
+    total.errors += c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc > 1 && !wrong { return 2; }
+    var errors: usize = 0;
+    if !wrong { errors = numbers(); }
+    var huge = bits(f32, 0x7f7fffff);
+    var scales: f32[10] = {1, 0, 1.5, 3.25, 16777218, bits(f32, 0x59800001), huge, bits(f32, 0x00800000), bits(f32, 1), 0.03125};
+    var anchors: f32[8] = { -0.625, -0.0001, -4096.875, -16777216, bits(f32, 0x59800000), bits(f32, 0x5c800000), huge, -huge };
+    var total: Stats = default;
+    for (var i: usize = 0; i < countof(scales); i++) {
+        for (var j: usize = 0; j < countof(anchors); j++) {
+            for (var kind: usize = 0; kind < 3; kind++) {
+                var key = (i * countof(anchors) + j) * 3 + kind;
+                if !wrong || key == 2 { run(key, scales[i], anchors[j], kind, wrong, &total); }
+            }
+        }
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s calls=%u errors=%u\n",
+        wrong ? "control" : "live", total.histories, total.passes, total.nodes, "",
+        convert(u32, total.calls), convert(u32, total.errors));
+    return errors + total.errors == 0 ? 0 : 1;
+}

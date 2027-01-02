@@ -801,10 +801,20 @@ in the owner suite. `open` has no credited equivalent.
   [reflow histories](../scaffolding/tests/flexbox/reflow.tower) per x64
   mode. Vary the units on conflicting limits, growth in nested boxes,
   percentage heights and absolute text in static ancestors. Each mode
-  matched C++ on 33,028,440 node visits and 774,144 calls. The library
+  matched C++ on 33,028,440 node visits and 774,144 calls across
+  three seed ranges. A single range from 1 through 1,179,648 has
+  33,026,832 node visits and the same number of calls. The library
   tests include reductions of seeds 1, 12, 18 and 47. A two-node
   case from minimum history 1,022,115 checks how fractional padding
   and borders are grouped when applying a content-box maximum.
+- [x] Compare a fixed reply against Yoga with
+  `reflow --fixed 1 1179648`. Only the 294,912 limit histories
+  apply. In each x64 mode compare 2,359,296 layouts, 4,718,592
+  nodes and 758,914 calls. In the two-layout reduction of seed 12,
+  an 11-point reply equals the maximum. After resizing to 249×200,
+  the 11% minimum yields 22 and the label receives a third call.
+  A reply of 19.5 exceeds the maximum, so the height remains 11 and
+  two calls suffice. The same strict comparison applies to width.
 - [x] Cover all nine direct cache cases in `flexbox/sizing_test.tower`.
   Compare 1,296,000 additional decisions against the public C++ cache
   query in `cache_cases.tower`. Vary width mode, limits, signed margins,
@@ -3595,16 +3605,20 @@ in the owner suite. `open` has no credited equivalent.
   In key 528 the label must see the nested overflow before the
   row finishes measuring, including when restoring the tile.
 - [x] Change only the outer width with `overflow_reads --rows`.
-  The 1,792 histories cover flex and grid panels, seven height
+  The first 1,792 histories cover flex and grid panels, seven height
   offers, both web-basis settings and both percentage-height modes.
-  Compare 7,168 layouts, 35,840 nodes and 1,792 calls per mode.
+  Add 1,792 times a four-bit mask for the outer and inner reverse
+  axes, RTL and wrap-reverse. Compare 28,672 histories, 114,688
+  layouts, 573,440 nodes and 28,672 calls per mode.
   In key 50 the vertical padding exhausts the offer. The label
   measures once while the row takes 13 points and the panel seven.
   In key 59 a percentage height remains loose. In keys 1571 and
   1575 the percentage maximum binds before placement.
-- [x] Use `overflow_reads --slots` for 48 histories with a single or
-  repeated panel, including a label before both copies. Check 192
-  layouts, 960 node observations and 144 calls per mode. In key 7
+- [x] Use `overflow_reads --slots` with a single or repeated panel,
+  including a label before both copies. The first 48 histories run
+  with both axes and text direction varied independently. Repeat
+  the 40 wrapped keys with wrap-reverse. Across 704 histories check
+  2,816 layouts, 14,080 node observations and 2,112 calls per mode. In key 7
   the label reads the grid's previous overflow during a resize.
   Keys 16–47 vary the height left after padding, the minimum row
   width and the percentage-height mode. In key 18 the same grid
@@ -3624,10 +3638,36 @@ in the owner suite. `open` has no credited equivalent.
   in a separate row, after marking the label dirty and on clean
   repeats. Check single key 1024 for a percentage width and peer
   keys 1280 and 1536 for shrinking and width-capped panels.
-- [ ] Extend the row comparisons beyond these six shapes. Check
-  reversed parent axes, multiple labels and interactions between ratio,
-  minimum height and maximum height. The frame round trip needs
-  separate checks when the minimum exceeds the maximum.
+- [x] Run `intrinsic_rows` with a ratio of two (`--ratio`), a
+  12-point minimum height (`--minimum`) and both together (`--both`).
+  Each option compares 12,288 histories, 86,016 layouts and 473,088
+  node observations per x64 mode. The respective visit counts are
+  841,897, 872,408 and 841,370. The callback counts are 50,602,
+  81,875 and 45,941. The frame, percentage margins, cache hits and
+  exact offers all matter. Replay `--ratio 0` for an automatic row
+  of width 24 and `--ratio 1027` for a label of width 9.2 after
+  wrap reversal. Use `--both 129` for a measured column and
+  `--both 1410` for the margin round trip at a conflicting maximum.
+- [x] Run [grid_labels](../scaffolding/tests/flexbox/grid_labels.tower)
+  with a one-track grid before, between or after two measured labels.
+  Vary widths, basis and the height offer. Key 4 distinguishes layout
+  from a cached measurement during line fitting. In each mode the
+  192 histories check 1,536 layouts, 9,216 nodes, 14,664 ordered visits,
+  768 callback offers and the overflow flags read by each label.
+- [x] Run [rounding_limits](../scaffolding/tests/flexbox/rounding_limits.tower)
+  at ten scales including zero, subnormal and maximum finite values.
+  Compare 570 scalar samples and 240 retained histories in each mode.
+  The 2,160 layouts check 6,480 nodes and 632 measurements. At scale
+  one a box of width 6.25 at absolute left −2 rounds to width 6.
+  Text rounds to 7 whether measured or marked manually.
+- [ ] Reconcile the measured cache when the authored width is 6,
+  the minimum is 12 and the maximum is 7. In a 100-point column
+  aligned to the start, both engines call the label once and lay
+  it out at width 12. Tower reports two layouts while Yoga reports
+  one layout and one cached layout. Width 8 agrees.
+- [ ] Combine the two-label grid and ratio comparisons with reversed
+  containing axes, changes to child lists and nonzero pixel scales.
+  Vary percentage minima and ratios beyond the six row shapes.
 - [x] Leave a measured label's 10% Start margin unresolved in an
   automatic row with FlexLegacyPercentWidth. A single 10-point label
   fits without overflow. Removing that flag resolves the margin to 1
@@ -3840,22 +3880,22 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 390 library tests, the 295 checks in the
+Run the 394 library tests, the 296 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 68 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-102 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
+102 lifecycle tests, 38 distribution tests, 102 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 781 declarations with one and
+compiler's semantic memory budget. CTest runs these 786 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
-  and 342 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 161 style, configuration and event checks
+  and 346 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 162 style, configuration and event checks
   and 151 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
@@ -4097,6 +4137,7 @@ clang++-19 -fuse-ld=lld "$out"/{numeric_layout,host,original}.o -Wl,--wrap=YGNod
 "$out/minimum" 1022115
 "$out/reflow" 1 65536
 "$out/reflow" 47
+"$out/reflow" --fixed 12 || exit 1
 "$out/baselines" 1 65536
 "$out/properties" 1 65536
 "$out/properties" 401
@@ -4524,7 +4565,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns slot_directions inner_slots large_tracks large_repeat callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows overflow_reads measure_assignment pending stretch_column signed_wrap; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns slot_directions inner_slots large_tracks large_repeat callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows grid_labels reflow rounding_limits overflow_reads measure_assignment pending stretch_column signed_wrap; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4656,6 +4697,18 @@ for mode in 0 1; do
     FLEXBOX_FUSED_SIZES=$mode "$out/measure_assignment-$mode" "${args[@]}" --wrong > "$log" || rc=$?
     test "$rc" = 1 && grep -Fxq "FAIL $group state=1 offers=0 events=1" "$log" || exit 1
   done
+  for name in grid_labels rounding_limits; do
+    wrap=()
+    if [[ "$name" = grid_labels ]]; then
+      wrap=(-Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE)
+    fi
+    clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" -Wl,--gc-sections "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
+    FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" || exit 1
+    rc=0
+    log="$out/$name-negative-$mode.log"
+    FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$log" || rc=$?
+    test "$rc" = 1 && grep -Eq '^TOTAL .* (bad|errors)=1$' "$log" || exit 1
+  done
   for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
     if [[ "$name" != basis_offers && "$name" != stretch_column && "$name" != signed_wrap ]]; then
@@ -4663,7 +4716,7 @@ for mode in 0 1; do
     fi
     clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
     cases=(default)
-    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled --caps --row-caps --scaled-caps --scaled-row-caps --reverse-row-caps --scaled-reverse-row-caps); fi
+    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled --caps --ratio --minimum --both --row-caps --scaled-caps --scaled-row-caps --reverse-row-caps --scaled-reverse-row-caps); fi
     for selection in "${cases[@]}"; do
       args=()
       if [ "$selection" != default ]; then args=("$selection"); fi
@@ -5090,6 +5143,10 @@ for mode in 0 1; do
     "$out/grid_mixed-$mode" --placements 1 1048576 || exit 1
     "$out/grid_mixed-$mode" --placements 2147450880 2147516415 || exit 1
     "$out/grid_mixed-$mode" --placements 4294901760 4294967295 || exit 1
+    "$out/reflow-$mode" --fixed 1 1179648 || exit 1
+    rc=0
+    "$out/reflow-$mode" --wrong 12 > "$out/reflow-wrong-$mode.log" 2>&1 || rc=$?
+    test "$rc" = 1 && grep -Fq "call-count got=40000000 ref=3f800000" "$out/reflow-wrong-$mode.log" || exit 1
     for name in differential grid_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed peers logger_warnings rollback properties baselines; do
       "$out/$name-$mode" 1 1048576 || exit 1
       "$out/$name-$mode" 2147450880 2147516415 || exit 1

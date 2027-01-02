@@ -1056,20 +1056,35 @@ test() {
     label_run(&t);
     assert(t.nodes[1].layout.size.height == 47, "natural size with definite cross axis");
 
-    label_begin(&t, FlexUndefined, FlexUndefined).items = FlexAlign.Start;
-    t.response = { width: 30.25, height: 19.5 };
-    item = label_add(&t, 1);
-    item.min_width = flex_points(14);
-    item.max_width = flex_percent(14);
-    item.min_height = flex_percent(11);
-    item.max_height = flex_points(11);
-    flex_layout(&t.tree, 1, 100, 100, FlexDirection.Ltr);
-    assert(t.calls == 1 && t.nodes[1].text);
-    flex_layout(&t.tree, 1, 249, 200, FlexDirection.Ltr);
-    assert(t.calls == 3 && t.last.mode == FlexMode.Exactly && t.last.value == 11);
-    assert(t.nodes[1].layout.size.height == 22);
-    flex_set_measure(&t.tree, 2, 0, null);
-    assert(!t.nodes[1].text);
+    // Reduced from reflow 12. A label that respects AtMost returns 11.
+    // A fixed reply of 19.5 exceeds the maximum and changes cache reuse.
+    for (var fixed = 0; fixed < 2; fixed++) {
+        label_begin(&t, FlexUndefined, FlexUndefined).items = FlexAlign.Start;
+        t.response = { width: 30.25, height: fixed == 0 ? 11 : 19.5 };
+        item = label_add(&t, 1);
+        item.min_width = flex_points(14);
+        item.max_width = flex_percent(14);
+        item.min_height = flex_percent(11);
+        item.max_height = flex_points(11);
+        flex_layout(&t.tree, 1, 100, 100, FlexDirection.Ltr);
+        assert(t.calls == 1 && t.nodes[1].text);
+        assert(t.last.mode == FlexMode.AtMost && t.last.value == 11);
+        assert(t.nodes[1].layout.size.height == 11);
+        t.nodes[0].new_layout = false;
+        t.nodes[1].new_layout = false;
+        flex_layout(&t.tree, 1, 249, 200, FlexDirection.Ltr);
+        assert(t.nodes[0].new_layout && t.nodes[1].new_layout);
+        assert(t.nodes[1].layout.raw.width == 30.25 && t.nodes[1].layout.size.width == 31);
+        if fixed == 0 {
+            assert(t.calls == 3 && t.last.mode == FlexMode.Exactly && t.last.value == 11);
+            assert(t.nodes[1].layout.size.height == 22);
+        } else {
+            assert(t.calls == 2 && t.last.mode == FlexMode.AtMost && t.last.value == 11);
+            assert(t.nodes[1].layout.size.height == 11);
+        }
+        flex_set_measure(&t.tree, 2, 0, null);
+        assert(!t.nodes[1].text);
+    }
 }
 
 // Reduced from reflow seed 18. A change to just the width still
@@ -7223,4 +7238,117 @@ test() {
             check_wrapped_peer(&t, height, heights[i], heights[i] + 8);
         }
     }
+}
+
+// A value exactly at the maximum can still trigger the minimum.
+// A larger measurement hits the maximum first.
+test() {
+    for (var nested = 0; nested < 2; nested++) {
+        for (var taller = 0; taller < 2; taller++) {
+            var trial: LabelTrial = default;
+            var row = label_begin(&trial, FlexUndefined, FlexUndefined);
+            row.axis = FlexAxis.Row;
+            row.items = FlexAlign.Start;
+            var measured: f32 = taller == 0 ? 7 : 8;
+            trial.response.height = measured;
+            if nested != 0 { flex_add(&trial.tree, 1); }
+            label_add(&trial, nested == 0 ? 1 : 2);
+            var item = flex_edit(&trial.tree, 2);
+            item.min_height = flex_points(12);
+            item.max_height = flex_points(7);
+            label_run(&trial);
+            assert(trial.calls == 1 && trial.first_height.mode == FlexMode.AtMost);
+            assert(trial.first_height.value == (nested == 0 ? 7 : 12));
+            var height: f32 = taller == 0 ? 12 : 7;
+            label_rect(&trial, 1, 0, 0, 10, height);
+            label_rect(&trial, 2, 0, 0, 10, height);
+            if nested != 0 { label_rect(&trial, 3, 0, 0, 10, measured); }
+        }
+    }
+}
+
+// A point basis bounds the label's contribution to an intrinsic row.
+// Using that basis to project the height first overconstrains the text.
+struct RatioLabelTrace { calls: usize; width: FlexConstraint; height: FlexConstraint; }
+
+fn ratio_label_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var trace = bits(RatioLabelTrace*, context);
+    trace.calls++;
+    trace.width = x;
+    trace.height = y;
+    return { width: 23, height: x.mode == FlexMode.Exactly ? x.value / 2 : 11 };
+}
+
+fn ratio_label_row(t: LabelTrial*, trace: RatioLabelTrace*, capped: bool): void {
+    var root = label_begin(t, FlexUndefined, FlexUndefined);
+    t.tree.web_basis = !capped;
+    t.tree.scale = 0;
+    root.items = FlexAlign.Start;
+    if capped { root.axis = FlexAxis.Row; }
+    var line = flex_edit(&t.tree, flex_add(&t.tree, 1));
+    line.axis = FlexAxis.Row;
+    line.grow = 1;
+    if capped { line.max_width = flex_points(18); }
+    var label = flex_add(&t.tree, 2);
+    var item = flex_edit(&t.tree, label);
+    item.basis = flex_points(6);
+    item.grow = 1;
+    item.ratio = 2;
+    item.max_height = flex_points(7);
+    flex_set(&item.margin, FlexEdge.Start, flex_percent(10));
+    flex_set(&item.margin, FlexEdge.Top, flex_percent(5));
+    flex_set_measure(&t.tree, label, bits(usize, trace), ratio_label_measure);
+    column_rectangle(&t.tree, 2, 7, 7);
+    column_rectangle(&t.tree, 1, 5, 5);
+}
+
+test() {
+    var t: LabelTrial = default;
+    var trace: RatioLabelTrace = default;
+    ratio_label_row(&t, &trace, false);
+    label_run(&t);
+    assert(trace.calls == 1 && trace.width.mode == FlexMode.Undefined);
+    assert(trace.height.mode == FlexMode.AtMost && trace.height.value == 7);
+    assert(t.nodes[1].layout.raw.width == 24 && t.nodes[2].layout.raw.width == 14.6);
+}
+
+// The new row uses its own percentage margin even if its first query
+// hits a measurement from before the wrap. One float step changes the
+// callback result and the published width.
+test() {
+    var t: LabelTrial = default;
+    var trace: RatioLabelTrace = default;
+    ratio_label_row(&t, &trace, true);
+    label_run(&t);
+    flex_layout(&t.tree, 1, 76, 63, FlexDirection.Ltr);
+    flex_layout(&t.tree, 1, 76, 63, FlexDirection.Ltr);
+    assert(trace.calls == 0);
+    flex_set_wrap(&t.tree, 2, FlexWrap.Wrap);
+    flex_layout(&t.tree, 1, 19, 17, FlexDirection.Ltr);
+    assert(trace.calls == 1);
+    flex_set_wrap(&t.tree, 2, FlexWrap.Reverse);
+    flex_layout(&t.tree, 1, 76, 63, FlexDirection.Ltr);
+    assert(trace.calls == 2 && trace.width.mode == FlexMode.Exactly);
+    assert(trace.width.value == 9.2 && t.nodes[2].layout.raw.width == 9.2);
+}
+
+// The line's first height gives the nested column a definite width.
+// Fit its label again at that width before publishing the row.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).items = FlexAlign.Start;
+    t.tree.web_basis = false;
+    t.tree.scale = 0;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var panel = label_box(&t, 2);
+    panel.basis = flex_points(6);
+    panel.ratio = 2;
+    panel.max_height = flex_points(7);
+    var trace: RatioLabelTrace = default;
+    var label = flex_add(&t.tree, 3);
+    flex_set_measure(&t.tree, label, bits(usize, &trace), ratio_label_measure);
+    label_run(&t);
+    assert(trace.calls == 2 && trace.width.mode == FlexMode.Exactly && trace.width.value == 14);
+    assert(trace.height.mode == FlexMode.AtMost && trace.height.value == 7);
+    for (var id: usize = 1; id <= 4; id++) { label_rect(&t, id, 0, 0, 14, 7); }
 }

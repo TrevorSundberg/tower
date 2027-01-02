@@ -5,6 +5,7 @@ import tower;
 import oracle;
 import trees;
 import measure_trace;
+import ..library.libc;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
@@ -82,7 +83,7 @@ fn anchored_text(tree: FlexTree*, state: u32*): void {
     flex_node(tree, leaf).text = next_number(state, 2) == 0;
 }
 
-fn reflow_history(seed: u32, verbose: bool, calls: usize*): Comparison {
+fn reflow_history(seed: u32, verbose: bool, calls: usize*, fixed: bool, wrong: bool): Comparison {
     var state = seed;
     var nodes: FlexNode[6];
     var refs: ReferenceNode*[7];
@@ -92,6 +93,9 @@ fn reflow_history(seed: u32, verbose: bool, calls: usize*): Comparison {
     tree.scale = scales[next_number(&state, 6)];
     var family = convert(Reflow, seed % 4);
     var a: Trace = { intrinsic: { width: 30.25, height: 19.5 }, ..default };
+    // A fixed reply may exceed an AtMost constraint. At a conflicting
+    // pair of bounds this can change both the next call and the layout.
+    if fixed { a.response = Response.Fixed; }
     var b = a;
     var c: Comparison = { name: "limits", seed: convert(usize, seed), verbose: verbose, ..default };
     if family == Reflow.Limits { text_limits(&tree, &state, &a); }
@@ -143,13 +147,20 @@ fn reflow_history(seed: u32, verbose: bool, calls: usize*): Comparison {
             }
         }
         compare_tree(&tree, &refs[0], &c, owner, dir);
-        if family == Reflow.Limits { compare_calls(&c, &a, &b); }
+        if family == Reflow.Limits {
+            if wrong && pass == 0 { a.count++; }
+            compare_calls(&c, &a, &b);
+            if wrong && pass == 0 { a.count--; }
+        }
     }
     *calls += b.count;
     return c;
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var fixed = argc > 1 && strcmp(argv[1], "--fixed") == 0;
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
+    if fixed || wrong { argv++; argc--; fixed = true; }
     if argc > 3 { return 2; }
     var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
     var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
@@ -159,13 +170,16 @@ export fn main(argc: i32, argv: u8**): i32 {
     var calls: usize = 0;
     var failed: usize = 0;
     for (var seed = first; ; seed++) {
-        var c = reflow_history(seed, argc == 2, &calls);
-        cases++;
-        visits += c.visits;
-        if c.errors != 0 { failed++; }
+        if !fixed || seed % 4 == 0 {
+            var c = reflow_history(seed, argc == 2, &calls, fixed, wrong && cases == 0);
+            cases++;
+            visits += c.visits;
+            if c.errors != 0 { failed++; }
+        }
         if seed == last { break; }
     }
+    if cases == 0 { return 2; }
     printf("%s trees=%zu visits=%zu failures=%zu %s=%u\n",
-        "reflow", cases, visits, failed, "reference-calls", convert(u32, calls), 0);
+        fixed ? "fixed" : "reflow", cases, visits, failed, "reference-calls", convert(u32, calls), 0);
     return failed == 0 ? 0 : 1;
 }

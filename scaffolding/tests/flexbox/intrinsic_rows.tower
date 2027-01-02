@@ -12,7 +12,7 @@ import ..library.flexbox.pixels;
 
 struct Totals { calls: usize; layouts: usize; nodes: usize; visits: usize; state: usize; events: usize; missed: usize; }
 
-enum RowCaps: u8 { None, DirectPoints, All, NestedRows, ReversedRows }
+enum RowCaps: u8 { None, DirectPoints, All, Ratio, Minimum, Both, NestedRows, ReversedRows }
 var NestedLabel: usize = 128;
 var RowShapes: usize = 6;
 var DirectKeys: usize = RowShapes * NestedLabel;
@@ -74,6 +74,8 @@ fn nested(fixed: bool, resize: bool, scaled: bool, caps: RowCaps, name: u8*, see
         item.max_height = (variant & 1) != 0 ? flex_percent(25) : flex_points(7);
         if (variant & 2) != 0 { flex_set(&item.padding, FlexEdge.Top, flex_percent(12.5)); }
         item.content_box = (variant & 4) != 0;
+        if caps == RowCaps.Ratio || caps == RowCaps.Both { item.ratio = 2; }
+        if caps == RowCaps.Minimum || caps == RowCaps.Both { item.min_height = flex_points(12); }
     }
     if margins {
         flex_set(&item.margin, FlexEdge.Start, flex_percent(10));
@@ -187,7 +189,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     var scaled_caps = strcmp(argv[1], "--scaled-caps") == 0;
     var scaled_reverse = strcmp(argv[1], "--scaled-reverse-row-caps") == 0;
     var scaled = scaled_rows || scaled_caps || scaled_reverse || strcmp(argv[1], "--scaled") == 0;
-    var caps = scaled_rows || strcmp(argv[1], "--row-caps") == 0 ? RowCaps.NestedRows :
+    var caps = strcmp(argv[1], "--ratio") == 0 ? RowCaps.Ratio :
+        strcmp(argv[1], "--minimum") == 0 ? RowCaps.Minimum :
+        strcmp(argv[1], "--both") == 0 ? RowCaps.Both :
+        scaled_rows || strcmp(argv[1], "--row-caps") == 0 ? RowCaps.NestedRows :
         scaled_reverse || strcmp(argv[1], "--reverse-row-caps") == 0 ? RowCaps.ReversedRows :
         scaled_caps || strcmp(argv[1], "--caps") == 0 ? RowCaps.All :
         strcmp(argv[1], "--label-caps") == 0 ? RowCaps.DirectPoints : RowCaps.None;
@@ -196,7 +201,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var limit: usize = caps == RowCaps.DirectPoints ? DirectKeys * 4 :
         scaled ? ResizeHistories * 4 : resize ? ResizeHistories : RowKeys;
     var nested_only = caps == RowCaps.NestedRows || caps == RowCaps.ReversedRows;
-    var name = scaled_reverse ? "scaled-reverse-row-caps" :
+    var name = caps == RowCaps.Ratio ? "ratio" : caps == RowCaps.Minimum ? "minimum" :
+        caps == RowCaps.Both ? "both" : scaled_reverse ? "scaled-reverse-row-caps" :
         caps == RowCaps.ReversedRows ? "reverse-row-caps" :
         scaled_rows ? "scaled-row-caps" : scaled_caps ? "scaled-caps" :
         caps == RowCaps.NestedRows ? "row-caps" : caps == RowCaps.All ? "caps" :

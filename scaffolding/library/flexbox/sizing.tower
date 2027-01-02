@@ -463,12 +463,9 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
         var width = flex_or(size.width, content.width + w);
         var height = flex_or(size.height, content.height + h);
         result = { width: flex_bound(node, true, width, owner.width), height: flex_bound(node, false, height, owner.height) };
-        // The measured root publishes the first exceeded bound. Equality
-        // with the maximum still allows a larger minimum to apply.
-        if reason == FlexReason.Initial {
-            if max_w >= 0 && width > max_w { result.width = flex_max(max_w, flex_frame(node, true)); }
-            if max_h >= 0 && height > max_h { result.height = flex_max(max_h, flex_frame(node, false)); }
-        }
+        // Bound the raw measurement at the first limit it exceeds.
+        if max_w >= 0 && width > max_w { result.width = flex_max(max_w, flex_frame(node, true)); }
+        if max_h >= 0 && height > max_h { result.height = flex_max(max_h, flex_frame(node, false)); }
     }
     history.edge_width = owner.width;
     if history.count == 8 {

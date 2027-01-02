@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+// Two measured siblings in an ordinary wrapped row beside a one-track grid.
+// Each read stores sibling identity, constraints and the live overflow flags.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.events;
+
+struct Mark { id: usize; x: FlexConstraint; y: FlexConstraint; mask: u32; }
+struct Reads { tree: FlexTree*; refs: ReferenceNode**; count: usize; marks: Mark[32]; }
+struct Label { reads: Reads*; id: usize; reply: FlexSize; }
+struct Totals { layouts: usize; nodes: usize; visits: usize; calls: usize; state: usize; flags: usize; requests: usize; events: usize; bad: usize; }
+
+fn read_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var label = bits(Label*, context);
+    var reads = label.reads;
+    if reads.count >= countof(reads.marks) { trap("measure capacity", 0); }
+    var mask: u32 = 0;
+    for (var i: usize = 1; i <= 6; i++) {
+        var over = reads.tree != null ? flex_node(reads.tree, i).layout.overflow : YGNodeLayoutGetHadOverflow(reads.refs[i]);
+        if over { mask |= 1 << convert(u32, i - 1); }
+    }
+    reads.marks[reads.count] = { id: label.id, x: x, y: y, mask: mask };
+    reads.count++;
+    return label.reply;
+}
+
+fn cpp_label(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var result = read_label(bits(usize, YGNodeGetContext(node)),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, result.width)) | (convert(u64, bits(u32, result.height)) << 32));
+}
+
+fn calls(a: Reads*, b: Reads*, c: Comparison*, detail: bool): usize {
+    compare_flag(c, "count", a.count == b.count);
+    var mismatch: usize = 0;
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        var local = a.marks[i];
+        var ref = b.marks[i];
+        c.node = ref.id;
+        compare_flag(c, "order", local.id == ref.id);
+        compare_number(c, "width", local.x.value, ref.x.value);
+        compare_number(c, "height", local.y.value, ref.y.value);
+        compare_flag(c, "modes", local.x.mode == ref.x.mode && local.y.mode == ref.y.mode);
+        if local.mask != ref.mask { mismatch++; }
+        if detail || local.mask != ref.mask || c.errors != 0 {
+            printf("READ %s seed=%zu pass=%zu node=%zu %s got=%u ref=%u\n", c.name, c.seed, c.pass, ref.id, "overflow", local.mask, ref.mask);
+            printf("OFFER %s seed=%zu pass=%zu node=%zu %s %08x %08x\n", c.name, c.seed, c.pass, local.id, "tower", bits(u32,local.x.value), bits(u32,local.y.value));
+            printf("OFFER %s seed=%zu pass=%zu node=%zu %s %08x %08x\n", c.name, c.seed, c.pass, ref.id, "yoga", bits(u32,ref.x.value), bits(u32,ref.y.value));
+        }
+    }
+    return mismatch;
+}
+
+var Cases: usize = 192;
+
+fn history(key: usize, detail: bool, wrong: bool, total: Totals*): void {
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    tree.web_basis = (key & 1) == 0;
+    tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth);
+    if (key & 2) != 0 { tree.errata &= ~FlexIndefinitePercentHeight; }
+    var heights: f32[4] = {64, 8, 3, FlexUndefined};
+    var height = heights[(key / 4) % countof(heights)];
+    var widths: f32[8] = {20, 18, 12, 12, 19, 20, 20, 20};
+    var outer = flex_add(&tree, 0);
+    var top = flex_edit(&tree, outer);
+    top.axis = FlexAxis.Row;
+    top.items = FlexAlign.Start;
+    top.width = flex_points(widths[0]);
+    if height >= 0 { top.height = flex_points(height); }
+    var row = flex_add(&tree, outer);
+    var line = flex_edit(&tree, row);
+    line.axis = FlexAxis.Row;
+    line.items = FlexAlign.Start;
+    line.wrap = FlexWrap.Wrap;
+    flex_set(&line.padding, FlexEdge.Vertical, flex_points(4));
+    var column: FlexTrack = default;
+    column.min = { unit: FlexTrackUnit.Points, value: 6 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &column, count: 1 };
+    var labels: usize[2];
+    var panel: usize = 0;
+    var ix: usize = 0;
+    for (var pos: usize = 0; pos < 3; pos++) {
+        var child = flex_add(&tree, row);
+        var style = flex_edit(&tree, child);
+        if pos == key / 64 {
+            panel = child;
+            style.axis = FlexAxis.Row;
+            style.align = FlexAlign.Stretch;
+            style.basis = flex_points(6);
+            style.max_height = flex_percent(25);
+            style.display_grid = true;
+            style.grid = &grid;
+            var tile = flex_edit(&tree, flex_add(&tree, panel));
+            tile.width = flex_points(6);
+            tile.height = flex_points(10);
+        } else {
+            labels[ix] = child;
+            if (key & (ix == 0 ? 16 : 32)) == 0 { style.basis = flex_points(ix == 0 ? 7 : 6); }
+            ix++;
+        }
+    }
+    var refs: ReferenceNode*[countof(nodes) + 1] = default;
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    var local: Reads = { tree: &tree, ..default };
+    var native: Reads = { refs: &refs[0], ..default };
+    var own_labels: Label[2];
+    var cpp_labels: Label[2];
+    for (var i: usize = 0; i < countof(labels); i++) {
+        var id = labels[i];
+        own_labels[i] = { reads: &local, id: id, reply: {width: i == 0 ? 7 : 6, height: i == 0 ? 5 : 4} };
+        cpp_labels[i] = own_labels[i];
+        cpp_labels[i].reads = &native;
+        flex_set_measure(&tree, id, bits(usize, &own_labels[i]), read_label);
+        YGNodeSetContext(refs[id], bits(Trace*, &cpp_labels[i]));
+        YGNodeSetMeasureFunc(refs[id], cpp_label);
+    }
+    var own: Observed = default;
+    var cpp: Observed = default;
+    var hook: VisitHook = { log: &cpp, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &own), capture) { trap("listener", 0); }
+    tree.events = &events;
+    for (var step: usize = 0; step < countof(widths); step++) {
+        var width = widths[step];
+        if step != 0 && width != widths[step-1] {
+            flex_set_dimension(&tree, outer, FlexDimension.Width, flex_points(width));
+            YGNodeStyleSetWidth(refs[outer], width);
+        }
+        if step >= 6 {
+            var main: f32 = step == 6 ? 12 : 6;
+            flex_set_dimension(&tree, panel, FlexDimension.Basis, flex_points(main));
+            YGNodeStyleSetFlexBasis(refs[panel], main);
+            var id = labels[step - 6];
+            if !flex_mark_dirty(&tree, id) { trap("dirty", 0); }
+            YGNodeMarkDirty(refs[id]);
+        }
+        local.count = 0;
+        native.count = 0;
+        own = default;
+        cpp = { refs: &refs[0], nodes: tree.count, ..default };
+        YGNodeCalculateLayout(refs[outer], width, height, convert(u32, FlexDirection.Ltr));
+        flex_layout(&tree, outer, width, height, FlexDirection.Ltr);
+        if wrong {
+            if local.count < 2 { trap("negative control", 0); }
+            local.marks[1].mask ^= 2;
+        }
+        var state: Comparison = { name: "state", seed: key, pass: step, verbose: true, ..default };
+        var offers = state;
+        offers.name = "labels";
+        var observed = state;
+        observed.name = "stream";
+        var flags = calls(&local, &native, &offers, detail);
+        compare_nodes(&tree, &refs[0], &state, true);
+        var failed: VisitFailures = default;
+        inspect_events(&observed, &own, &cpp, &failed, detail);
+        var bad = flags + offers.errors + state.errors + observed.errors != 0;
+        if bad || detail {
+            printf("PAIR %s seed=%zu pass=%zu flags=%zu state=%s%u offers=%u\n", "labels", key, step,
+                flags, "", convert(u32, state.errors), convert(u32, offers.errors));
+        }
+        if detail {
+            for (var id: usize = 1; id <= tree.count; id++) {
+                printf("HEIGHT %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n", "labels", key, step, id, "current", bits(u32,flex_node(&tree,id).layout.size.height), bits(u32,YGNodeLayoutGetHeight(refs[id])));
+            }
+        }
+        total.layouts++;
+        total.nodes += state.visits;
+        total.visits += cpp.count;
+        total.calls += native.count;
+        if flags != 0 { total.flags++; }
+        if offers.errors != 0 { total.requests++; }
+        if state.errors != 0 { total.state++; }
+        if observed.errors != 0 { total.events++; }
+        if bad { total.bad++; }
+        if wrong { break; }
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var low: usize = 0;
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
+    var detail = argc > 1 && !wrong;
+    if detail {
+        if *argv[1] == 0 { return 2; }
+        for (var p = argv[1]; *p != 0; p++) {
+            if *p < 48 || *p > 57 { return 2; }
+            low = low * 10 + convert(usize, *p - 48);
+            if low >= Cases { return 2; }
+        }
+    }
+    var total: Totals = default;
+    for (var seed = low; seed < (argc > 1 ? low + 1 : Cases); seed++) { history(seed, detail, wrong, &total); }
+    printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s=%u bad=%u\n", "labels", total.layouts, total.nodes,
+        total.visits, "calls", convert(u32, total.calls), convert(u32, total.bad));
+    printf("COUNT %s flags=%zu state=%zu offers=%zu %s=%u\n","labels", total.flags, total.state, total.requests, "events", convert(u32,total.events),0);
+    return total.bad != 0 ? 1 : 0;
+}
