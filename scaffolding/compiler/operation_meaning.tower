@@ -53,8 +53,8 @@ fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: u
     var body = function.body;
     if body == null { model_broken(m, "This function has no rows", at); return; }
     if arguments.length != body.parameter_count { model_broken(m, "The call has another number of values than the function", at); return; }
-    var size = meaning_align(convert(usize, body.frame_bytes));
-    if m.depth >= 128 || size > meaning_stack_top() - m.stack {
+    var size: usize = 0;
+    if !meaning_frame_size(m.depth, m.stack, body.frame_bytes, &size) {
         meaning_fail(m, MeaningOutcome.Trap, m.depth == 0 ? "Tower interpreter stack exhausted" : "Tower call stack limit exceeded", at);
         return;
     }

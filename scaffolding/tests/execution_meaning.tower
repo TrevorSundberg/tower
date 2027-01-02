@@ -232,7 +232,70 @@ fn meaning_stopped_return(width: usize, word: FoundationType*, checked: bool, ex
     }
 }
 
+// Probe through the ordinary checked load. Only its diagnostic changes,
+// so all four stale-word checks can use the same backing memory.
+fn meaning_unwritten_word(m: Meaning*, at: u64): void {
+    var probe = *m;
+    meaning_read(&probe, at, m.width, 57);
+    meaning_check(probe.outcome == MeaningOutcome.Undefined && probe.site == 57
+        && probe.undefined == "Uninitialized read", "old reader word survived entry");
+}
+
+// Match HolderEntry and HolderReuse on the final legal stack reservation.
+// Even padding must be fresh. The caller and literal area are adjacent.
+fn meaning_reader_entry(width: usize): void {
+    var ceiling = meaning_stack_top();
+    var space: usize = width == 4 ? 160 : 304;
+    var bytes: u64 = width == 4 ? 149 : 297;
+    var top = ceiling - space;
+    var size: usize = 0;
+    meaning_check(meaning_frame_size(1, ceiling, 0, &size) && size == 0, "empty final frame");
+    meaning_check(!meaning_frame_size(128, top, bytes, &size)
+        && !meaning_frame_size(127, top, convert(u64, space) + 1, &size)
+        && !meaning_frame_size(127, top + 1, bytes, &size)
+        && !meaning_frame_size(1, ceiling + 1, 0, &size)
+        && !meaning_frame_size(127, top, bytes + 4294967296, &size)
+        && !meaning_frame_size(1, MeaningBase, maxof(u64), &size),
+        "invalid frame crossed the call or storage limit");
+    meaning_check(meaning_frame_size(127, top, bytes, &size) && size == space, "reader must fit exactly");
+
+    var m: Meaning = {width: width, checked_heap: true, frame: MeaningBase, stack: ceiling, depth: 127, ..default};
+    defer meaning_close(&m);
+    meaning_check(meaning_extend(&m, MeaningStack), "reserve reader stack");
+    var a = convert(u64, top);
+    var b = a + convert(u64, width);
+    meaning_copy(&m, a - 1, 170, space + 1, false, 51);
+    meaning_write(&m, a, width, 48, 52);
+    meaning_write(&m, b, width, 2, 53);
+    m.memory.data[ceiling] = 171;
+    m.initialized.data[ceiling] = 1;
+    m.stack = top;
+    meaning_enter(&m, size, 0);
+    meaning_check(m.frame == top && m.stack == ceiling && m.deepest == ceiling && m.depth == 128
+        && meaning_read(&m, a - 1, 1, 54) == 170 && m.memory.data[ceiling] == 171
+        && m.initialized.data[ceiling] == 1, "reader moved a caller or literal byte");
+    for (var i = top .. ceiling) {
+        meaning_check(m.initialized.data[i] == 0, "reader retained a mark in its aligned frame");
+    }
+    meaning_check(m.memory.data[top] == 48 && m.memory.data[top + width] == 2
+        && m.memory.data[ceiling - 1] == 170, "entry should retain raw bytes");
+    meaning_unwritten_word(&m, a);
+    meaning_unwritten_word(&m, b);
+    meaning_write(&m, a, width, 0, 55);
+    meaning_unwritten_word(&m, b);
+    meaning_write(&m, b, width, 0, 56);
+    meaning_check(meaning_read(&m, a, width, 58) == 0 && meaning_read(&m, b, width, 59) == 0
+        && m.outcome == MeaningOutcome.Running, "fresh zero descriptor should be readable");
+    m.depth--;
+    m.frame = MeaningBase;
+    m.stack = top;
+    meaning_enter(&m, size, 0);
+    meaning_write(&m, b, width, 0, 60);
+    meaning_unwritten_word(&m, a);
+}
+
 export fn meaning_lifetimes(width: usize): void {
+    meaning_reader_entry(width);
     var m: Meaning = { width: width, ..default };
     defer meaning_close(&m);
     meaning_check(meaning_extend(&m, MeaningBase), "reserve null address");

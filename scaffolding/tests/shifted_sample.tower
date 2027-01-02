@@ -30,9 +30,3 @@ fn shifted_sample(source: ByteBuffer*): bool {
 fn shifted_calls(source: ByteBuffer*): bool {
     return shifted_text(source, "shifted(3, 99);\nshifted(0, 3);\nshifted(0, 1);\n");
 }
-
-fn shifted_packet(source: ByteBuffer*): bool {
-    if !shifted_reader(source) || !shifted_sample(source) || !shifted_calls(source) || !bytes_push(source, 0) { return false; }
-    source.length--;
-    return true;
-}

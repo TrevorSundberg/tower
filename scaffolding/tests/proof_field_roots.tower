@@ -1,0 +1,215 @@
+import tower;
+import proof_lean_nat;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn puts(text: u8*): i32;
+extern fn fflush(stream: void*): i32;
+
+// The field-joins generator emits '#' only in one complete command per line.
+// Require every directive and every report line in the reviewed order.
+fn field_difference(text: ByteSpan, names: u8**, count: usize, report: bool): usize {
+    var start: ByteSpan = report ? "'" : "#print axioms ";
+    var end: ByteSpan = report ? "' does not depend on any axioms" : "";
+    var at: usize = 0;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        if !report && !span_contains(line, "#") { continue; }
+        if at >= count || line.length < start.length + end.length || !span_starts_with(line, start) || !span_ends_with(line, end)
+            || !span_equal(span_slice(line, start.length, line.length - end.length), names[at]) { return at + 1; }
+        ++at;
+    }
+    if at != count { return at + 1; }
+    return span_ends_with(text, "\n") ? 0 : count;
+}
+
+fn field_report_controls(): bool {
+    var names: u8*[2] = {"A.one", "A.two"};
+    var source = "namespace A\r\n#print axioms A.one\r\nend A\r\n#print axioms A.two\r\n";
+    var report = "'A.one' does not depend on any axioms\n'A.two' does not depend on any axioms\n";
+    var bad_sources: u8*[8] = {
+        "#print axioms A.one\n",
+        "#print axioms A.one\n#print axioms A.one\n",
+        "#print axioms A.one\n#print axioms A.two",
+        "#print axioms A.one\n#print axioms A.one\n#print axioms A.two\n",
+        "#print axioms A.two\n#print axioms A.one\n",
+        "#print axioms A.one\n#print axioms A.two\n#print axioms A.two\n",
+        "#print axioms A.one\n#print axioms B.two\n",
+        "#print axioms A.one\n #print axioms A.one\n#print axioms A.two\n"};
+    var bad_reports: u8*[9] = {
+        "'A.one' does not depend on any axioms\n",
+        "'A.one' does not depend on any axioms\n'A.one' does not depend on any axioms\n",
+        "'A.one' depends on axioms: [propext]\n'A.two' does not depend on any axioms\n",
+        "'A.one' does not depend on any axioms\n'A.one' does not depend on any axioms\n'A.two' does not depend on any axioms\n",
+        "'A.two' does not depend on any axioms\n'A.one' does not depend on any axioms\n",
+        "'A.one' does not depend on any axioms\n'A.two' depends on axioms: [sorryAx]\n",
+        "'A.one' does not depend on any axioms\n'A.two' does not depend on any axioms\n\n",
+        "'A.one' does not depend on any axioms\n'B.two' does not depend on any axioms\n",
+        "'A.one' does not depend on any axioms\n'A.two' does not depend on any axioms"};
+    if field_difference(source, &names[0], 2, false) != 0 || field_difference(report, &names[0], 2, true) != 0 {
+        return false;
+    }
+    foreach (var text in &bad_sources) { if field_difference(text, &names[0], 2, false) == 0 { return false; } }
+    foreach (var text in &bad_reports) { if field_difference(text, &names[0], 2, true) == 0 { return false; } }
+    return true;
+}
+
+// Keep these names independent of the emitter. A shortened or reordered
+// export must fail even if the two kernels accept everything left in it.
+// With no source, print the expected names for leanexport and check-lean.
+fn field_names(source: ByteSpan*, report: ByteSpan*): bool {
+    var names: u8*[431] = {
+        "FieldJoin.expired", "FieldJoin.continued", "FieldJoin.absent", "FieldJoin.backEdge",
+        "FieldJoin.exactJoin", "FieldJoin.readable", "FieldJoin.captured", "FieldJoin.shiftSafe",
+        "FieldJoin.relaySafe", "FieldJoin.shifted", "FieldJoin.byteCoverage", "FieldJoin.byteSafety",
+        "FieldJoin.byteCases", "FieldJoin.byteRebase", "FieldJoin.byteCall", "FieldJoin.byteOutside",
+        "FieldJoin.bytePosition", "FieldJoin.placedCases", "FieldJoin.byteReachable",
+        "FieldJoin.returnCases", "FieldJoin.byteInvoke", "FieldJoin.byteMeasured", "FieldJoin.View.project",
+        "FieldJoin.View.reborrow", "FieldJoin.View.safe", "FieldJoin.View.access",
+        "FieldJoin.View.casesChecked", "FieldJoin.View.savedRead", "FieldJoin.viewMeasured",
+        "FieldJoin.ByteRange.listed", "FieldJoin.ByteRange.origin", "FieldJoin.ByteRange.index",
+        "FieldJoin.ByteRange.lastSafe", "FieldJoin.ByteRange.returned", "FieldJoin.ByteRange.loopSafe",
+        "FieldJoin.ByteRange.examples", "FieldJoin.ByteRange.literal", "FieldJoin.ByteRange.masked",
+        "FieldJoin.ByteRange.guardValid", "FieldJoin.ByteRange.fromFacts", "FieldJoin.ByteRange.guards",
+        "FieldJoin.ByteRange.localIndex", "FieldJoin.ByteRange.guardedIndex",
+        "FieldJoin.ByteRange.measured", "Packet.bound", "Packet.readers", "Packet.safeTrace",
+        "Packet.outputs", "Packet.checks", "Packet.paired", "Packet.recorded", "Packet.initialized",
+        "Packet.executed", "Packet.eventChecks", "Packet.Callee.aligned", "Packet.Callee.membership",
+        "Packet.Callee.more", "Packet.Callee.done", "Packet.Callee.start", "Packet.Callee.reduction",
+        "Packet.Callee.checked", "Packet.Callee.skipped", "Packet.Callee.changedSum",
+        "Packet.Callee.refusals", "LocalTable.complete", "LocalTable.admitted", "LocalTable.measured",
+        "LocalTable.checked", "LocalTable.safe", "LocalTable.sample", "LocalTable.decoded",
+        "OffsetTable.complete", "OffsetTable.admitted", "OffsetTable.measured", "OffsetTable.linked",
+        "OffsetTable.copied", "OffsetTable.guarded", "OffsetTable.safe", "OffsetTable.reads",
+        "OffsetTable.relocated", "OffsetTable.sample", "OffsetTable.decoded", "ShiftedOffset.cancel",
+        "ShiftedOffset.within", "ShiftedOffset.gate", "ShiftedOffset.representable", "ShiftedOffset.short",
+        "ShiftedOffset.exactWord", "ShiftedOffset.precise", "ShiftedOffset.reusable",
+        "ShiftedOffset.oneBased", "ShiftedOffset.indirect", "ShiftedOffset.direct", "ShiftedOffset.checked",
+        "ShiftedOffset.measured", "ShiftedOffset.safe", "ShiftedOffset.reads", "ShiftedOffset.complete",
+        "ShiftedOffset.decoded", "ShiftedOffset.boundaries", "WordFacts.empty", "WordFacts.literalSpan",
+        "WordFacts.maskSpan", "WordFacts.plusSpan", "WordFacts.active", "WordFacts.fold",
+        "WordFacts.resolve", "WordFacts.sameSlot", "WordFacts.otherSlot", "WordFacts.retained",
+        "WordFacts.written", "WordFacts.afterCodes", "WordFacts.forgotten", "WordFacts.unaffected",
+        "WordFacts.guardGood", "WordFacts.trailing", "WordFacts.granted", "WordFacts.bound",
+        "WordFacts.noCodes", "WordFacts.exactBinding", "WordFacts.saved", "WordFacts.readAfterWrite",
+        "WordFacts.controls", "RangeWatch.combine", "RangeWatch.untouched", "RangeWatch.covered",
+        "RangeWatch.read", "RangeWatch.guarded", "ShiftWatch.extent", "ShiftWatch.access",
+        "ShiftWatch.cancelOffset", "ShiftWatch.shifted", "ShiftWatch.liveSlot", "ShiftWatch.singleton",
+        "ShiftWatch.controls", "MeasuredShift.safe", "MeasuredShift.complete", "MeasuredShift.checked",
+        "MeasuredShift.admitted", "MeasuredShift.loaded", "MeasuredShift.frozen", "MeasuredShift.decoded",
+        "MeasuredSlice.copied", "MeasuredSlice.equalWords", "MeasuredSlice.controls", "MeasuredSlice.safe",
+        "MeasuredSlice.projected", "MeasuredSlice.checked", "MeasuredSlice.measured",
+        "MeasuredSlice.examples", "MeasuredSlice.shorter", "ReturnedSpan.clamped", "ReturnedSpan.empty",
+        "ReturnedSpan.lengthFit", "ReturnedSpan.inside", "ReturnedSpan.preserved", "ReturnedSpan.safe",
+        "ReturnedSpan.size", "ReturnedSpan.readable", "ReturnedSpan.address", "ReturnedSpan.examples",
+        "ReturnedSpan.initial", "ReturnedSpan.capped", "ReturnedSpan.narrows", "ReturnedSpan.protectedByte",
+        "ReturnedSpan.atIndex", "ReturnedSpan.watchedSafe", "ReturnedSpan.tailExample",
+        "ReturnedSpan.subspanEmpty", "ReturnedSpan.nestedInvariant", "ReturnedSpan.nestedAddress",
+        "ReturnedSpan.nestedSafe", "ReturnedSpan.tripleSafe", "ReturnedSpan.tripleTail",
+        "FramedSlice.provenance", "FramedSlice.measured", "FramedSlice.replies", "FramedSlice.projected",
+        "FramedSlice.recovered", "FramedSlice.located", "FramedSlice.resolved", "FramedSlice.checked",
+        "FramedSlice.evidence", "FramedSlice.lifetime", "ReturnedSpan.childRoom", "ReturnedSpan.nestedRoom",
+        "ReturnedSpan.nextWatch", "ReturnedSpan.endpointStep", "ReturnedSpan.endpointSafe",
+        "ReturnedSpan.noWatch", "ReturnedSpan.storedWord", "ReturnedSpan.observedCuts",
+        "ShiftedPacket.untouched", "ShiftedPacket.pairedCopy", "ShiftedPacket.staticStep_eq",
+        "ShiftedPacket.projected", "ShiftedPacket.recovered", "ShiftedPacket.initialized",
+        "ShiftedPacket.pathSafe", "ShiftedPacket.checked", "ShiftedPacket.admitted",
+        "ShiftedPacket.evidence", "ShiftedPacket.replies", "SliceHelper.projected", "SliceHelper.run4",
+        "SliceHelper.run8", "SliceHelper.runObserved", "SliceHelper.afterWrite", "SliceHelper.branches",
+        "SliceHelper.retWord", "SliceHelper.compareWord", "SliceHelper.agreement", "SliceHelper.unique",
+        "SliceHelper.arith", "HolderLayout.measured", "HolderLayout.separated", "HolderLayout.controls",
+        "SliceHelper.paired", "SliceHelper.bound", "SliceHelper.apart", "SliceHelper.compose",
+        "SliceHelper.cutSafe", "SliceHelper.eachCut", "SliceHelper.reads", "GuardByte.projected",
+        "GuardByte.run4", "GuardByte.run8", "GuardByte.actions", "GuardByte.types",
+        "GuardByte.TypeControls.rejects", "GuardByte.TypeControls.accepts", "GuardByte.terminal",
+        "GuardByte.collision", "GuardByte.branches", "GuardByte.runAgreement", "GuardByte.unique",
+        "GuardByte.grant", "GuardByte.observed", "GuardByte.sentinel99", "GuardByte.paired",
+        "GuardByte.bound", "GuardByte.linked", "HolderOrder.pairFacts", "HolderOrder.cutFacts",
+        "HolderReach.member", "HolderReach.head", "HolderReach.setup", "HolderReach.initial",
+        "HolderReach.get", "HolderOrder.runLive", "HolderOrder.replayLive", "HolderOrder.fromPair",
+        "HolderOrder.copied", "HolderOrigin.located", "HolderOrigin.stale", "HolderOrigin.routes",
+        "HolderArguments.lower", "HolderArguments.distinct", "HolderArguments.located",
+        "HolderArguments.controls", "HolderArguments.argument", "HolderArguments.relative",
+        "HolderArguments.words", "HolderArguments.bytes", "HolderArguments.writes",
+        "HolderArguments.ownerRoom", "HolderArguments.placed", "HolderArguments.layout",
+        "HolderEncoding.canonical", "HolderEncoding.encoded", "HolderWords.readStored",
+        "HolderMove.outside", "HolderMove.moved", "HolderPayload.identity", "HolderPayload.agreement",
+        "HolderPayload.history", "HolderPayload.captured", "HolderPayload.hit", "HolderCall.decoded",
+        "HolderCall.shiftApart", "HolderMove.wordControls", "HolderPayload.lowerByte",
+        "HolderPayload.saved", "HolderFrame.widthOf", "HolderFrame.lengthOf", "HolderFrame.observed",
+        "HolderFrame.data", "HolderFrame.derived", "HolderFrame.linked", "HolderDisjoint.words",
+        "HolderDisjoint.outside", "HolderDisjoint.preserved", "HolderDisjoint.stored",
+        "HolderDisjoint.other", "HolderDisjoint.below", "HolderDisjoint.payload", "HolderCoverage.coverage",
+        "HolderCoverage.kept", "HolderCoverage.written", "HolderCoverage.loaded", "HolderCoverage.stored",
+        "HolderCoverage.copied", "HolderCoverage.controls", "HolderKept.marked", "HolderKept.stored",
+        "HolderKept.copied", "HolderKept.payload", "HolderSites.measured", "HolderSites.represented",
+        "HolderSites.placed", "HolderSites.apart", "HolderAddress.resolved", "HolderAddress.placed",
+        "HolderAddress.below", "HolderAddress.aligned", "HolderAddress.fits", "HolderAddress.apart",
+        "HolderOrigin.first", "HolderOrigin.agrees", "HolderOrigin.validRoot", "HolderOrigin.encoded",
+        "HolderCut.lastStep", "HolderCut.result", "HolderCut.step", "HolderCut.empty", "HolderInv.empty",
+        "HolderInv.extend", "HolderInv.stored", "HolderInv.copied", "HolderInv.payload",
+        "HolderStart.start", "HolderBody.stored", "HolderBody.copied", "HolderBody.appended",
+        "HolderBody.write", "HolderSteps.pair", "HolderSteps.cut", "HolderWalk.directDelivers",
+        "HolderWalk.progress",
+        "HolderWalk.initialized", "HolderWalk.controls", "HolderWalk.eventInj",
+        "HolderWalk.Walk.deterministic", "HolderWalk.initializedUnique", "HolderWalk.distinguish",
+        "HolderWalk.addressControls", "HolderCaller.sameType", "HolderCaller.earlier",
+        "HolderCaller.typedRef", "HolderCaller.paired", "HolderCaller.checked",
+        "HolderCaller.Controls.checked", "HolderCaller.EndpointControls.endpoints",
+        "HolderCaller.EndpointControls.data", "HolderCaller.EndpointControls.length",
+        "HolderBridge.covered", "HolderBridge.extracted", "HolderBridge.recovers",
+        "HolderBridge.runFromRows", "HolderCaller.RouteControls.routes", "HolderSlots.complete",
+        "HolderSlots.missing", "HolderSlots.paired", "HolderSlots.bound", "HolderSlots.relative",
+        "HolderSlots.shifted", "HolderSlots.contained", "HolderSlots.controls", "HolderSlots.actions",
+        "HolderReaderSlots.paired", "HolderReaderSlots.bound", "HolderReaderSlots.typed",
+        "HolderReaderSlots.inside", "HolderReaderSlots.distinct", "HolderReaderSlots.apart",
+        "HolderReaderSlots.controls", "HolderEntry.limits", "HolderEntry.blocks", "HolderEntry.bounds",
+        "HolderEntry.reserve", "HolderEntry.checked", "HolderEntry.maskFits", "HolderEntry.room",
+        "HolderEntry.noRoom", "HolderEntry.raw", "HolderEntry.below", "HolderEntry.above",
+        "HolderEntry.cleared", "HolderEntry.earlier", "HolderEntry.kept", "HolderEntry.controls",
+        "HolderPrefix.trans", "HolderPrefix.writtenAbove", "HolderPrefix.copied", "HolderPrefix.words",
+        "HolderPrefix.ready", "HolderPrefix.loaded", "HolderPrefix.physical", "HolderReuse.absent",
+        "HolderReuse.reset", "HolderReuse.reentered", "HolderReuse.controls", "HolderReservation.sizes",
+        "HolderReservation.callerRoom", "HolderReservation.before", "HolderReservation.contained",
+        "HolderReservation.apart", "HolderReservation.pair", "HolderReservation.aligned",
+        "HolderReservation.next", "HolderReader.trap", "HolderReader.preserved", "HolderReader.hitBound",
+        "HolderReader.measured", "HolderReader.transport", "HolderReader.delivers",
+        "HolderBridge.pairedReaders", "HolderBridge.runWithReader", "HolderReader.Reentry.scenario",
+        "HolderReader.Reentry.measured", "HolderReader.Reentry.mapped", "HolderReader.Reentry.controls",
+        "HolderPrefix.putByte", "HolderPrefix.putSame", "HolderPrefix.saveSame", "HolderPrefix.copyResult",
+        "HolderPrefix.copySame", "HolderReader.unchanged", "HolderWalk.directSame",
+        "HolderWalk.Walk.prefix", "HolderBridge.agreeCalls"};
+    if !field_report_controls() { puts("Field report controls failed"); return false; }
+    if source == null {
+        foreach (var name in &names) { if puts(name) < 0 { return false; } }
+        return fflush(null) == 0;
+    }
+    var at = field_difference(*source, &names[0], countof(names), false);
+    if at != 0 { lean_text("Unexpected field directive at "); }
+    else if report != null {
+        at = field_difference(*report, &names[0], countof(names), true);
+        if at != 0 { lean_text("Unexpected axiom report at "); }
+    }
+    if at == 0 { return true; }
+    lean_index(at); lean_text(", expected ");
+    puts(at > countof(names) ? "end of list" : names[at-1]);
+    return false;
+}
+
+// An exact match checks coverage and the axiom report. The caller must
+// still require successful kernel replay of the same module and names.
+fn field_report(module: u8*, log: u8*): i32 {
+    var input: ByteBuffer = default; defer bytes_dispose(&input);
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    if !driver_read_file(module, &input) || !driver_read_file(log, &output) {
+        puts("Cannot read field proof or axiom report");
+        return 2;
+    }
+    var source: ByteSpan = {data: input.data, length: input.length};
+    var report: ByteSpan = {data: output.data, length: output.length};
+    if !field_names(&source, &report) { return 1; }
+    puts("Field directives and axiom report match the required names");
+    return 0;
+}

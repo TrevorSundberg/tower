@@ -89,8 +89,8 @@ fn case_group(check: Check*, tool: u8*, group: u8*, cases: u8**, count: usize): 
     step(check, {name: "proofs/{group}", run: line_text(&line), depfile: "{build}/proofs/{group}.d", shows: "{count} cases passed", ..default});
 }
 
-// Laws and theorems in their own grammars. Field joins also observe ten
-// public byte examples and the driver's packet with a variable start.
+// Laws and theorems in their own grammars. Field joins also observe eleven
+// public byte examples, including the packet with a variable start.
 fn proofs_of_grammars(check: Check*): void {
     var cases: u8*[5] = {
         "field-joins --field-joins",
@@ -267,7 +267,7 @@ fn proofs_of_functions(check: Check*): void {
 // refuses an array whose owner it cannot follow, and "fields" one of the message about a
 // variable with a struct.
 fn examples_run(check: Check*): void {
-    var cases: u8*[61] = {
+    var cases: u8*[62] = {
         "admission examples/stronghold_admission.tower 24 6",
         "aliases examples/stronghold_aliases.tower 42",
         "apples examples/stronghold_apples.tower 12 9",
@@ -300,6 +300,7 @@ fn examples_run(check: Check*): void {
         "between examples/stronghold_between.tower 65 0 99 99",
         "slice examples/stronghold_slice.tower 0 0 66 66 99 67 99 99",
         "subrange examples/stronghold_subrange.tower 65 0 66 99 68 74",
+        "window examples/stronghold_window.tower 67 99 99 65 0 99 99 99 99",
         "range-error examples/stronghold_range_error.tower stops conversion",
         "receipt examples/stronghold_receipt.tower 0 2 3 8 2 4 12 10 20",
         "reset examples/stronghold_reset.tower 42",

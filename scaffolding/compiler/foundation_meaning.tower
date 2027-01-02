@@ -278,8 +278,8 @@ fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize, identity: u64*): u64
         meaning_fail(m, MeaningOutcome.Unsupported, "No foreign meaning", at);
         return 0;
     }
-    var size = meaning_align(callee.frame_size);
-    if m.depth >= 128 || size > meaning_stack_top() - m.stack {
+    var size: usize = 0;
+    if !meaning_frame_size(m.depth, m.stack, convert(u64, callee.frame_size), &size) {
         meaning_fail(m, MeaningOutcome.Trap, "Tower call stack limit exceeded", at);
         return 0;
     }
@@ -671,10 +671,11 @@ fn foundation_meaning(m: Meaning*, root: void*, width: usize, fuel: usize): void
     m.depth = 1;
     m.fuel = fuel;
     var declaration = sem_get(root);
-    m.stack = MeaningBase + meaning_align(declaration.frame_size);
-    if m.stack > meaning_stack_top() {
+    var size: usize = 0;
+    if !meaning_frame_size(0, MeaningBase, convert(u64, declaration.frame_size), &size) {
         meaning_fail(m, MeaningOutcome.Trap, "Tower interpreter stack exhausted", 0); return;
     }
+    m.stack = MeaningBase + size;
     m.deepest = m.stack;
     // A test can prepare the memory, so that texts stand at known places.
     if m.memory.length == 0 && !meaning_extend(m, MeaningStack) { return; }

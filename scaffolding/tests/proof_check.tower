@@ -5,6 +5,7 @@ import proof_lean_returned;
 import frontend_units;
 import proof_program;
 import proof_cases;
+import proof_field_roots;
 import .compiler.cornerstone;
 import .stronghold.array_owner;
 import .library.assertions;
@@ -794,6 +795,8 @@ fn record_array_entry(root: ProofRoot*, path: u8*, mutate: bool, audit: HeapAudi
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 && argv[1] == "--field-roots" { return field_names(null, null) ? 0 : 1; }
+    if argc == 4 && argv[1] == "--field-report" { return field_report(argv[2], argv[3]); }
     if argc > 4 && argv[1] == "--cases" { return proof_cases(argv[2], argv[3], argv + 4, argc - 4, proof_case); }
     var root: ProofRoot = default;
     defer proof_root_close(&root);
@@ -1032,6 +1035,8 @@ fn proof_case(root: ProofRoot*, argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check --cases RESOURCE_ROOT DEPFILE 'NAME [--mutations] ARGUMENTS'...");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --row-policy");
         puts("       tower-proof-check RESOURCE_ROOT --field-joins");
+        puts("       tower-proof-check --field-roots");
+        puts("       tower-proof-check --field-report MODULE AXIOM_LOG");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT (--slots | --progress | --replay-entry) SOURCE");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --infer-heap SOURCE [--guard TRANSFER_LIBRARY [--owner PROGRAM [score] [--array-function SOURCE | --array-entry SOURCE]]]");

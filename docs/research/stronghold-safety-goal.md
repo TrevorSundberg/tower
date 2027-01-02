@@ -520,7 +520,7 @@ covers a single fixed cut.
 
 ### Keeping a subrange with a variable start
 
-The [shared driver fixture](../../scaffolding/tests/shifted_sample.tower)
+The [window example](../../scaffolding/examples/stronghold_window.tower)
 takes two `usize` parameters. It cuts a window from a five-byte
 parent, takes the pair at offsets 1 and 2, saves a copy, then reads
 through another cut. The pair may reach the last byte. Its suffix at
@@ -585,7 +585,7 @@ callers, escaping references and concurrent changes remain open.
 
 ### Checking an indexed byte read
 
-The [reader](../../scaffolding/tests/shifted_sample.tower) returns
+The [reader](../../scaffolding/examples/stronghold_window.tower) returns
 99 when the index is at least the length. The in-range byte could
 also equal 99. Comparing return values alone would miss an accidental
 load from an empty slice.
@@ -690,6 +690,79 @@ layout of scalar temporaries without executing every scalar operation.
 The extraction from Foundation, ownership and frame assumptions
 above still apply. The [journal](../journal/2027-01-02.md#stronghold--resolve-the-caller-from-typed-rows)
 separates the kernel results from the interpreter tests.
+
+### Preserving caller storage during a reader call
+
+A borrowed slice takes two words. Suppose the previous call left
+`(48, 2)` at the address the reader will use. Writing only a new
+pointer must never give it the old length. Writing a fresh
+`(0, 0)` makes the two words readable without authorizing a
+payload load.
+
+For the [shifted packet](../../scaffolding/examples/stronghold_window.tower),
+the [layout check](../../scaffolding/tests/proof_lean_reader_layout.tower)
+pairs 36 declarations with typed rows in each source and reloaded
+layout at both pointer widths. It checks separation, size, alignment
+and which slots the copies use. The view starts at offset zero in
+source and two words into the frame after reload. The scratch slot
+starts five words in.
+
+The [entry proof](../../scaffolding/tests/proof_lean_reader_entry.tower)
+relates the ordered size checks to room below the literal area.
+The [reuse proof](../../scaffolding/tests/proof_lean_reader_storage.tower)
+shows that stale bytes cannot establish initialization. A
+16-byte-aligned caller base gives aligned addresses for both slots.
+The [invocation](../../scaffolding/tests/proof_lean_reader_call.tower)
+copies from a live caller slot to scratch, then to the view. For
+one request with the stated invariants and room,
+`HolderReader.transport` establishes the expected address and byte
+or the miss result. It preserves every byte and initialization mark
+below the old stack top, the live descriptors and payload agreement.
+
+This projection assumes a live owner, faithful translation and
+no interfering omitted writes. The single-call result supplies
+the preservation step for the caller below. See the
+[journal and replay commands](../journal/2027-01-02.md#stronghold--preserve-caller-storage-during-a-reader-call).
+
+### Reusing the reader frame across three calls
+
+In `shifted(0, 3)`, index 1 hits a zero byte. The caller then
+changes the trailer from 67 to 68. The next read uses an empty
+view and returns 99. The [re-entry controls](../../scaffolding/tests/proof_lean_reader_reentry_controls.tower)
+inspect the reader's scratch and view slots *before* it copies the
+new arguments. Both still hold the old bits. Neither can be loaded.
+After the copies both contain a readable empty descriptor. The
+caller's write and the earlier caller descriptor survive.
+
+The [caller walk](../../scaffolding/tests/proof_lean_holder_walk.tower)
+passes the storage returned by each read to the rest of the walk.
+For each of the four measured layouts, `HolderBridge.runWithReader`
+[constructs a walk](../../scaffolding/tests/proof_lean_reader_reentry.tower)
+for arbitrary modeled endpoints and seed bytes. The origin must
+be a positive multiple of 16, depth must be below 128 and both
+rounded frames must fit below the literal area. Use representable
+machine words when applying this result to a target.
+
+[`HolderBridge.agreeCalls`](../../scaffolding/tests/proof_lean_reader_agreement.tower)
+compares this walk to one that reads directly from the caller's
+descriptor. Both exist from the same initial packet and descriptor.
+Any two completed walks agree on all three observations at indices
+0, 1 and 0. An observation includes the address on a hit, so reading
+a byte equal to 99 remains distinct from missing. The final states
+agree on every byte and every initialization mark below the caller's
+rounded top, including padding. This allows the caller's own writes
+and excludes the retired reader frame.
+
+The proof checks the extracted rows and the modeled descriptor
+operations. It assumes faithful extraction, the supplied entry
+calls and sentinel, little-endian words, corresponding machine
+rounding and the ownership assumptions above. The mask starts
+empty for descriptor tracking. Packet initialization still uses
+separate store and loan evidence. The proof does not yet connect
+every payload load to its physical initialization mark. It also
+leaves open the four slice helpers' frame budgets, omitted parameter
+and scalar stores, actual return and stack restoration, general
+provenance and concurrent execution. See the [replay results](../journal/2027-01-02.md#stronghold--carry-initialized-memory-through-three-borrowed-reads).
 
 ## Acceptance order
 

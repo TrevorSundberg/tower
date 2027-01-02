@@ -295,6 +295,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_between", "Stronghold protect both bytes a copy can read")
         && playground_example(&json, source, root, "stronghold_slice", "Stronghold keep a saved slice short")
         && playground_example(&json, source, root, "stronghold_subrange", "Stronghold borrow a payload and update its trailer")
+        && playground_example(&json, source, root, "stronghold_window", "Stronghold read a window with runtime bounds")
         && playground_example(&json, source, root, "stronghold_fields", "Stronghold borrow one field")
         && playground_example(&json, source, root, "stronghold_first_byte", "Stronghold read the first byte")
         && playground_example(&json, source, root, "stronghold_score", "Stronghold calculate a score")

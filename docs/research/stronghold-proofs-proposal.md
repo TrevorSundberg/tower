@@ -37,6 +37,20 @@ checks which variable supplied each word, including when two
 variables describe identical bytes. The [journal](../journal/2027-01-02.md#stronghold--resolve-the-caller-from-typed-rows)
 records the remaining extraction assumptions and the alias controls.
 
+The [reader frame proof](stronghold-safety-goal.md#preserving-caller-storage-during-a-reader-call)
+checks one guarded invocation with fresh initialization marks
+even when an earlier call used the same storage. The
+[journal](../journal/2027-01-02.md#stronghold--preserve-caller-storage-during-a-reader-call)
+records the executable stack checks, required theorem names,
+independent replays and the remaining caller assumptions.
+
+The [three-call proof](stronghold-safety-goal.md#reusing-the-reader-frame-across-three-calls)
+compares a direct read with a reader that reuses a stack frame.
+Both produce the same observations and leave the same bytes and
+initialization marks below the caller's stack top. The
+[journal](../journal/2027-01-02.md#stronghold--carry-initialized-memory-through-three-borrowed-reads)
+records the scope and the editable program used to generate the proof.
+
 ## Short answer
 
 Yes. Tower is already a language written as a library:

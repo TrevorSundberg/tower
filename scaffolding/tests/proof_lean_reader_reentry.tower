@@ -1,0 +1,94 @@
+import tower;
+
+extern fn puts(text: u8*): i32;
+
+fn lean_holder_delivers(): void {
+    puts("namespace HolderReader");
+    puts("open ShiftedPacket HolderSlots HolderEntry HolderReservation");
+    puts("");
+    puts("-- Re-entry uses the caller's restored top but the previous call's");
+    puts("-- resulting memory. The reader must reestablish coverage each time.");
+    puts("theorem delivers {x : Capture} {t a : SliceHelper.Trace} {f : HolderLayout.Frame}");
+    puts("    {l : Layout} {m : HolderReaderSlots.Layout} {origin depth : Nat}");
+    puts("    (entry : ((((x,t,f),a),l),m) ∈ HolderReaderSlots.entries)");
+    puts("    (space : Room depth (top f origin) (size l)) (lo hi : Nat) (seed : HolderWords.Bytes) :");
+    puts("    HolderWalk.Delivers (fun s src i => invoke l depth (top f origin) src i s)");
+    puts("      x f origin lo hi seed := by");
+    puts("  intro rs r slots s accepted hit _ _ found model agree");
+    puts("  obtain ⟨next,ran,_,kept,bytes⟩ := transport entry space accepted hit found model agree");
+    puts("  exact ⟨next,ran,kept,bytes⟩");
+    puts("end HolderReader");
+    puts("#print axioms HolderReader.delivers");
+}
+
+// Emit after HolderBridge and HolderReader.delivers.
+fn lean_reentry_measured(): void {
+    puts("namespace HolderBridge");
+    puts("open ShiftedPacket HolderWalk HolderAddress HolderCut");
+    puts("open HolderEntry HolderReservation HolderSlots");
+    puts("open FieldJoin.ByteRange (limit)");
+    puts("set_option maxRecDepth 32768");
+    puts("set_option maxHeartbeats 16000000");
+    puts("");
+    puts("-- Carry one capture per row. Projecting the reader side must recover");
+    puts("-- the entire measured table, including its original capture and order.");
+    puts("def reentries := admissions.zip (HolderReaderSlots.entries.map (fun e => (e.1.2,e.2)))");
+    puts("theorem pairedReaders : reentries.map Prod.fst = admissions ∧");
+    puts("    reentries.map (fun e => ((e.1.1,e.2.1),e.2.2)) = HolderReaderSlots.entries := ⟨rfl,rfl⟩");
+    puts("");
+    puts("-- The caller starts on a 16-byte boundary at or above Foundation's");
+    puts("-- first live stack address, 16. The first descriptor bounds the packet");
+    puts("-- from above. Every read keeps its returned state for the next event.");
+    puts("theorem runWithReader {x : Capture} {t a : SliceHelper.Trace} {f : HolderLayout.Frame}");
+    puts("    {u : HolderCaller.Trace} {l : HolderSlots.Layout} {m : HolderReaderSlots.Layout}");
+    puts("    (entry : ((((x,t,f),a),u),l,m) ∈ reentries) (origin depth lo hi : Nat)");
+    puts("    (placed : ∃ b, f.w*origin = 16*(b+1)) (canCall : depth < depthLimit)");
+    puts("    (fits : f.w*origin + rounded f.size + rounded (HolderReaderSlots.size m) ≤ ceiling)");
+    puts("    (seed : HolderWords.Bytes) :");
+    puts("    let base := frameBase f origin");
+    puts("    HolderCaller.wellFormed u f = true ∧");
+    puts("    16 ≤ f.w*origin ∧ 16 ≤ base ∧ base+x.capacity ≤ top f origin ∧");
+    puts("    f.w*origin+f.size ≤ limit f.w ∧ Room depth (top f origin) (size l) ∧");
+    puts("    Aligned x.width (top f origin+scratch l) ∧ Aligned x.width (top f origin+view l) ∧");
+    puts("    top f origin+scratch l + 2*x.width ≤ ceiling ∧ top f origin+view l + 2*x.width ≤ ceiling ∧");
+    puts("    ∃ y k p n tail rs last,");
+    puts("      recover u x.calls = some y ∧");
+    puts("      y.events = .put k true (.literal p) :: .put k false (.literal n) :: tail ∧");
+    puts("      replay y = some rs ∧ rs.length = 3 ∧");
+    puts("      ∀ out final, Walk (fun s src i => HolderReader.invoke l depth (top f origin) src i s)");
+    puts("        y t f origin lo hi tail");
+    puts("        (save y.width (blank y base seed) (atSlot f origin k) (base+(p-1),n)) out final ↔");
+    puts("        out = rs.map (expect y base lo hi) ∧ final = last := by");
+    puts("  intro base");
+    puts("  have caller : (((x,t,f),a),u) ∈ admissions := pairedReaders.1 ▸ SliceHelper.image Prod.fst entry");
+    puts("  have reader : ((((x,t,f),a),l),m) ∈ HolderReaderSlots.entries :=");
+    puts("    pairedReaders.2 ▸ SliceHelper.image (fun e => ((e.1.1,e.2.1),e.2.2)) entry");
+    puts("  have valid := extracted caller");
+    puts("  have layouts := HolderReaderSlots.bound reader");
+    puts("  have measured := (HolderSlots.bound layouts.1).1");
+    puts("  rw [layouts.2.2.2.2.1] at fits");
+    puts("  have space : Room depth (top f origin) (size l) := ⟨canCall,fits⟩");
+    puts("  have room := callerRoom layouts.1 space");
+    puts("  obtain ⟨b,atBlock⟩ := placed");
+    puts("  have lower : 16 ≤ f.w*origin := by");
+    puts("    rw [atBlock,Nat.mul_succ]");
+    puts("    exact Nat.le_add_left _ _");
+    puts("  have low : 16 ≤ base := Nat.le_trans lower (Nat.le_add_right _ f.owner.2.1)");
+    puts("  have alignedBase : ∃ j, f.w*origin = 16*j := ⟨b+1,atBlock⟩");
+    puts("  have align := HolderReservation.aligned layouts.1 (HolderReservation.next alignedBase)");
+    puts("  have inside := HolderReservation.contained layouts.1 space");
+    puts("  obtain ⟨k,p,n,tail,rs,last,start,ran,count,result⟩ :=");
+    puts("    HolderWalk.initializedUnique (reader := fun s src i => HolderReader.invoke l depth (top f origin) src i s)");
+    puts("      measured origin lo hi room seed");
+    puts("      (HolderReader.delivers reader space lo hi seed)");
+    puts("  have first : Op.put k true (.literal p) ∈ x.events := by rw [start]; exact .head _");
+    puts("  have used : k ∈ HolderSites.ids (.put k true (.literal p)) := .head _");
+    puts("  have below := HolderAddress.below (GuardByte.bound measured).1 first used origin");
+    puts("  have high : base+x.capacity ≤ top f origin := Nat.le_trans below");
+    puts("    (Nat.le_trans (Nat.le_add_right _ _) (HolderReservation.before layouts.1 first used space))");
+    puts("  exact ⟨valid.2.2.2.2.2.1,lower,low,high,room,space,align.1,align.2,inside.1,inside.2,");
+    puts("    x,k,p,n,tail,rs,last,recovers valid,start,ran,count,result⟩");
+    puts("end HolderBridge");
+    puts("#print axioms HolderBridge.pairedReaders");
+    puts("#print axioms HolderBridge.runWithReader");
+}

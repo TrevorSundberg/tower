@@ -9,6 +9,8 @@ import .stronghold.byte_reader;
 import .stronghold.record_access;
 
 extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn semantic_alignment(t: FoundationType*): usize;
 
 // Project the admitted call's actual binding. Admission supplies a registered
 // frame and layout. The rows describe the operations without predicting their
@@ -25,6 +27,17 @@ struct HelperRows {
     slots: vector(HelperRowSlot);
     count: usize;
     rows: TextBuilder;
+    cells: TextBuilder*;
+}
+
+// Record offsets at the point a validated declaration becomes live. A
+// reload can reorder storage, so the row and its cell share a single ID.
+fn helper_bind_slot(s: HelperRows*, n: FoundationNode*): bool {
+    s.slots.data[n.index].id = ++s.count;
+    if s.cells == null { return true; }
+    if s.count > 1 { s.cells.text(","); }
+    return s.cells.format("({},{},{},{})").value(s.count).value(n.byte_offset)
+        .value(semantic_size(&n.type)).value(semantic_alignment(&n.type)).ok();
 }
 
 fn helper_row(s: HelperRows*, op: u8*, dst: usize, tag: u8*, x: usize, y: usize): bool {
@@ -164,7 +177,7 @@ fn helper_row_block(s: HelperRows*, b: FoundationNode*, depth: usize): bool {
             if !byte_slot(s.frame, raw) { return false; }
             var slot = &s.slots.data[n.index];
             if slot.block != b || slot.id != 0 || !helper_row_value(s, n, s.count + 1, helper_row_type(s, &n.type)) { return false; }
-            slot.id = ++s.count;
+            if !helper_bind_slot(s, n) { return false; }
         } else if n.kind == KBlock {
             if !helper_row_block(s, n, depth + 1) { return false; }
         } else if byte_node(n, KIf) {
@@ -183,10 +196,11 @@ fn helper_row_block(s: HelperRows*, b: FoundationNode*, depth: usize): bool {
 
 // Emit (pointer bytes, record bytes, alignment, frame slot count, rows).
 // Only the completed text outlives this walk.
-fn helper_rows(call: FoundationNode*, record: void*, width: u32, role: HelperRole, out: TextBuilder*): bool {
+fn helper_rows(call: FoundationNode*, record: void*, width: u32, role: HelperRole,
+    out: TextBuilder*, reloaded: bool, cells: TextBuilder*): bool {
     var reader = role == HelperRole.Read;
     var result = reader ? SU8 : SVoid;
-    if width != 4 && width != 8 || record == null { return false; }
+    if width != 4 && width != 8 || record == null || reader != (cells != null) { return false; }
     if reader ? !byte_node(call, KCall) : !array_edges(call, KCall, false, 4) { return false; }
     if call.binding == null || !owned_element_type(&call.type, width, result, 0) { return false; }
     var f = sem_get(call.binding);
@@ -200,7 +214,8 @@ fn helper_rows(call: FoundationNode*, record: void*, width: u32, role: HelperRol
         if field == null || field.kind != KFieldDeclaration || field.byte_offset != width * i
             || !owned_element_type(&field.type, width, i == 0 ? SU8 : SUSize, i == 0 ? 1 : 0) { return false; }
     }
-    var s: HelperRows = {role:role, frame:f, layout:layout, width:width, ..default};
+    if cells != null { cells.format("({},{},{},[").value(width).value(reloaded).value(f.frame_size); }
+    var s: HelperRows = {role:role, frame:f, layout:layout, width:width, cells:cells, ..default};
     defer vector_dispose(&s.slots);
     defer s.rows.dispose();
     var empty: HelperRowSlot = default;
@@ -216,10 +231,10 @@ fn helper_rows(call: FoundationNode*, record: void*, width: u32, role: HelperRol
         if i == 0 || i == 3 {
             if !record_matches(&n.type, &layout.type, 1) { return false; }
         } else if !owned_element_type(&n.type, width, SUSize, 0) { return false; }
-        s.slots.data[n.index].id = ++s.count;
+        if !helper_bind_slot(&s, n) { return false; }
         if !helper_row(&s, "param", s.count, helper_row_type(&s, &n.type), 0, 0) { return false; }
     }
     if !helper_row_block(&s, sem_get(f.body), 0) || s.count != f.locals.length { return false; }
     out.format("({},{},{},{},[{}])").value(width).value(layout.size).value(layout.alignment).value(s.count).text(s.rows.span());
-    return out.ok();
+    return out.ok() && (cells == null || cells.text("])").ok());
 }

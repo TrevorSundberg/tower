@@ -205,7 +205,7 @@ fn lean_holder_bridge(): void {
     puts("      recover u x.calls = some y ∧");
     puts("      y.events = .put k true (.literal p) :: .put k false (.literal n) :: tail ∧");
     puts("      replay y = some rs ∧ rs.length = 3 ∧");
-    puts("      ∀ out final, Walk y t f origin lo hi tail");
+    puts("      ∀ out final, Walk (direct y.width) y t f origin lo hi tail");
     puts("        (save y.width (blank y base seed) (atSlot f origin k) (base+(p-1),n)) out final ↔");
     puts("        out = rs.map (expect y base lo hi) ∧ final = last := by");
     puts("  intro base");
@@ -213,7 +213,7 @@ fn lean_holder_bridge(): void {
     puts("    covered.1 ▸ SliceHelper.image Prod.fst entry");
     puts("  have valid := extracted entry");
     puts("  obtain ⟨k,p,n,tail,rs,last,start,ran,count,result⟩ :=");
-    puts("    initializedUnique measured origin lo hi room seed");
+    puts("    initializedUnique measured origin lo hi room seed (directDelivers (GuardByte.bound measured).1)");
     puts("  exact ⟨valid.2.2.2.2.2.1,x,k,p,n,tail,rs,last,recovers valid,start,ran,count,result⟩");
     puts("end HolderBridge");
     puts("#print axioms HolderBridge.covered");

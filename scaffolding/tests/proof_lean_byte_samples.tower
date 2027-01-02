@@ -7,12 +7,18 @@ import proof_lean_shift;
 import proof_lean_slice;
 import proof_lean_returned_slice;
 import proof_lean_slice_bounds;
-import shifted_sample;
 import proof_subrange_storage;
 import proof_lean_shifted_replay;
 import proof_lean_helper;
 import proof_lean_helper_rows;
 import proof_lean_reader;
+import proof_lean_reader_layout;
+import proof_lean_reader_entry;
+import proof_lean_reader_storage;
+import proof_lean_reader_call;
+import proof_lean_reader_reentry;
+import proof_lean_reader_reentry_controls;
+import proof_lean_reader_agreement;
 import proof_lean_holder_order;
 import proof_lean_holder_arguments;
 import proof_lean_holder_words;
@@ -144,6 +150,7 @@ struct PacketMeasurements {
     controls: TextBuilder;
     helper_samples: TextBuilder;
     reader_samples: TextBuilder;
+    reader_layouts: TextBuilder;
     frame_samples: TextBuilder;
     caller_samples: TextBuilder;
     helper_count: usize;
@@ -214,12 +221,14 @@ fn packet_admission(p: ProofProgram*, sample: PacketSample, reloaded: bool, data
         if data.helper_count != 0 {
             data.helper_samples.text(",\n");
             data.reader_samples.text(",\n");
+            data.reader_layouts.text(",\n");
             data.frame_samples.text(",\n");
             data.caller_samples.text(",\n");
         }
         var record = sem_get(cuts[0].input).type.record;
-        if !helper_rows(cuts[0].call, record, p.width, HelperRole.Slice, &data.helper_samples)
-            || !helper_rows(audit.ranges.data[0].call, record, p.width, HelperRole.Read, &data.reader_samples)
+        if !helper_rows(cuts[0].call, record, p.width, HelperRole.Slice, &data.helper_samples, reloaded, null)
+            || !helper_rows(audit.ranges.data[0].call, record, p.width, HelperRole.Read,
+                &data.reader_samples, reloaded, &data.reader_layouts)
             || !lean_holder_layout(cuts, p.width, reloaded, &data.frame_samples)
             || !holder_caller_rows(cuts, &audit.ranges.data[0], p.width, reloaded, &data.caller_samples) { return false; }
         data.helper_count++;
@@ -278,11 +287,9 @@ fn packet_capture(root: ProofRoot*, file: u8*, sample: PacketSample, data: Packe
             puts("The subrange audit must recover after a failed resize during replay.");
             return false;
         }
-        if !shifted_packet(&source) { return false; }
-    } else {
-        proof_file(root, path.data);
-        if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
     }
+    proof_file(root, path.data);
+    if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
     if !packet_pair(root, path.data, &source, 4, sample, data) || !packet_pair(root, path.data, &source, 8, sample, data) {
         puts("Could not measure the packet helpers. Check names, sizes, watches and admission.");
         puts(path.data);
@@ -318,9 +325,11 @@ fn packet_watch_samples(root: ProofRoot*, data: PacketMeasurements*): bool {
 fn packet_helper_samples(data: PacketMeasurements*): bool {
     var helpers = data.helper_samples.c_text();
     var readers = data.reader_samples.c_text();
+    var layouts = data.reader_layouts.c_text();
     var frames = data.frame_samples.c_text();
     var callers = data.caller_samples.c_text();
-    if data.helper_count != 4 || helpers == null || readers == null || frames == null || callers == null { return false; }
+    if data.helper_count != 4 || helpers == null || readers == null
+        || layouts == null || frames == null || callers == null { return false; }
     if puts("namespace SliceHelper") < 0 { return false; }
     lean_helper_schema();
     if puts("def samples : List Trace := [") < 0 || puts(helpers) < 0 || puts("]") < 0 { return false; }
@@ -357,6 +366,20 @@ fn packet_helper_samples(data: PacketMeasurements*): bool {
     lean_holder_endpoint_controls();
     lean_holder_bridge();
     lean_holder_route_controls();
+    lean_holder_reader_slots(layouts);
+    lean_holder_entry();
+    lean_holder_prefix();
+    lean_holder_reuse();
+    lean_holder_reservation();
+    lean_holder_invoke();
+    lean_holder_measured();
+    lean_holder_transport();
+    lean_holder_delivers();
+    lean_reentry_measured();
+    lean_reentry_controls();
+    lean_holder_agree_put();
+    lean_holder_agree_walk();
+    lean_holder_agree_calls();
     return fflush(null) == 0;
 }
 
@@ -368,6 +391,7 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     defer data.controls.dispose();
     defer data.helper_samples.dispose();
     defer data.reader_samples.dispose();
+    defer data.reader_layouts.dispose();
     defer data.frame_samples.dispose();
     defer data.caller_samples.dispose();
     defer { for (var i: usize = 0 .. data.scripts.count) { data.scripts.views[i].scan.dispose(); } }
@@ -442,7 +466,7 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     lean_stored_watch();
     lean_measured_cuts();
     lean_shifted_header();
-    if !packet_capture(root, "/tests/shifted_sample.tower", PacketSample.Shifted, &data) { return false; }
+    if !packet_capture(root, "/examples/stronghold_window.tower", PacketSample.Shifted, &data) { return false; }
     lean_shifted_replay();
     lean_shifted_proofs();
     return packet_helper_samples(&data);

@@ -1,6 +1,7 @@
 import tower;
 import frontend_units;
 import proof_lean_nat;
+import proof_field_roots;
 import proof_program;
 import .library.byte_span;
 import .library.crc32;
@@ -91,6 +92,10 @@ fn case_run(all: ProofCases*, text: u8*, run: function(i32, ProofRoot*, i32, u8*
     units_check(written != null && fseek(file, 0, 0) == 0 && fread(bits(void*, written), 1, size, file) == size, "case text");
     fclose(file);
     written[size] = 0;
+    if passed && words.length == 3 && span_equal(words.data[2], "--field-joins") {
+        var source: ByteSpan = {data: written, length: size};
+        passed = field_names(&source, null);
+    }
     lean_index(size); lean_text(" bytes, CRC-32 "); lean_index(crc32_update(0, written, size));
     puts(passed ? ", ok" : ", FAILED");
     if !passed {

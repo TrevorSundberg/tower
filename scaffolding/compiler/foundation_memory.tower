@@ -181,6 +181,7 @@ var MeaningBase: usize = 16;
 var MeaningLiterals: usize = 262144;
 
 fn meaning_stack_top(): usize { return MeaningStack - MeaningLiterals; }
+fn meaning_call_depth_limit(): usize { return 128; }
 
 fn meaning_close(m: Meaning*): void {
     m.slots.dispose();
@@ -732,6 +733,19 @@ fn meaning_heap_replay(m: Meaning*): bool {
 }
 
 fn meaning_align(size: usize): usize { return align_up_power_of_two(size, convert(usize, 16)); }
+
+// The operation rows may describe a frame wider than the host's usize.
+// Check the unrounded request before narrowing or adding alignment padding.
+// The literal area starts at the ceiling and cannot supply that padding.
+fn meaning_frame_size(depth: usize, top: usize, bytes: u64, size: usize*): bool {
+    if depth >= meaning_call_depth_limit() || top > meaning_stack_top() { return false; }
+    var space = meaning_stack_top() - top;
+    if bytes > convert(u64, space) { return false; }
+    var rounded = meaning_align(convert(usize, bytes));
+    if rounded > space { return false; }
+    *size = rounded;
+    return true;
+}
 
 // Begins the frame of a call behind that of its caller. What stood there counts as never written, except
 // in the first `kept` bytes.

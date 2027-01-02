@@ -471,8 +471,12 @@ slice known to be empty at compile time needs no protection. Finish
 using all overlapping views before writing, or use fixed bounds when
 you know them.
 
-For example, try this in a function taking `low` and `high` as
-`usize` values, with the same guarded `read` function.
+Run the [window example](../examples/stronghold_window.tower) from
+the repository root with
+`"$BUILD/tower" scaffolding/examples/stronghold_window.tower --profile stronghold --interpret`.
+The window starts at `low` and stops before `high` or at the end of
+`parent`, whichever comes first. The second slice skips the first
+byte and keeps up to two more.
 
 ```tower
 var row: u8[6] = {7, 3, 65, 0, 66, 67};
@@ -494,7 +498,10 @@ so the three answers are `67 99 99`. Moving the write to `row[5]`
 above those reads would conflict with `kept`. The pair contains at most
 two bytes, so the suffix starting at 2 is always empty. It can still
 be used after that write. With `low = 0` and `high = 3`, the answers
-are `65 0 99`. The zero is a byte of the packet.
+are `65 0 99`. The zero is a byte of the packet. With `low = 0` and
+`high = 1`, skipping the first byte leaves nothing, so all three
+reads return `99`. Try changing `shifted(3, 99)` to `shifted(2, 99)`.
+Now the first two reads return `66` and `67`.
 
 Save each result in a fresh local. Copy it whole and keep its fields
 together. Shortening the original span later leaves saved results unchanged.

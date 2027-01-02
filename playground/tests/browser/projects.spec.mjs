@@ -81,6 +81,11 @@ test('Stronghold control flow and exports on every backend', {tag:'@desktop-only
     await executeProject(page, '42\n');
     await editAndExecute(page, 'combine(20)', 'combine(21)', '44\n');
   });
+  await test.step('widening a borrowed window brings the trailer into the second read', async () => {
+    await selectStronghold(page, 'window');
+    await executeProject(page, '67\n99\n99\n65\n0\n99\n99\n99\n99\n');
+    await editAndExecute(page, 'shifted(3, 99);', 'shifted(2, 99);', '66\n67\n99\n65\n0\n99\n99\n99\n99\n');
+  });
   await test.step('loops and branches', async () => {
     await selectStronghold(page, 'control');
     await executeProject(page, '42\n');
