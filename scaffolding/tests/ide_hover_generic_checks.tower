@@ -26,6 +26,25 @@ fn ide_hover_generic_checks(f: QueryFixture*): void {
     q_symbolic_body(f, "{"); q_symbolic_body(f, "return"); q_symbolic_body(f, "value;"); q_symbolic_body(f, "}");
     q_expect(q_get(f, "identity(i32", 0), "type", "i32"); q_expect(q_get(f, "identity(bool", 0), "type", "bool");
 
+    q_case(f, "hover: enum selections in a template keep their symbolic receiver");
+    var body = "import tower; enum T: u32 { Green = 8 } enum Signal: u32 { Green = 3 } enum Light: u8 { Red, Green } fn code(T: type): u32 { return convert(u32, T.Green); }";
+    var calls: u8*[3] = {"", " print(code(Signal));", " print(code(Signal)); print(code(Light));"};
+    foreach(var call in &calls) {
+        var text = q_join(body, call); defer bytes_dispose(&text);
+        q_document(f, text.data);
+        var receiver = q_get(f, "T.Green", 0);
+        q_expect(receiver, "kind", "type parameter"); q_same(receiver, "binding", q_get(f, "T: type", 0), "binding");
+        var member = q_get(f, "T.Green", 2);
+        q_expect(member, "kind", "member access"); q_expect(member, "signature", "T.Green");
+        q_expect(member, "binding", null); q_expect(member, "declarationFile", null);
+        q_expect(member, "type", null); q_expect(member, "size", null);
+    }
+
+    q_document(f, "import tower; struct Color { Green: u32; } fn read(T: type): u32 { var T: Color = {Green: 9}; return T.Green; } print(read(u32));");
+    var shadow = q_get(f, "T.Green", 2);
+    q_expect(shadow, "kind", "field"); q_expect(shadow, "type", "u32");
+    q_same(shadow, "binding", q_get(f, "Green: u32", 0), "binding");
+
     q_case(f, "hover: type function source bindings and dependent docs");
     q_entry(f, "templates.tower");
     q_document(f, "import foundation;\n// Makes a fixed-size buffer.\nfn buffer(T: type, size: usize): type {\n  struct Result {\n    // The stored elements.\n    data: T[size];\n  }\n  return Result;\n}");

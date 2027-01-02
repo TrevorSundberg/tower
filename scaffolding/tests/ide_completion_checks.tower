@@ -14,6 +14,17 @@ fn q_nested_completion(f: QueryFixture*, depth: usize): void {
     ide_text(&text, "loc|"); q_labels(f, ide_result(&text), "local");
 }
 
+fn q_palette(f: QueryFixture*, calls: u8*, wanted: u8*, detail: u8*): void {
+    var text = q_join("import tower; import palette as m; enum T: u32 { Green = 8, Blue } fn code(T: type): u32 { return convert(u32, T.|); } ", calls);
+    defer bytes_dispose(&text);
+    var result = q_complete(f, text.data);
+    q_suggestions(result, wanted);
+    if detail != null {
+        var at: usize = 1;
+        q_expect(q_next(q_field(result, "options"), &at), "detail", detail);
+    }
+}
+
 fn ide_completion_checks(): void {
     var f: QueryFixture; q_init(&f); defer q_dispose(&f);
     q_case(&f, "completion: builtin and type definitions");
@@ -120,6 +131,30 @@ fn ide_completion_checks(): void {
         q_labels(&f, "import tower; enum State: u8 { Idle, Busy } var P: type = State*; P.|", "");
         q_labels(&f, "import tower; enum State: u8 { Idle, Busy } var P: type = State*; struct Box { value: State; } fn read(P: Box): void { P.| }", "value");
     }
+
+    q_case(&f, "completion: enum members shared by specializations of one template");
+    q_file(&f, "palette.tower", "import tower; enum Signal: u32 { Green = 3, Amber, `all off` } var Alias: type = Signal; var Address: type = Signal*; enum Light: u8 { Red, `all off`, `Green` } enum Other: u8 { Blue }");
+    q_palette(&f, "", "", null);
+    q_palette(&f, "print(code(m.Alias));", "Green|Amber|`all off`", "Signal");
+    q_palette(&f, "print(code(m.Alias)); print(code(m.Light));", "Green|`all off`", "T");
+    q_palette(&f, "print(code(m.Light)); print(code(m.Alias));", "Green|`all off`", "T");
+    q_palette(&f, "fn other(T: type): T { return T.Blue; } var b = other(m.Other); print(code(m.Signal)); print(code(m.Alias));", "Green|Amber|`all off`", "Signal");
+    q_palette(&f, "var unused: decltype(code(i32)); print(code(m.Signal));", "Green|Amber|`all off`", "Signal");
+    q_palette(&f, "print(code(m.Signal)); print(code(m.Other));", "", null);
+    q_palette(&f, "print(code(m.Signal)); print(code(m.Address));", "", null);
+    q_labels(&f, "import tower; import palette as m; fn code(T: type): T { return T.Gr|; } var a = code(m.Alias); var b = code(m.Light);", "Green");
+    q_labels(&f, "import tower; import palette as m; fn pair(A: type, T: type): T { return T.|; } var a = pair(i32, m.Light); var b = pair(bool, m.Signal);", "Green|`all off`");
+    q_labels(&f, "import tower; struct Color { Green: u32; } fn read(T: type): void { var T: Color; T.| } read(u32);", "Green");
+
+    q_case(&f, "completion: expected integer uses the visible enum conversion");
+    q_labels(&f, "import tower; enum Flag: u8 { Ready = 7 } fn read(T: type, R: type): R { return T.Re|; } var a = read(Flag, Flag); var b = read(Flag, u8);", "Ready");
+    q_labels(&f, "import tower; enum Flag: u8 { Ready = 7 } fn read(T: type, R: type): R { return T.Re|; } var a = read(Flag, u8); var b = read(Flag, Flag);", "Ready");
+    q_labels(&f, "import tower; enum Flag: u8 { Ready = 7 } fn read(): u32 { return Flag.Re|; }", "Ready");
+    q_labels(&f, "import tower; enum Flag: u8 { Ready = 7 } fn read(): bool { return Flag.Re|; }", "");
+    q_labels(&f, "import tower; enum Flag: u8 { Ready = 7 } fn read(): u8* { return Flag.Re|; }", "");
+    q_labels(&f, "import tower; enum Flag: u32 { Ready = 7 } fn read(): u8 { return Flag.Re|; }", "");
+    q_labels(&f, "import foundation; enum Flag: u8 { Ready = 7 } fn read(): u8 { return Flag.Re|; }", "");
+
     q_case(&f, "completion: imported declarations and argument roles");
     q_file(&f, "lib/helper.tower", "import tower; fn helper(secret: i32): void {} struct Point { x: i32; } var shared: i32 = 1;");
     names = q_complete(&f, "import tower; import lib.helper; |");

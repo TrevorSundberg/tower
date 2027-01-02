@@ -435,7 +435,6 @@ export fn language_document_world(world: void*, environment: void*, source: u8*,
         completion_dispose(q);
         return null;
     }
-    var root = q.program.root;
     var complete = completion_parse(q, q.source, mode, false);
     if q.resource_error != WorkBudgetError.None {
         completion_dispose(q);
@@ -452,25 +451,11 @@ export fn language_document_world(world: void*, environment: void*, source: u8*,
         return null;
     }
     language_grammar_index(q);
-    c.source = q.input.data;
-    var resource_error = WorkBudgetError.None;
-    c.generics = generic_begin_result(root, &resource_error);
-    if resource_error != WorkBudgetError.None {
-        sem_resource_record(&q.program, resource_error, 0);
-        completion_semantic_failed(q);
+    if !completion_bind_sources(q) {
         completion_dispose(q);
         return null;
     }
     var i: usize = 0;
-    for(; i != q.roots.length; i++) {
-        var entry = sem_state(c, c.source_bases, q.roots.data[i]);
-        if entry == null {
-            completion_semantic_failed(q);
-            completion_dispose(q);
-            return null;
-        }
-        entry.number = q.bases.data[i];
-    }
     var checked = mode == 0;
     if checked {
         sem_run(c);
@@ -489,7 +474,6 @@ export fn language_document_world(world: void*, environment: void*, source: u8*,
         }
     }
     if checked {
-        i = 0;
         for(; i != q.comment_modules.length; i++) {
             var module = q.comment_modules.data[i];
             if frontend_module_roots(module) != 0 {

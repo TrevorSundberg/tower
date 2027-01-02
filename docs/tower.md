@@ -2792,6 +2792,16 @@ conversion can produce an unnamed discriminant, so a final match fallback is
 still required. Forward discriminant expressions, flags and closed-enum
 exhaustiveness are not implemented. Editor completion offers enum types and members.
 
+In the body of `done`, hovering over `T` in `T.Done` points to the type
+parameter. Hovering over `Done` shows the member access without assigning
+it a particular declaration or layout. After `T.`, the editor suggests
+member names shared by the enum arguments of the specializations that
+need the body in that query. A signature requested only by `decltype`
+does not need the body. With only `done(StateAlias)`, the editor offers
+`Idle`, `Busy` and `Done`. With no specialization, it offers no enum members.
+The query may see only some calls in the project. When the cursor has an
+expected integer type, Tower's enum conversions apply to suggestions too.
+
 ## Conditionals
 
 `if` tests a `bool` condition and runs its block; an optional `else` block runs

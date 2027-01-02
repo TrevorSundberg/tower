@@ -9,6 +9,7 @@ import checked_reflection;
 import semantic_check_builtins;
 import semantic_syntax_values;
 import language_grammar;
+import generic_registry_types as registry;
 import foundation_tags;
 import frontend_compilation;
 import semantic_context;
@@ -16,6 +17,7 @@ import semantic_definitions;
 import semantic_lifecycle;
 import semantic_modules;
 import semantic_statements;
+import semantic_attributes;
 import semantic_support;
 import semantic_types;
 import semantic_values;
@@ -133,18 +135,25 @@ fn completion_link_missing(q: CompletionQuery*, root: void*, owner: void*, base:
 
 fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): bool {
     if q.resource_error != WorkBudgetError.None { return false; }
-    var first_root = q.roots.length;
     var base = q.input.length;
     var length = sem_length(source);
     sem_require(bytes_append(&q.input, source, length));
     sem_require(q.input.push(10));
     var session = completion_session(q, source, mode, base);
     if session == null { return false; }
-    var retained = false;
-    defer { completion_semantic_failed(q); if !retained { syntax_destroy(session); } }
-    var entries: vector(void*);
-    vector_init(&entries);
-    defer { foreach(var entry in &entries) { entity_release(entry); } entries.dispose(); }
+    // Release the recovered roots before their session on every exit. Inspection
+    // can retain the session even if the input contained a syntax error.
+    var entries: vector(void*) = default;
+    var clean = completion_parse_entries(q, session, base, future, &entries);
+    foreach (var entry in &entries) { entity_release(entry); }
+    entries.dispose();
+    completion_semantic_failed(q);
+    if q.inspection_session != session { syntax_destroy(session); }
+    return clean;
+}
+
+fn completion_parse_entries(q: CompletionQuery*, session: void*, base: usize, future: bool, entries: vector(void*)*): bool {
+    var first_root = q.roots.length;
     var count: usize = 0;
     loop {
         if count == 1024 {
@@ -167,7 +176,7 @@ fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): 
             if q.inspection {
                 language_match_snapshot(q, root, session, 0);
             }
-            sem_push(&entries, root);
+            sem_push(entries, root);
         } else {
             if q.inspection {
                 language_snapshot(q, root, session, 0);
@@ -189,94 +198,71 @@ fn completion_parse(q: CompletionQuery*, source: u8*, mode: u32, future: bool): 
     }
     var error = syntax_get_error(session);
     var clean = error[0] == 0;
-    var parsed_module = syntax_completion_module(session);
+    var module = syntax_completion_module(session);
     if completion_session_failed(q, session) {
         return false;
     }
-    if parsed_module != null {
+    if module != null {
         // Recovery sees only the declarations from this file's actual imports.
-        if !sem_module_graph(&q.program, parsed_module, base) { return false; }
+        if !sem_module_graph(&q.program, module, base) { return false; }
         // Entry statements collected during recovery may not be in the normal
         // module roots yet; retain their same explicit owner before teardown.
-        var owner = sem_module_scope(&q.program, parsed_module, base);
-        if owner == null || !sem_module_position(&q.program, parsed_module, base) { return false; }
-        var root_index: usize = 0;
-        for(; root_index < entries.length; root_index++) {
-            if !completion_link_missing(q, entries.data[root_index], owner, base) { return false; }
+        var owner = sem_module_scope(&q.program, module, base);
+        if owner == null || !sem_module_position(&q.program, module, base) { return false; }
+        foreach (var entry in entries) {
+            if !completion_link_missing(q, entry, owner, base) { return false; }
         }
         // Grammar declarations also carry a definition scope for replacement
         // inspection, without modifying cached template trees.
-        root_index = first_root;
-        for(; root_index < q.roots.length; root_index++) {
+        for (var root_index = first_root .. q.roots.length) {
             if !completion_link_missing(q, q.roots.data[root_index], owner, base) { return false; }
         }
     }
     // Only the entry's actual import closure contributes external declarations.
     // These are fresh ordinary module entities, retained before session teardown.
-    if !future {
-        var module = syntax_completion_module(session);
-        var present = module != null;
-        if present {
-            // A grammar declaration contributes handler functions separately
-            // from its grammar tree. Only check the one containing the cursor.
-            if q.template_member {
-                for (var j = 0 .. frontend_module_roots(module)) {
-                    var root = frontend_module_tree(module, j);
-                    var handler = sem_unwrap(sem_child(root, 0));
-                    if !sem_check_is_definition(handler) { continue; }
-                    var span = sem_match(handler);
-                    if span != null && span.start <= q.from && q.from < span.start + span.length {
-                        if !completion_attach(q, root, base) { return false; }
-                        break;
-                    }
-                }
-            }
-            var i: usize = 0;
-            var total = frontend_module_count(module);
-            loop {
-                var done = i == total;
-                if done {
+    if !future && module != null {
+        // A grammar declaration contributes handler functions separately
+        // from its grammar tree. Only check the one containing the cursor.
+        if q.template_member {
+            for (var j = 0 .. frontend_module_roots(module)) {
+                var root = frontend_module_tree(module, j);
+                var handler = sem_unwrap(sem_child(root, 0));
+                if !sem_check_is_definition(handler) { continue; }
+                var span = sem_match(handler);
+                if span != null && span.start <= q.from && q.from < span.start + span.length {
+                    if !completion_attach(q, root, base) { return false; }
                     break;
                 }
-                var dependency = frontend_module_at(module, i);
-                if dependency != module {
-                    var dependency_base = q.input.length;
-                    if !sem_module_position(&q.program, dependency, dependency_base) { return false; }
-                    if q.inspection {
-                        sem_push(&q.comment_modules, dependency);
-                        sem_require(q.comment_bases.push(dependency_base));
-                    }
-                    var data = frontend_module_source(dependency);
-                    var bytes = frontend_module_size(dependency);
-                    sem_require(bytes_append(&q.input, data, bytes));
-                    sem_require(q.input.push(10));
-                    var n: usize = 0;
-                    var trees = frontend_module_roots(dependency);
-                    loop {
-                        done = n == trees;
-                        if done {
-                            break;
-                        }
-                        if !completion_attach(q, frontend_module_tree(dependency, n), dependency_base) { return false; }
-                        n++;
-                    }
+            }
+        }
+        for (var i = 0 .. frontend_module_count(module)) {
+            var dependency = frontend_module_at(module, i);
+            if dependency != module {
+                var dependency_base = q.input.length;
+                if !sem_module_position(&q.program, dependency, dependency_base) { return false; }
+                if q.inspection {
+                    sem_push(&q.comment_modules, dependency);
+                    sem_require(q.comment_bases.push(dependency_base));
                 }
-                i++;
+                var data = frontend_module_source(dependency);
+                var bytes = frontend_module_size(dependency);
+                sem_require(bytes_append(&q.input, data, bytes));
+                sem_require(q.input.push(10));
+                for (var n = 0 .. frontend_module_roots(dependency)) {
+                    if !completion_attach(q, frontend_module_tree(dependency, n), dependency_base) { return false; }
+                }
             }
         }
     }
-    foreach(var & entry in &entries) {
-        if !completion_attach(q, *entry, base) { return false; }
+    foreach (var entry in entries) {
+        if !completion_attach(q, entry, base) { return false; }
     }
 
     if q.inspection {
         // Keep the normal module/lexer metadata alive until semantic checking
         // has attached Foundation components for the shared comment pass.
         q.inspection_session = session;
-        retained = true;
-        var module = syntax_completion_module(session);
-        var present = module != null;
-        if present {
+        if module != null {
             syntax_capture_comments(session, module);
             sem_push(&q.comment_modules, module);
             sem_require(q.comment_bases.push(base));
@@ -381,7 +367,6 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
             text.dispose();
             return;
         }
-        root = q.program.root;
         q.roots.length = 0;
         q.bases.length = 0;
         q.input.length = 0;
@@ -424,28 +409,13 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
     }
     text.dispose();
     if q.resource_error != WorkBudgetError.None { return; }
-    var i: usize = 0;
     sem_require(host_text_terminate(&q.input));
     var c = &q.context;
     sem_context_init(c, &q.program);
     q.analyzed = true;
-    c.source = q.input.data;
+    if !completion_bind_sources(q) { return; }
     c.editor = &q.editor;
     q.editor.offset = q.from;
-    var resource_error = WorkBudgetError.None;
-    c.generics = generic_begin_result(root, &resource_error);
-    if resource_error != WorkBudgetError.None {
-        sem_resource_record(&q.program, resource_error, 0);
-        completion_semantic_failed(q);
-        c.editor = null;
-        return;
-    }
-    i = 0;
-    for(; i != q.roots.length; i++) {
-        var entry = sem_state(c, c.source_bases, q.roots.data[i]);
-        if entry == null { completion_semantic_failed(q); c.editor = null; return; }
-        entry.number = q.bases.data[i];
-    }
     sem_run(c);
     if completion_semantic_failed(q) {
         c.editor = null;
@@ -457,6 +427,26 @@ export fn completion_analyze_target(q: CompletionQuery*, active: void*, mode: u3
     }
     c.editor = null;
     q.program.error.length = 0;
+}
+
+// Completion and hover both resolve specializations in the source coordinates
+// of the query, including its imported modules.
+fn completion_bind_sources(q: CompletionQuery*): bool {
+    var c = &q.context;
+    c.source = q.input.data;
+    var error = WorkBudgetError.None;
+    c.generics = generic_begin_result(q.program.root, &error);
+    if error != WorkBudgetError.None {
+        sem_resource_record(&q.program, error, 0);
+        completion_semantic_failed(q);
+        return false;
+    }
+    for (var i = 0 .. q.roots.length) {
+        var entry = sem_state(c, c.source_bases, q.roots.data[i]);
+        if entry == null { completion_semantic_failed(q); return false; }
+        entry.number = q.bases.data[i];
+    }
+    return true;
 }
 
 extern fn host_json_quote(out: vector(u8)*, source: u8*, count: usize): bool;
@@ -989,6 +979,46 @@ fn completion_syntax_members(q: CompletionQuery*): void {
     }
 }
 
+// A template body has one source span, even when several calls check it.
+// Collect the member indexes of the other enum arguments for this parameter.
+// Use the first declared enum for spelling and order, independent of call order.
+fn completion_enum_members(q: CompletionQuery*, record: FoundationNode*): void {
+    var c = &q.context;
+    var base = sem_member(sem_parent(q.editor.node), "base");
+    var others: vector(void*) = default;
+    defer others.dispose();
+    if sem_only_token(base) != null && generic_lookup(c.generics, base, base) != null {
+        var owner = generic_definition(c.generics, generic_specialization(c.generics, base));
+        var instances = bits(registry.GenericContext*, c.generics);
+        for (var it = instances.first; it != null; it = it.next) {
+            // A signature requested only by decltype does not check this body.
+            if bits(void*, it.definition) != owner || entity_component_get(bits(void*, it.node), c.body_demands) == null { continue; }
+            var argument = sem_get(generic_lookup(c.generics, bits(void*, it.node), base));
+            if argument == null || argument.kind != KType || argument.type.pointers != 0 || !semantic_enum(&argument.type) { return; }
+            var other = sem_get(argument.type.record);
+            if other == record { continue; }
+            if other == null { return; }
+            if other.start < record.start {
+                var swap = other;
+                other = record;
+                record = swap;
+            }
+            var fields = sem_find(c.fields_done, null, other.type.record);
+            if fields == null || fields.value == null || !sem_push_checked(c, &others, fields.value) { return; }
+        }
+    }
+    var detail = others.length == 0 ? sem_type_name(c, &q.editor.receiver) : sem_tokens(c, base);
+    if detail == null { return; }
+    foreach (var item in &record.items) {
+        var key = sem_name(sem_get(item));
+        var common = true;
+        foreach (var names in &others) {
+            if sem_lookup_table(bits(SemanticTable*, names), key) == null { common = false; break; }
+        }
+        if common { completion_offer(q, completion_name(item), "property", detail, 3); }
+    }
+}
+
 export fn completion_symbols(q: CompletionQuery*): void {
     if completion_semantic_failed(q) { return; }
     if !q.editor.found {
@@ -1034,34 +1064,28 @@ export fn completion_symbols(q: CompletionQuery*): void {
         completion_types(q);
         return;
     }
-    var editor_condition25 = q.editor.kind == 3;
-    var enum_members = q.editor.kind == EditorEnumMembers;
-    if enum_members {
-        editor_condition25 = true;
+    if q.editor.kind == EditorEnumMembers {
+        var receiver = &q.editor.receiver;
+        if !semantic_enum(receiver) || receiver.pointers != 0 || q.editor.require_pointer || q.editor.require_integer { return; }
+        // Apply the same enum representation and widening rules as value checking.
+        var c = &q.context;
+        if q.editor.has_expected && !semantic_type_equal(receiver, &q.editor.type) {
+            if c.implicit_conversions == null || !sem_implicit_family(c, q.editor.node, receiver, &q.editor.type) { return; }
+        }
+        var record = sem_get(receiver.record);
+        if record != null { completion_enum_members(q, record); }
+        return;
     }
-    if editor_condition25 {
-        if !enum_members && q.editor.receiver.scalar == SSyntax && q.editor.receiver.pointers == 0 {
+    if q.editor.kind == 3 {
+        if q.editor.receiver.scalar == SSyntax && q.editor.receiver.pointers == 0 {
             completion_syntax_members(q);
             return;
         }
-        var editor_condition26 = q.editor.receiver.scalar != SStruct;
-        if enum_members {
-            editor_condition26 = semantic_enum(&q.editor.receiver) == false;
-        }
-        if editor_condition26 {
-            return;
-        }
-        if q.editor.receiver.pointers > 1 {
-            return;
-        }
+        if q.editor.receiver.scalar != SStruct || q.editor.receiver.pointers > 1 { return; }
         var record = sem_get(q.editor.receiver.record);
-        if record == null {
-            return;
-        }
-        foreach(var & item in &record.items) {
-            completion_semantic_node(q, *item, "property", 3);
-        }
-        if !enum_members { completion_methods(q, q.editor.receiver.record); }
+        if record == null { return; }
+        foreach (var item in &record.items) { completion_semantic_node(q, item, "property", 3); }
+        completion_methods(q, q.editor.receiver.record);
         return;
     }
     var editor_condition30 = q.editor.kind != 4;

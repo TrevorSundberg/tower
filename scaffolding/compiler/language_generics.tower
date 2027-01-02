@@ -83,7 +83,7 @@ fn language_generic_description(info: GenericInfo*): u8* {
             return "Constructs a type from an explicit representation. Its arguments are evaluated during compilation.";
         }
         GenericInfoKind.Member => {
-            return "Accesses a named field. Its type is not yet known for this template.";
+            return "Selects a member whose declaration is unknown in this template.";
         }
         GenericInfoKind.Index => {
             return "Selects one element using its index. The first element has index zero.";
@@ -309,6 +309,8 @@ fn language_generic_details(q: CompletionQuery*, info: GenericInfo*): void {
         language_number(q, "size", semantic_size(&resolved.type));
         language_number(q, "alignment", semantic_alignment(&resolved.type));
     }
+    // An unresolved selection retains its expression for formatting only.
+    if info.kind == GenericInfoKind.Member { return; }
     language_number(q, "binding", entity_id(info.declaration));
     language_declaration_location(q, info.declaration);
     language_generic_documentation(q, info.declaration);
