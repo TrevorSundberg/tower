@@ -143,9 +143,10 @@ reports a conflict. Both `packet[4]` and `saved[2]` refer to that same byte.
 Finish the read first or call `payload` again after the write and read
 through the new result. You cannot write through the returned address.
 
-Every returning path must select the same position in the argument.
-Returning an address at a variable offset, returning a slice and using a
-`default` fill need more evidence. For an index inside a loop, see
+Every path returning a byte address must select the same position in
+the argument. A `default` fill still needs more evidence in this rule.
+For variable offsets, see [Borrow a subrange](#borrow-a-subrange).
+For an index inside a loop, see
 [reading part of a packet](#read-part-of-a-packet). See [what the byte check establishes](../../docs/research/stronghold-safety-goal.md#sharing-a-returned-byte-address).
 
 For a separate heap proof, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
@@ -435,8 +436,47 @@ Use a fresh variable for a whole copy and update fields in the block
 that declared the view. Finish using every view that covers a byte
 before writing to that byte. The private reader currently needs the
 early return above with a constant byte and a single guarded load.
-Extracting a pointer, returning the view and writing through it remain
-unsupported. See [what is proved](../../docs/research/stronghold-safety-goal.md#passing-a-saved-byte-slice).
+Extracting a pointer and writing through the view remain unsupported.
+See [what is proved](../../docs/research/stronghold-safety-goal.md#passing-a-saved-byte-slice).
+
+### Borrow a subrange
+
+Try [the packet example](../examples/stronghold_subrange.tower) with
+`"$BUILD/tower" scaffolding/examples/stronghold_subrange.tower --profile stronghold --interpret`.
+It imports `library.byte_span` and uses the guarded reader above with
+`ByteSpan` as its view type.
+
+```tower
+var packet: u8[6] = {7, 3, 65, 0, 66, 67};
+var all: ByteSpan = {data: &packet[0], length: 6};
+var payload = span_slice(all, 2, 5);
+var saved = payload;
+packet[5] = 68;
+print(read(saved, 1));
+```
+
+The payload covers positions 2, 3 and 4. The trailer at 5 can change
+because the example has finished using `all`. The read prints the zero
+at position 3. Move the example's final write to `packet[3]` before
+the read and Stronghold reports a conflict, even if you store zero.
+
+Both bounds can be literals or live `usize` values. The end is exclusive
+and clamps to the input length. A start at or beyond that end gives an
+empty span. The reader then returns 99 without loading a byte.
+
+You can slice the result again. With a variable start, Stronghold
+protects every byte the result could reach. Even a one-byte slice of
+that result might reach the last byte of the original span. Only a
+slice known to be empty at compile time needs no protection. Finish
+using all overlapping views before writing, or use fixed bounds when
+you know them.
+
+Save each result in a fresh local. Copy it whole and keep its fields
+together. Shortening the original span later leaves saved results unchanged.
+Stronghold [checks the helper body](slice_return.tower) for the clamp,
+empty return and borrowed range. Other functions returning views need
+separate checks. The [subrange proof](../../docs/research/stronghold-safety-goal.md#returning-a-subrange)
+assumes a valid parent and a complete record of writes.
 
 ## Look up a byte
 

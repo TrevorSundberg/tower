@@ -1,0 +1,272 @@
+import tower;
+import array_owner;
+import byte_reader;
+import byte_slices;
+import record_access;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+import .library.work_buffer;
+import .library.work_buffer_types;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+// Recover a subrange from the lowered operations. Each frame slot starts
+// unseen. Its declaring block reserves it until the declaration executes.
+// The frame marks a consumed slot, including each distinct formal.
+struct Subslice {
+    frame: FoundationNode*;
+    layout: FoundationNode*;
+    width: u32;
+    owner: FoundationNode**;
+}
+
+struct SubsliceCursor {
+    pattern: Subslice*;
+    block: FoundationNode*;
+    position: usize;
+}
+
+fn subslice_open(p: Subslice*, c: SubsliceCursor*, raw: void*): bool {
+    var b = sem_get(raw);
+    if !byte_node(b, KBlock) || b.locals.length > p.frame.locals.length { return false; }
+    foreach (var member in &b.locals) {
+        var n = sem_get(member);
+        if !byte_slot(p.frame, member) || n.kind != KDeclare || p.owner[n.index] != null { return false; }
+        p.owner[n.index] = b;
+    }
+    *c = {pattern:p, block:b, position:0};
+    return true;
+}
+
+fn subslice_next(c: SubsliceCursor*): void* {
+    if c.position >= c.block.items.length { return null; }
+    return c.block.items.data[c.position++];
+}
+
+fn subslice_bare(n: FoundationNode*, kind: u32): bool {
+    return record_edges(n) && n.kind == kind && !n.indirect && n.left == null
+        && n.binding == null && n.items.length == 0;
+}
+
+// An uninitialized declaration must be a fresh descriptor. Every other
+// declaration has one value, checked below against its exact inputs.
+fn subslice_decl(c: SubsliceCursor*, fresh: bool): void* {
+    var raw = subslice_next(c);
+    var n = sem_get(raw);
+    var p = c.pattern;
+    if !byte_slot(p.frame, raw) || p.owner[n.index] != c.block { return null; }
+    if fresh {
+        if !subslice_bare(n, KDeclare) || !record_matches(&n.type, &p.layout.type, 0) { return null; }
+    } else {
+        var v = sem_get(n.value);
+        if !byte_node(n, KDeclare) || v == null || !record_matches(&v.type, &n.type, n.type.pointers) { return null; }
+    }
+    p.owner[n.index] = p.frame;
+    return raw;
+}
+
+fn subslice_value(raw: void*): FoundationNode* {
+    return raw == null ? null : sem_get(sem_get(raw).value);
+}
+
+// All sources passed here are formals or earlier declarations from the
+// same cursor walk. A failed declaration can never be used as a source.
+fn subslice_ref(raw: void*, source: void*): bool {
+    var n = sem_get(raw);
+    var s = sem_get(source);
+    return s != null && byte_node(n, KOperand) && !n.constant && n.binding == source
+        && record_matches(&n.type, &s.type, s.type.pointers);
+}
+
+fn subslice_read(c: SubsliceCursor*, source: void*): void* {
+    var raw = subslice_decl(c, false);
+    return raw != null && subslice_ref(sem_get(raw).value, source) ? raw : null;
+}
+
+fn subslice_address(c: SubsliceCursor*, source: void*): void* {
+    var raw = subslice_decl(c, false);
+    var n = subslice_value(raw);
+    if !byte_node(n, KAddress) || !subslice_ref(n.value, source)
+        || !record_matches(&n.type, &sem_get(source).type, 1) { return null; }
+    return raw;
+}
+
+// The only direct projections are from the completed text local. Copies
+// use an address formed through a descriptor pointer and a typed load.
+fn subslice_field(c: SubsliceCursor*, base: void*, index: usize, address: bool): void* {
+    var raw = subslice_decl(c, false);
+    var n = subslice_value(raw);
+    var layout = c.pattern.layout;
+    var field = sem_get(layout.items.data[index]);
+    if field == null || field.kind != KFieldDeclaration { return null; }
+    if address {
+        if !byte_node(n, KAddress) || !record_matches(&n.type, &field.type, field.type.pointers + 1) { return null; }
+        n = sem_get(n.value);
+    }
+    if !record_edges(n) || n.kind != KField || n.indirect != address || n.items.length != 0
+        || n.binding != layout.items.data[index] || n.byte_offset != field.byte_offset
+        || !sem_equal(sem_name(n), sem_name(field))
+        || !record_matches(&n.type, &field.type, field.type.pointers) || !subslice_ref(n.left, base)
+        || !record_matches(&sem_get(base).type, &layout.type, address ? 1 : 0) { return null; }
+    return raw;
+}
+
+fn subslice_place(n: FoundationNode*, address: void*): bool {
+    return byte_node(n, KLoad) && subslice_ref(n.value, address)
+        && record_matches(&sem_get(address).type, &n.type, n.type.pointers + 1);
+}
+
+fn subslice_store(c: SubsliceCursor*, address: void*, value: void*): bool {
+    var n = sem_get(subslice_next(c));
+    if !byte_node(n, KAssign) || !subslice_place(sem_get(n.target), address) || !subslice_ref(n.value, value) { return false; }
+    var t = &sem_get(n.target).type;
+    return record_matches(&sem_get(value).type, t, t.pointers);
+}
+
+fn subslice_copy(c: SubsliceCursor*, source: void*, target: void*): bool {
+    for (var i: usize = 0 .. 2) {
+        var dest = subslice_read(c, target);
+        var address = subslice_field(c, dest, i, true);
+        var src = subslice_read(c, source);
+        var place = subslice_field(c, src, i, true);
+        var value = subslice_decl(c, false);
+        if !subslice_place(subslice_value(value), place) || !subslice_store(c, address, value) { return false; }
+    }
+    return true;
+}
+
+fn subslice_binary(c: SubsliceCursor*, left: void*, op: u32, right: void*): void* {
+    var raw = subslice_decl(c, false);
+    var n = subslice_value(raw);
+    if !byte_node(n, KBinary) || n.op != op || !subslice_ref(n.left, left) || !subslice_ref(n.right, right) { return null; }
+    var scalar = op == OAdd ? SU8 : op == OSub ? SUSize : SBool;
+    return owned_element_type(&n.type, c.pattern.width, scalar, op == OAdd ? 1 : 0) ? raw : null;
+}
+
+fn subslice_branch(c: SubsliceCursor*, condition: void*, arm: SubsliceCursor*): bool {
+    var n = sem_get(subslice_next(c));
+    return byte_node(n, KIf) && subslice_ref(n.value, condition) && subslice_open(c.pattern, arm, n.body);
+}
+
+// Aggregate lowering makes the function void and removes the returned
+// value. Check the empty return edges on both paths.
+fn subslice_return(c: SubsliceCursor*, result: void*, output: void*): bool {
+    var source = subslice_address(c, result);
+    return subslice_copy(c, source, output) && subslice_bare(sem_get(subslice_next(c)), KReturn)
+        && c.position == c.block.items.length;
+}
+
+// The only fill is zero over the whole fresh local whose fields are
+// immediately copied out. Its byte count comes from the same layout.
+fn subslice_default(c: SubsliceCursor*, output: void*): bool {
+    var result = subslice_decl(c, true);
+    var dest = subslice_address(c, result);
+    var count = subslice_decl(c, false);
+    var size = subslice_value(count);
+    var p = c.pattern;
+    if !byte_node(size, KSizeOf) || !owned_element_type(&size.type, p.width, SUSize, 0)
+        || !record_matches(&size.element, &p.layout.type, 0) { return false; }
+    var n = sem_get(subslice_next(c));
+    if !record_base_edges(n) || n.kind != KFill || n.indirect || n.index_limit != 0
+        || n.binding != null || n.items.length != 0 || !owned_element_type(&n.type, p.width, SVoid, 0)
+        || !subslice_ref(n.left, dest) || !byte_literal(n.right, p.width, SU8) || sem_get(n.right).bits != 0
+        || !subslice_ref(n.value, count) { return false; }
+    return subslice_return(c, result, output);
+}
+
+fn subslice_nonempty(c: SubsliceCursor*, text: void*, lo: void*, hi: void*, output: void*): bool {
+    var result = subslice_decl(c, true);
+    var pointer = subslice_address(c, result);
+    var first = subslice_read(c, pointer);
+    var data = subslice_field(c, first, 0, true);
+    var base = subslice_field(c, text, 0, false);
+    var offset = subslice_read(c, lo);
+    if !subslice_store(c, data, subslice_binary(c, base, OAdd, offset)) { return false; }
+    var second = subslice_read(c, pointer);
+    var length = subslice_field(c, second, 1, true);
+    var stop = subslice_read(c, hi);
+    var start = subslice_read(c, lo);
+    if !subslice_store(c, length, subslice_binary(c, stop, OSub, start)) { return false; }
+    return subslice_return(c, result, output);
+}
+
+fn subslice_bounds(c: SubsliceCursor*, text: void*, lo: void*, hi: void*, output: void*): bool {
+    var before = subslice_read(c, hi);
+    var length = subslice_field(c, text, 1, false);
+    var clamp: SubsliceCursor = default;
+    if !subslice_branch(c, subslice_binary(c, before, OGt, length), &clamp) { return false; }
+    var address = subslice_address(&clamp, hi);
+    var limit = subslice_field(&clamp, text, 1, false);
+    if !subslice_store(&clamp, address, limit) || clamp.position != clamp.block.items.length { return false; }
+
+    // The continuing path reads the updated formal for both the empty
+    // test and the subtraction. No use of the earlier snapshot is allowed.
+    var start = subslice_read(c, lo);
+    var stop = subslice_read(c, hi);
+    var empty: SubsliceCursor = default;
+    if !subslice_branch(c, subslice_binary(c, start, OGe, stop), &empty) || !subslice_default(&empty, output) { return false; }
+    return subslice_nonempty(c, text, lo, hi, output);
+}
+
+fn subslice_body(p: Subslice*): bool {
+    var args = p.frame.parameters.data;
+    var c: SubsliceCursor = default;
+    if !subslice_open(p, &c, p.frame.body) { return false; }
+    // The incoming address is copied through a scratch descriptor into
+    // the original by-value parameter before the first length check.
+    var text = subslice_decl(&c, true);
+    var local = subslice_address(&c, text);
+    var scratch = subslice_decl(&c, true);
+    var incoming = subslice_read(&c, args[0]);
+    var dest = subslice_address(&c, scratch);
+    var source = subslice_read(&c, incoming);
+    if !subslice_copy(&c, source, dest) { return false; }
+    var target = subslice_read(&c, local);
+    var completed = subslice_address(&c, scratch);
+    if !subslice_copy(&c, completed, target) { return false; }
+    var body: SubsliceCursor = default;
+    if !subslice_open(p, &body, subslice_next(&c)) || c.position != c.block.items.length
+        || !subslice_bounds(&body, text, args[1], args[2], args[3]) { return false; }
+    for (var i: usize = 0 .. p.frame.locals.length) {
+        if p.owner[i] != p.frame { return false; }
+    }
+    return true;
+}
+
+// The caller checks the registered direct target, stronghold_frame and
+// slice_layout, and supplies a live input and a fresh disjoint output.
+// Signature order identifies both descriptor addresses independently of
+// the physical slots chosen during aggregate lowering.
+fn slice_return(f: FoundationNode*, layout: void*, width: u32, budget: WorkBudget*, at: usize*): u8* {
+    var signature = "Stronghold needs a private subrange helper taking a byte slice and two usize bounds by value. Return a slice of the same type.";
+    var t = sem_get(layout);
+    if width != 4 && width != 8 || !byte_node(f, KFunction) || f.index == 0
+        || !owned_element_type(&f.type, width, SVoid, 0) || f.parameters.length != 4
+        || f.locals.length < f.parameters.length || t == null || t.kind != KType || t.items.length != 2
+        || t.type.record != layout || t.type.scalar != SStruct || t.type.pointers != 0
+        || t.type.pointer_bytes != width { return signature; }
+    var storage: WorkBuffer = default;
+    defer work_buffer_dispose(&storage);
+    if work_buffer_grow_elements(&storage, budget, 0, 0, f.locals.length, sizeof(FoundationNode*),
+        alignof(FoundationNode*)) != WorkBudgetError.None { return slice_space(); }
+    fill(storage.data, 0, f.locals.length * sizeof(FoundationNode*));
+    var p: Subslice = {frame:f, layout:t, width:width, owner:bits(FoundationNode**, storage.data)};
+    for (var i: usize = 0 .. f.parameters.length) {
+        var raw = f.parameters.data[i];
+        var arg = sem_get(raw);
+        if !byte_slot(f, raw) || !byte_node(arg, KParameter) || p.owner[arg.index] != null { return signature; }
+        if i == 0 || i == 3 {
+            if !record_matches(&arg.type, &t.type, 1) { return signature; }
+        } else if !owned_element_type(&arg.type, width, SUSize, 0) { return signature; }
+        p.owner[arg.index] = f;
+    }
+    if !subslice_body(&p) {
+        if at != null && f.start < f.end { *at = f.start; }
+        return "Stronghold cannot verify this returned subrange. Clamp the end to the input length, return default when start >= end, then return data + start with length end - start.";
+    }
+    return null;
+}

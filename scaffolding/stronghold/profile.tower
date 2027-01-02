@@ -8,6 +8,7 @@ import record_access;
 import local_bytes;
 import byte_slices;
 import slice_reader;
+import slice_return;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.semantic_program_types;
@@ -729,6 +730,51 @@ fn stronghold_count_position(frame: FoundationNode*, call: FoundationNode*, coun
         }
     }
     return call.start;
+}
+
+// A by-value slice return lowers to a direct void call with two
+// descriptor addresses. Check all four operands here. No expression
+// or implicit call may run between borrowing the input and writing
+// the fresh output. A live word may take any value of its target width.
+fn stronghold_subrange(program: SemanticProgram*, frame: FoundationNode*, call: FoundationNode*,
+                       block: FoundationNode*, slices: ByteSlices*, loans: ReturnedAddresses*,
+                       live: work_vector(void*)*, budget: WorkBudget*, at: usize*): u8* {
+    var w = program.pointer_bytes;
+    if block == null || block.kind != KBlock || frame.kind != KFunction || live.length == 0
+        || !array_edges(call, KCall, false, 4) || !record_edges(call) || call.binding == null
+        || !owned_element_type(&call.type, w, SVoid, 0) { return slice_invalid(); }
+    var args = call.items.data;
+    var a = sem_get(args[0]);
+    var b = sem_get(args[3]);
+    if !slice_operand(a) || !slice_operand(b) || a.type.pointers != 1 || b.type.pointers != 1
+        || a.type.record != b.type.record { return slice_invalid(); }
+    var src = slice_fact(slices, frame, a);
+    var dst = slice_fact(slices, frame, b);
+    if src == null || dst == null || src.part != SlicePart.Alias || dst.part != SlicePart.Alias
+        || src.holder == dst.holder { return slice_invalid(); }
+    var input = &slices.facts[src.holder - 1];
+    var output = &slices.facts[dst.holder - 1];
+    var t = &sem_get(input.slot).type;
+    if output.block != block || !slice_layout(program, t) || !record_matches(&a.type, t, 1)
+        || !record_matches(&b.type, t, 1) || !record_matches(&sem_get(output.slot).type, t, 0)
+        || input.position >= live.length || live.data[input.position] != input.slot
+        || output.position >= live.length || live.data[output.position] != output.slot { return slice_invalid(); }
+    for (var i: usize = 1 .. 3) {
+        var operand = sem_get(args[i]);
+        if !byte_node(operand, KOperand) || !(array_literal(args[i], w, SUSize)
+            || stronghold_word_position(frame, args[i], w, live) < live.length) {
+            return "Stronghold needs a live usize value for each subrange bound. Save the start and end in local variables before slicing.";
+        }
+    }
+    var f = sem_get(call.binding);
+    if f == null || f.index == 0 || f.index >= program.functions.length
+        || program.functions.data[f.index] != call.binding { return slice_invalid(); }
+    var issue = stronghold_frame(f, w, at);
+    if issue != null { return issue; }
+    issue = slice_return(f, t.record, w, budget, at);
+    if issue != null { return issue; }
+    return slice_narrow(input, output, loans, sem_get(args[1]), sem_get(args[2]),
+        live.length - 1, budget, at);
 }
 
 // Slice arguments are lowered to private descriptor addresses. The
@@ -1938,6 +1984,20 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
         // stronghold_operation_at has already matched the argument and result
         // types. Resolve this call separately, without marking the reader
         // visited. A function reference must still pass the ordinary walk.
+        if slices.length != 0 && n.kind == KCall && n.items.length == 4
+            && sem_get(n.items.data[0]).type.scalar == SStruct
+            && sem_get(n.items.data[0]).type.pointers == 1 {
+            if reference != n.binding || visit.initializer != null || visit.parent == null
+                || visit.mark >= visit.parent.items.length || visit.parent.items.data[visit.mark] != node {
+                return slice_invalid();
+            }
+            if trace != null || array != null || held != null || bytes != null {
+                return "Stronghold needs a proof projection that includes returned subranges.";
+            }
+            var issue = stronghold_subrange(program, frame, n, visit.parent, &slices, &loans, &live, budget, at);
+            if issue != null { return issue; }
+            continue;
+        }
         if slices.length != 0 && n.kind == KCall && n.items.length == 2
             && sem_get(n.items.data[0]).type.scalar == SStruct
             && sem_get(n.items.data[0]).type.pointers == 1 && sem_get(n.items.data[1]).type.scalar == SUSize

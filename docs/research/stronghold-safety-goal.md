@@ -243,8 +243,9 @@ an alias invalidates the target's bound. A new trip needs its own test.
 The rule still requires a fixed starting offset, an initialized prefix,
 a private reader and a numeric result. A [separate rule](#passing-a-saved-byte-slice)
 accepts a local `slice(u8)` passed by value to a guarded reader.
-Returning a slice, writing through it or handing it to a callback
-needs further evidence.
+The [subrange rule](#returning-a-subrange) also accepts a helper that
+returns part of such a slice. Other returns, writes through the slice
+and handoffs to callbacks need further evidence.
 
 In [the model](../../scaffolding/tests/proof_lean_byte_range.tower)
 `FieldJoin.ByteRange.guardValid` relates the comparison result to the
@@ -446,12 +447,40 @@ byte if the parent was valid, the captured count fits its bound and the
 recorded writes leave the selected interval untouched. A store of the
 same value still conflicts. Adjacent stores leave this watch intact.
 
-This is a contract for a live parent and a complete store history.
-It does not establish either premise for the four-argument Foundation
-call, its output slot or the lifetime of a returned view. The profile
-still declines that call. Admission needs evidence linking the two
-callee exits, their output fields and the caller's subsequent copies
-to that same owner and captured count.
+The [example](../../scaffolding/examples/stronghold_subrange.tower)
+borrows three bytes and changes a trailer. The [profile](../../scaffolding/stronghold/profile.tower)
+requires a direct private call with a live input descriptor, two
+target-width literals or live `usize` operands, and a fresh output in
+the same block as the call. The [callee check](../../scaffolding/stronghold/slice_return.tower)
+follows the lowered copies, clamp store, test, zero fill, pointer
+addition, subtraction and both returns. It checks the bindings and
+types of every operation. The helper's spelling grants no permission.
+
+The [caller](../../scaffolding/stronghold/byte_slices.tower) tracks
+maximum length separately from the bytes protected against writes.
+For example, take a five-byte parent at array offset 1, take a suffix
+starting at a variable position, then select its interval `[1, 2)`.
+That result has length at most one. It may still read any of array
+positions 2 through 5. A write to position 5 before the read conflicts,
+even through a saved copy. A suffix starting one byte into this last
+result is always empty and needs no protection.
+
+In the [proof export](../../scaffolding/tests/proof_lean_slice.tower),
+`ReturnedSpan.initial` establishes coverage for the original bounds.
+`narrows` preserves it for each further subrange. The mathematical
+interval is zero-based and half-open. The compiler stores the first
+position plus one and the inclusive last one-based position.
+`watchedSafe` proves that the read skips the load or retrieves the
+original initialized byte within the owner and address space. It
+assumes a live parent, valid bounds on the captured values, and a
+complete history with no writes in the protected interval.
+
+The compiler checks and proof model are still separate. In particular,
+the byte audit declines this call until its projection records the
+clamp, output, intervening copies and use. Correspondence with the
+typed Foundation walk, completeness of the store history and the
+owner's lifetime remain trusted. This result covers read-only byte
+subranges and gives no general rule for escaping borrowed fields.
 
 ## Acceptance order
 

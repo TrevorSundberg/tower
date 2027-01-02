@@ -36,6 +36,10 @@ struct SliceFact {
     count: void*; // Original operand, even when a copy outlives a field update.
     bound: usize; // One plus the largest possible length, including zero.
     loan: usize;
+    // A returned pair is complete without source operands for either
+    // field. Keep the pair intact across copies and guarded byte reads.
+    subrange: bool;
+    shifted: bool; // The watched first byte may precede the actual start.
 }
 
 struct ByteSlices {
@@ -109,7 +113,8 @@ fn slice_retire(state: ByteSlices*, mark: usize): void {
 // Test the path of the original loan before making another copy. A
 // competing store remains a conflict even if the stored bits agree.
 fn slice_use(holder: SliceFact*, loans: ReturnedAddresses*, at: usize*): u8* {
-    if holder.data == null || holder.count == null || holder.bound == 0 || holder.copying != 0 { return slice_invalid(); }
+    if holder.bound == 0 || holder.copying != 0
+        || !holder.subrange && (holder.data == null || holder.count == null) { return slice_invalid(); }
     if holder.bound == 1 { return null; }
     if holder.loan <= loans.base || holder.loan > loans.names.length { return slice_invalid(); }
     var path = &loans.names.data[holder.loan - 1].paths;
@@ -147,6 +152,47 @@ fn slice_bind(holder: SliceFact*, records: RecordAccess*, loans: ReturnedAddress
     var watch: ReturnedAddress = {cell:parent.cell, element:parent.element, through:last, position:position, ..default};
     if !loans.names.push(budget, watch) { return slice_space(); }
     holder.loan = loans.names.length;
+    return null;
+}
+
+// The checked helper returns (null,0) or a read-only subrange of its
+// input. Bound is an upper limit, never the actual runtime length.
+// Clamp before subtracting so even the largest target word is safe.
+// The parent's watch already covers initialized bytes. Keep a separate
+// watch for the possible result so a subsequent write outside it can
+// end the parent loan without invalidating a saved child.
+fn slice_narrow(input: SliceFact*, output: SliceFact*, loans: ReturnedAddresses*,
+                start: FoundationNode*, stop: FoundationNode*, position: usize,
+                budget: WorkBudget*, at: usize*): u8* {
+    var problem = slice_use(input, loans, at);
+    if problem != null { return problem; }
+    if output == input || output.version != 0 || output.copying != 0 || output.bound != 0
+        || output.data != null || output.count != null || output.loan != 0 || output.subrange {
+        return "Stronghold needs fresh storage for the returned subrange. Assign it to a new local variable.";
+    }
+    var low: u64 = start.constant ? start.bits : 0;
+    var end = convert(u64, input.bound - 1);
+    if stop.constant && stop.bits < end { end = stop.bits; }
+    if low < end {
+        // slice_use verified a nonempty parent watch in this frame.
+        var parent = &loans.names.data[input.loan - 1];
+        if parent.slot != null || parent.element == 0 || parent.through < parent.element
+            || parent.through - parent.element < input.bound - 2 { return slice_invalid(); }
+        // A nested slice of a shifted view may end anywhere up to the
+        // parent's last byte. Its maximum length still shrinks. Keep the
+        // two facts separate through every copy and subsequent narrowing.
+        var first = parent.element + convert(usize, low);
+        var last = input.shifted ? parent.through : parent.element + convert(usize, end - 1);
+        var watch: ReturnedAddress = {cell:parent.cell, element:first, through:last, position:position, ..default};
+        if !loans.names.push(budget, watch) { return slice_space(); }
+        output.loan = loans.names.length;
+        output.bound = convert(usize, end - low) + 1;
+        output.shifted = input.shifted || !start.constant;
+    } else {
+        output.bound = 1;
+    }
+    output.version++;
+    output.subrange = true;
     return null;
 }
 
@@ -259,6 +305,8 @@ fn slice_copy(state: ByteSlices*, loans: ReturnedAddresses*, holder: SliceFact*,
     holder.count = from.count;
     holder.bound = from.bound;
     holder.loan = from.loan;
+    holder.subrange = from.subrange;
+    holder.shifted = from.shifted;
     return null;
 }
 
@@ -284,6 +332,9 @@ fn slice_store(state: ByteSlices*, place: SliceFact*, records: RecordAccess*, lo
     if source != null {
         if !slice_operand(value) { return slice_invalid(); }
         return slice_copy(state, loans, holder, source, data, block, statement, at);
+    }
+    if holder.subrange {
+        return "Stronghold keeps a returned subrange together. Create a fresh slice instead of changing one field.";
     }
     if holder.copying != 0 { return slice_invalid(); }
     if data {

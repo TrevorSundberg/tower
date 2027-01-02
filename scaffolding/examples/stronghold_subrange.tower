@@ -1,0 +1,28 @@
+import tower;
+import library.byte_span;
+
+fn read(view: ByteSpan, index: usize): u8 {
+    if index >= view.length { return 99; }
+    return view.data[index];
+}
+
+fn inspect(): void {
+    // Two header bytes, three payload bytes and a trailer.
+    var packet: u8[6] = {7, 3, 65, 0, 66, 67};
+    var all: ByteSpan = {data: &packet[0], length: 6};
+    var payload = span_slice(all, 2, 5);
+    var saved = payload;
+
+    packet[5] = 68; // The trailer is outside the saved payload.
+    print(read(saved, 0));
+    print(read(saved, 1)); // Zero is data.
+    print(read(saved, 2));
+    print(read(saved, 3)); // Past the payload, so the reader returns 99.
+    print(packet[5]);
+
+    // Try moving this write before the reads above.
+    packet[3] = 74;
+    print(packet[3]);
+}
+
+inspect();
