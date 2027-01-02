@@ -330,6 +330,56 @@ also needs a separate writable scalar and a checked interface
 to its callers. The profile continues to reject that unit.
 See the [replay results](../journal/2027-01-02.md#stronghold--check-borrowed-reads-at-a-moving-cursor).
 
+### Checking which bytes the UTF-8 validator actually reads
+
+A count of zero does not tell the caller what happened. Given
+`C2`, the validator reads the lead byte and the decoder reads
+it again before rejecting the truncated input. Given `C2 41`,
+both of those reads happen and the decoder also reads `41`.
+Both calls clear their output and return zero. The two histories
+require different read permissions.
+
+The [walk proof](../../scaffolding/tests/proof_lean_utf8_walk.tower)
+starts with the cursor model above. `Utf8Plan.bounded` proves
+that for any length and byte supplier the decoder plan selects
+only in-range offsets and consumes at most the available bytes.
+`Utf8Walk.accounted` requires the caller's lead, the choice to
+call, the exact ordered sequence of absolute input offsets and
+values, the remaining count and the advance. It compares each
+absolute offset **before** converting to a decoder-relative
+index. Subtracting first could turn a read before the supplied
+suffix into a read of its first byte. ASCII, including the
+optional rejection of NUL, takes no decoder call.
+
+For any successful check on a live initialized loan with the
+stated bound and store history, `Utf8Walk.safe` proves that
+each step has the permissions in `ByteCursor.Authorized`.
+A successful walk ends at the input length. A rejected input
+ends with a zero advance and has no later step. Only positive
+advances continue. The proof accounts for each read even on a
+step that rejects the input.
+
+The [exporter](../../scaffolding/tests/proof_lean_utf8.tower)
+compiles the [compiler module](../../scaffolding/compiler/utf8.tower)
+at both pointer widths and independently compiles its printed
+Foundation. The [observer](../../scaffolding/tests/utf8_observations.tower)
+runs the ordinary Foundation meaning, using the
+[typed frame layout](../../scaffolding/tests/utf8_layout.tower)
+to check the call arguments. `measured` pins eight inputs
+and NUL policies and requires identical projections in all
+four views. `checked` establishes the walk theorem for those
+rows. It assumes the projection is faithful. In particular,
+the proof reconstructs the address from the supplied loan
+and cursor. Tower checks the actual address, allocation and
+output writes in the observed executions.
+
+The [larger sweep and replay](../journal/2027-01-02.md#stronghold--verify-the-ordered-reads-of-the-utf-8-validator)
+exercise a separate oracle. A proof for every execution would
+also have to derive the trace from Foundation, prove the
+output stores and show that each caller satisfies the loan
+and writable destination contracts. The Stronghold profile
+still rejects the raw compiler interface.
+
 ## Looking up a byte
 
 [Decode a byte](../../scaffolding/examples/stronghold_lookup.tower) reads

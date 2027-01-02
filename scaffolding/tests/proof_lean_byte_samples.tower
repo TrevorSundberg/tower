@@ -31,6 +31,7 @@ import proof_lean_slice_schedule;
 import proof_lean_slice_calls;
 import proof_lean_slice_output;
 import proof_lean_byte_cursor;
+import proof_lean_utf8;
 import proof_lean_holder_order;
 import proof_lean_holder_arguments;
 import proof_lean_holder_words;
@@ -511,5 +512,5 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     if !packet_capture(root, "/examples/stronghold_window.tower", PacketSample.Shifted, &data) { return false; }
     lean_shifted_replay();
     lean_shifted_proofs();
-    return packet_helper_samples(&data);
+    return packet_helper_samples(&data) && lean_utf8_samples(root) && fflush(null) == 0;
 }

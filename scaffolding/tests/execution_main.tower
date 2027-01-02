@@ -54,6 +54,33 @@ import program_agreement;
 extern fn syntax_attribute_tests(): void;
 extern fn execution_temporal_tests(request: DriverRequest*, argc: i32, argv: u8**, prediction: bool, heap: bool, opcodes: bool, graph: bool): i32;
 
+extern fn check_utf8_execution(program: SemanticProgram*): bool;
+
+fn execution_utf8(request: DriverRequest*): void {
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", request.root, "compiler/utf8.tower")
+        && driver_read_file(path.data, &source), "read compiler UTF-8 code");
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        var original: ExecutionSession = default;
+        execution_check(execution_session_compile(&original, source.data, source.length, width, request.modules),
+            "compile compiler UTF-8 code");
+        defer execution_close_checked(&original);
+        execution_check(check_utf8_execution(&original.program), "UTF-8 source read order");
+        var text: FormatResult = default;
+        defer format_dispose(&text);
+        format_entity(&text, original.program.root, null, null, null);
+        execution_check(!text.failed && text.text.length != 0, "format UTF-8 Foundation");
+        var round: ExecutionSession = default;
+        execution_check(execution_session_compile(&round, text.text.data, text.text.length, width, request.modules),
+            "reload UTF-8 Foundation");
+        defer execution_close_checked(&round);
+        execution_check(check_utf8_execution(&round.program), "UTF-8 Foundation read order");
+    }
+}
+
 // Not with text_builder, which brings a second library.bytes along for the CMake build.
 fn append_word(line: ByteBuffer*, word: u8*): void { execution_check(bytes_append(line, word, strlen(word)), "Line of a suite"); }
 
@@ -180,6 +207,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if agreement { program_agreement(&request, argv + 3, convert(usize, argc - 3)); return 0; }
     if lifetimes {
         execution_fixture_input(&request, "execution_input.tower");
+        execution_utf8(&request);
         execution_heap_lifetimes(request.modules);
         return 0;
     }

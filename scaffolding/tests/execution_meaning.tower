@@ -1,5 +1,7 @@
 import tower;
 import execution_transcript;
+import utf8_observations;
+import .compiler.semantic_program_types;
 import execution_rows;
 // Compile the semantic fixtures with the independent oracle on native
 // and WASI so they stay outside the interpreter suite's semantic budget.
@@ -813,4 +815,8 @@ export fn check_meaning_controls(root: void*, width: usize, graph: ExecutionTran
     var left = false;
     for (var i: usize = 0 .. MeaningStack) { left ||= next.memory.data[i] != 0 || next.initialized.data[i] != 0; }
     meaning_check(!left, "the next machine finds nothing of this program");
+}
+
+export fn check_utf8_execution(program: SemanticProgram*): bool {
+    return utf8_observe(program, null, null);
 }

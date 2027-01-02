@@ -1,0 +1,93 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.foundation_memory;
+
+extern fn sem_get(raw: void*): FoundationNode*;
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn semantic_alignment(t: FoundationType*): usize;
+
+struct Utf8Layout { cursor: u64; scalar: u64; front: usize; back: usize; }
+
+fn utf8_slot(f: FoundationNode*, raw: void*, scalar: u32, pointers: u32): bool {
+    if raw == null { return false; }
+    var n = sem_get(raw);
+    return n != null && n.kind == KDeclare && n.index < f.locals.length && f.locals.data[n.index] == raw
+        && n.type.scalar == scalar && n.type.pointers == pointers;
+}
+
+// Validate the unrounded frame first. Only the call boundary owns the padding.
+fn utf8_frame(f: FoundationNode*, width: usize, decoder: bool): bool {
+    if f == null || f.kind != KFunction || f.external || f.body == null || f.parameters.length != 3
+        || f.locals.length < 3 || f.type.scalar != (decoder ? SUSize : SU32) || f.type.pointers != 0
+        || f.type.record != null || decoder && convert(usize, f.type.pointer_bytes) != width { return false; }
+    var end: usize = 0;
+    for (var i = 0 .. f.locals.length) {
+        var raw = f.locals.data[i];
+        if raw == null { return false; }
+        var n = sem_get(raw);
+        if n == null || n.global || n.index != i || n.kind != (i < 3 ? KParameter : KDeclare) { return false; }
+        var t = &n.type;
+        if t.record != null || t.pointers > 1 || t.denied_arithmetic != 0
+            || !(t.scalar == SU8 || t.scalar == SU32 || t.scalar == SUSize || t.scalar == SBool) { return false; }
+        if i < 3 && (f.parameters.data[i] != raw || t.scalar != (i == 0 ? SU8 : i == 1 ? SUSize : SU32)
+            || t.pointers != (i == 0 || decoder && i == 2 ? 1 : 0)) { return false; }
+        var word = t.pointers != 0 || t.scalar == SUSize;
+        var bytes: usize = word ? width : t.scalar == SU32 ? 4 : 1;
+        if word && convert(usize, t.pointer_bytes) != width || semantic_size(t) != bytes
+            || semantic_alignment(t) != bytes || n.byte_offset % bytes != 0 || n.byte_offset < end
+            || n.byte_offset > f.frame_size || bytes > f.frame_size - n.byte_offset { return false; }
+        end = n.byte_offset + bytes;
+    }
+    return true;
+}
+
+// Resolve the third argument through its pointer temporary to the named
+// caller declaration. Source and reload assign different temporary indices.
+fn utf8_argument(f: FoundationNode*, call: FoundationNode*, decoder: void*, scalar: void*, width: usize): bool {
+    if call == null || call.kind != KCall || call.indirect || call.script_call || call.value != null
+        || call.binding != decoder || call.items.length != 3 || call.items.data[2] == null { return false; }
+    var arg = sem_get(call.items.data[2]);
+    if arg == null || arg.kind != KOperand || arg.constant || arg.type.scalar != SU32 || arg.type.pointers != 1
+        || convert(usize, arg.type.pointer_bytes) != width || !utf8_slot(f, arg.binding, SU32, 1) { return false; }
+    var temp = sem_get(arg.binding);
+    if temp.value == null { return false; }
+    var addr = sem_get(temp.value);
+    if addr == null || addr.kind != KAddress || addr.value == null || addr.type.scalar != SU32
+        || addr.type.pointers != 1 || convert(usize, addr.type.pointer_bytes) != width { return false; }
+    var use = sem_get(addr.value);
+    return use != null && use.kind == KOperand && !use.constant && use.binding == scalar
+        && use.type.scalar == SU32 && use.type.pointers == 0;
+}
+
+fn utf8_layout(root: void*, decoder: void*, width: usize, out: Utf8Layout*): bool {
+    if root == null || decoder == null || out == null || (width != 4 && width != 8) { return false; }
+    var f = sem_get(root); var d = sem_get(decoder);
+    if !utf8_frame(f, width, false) || !utf8_frame(d, width, true) { return false; }
+    var body = sem_get(f.body);
+    if body == null || body.kind != KBlock || body.items.length != 3 { return false; }
+    var index = body.items.data[0]; var scalar = body.items.data[1];
+    if !utf8_slot(f, index, SUSize, 0) || !utf8_slot(f, scalar, SU32, 0) { return false; }
+    var seen = false;
+    foreach (var raw in &f.locals) {
+        var n = sem_get(raw);
+        if n.kind != KDeclare || n.value == null { continue; }
+        var call = sem_get(n.value);
+        if call == null { return false; }
+        if call.kind != KCall { continue; }
+        if seen || !utf8_argument(f, call, decoder, scalar, width) { return false; }
+        seen = true;
+    }
+    var a: usize = 0; var b: usize = 0;
+    if !seen || !meaning_frame_size(0, MeaningBase, convert(u64, f.frame_size), &a)
+        || !meaning_frame_size(1, MeaningBase+a, convert(u64, d.frame_size), &b) { return false; }
+    *out = {convert(u64, MeaningBase+sem_get(index).byte_offset),
+        convert(u64, MeaningBase+sem_get(scalar).byte_offset), MeaningBase+a, MeaningBase+a+b};
+    return true;
+}
+
+// Use the original half-open input, even after the cursor has advanced.
+// The preceding layout check bounds this scalar below the stack ceiling.
+fn utf8_output(layout: Utf8Layout*, base: u64, end: u64, actual: u64): bool {
+    return actual == layout.scalar && base <= end && (base == end || end <= actual || actual+4 <= base);
+}

@@ -1,0 +1,327 @@
+// Test the compiler validator and its decoder against an independent oracle.
+// Record Foundation effects before computing the expected observations.
+import tower;
+import utf8_oracle;
+import utf8_layout;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .compiler.foundation_memory;
+import .compiler.foundation_meaning;
+import .compiler.semantic_program_types;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn strlen(name: u8*): usize;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn puts(message: u8*): i32;
+
+enum Utf8Action: u8 { Head, Start, Clear, Probe, Store, Finish, Advance }
+struct Utf8Event { kind: Utf8Action; offset: usize; value: u64; }
+
+fn utf8_expect_pulse(events: vector(Utf8Event)*, kind: Utf8Action, offset: usize, value: u64): bool {
+    return vector_push(events, {kind: kind, offset: offset, value: value});
+}
+
+// A short suffix or invalid lead stops after one probe. Otherwise the
+// decoder reaches the first bad continuation, or all bytes for that width.
+fn utf8_expect_probes(input: u8*, first: usize, left: usize, events: vector(Utf8Event)*): bool {
+    var lead = input[first];
+    var width: usize = 1;
+    if lead >= 194 && lead <= 244 {
+        width = lead < 224 ? 2 : lead < 240 ? 3 : 4;
+    }
+    if left < width { width = 1; }
+    for (var j: usize = 0; j < width; j++) {
+        var byte = input[first + j];
+        if !utf8_expect_pulse(events, Utf8Action.Probe, first + j, convert(u64, byte)) { return false; }
+        if j != 0 && (byte < 128 || byte > 191) { break; }
+    }
+    return true;
+}
+
+// The oracle supplies the verdict and scalar. The trace counts reads even
+// when the return count is zero. Discard the trace if allocation failed.
+fn utf8_expect_walk(input: u8*, length: usize, reject: u32, events: vector(Utf8Event)*, result: u64*): bool {
+    events.length = 0;
+    *result = convert(u64, reference_utf8_validate(input, length, reject));
+    var i: usize = 0;
+    while i < length {
+        var head = input[i];
+        if !utf8_expect_pulse(events, Utf8Action.Head, i, convert(u64, head)) { return false; }
+        if head == 0 && reject != 0 { break; }
+        if head < 128 {
+            i++;
+        } else {
+            var left = length - i;
+            if !utf8_expect_pulse(events, Utf8Action.Start, i, convert(u64, left))
+                || !utf8_expect_pulse(events, Utf8Action.Clear, i, 0)
+                || !utf8_expect_probes(input, i, left, events) { return false; }
+            var scalar: u32;
+            var count = reference_utf8_decode(&input[i], left, &scalar);
+            if count != 0 && !utf8_expect_pulse(events, Utf8Action.Store, i, convert(u64, scalar)) { return false; }
+            if !utf8_expect_pulse(events, Utf8Action.Finish, i, convert(u64, count)) { return false; }
+            if count == 0 { break; }
+            i += count;
+        }
+        if !utf8_expect_pulse(events, Utf8Action.Advance, i, convert(u64, i)) { return false; }
+    }
+    return true;
+}
+
+struct Utf8Log {
+    decoder: void*;
+    base: u64;
+    end: u64;
+    layout: Utf8Layout;
+    index: usize;
+    index_live: bool;
+    scalar_live: bool;
+    pending: usize;
+    begin: u64;
+    left: u64;
+    cleared: bool;
+    trace: vector(Utf8Event);
+    issue: u8*;
+}
+
+fn utf8_record(a: Utf8Log*, kind: Utf8Action, offset: usize, value: u64): void {
+    if !a.trace.push({kind: kind, offset: offset, value: value}) { a.issue = "event storage"; }
+}
+
+fn utf8_checked_frame(a: Utf8Log*, m: Meaning*, address: u64, size: usize): bool {
+    if m.depth == 1 && m.frame == MeaningBase && m.stack == a.layout.front
+        || m.depth == 2 && m.frame == a.layout.front && m.stack == a.layout.back {
+        if address >= convert(u64, m.frame) && address <= convert(u64, m.stack)
+            && convert(u64, size) <= convert(u64, m.stack) - address { return true; }
+    }
+    return false;
+}
+
+fn utf8_inspect(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    var a = bits(Utf8Log*, m.context);
+    if a.issue != null { return; }
+    var n = sem_get(node);
+    if n.kind != KIndex {
+        if !utf8_checked_frame(a, m, address, size) { a.issue = "unexpected nonlocal read"; }
+        return;
+    }
+    if !n.indirect || n.type.scalar != SU8 || n.type.pointers != 0 || size != 1
+        || address < a.base || address >= a.end || !a.index_live || !a.scalar_live {
+        a.issue = "indexed read outside the supplied loan";
+        return;
+    }
+    var offset = convert(usize, address - a.base);
+    if m.depth == 1 && a.pending == 0 && m.frame == MeaningBase && m.stack == a.layout.front {
+        if offset != a.index { a.issue = "wrong validator index"; return; }
+        utf8_record(a, Utf8Action.Head, offset, value);
+    } else if m.depth == 2 && a.pending == 3 && a.cleared && m.frame == a.layout.front && m.stack == a.layout.back {
+        if address < a.begin || address - a.begin >= a.left { a.issue = "probe outside suffix"; return; }
+        utf8_record(a, Utf8Action.Probe, offset, value);
+    } else { a.issue = "wrong activation for indexed read"; }
+}
+
+fn utf8_receive(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    var a = bits(Utf8Log*, m.context);
+    if a.issue != null { return; }
+    var n = sem_get(node);
+    if m.depth == 2 && address == a.layout.scalar {
+        if a.pending != 3 || !a.scalar_live || m.frame != a.layout.front || m.stack != a.layout.back
+            || size != 4 || address % 4 != 0 || n.kind != KAssign || n.target == null
+            || sem_get(n.target).kind != KLoad {
+            a.issue = "unexpected output cell"; return;
+        }
+        // The hook carries the requested write. Verify the bytes actually
+        // committed by the evaluator, including the clear on a failed decode.
+        var remaining = value;
+        for (var i: usize = 0; i < 4; i++) {
+            var at = convert(usize, address) + i;
+            if m.initialized.data[at] != 1 || m.memory.data[at] != convert(u8, remaining & 255) {
+                a.issue = "decoder output bytes"; return;
+            }
+            remaining /= 256;
+        }
+        if remaining != 0 { a.issue = "scalar outside u32"; return; }
+        if !a.cleared {
+            if value != 0 { a.issue = "missing scalar clear"; return; }
+            utf8_record(a, Utf8Action.Clear, a.index, value);
+            a.cleared = true;
+        } else { utf8_record(a, Utf8Action.Store, a.index, value); }
+        return;
+    }
+    if !utf8_checked_frame(a, m, address, size) { a.issue = "unexpected external write"; return; }
+    if m.depth == 2 {
+        if n.kind != KParameter { return; }
+        var f = sem_get(a.decoder);
+        if a.pending >= 3 || f.parameters.data[a.pending] != node || size != m.width
+            || address != convert(u64, m.frame + n.byte_offset) {
+            a.issue = "decoder argument binding"; return;
+        }
+        if a.pending == 0 { a.begin = value; }
+        if a.pending == 1 { a.left = value; }
+        if a.pending == 2 {
+            if !a.index_live || !a.scalar_live || a.begin != a.base + convert(u64, a.index)
+                || a.begin >= a.end || a.left != a.end - a.begin
+                || !utf8_output(&a.layout, a.base, a.end, value) {
+                a.issue = "wrong decoder suffix or destination"; return;
+            }
+            a.cleared = false;
+            utf8_record(a, Utf8Action.Start, a.index, a.left);
+        }
+        a.pending++;
+        return;
+    }
+    if address == a.layout.cursor {
+        if size != m.width || a.pending != 0 { a.issue = "cursor write during call"; return; }
+        if !a.index_live {
+            if n.kind != KDeclare || value != 0 { a.issue = "invalid initial cursor"; return; }
+            a.index_live = true;
+        } else {
+            if n.kind != KAssign || value <= convert(u64, a.index) || value > a.end-a.base {
+                a.issue = "invalid back edge"; return;
+            }
+            a.index = convert(usize, value);
+            utf8_record(a, Utf8Action.Advance, a.index, value);
+        }
+    } else if address == a.layout.scalar {
+        if n.kind != KDeclare || a.scalar_live || size != 4 || value != 0 {
+            a.issue = "invalid caller scalar"; return;
+        }
+        a.scalar_live = true;
+    } else if n.kind == KDeclare && n.value != null && sem_get(n.value).kind == KCall {
+        var call = sem_get(n.value);
+        if call.binding != a.decoder || call.indirect || call.value != null
+            || size != m.width || a.pending != 3 || !a.cleared || value > a.left {
+            a.issue = "wrong call result"; return;
+        }
+        utf8_record(a, Utf8Action.Finish, a.index, value);
+        a.pending = 0;
+    }
+}
+
+fn utf8_equal_log(a: vector(Utf8Event)*, b: vector(Utf8Event)*): bool {
+    if a.length != b.length { return false; }
+    for (var i = 0 .. a.length) {
+        var x = a.data[i]; var y = b.data[i];
+        if x.kind != y.kind || x.offset != y.offset || x.value != y.value { return false; }
+    }
+    return true;
+}
+
+struct Utf8Scan {
+    root: void*;
+    width: usize;
+    model: Meaning;
+    log: Utf8Log;
+    want: vector(Utf8Event);
+    context: void*;
+    visit: function(bool, void*, u8*, usize, u32, u64, vector(Utf8Event)*);
+}
+
+fn utf8_walk(s: Utf8Scan*, input: u8*, length: usize, reject: u32): bool {
+    var m = &s.model;
+    var a = &s.log;
+    var f = sem_get(s.root);
+    a.trace.length = 0; a.index = 0; a.index_live = false; a.scalar_live = false;
+    a.pending = 0; a.cleared = false; a.issue = null;
+    m.width = s.width; m.outcome = MeaningOutcome.Running;
+    m.frame = MeaningBase; m.stack = a.layout.front; m.depth = 1;
+    fill(m.initialized.data, 0, a.layout.back);
+    var start = MeaningStack + 1;
+    a.base = convert(u64, start); a.end = a.base + convert(u64, length);
+    if length + 2 > m.blocks.data[0].length { return false; }
+    fill(m.initialized.data + MeaningStack, 0, m.blocks.data[0].length);
+    for (var i = 0 .. length) { meaning_write(m, a.base+convert(u64, i), 1, convert(u64, input[i]), 0); }
+    var values: u64[3] = {a.base, convert(u64, length), convert(u64, reject)};
+    for (var i: usize = 0; i < 3; i++) {
+        var p = sem_get(f.parameters.data[i]);
+        meaning_write(m, convert(u64, MeaningBase+p.byte_offset), semantic_size(&p.type), values[i], 0);
+    }
+    foundation_meaning(m, s.root, s.width, 80000);
+    if a.issue != null { puts(a.issue); return false; }
+    if m.undefined != null { puts(m.undefined); return false; }
+    if m.error != null { puts(m.error); return false; }
+    if m.outcome != MeaningOutcome.Returned || m.depth != 1 || m.stack != a.layout.front
+        || m.frame != MeaningBase || m.fuel == 0 || a.pending != 0 || !a.index_live
+        || !a.scalar_live || m.blocks.length != 1 || !m.blocks.data[0].live
+        || m.blocks.data[0].identity != 1 || m.blocks.data[0].start != MeaningStack
+        || m.blocks.data[0].length != 40 || m.initialized.data[MeaningStack] != 0 || m.initialized.data[start+length] != 0 {
+        puts("execution or extent"); return false;
+    }
+    for (var i = 0 .. length) {
+        if m.initialized.data[start+i] != 1 || m.memory.data[start+i] != input[i] { return false; }
+    }
+    var wanted: u64 = 0;
+    if !utf8_expect_walk(input, length, reject, &s.want, &wanted) { return false; }
+    if m.result != wanted || !utf8_equal_log(&a.trace, &s.want) {
+        puts("UTF-8 result or ordered effects differ from the oracle");
+        return false;
+    }
+    return s.visit == null || s.visit(s.context, input, length, reject, m.result, &a.trace);
+}
+
+fn utf8_select_export(p: SemanticProgram*, name: u8*): void* {
+    var hit: void* = null;
+    foreach (var item in &p.functions) {
+        var f = sem_get(item);
+        if f.exported && f.name.length == strlen(name) && sem_equal(f.name.data, name) {
+            if hit != null || f.external || f.body == null || f.parameters.length != 3 { return null; }
+            hit = item;
+        }
+    }
+    return hit;
+}
+
+// A proof export takes the eight named examples. The execution suite also
+// sweeps lead and continuation boundaries and both NUL policies.
+fn utf8_observe(p: SemanticProgram*, context: void*, visit: function(bool, void*, u8*, usize, u32, u64, vector(Utf8Event)*)): bool {
+    var width = convert(usize, p.pointer_bytes);
+    var s: Utf8Scan = {root: utf8_select_export(p, "tower_utf8_validate"), width: width,
+        context: context, visit: visit, ..default};
+    var m = &s.model; var a = &s.log;
+    defer meaning_close(m);
+    defer s.want.dispose();
+    defer a.trace.dispose();
+    a.decoder = utf8_select_export(p, "tower_utf8_decode");
+    if !utf8_layout(s.root, a.decoder, width, &a.layout) { return false; }
+    var cell = a.layout.scalar;
+    if utf8_output(&a.layout, cell+3, cell+6, cell)
+        || !utf8_output(&a.layout, cell+4, cell+6, cell)
+        || !utf8_output(&a.layout, cell+1, cell+1, cell)
+        || utf8_output(&a.layout, cell+4, cell+6, cell+8) { return false; }
+    m.width = width; m.context = bits(void*, a);
+    m.after_scalar_write = utf8_receive;
+    m.after_scalar_read = utf8_inspect;
+    // The concrete loan in Utf8Walk uses this block base and identity 1.
+    if MeaningStack != 4194304 { puts("update the UTF-8 proof loan base"); return false; }
+    var total = MeaningStack + meaning_align(40);
+    if !m.memory.reserve(total) || !m.initialized.reserve(total)
+        || !meaning_extend(m, MeaningStack) || meaning_alloc(m, 40) != MeaningStack { return false; }
+    var sample: u8[12] = {194, 162, 65, 0, 226, 130, 172, 240, 159, 152, 128, 65};
+    if !utf8_walk(&s, &sample[0], 0, 0) || !utf8_walk(&s, &sample[0], 1, 0)
+        || !utf8_walk(&s, &sample[0], 2, 0) || !utf8_walk(&s, &sample[0], 12, 0)
+        || !utf8_walk(&s, &sample[0], 12, 42) { return false; }
+    sample[1] = 65;
+    if !utf8_walk(&s, &sample[0], 2, 0) { return false; }
+    sample[0] = 65; sample[1] = 194; sample[2] = 162;
+    if !utf8_walk(&s, &sample[0], 3, 0) || !utf8_walk(&s, &sample[0], 2, 0) { return false; }
+    if visit != null { return true; }
+    // A successful scalar must be cleared even if the next call fails.
+    var buf: u8[5] = {194, 162, 194, 65, 66};
+    if !utf8_walk(&s, &buf[0], 5, 0) { return false; }
+    buf[0] = 65;
+    var leads: u8[9] = {193, 194, 223, 224, 237, 239, 240, 244, 245};
+    var edge: u8[8] = {0, 127, 128, 143, 144, 159, 191, 192};
+    for (var l: usize = 0; l < countof(leads); l++) {
+        buf[1] = leads[l];
+        for (var j: usize = 0; j < 512; j++) {
+            buf[2] = edge[j % 8]; buf[3] = edge[(j / 8) % 8]; buf[4] = edge[j / 64];
+            if !utf8_walk(&s, &buf[0], 5, 0) { return false; }
+        }
+    }
+    for (var j: usize = 0; j < 256; j++) {
+        buf[0] = convert(u8, j);
+        if !utf8_walk(&s, &buf[0], 1, 0) || !utf8_walk(&s, &buf[0], 1, 1) { return false; }
+    }
+    return true;
+}

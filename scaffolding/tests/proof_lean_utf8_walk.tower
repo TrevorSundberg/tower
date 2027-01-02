@@ -1,0 +1,308 @@
+import tower;
+import utility_checks;
+
+// Emit the decoder policy and the connection to borrowed range reads.
+// The proof inputs are emitted by the Foundation observer between parts.
+fn lean_utf8_walk(): bool {
+    if puts("namespace Utf8Plan") < 0 { return false; }
+    if puts("structure Choice where") < 0 { return false; }
+    if puts("  probes : List Nat") < 0 { return false; }
+    if puts("  advance : Nat") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def next (x : Nat) : Bool := x / 64 == 2") < 0 { return false; }
+    if puts("def add (s x : Nat) := s * 64 + x % 64") < 0 { return false; }
+    if puts("def valid (minimum s : Nat) : Bool :=") < 0 { return false; }
+    if puts("  decide (minimum ≤ s) && decide (s ≤ 1114111) &&") < 0 { return false; }
+    if puts("    !(decide (55296 ≤ s) && decide (s ≤ 57343))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Decoder-relative loads exclude the caller's lead read. A short") < 0 { return false; }
+    if puts("-- input stops at the lead. A bad continuation is itself a read.") < 0 { return false; }
+    if puts("def decode (n : Nat) (get : Nat → Nat) : Choice :=") < 0 { return false; }
+    if puts("  if 1 ≤ n then") < 0 { return false; }
+    if puts("    let a := get 0") < 0 { return false; }
+    if puts("    if a < 128 then ⟨[0],1⟩") < 0 { return false; }
+    if puts("    else if a < 194 ∨ a > 244 then ⟨[0],0⟩") < 0 { return false; }
+    if puts("    else if a ≤ 223 then") < 0 { return false; }
+    if puts("      if 2 ≤ n then") < 0 { return false; }
+    if puts("        let b := get 1") < 0 { return false; }
+    if puts("        if next b && valid 128 (add (a % 32) b) then ⟨[0,1],2⟩ else ⟨[0,1],0⟩") < 0 { return false; }
+    if puts("      else ⟨[0],0⟩") < 0 { return false; }
+    if puts("    else if a ≤ 239 then") < 0 { return false; }
+    if puts("      if 3 ≤ n then") < 0 { return false; }
+    if puts("        let b := get 1") < 0 { return false; }
+    if puts("        if next b then") < 0 { return false; }
+    if puts("          let c := get 2") < 0 { return false; }
+    if puts("          if next c && valid 2048 (add (add (a % 16) b) c) then ⟨[0,1,2],3⟩ else ⟨[0,1,2],0⟩") < 0 { return false; }
+    if puts("        else ⟨[0,1],0⟩") < 0 { return false; }
+    if puts("      else ⟨[0],0⟩") < 0 { return false; }
+    if puts("    else if 4 ≤ n then") < 0 { return false; }
+    if puts("      let b := get 1") < 0 { return false; }
+    if puts("      if next b then") < 0 { return false; }
+    if puts("        let c := get 2") < 0 { return false; }
+    if puts("        if next c then") < 0 { return false; }
+    if puts("          let d := get 3") < 0 { return false; }
+    if puts("          if next d && valid 65536 (add (add (add (a % 8) b) c) d) then") < 0 { return false; }
+    if puts("            ⟨[0,1,2,3],4⟩ else ⟨[0,1,2,3],0⟩") < 0 { return false; }
+    if puts("        else ⟨[0,1,2],0⟩") < 0 { return false; }
+    if puts("      else ⟨[0,1],0⟩") < 0 { return false; }
+    if puts("    else ⟨[0],0⟩") < 0 { return false; }
+    if puts("  else ⟨[],0⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Within (n : Nat) (d : Choice) : Prop :=") < 0 { return false; }
+    if puts("  d.probes.all (fun k => decide (k < n)) = true ∧ d.advance ≤ n") < 0 { return false; }
+    if puts("theorem branch {n} {P : Prop} [test : Decidable P] {a b}") < 0 { return false; }
+    if puts("    (yes : P → Within n a) (no : ¬P → Within n b) : Within n (if P then a else b) := by") < 0 { return false; }
+    if puts("  cases test with") < 0 { return false; }
+    if puts("  | isTrue h => exact yes h") < 0 { return false; }
+    if puts("  | isFalse h => exact no h") < 0 { return false; }
+    if puts("theorem cons {k n ks} (small : k+1 ≤ n)") < 0 { return false; }
+    if puts("    (tail : List.all ks (fun i => decide (i < n)) = true) :") < 0 { return false; }
+    if puts("    List.all (k::ks) (fun i => decide (i < n)) = true := by") < 0 { return false; }
+    if puts("  rw [List.all_cons,decide_eq_true (show k < n from small),tail]") < 0 { return false; }
+    if puts("  rfl") < 0 { return false; }
+    if puts("theorem bounded (n : Nat) (get : Nat → Nat) :") < 0 { return false; }
+    if puts("    let d := decode n get") < 0 { return false; }
+    if puts("    d.probes.all (fun k => decide (k < n)) = true ∧ d.advance ≤ n := by") < 0 { return false; }
+    if puts("  change Within n (decode n get)") < 0 { return false; }
+    if puts("  repeat' (apply branch <;> intro)") < 0 { return false; }
+    if puts("  all_goals") < 0 { return false; }
+    if puts("    refine ⟨?_,?_⟩") < 0 { return false; }
+    if puts("    · repeat' first | rfl | apply cons | assumption | apply Nat.le_of_succ_le") < 0 { return false; }
+    if puts("    · first | assumption | exact Nat.zero_le _") < 0 { return false; }
+    if puts("end Utf8Plan") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.branch") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.cons") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.bounded") < 0 { return false; }
+    if puts("namespace Utf8Plan") < 0 { return false; }
+    if puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange ShiftedOffset") < 0 { return false; }
+    if puts("def byteAt (s : Loan) (i k : Nat) : Nat :=") < 0 { return false; }
+    if puts("  (load (applyStores s.changes s.memory) (ByteCursor.start s i) k).2") < 0 { return false; }
+    if puts("def selected (s : Loan) (n i : Nat) : Choice := decode (n-i) (byteAt s i)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The caller supplies the descriptor binding and evidence of the exact") < 0 { return false; }
+    if puts("-- decoder offsets and return. Derive every probe bound from the plan.") < 0 { return false; }
+    if puts("theorem authorize {s : Loan} {n t i} {c : ByteCursor.Call}") < 0 { return false; }
+    if puts("    (live : holds s = true) (bound : n ≤ s.bound) (path : ByteCursor.Reach s n t i)") < 0 { return false; }
+    if puts("    (entered : ByteCursor.entry s n i c = true)") < 0 { return false; }
+    if puts("    (reads : c.probes = (selected s n i).probes)") < 0 { return false; }
+    if puts("    (count : c.advance = (selected s n i).advance) :") < 0 { return false; }
+    if puts("    ByteCursor.accepts s n i c = true ∧ ByteCursor.Authorized s n t i c := by") < 0 { return false; }
+    if puts("  have small := ByteCursor.fits live bound") < 0 { return false; }
+    if puts("  have fixed := ByteCursor.binding small (ByteCursor.reached small path).2 entered") < 0 { return false; }
+    if puts("  have limits : Within (n-i) (selected s n i) := bounded (n-i) (byteAt s i)") < 0 { return false; }
+    if puts("  have ok : ByteCursor.accepts s n i c = true := by") < 0 { return false; }
+    if puts("    rw [ByteCursor.accepts,entered,fixed.2.2.2,reads,count,limits.1,decide_eq_true limits.2]") < 0 { return false; }
+    if puts("    rfl") < 0 { return false; }
+    if puts("  exact ⟨ok,ByteCursor.step live bound path ok⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("end Utf8Plan") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.authorize") < 0 { return false; }
+    if puts("namespace Utf8Walk") < 0 { return false; }
+    if puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange ShiftedOffset Utf8Plan") < 0 { return false; }
+    if puts("set_option maxRecDepth 8192") < 0 { return false; }
+    if puts("set_option maxHeartbeats 4000000") < 0 { return false; }
+    if puts("-- Absolute, input-relative offsets stay in the record, even on failure.") < 0 { return false; }
+    if puts("structure Step where") < 0 { return false; }
+    if puts("  index : Nat") < 0 { return false; }
+    if puts("  head : Nat") < 0 { return false; }
+    if puts("  called : Bool") < 0 { return false; }
+    if puts("  count : Nat") < 0 { return false; }
+    if puts("  reads : List (Nat × Nat)") < 0 { return false; }
+    if puts("  advance : Nat") < 0 { return false; }
+    if puts("def project (s : Loan) (x : Step) : ByteCursor.Call :=") < 0 { return false; }
+    if puts("  ⟨ByteCursor.start s x.index, wordAdd s.width (s.address+s.start) x.index, x.count,") < 0 { return false; }
+    if puts("    x.reads.map (fun p => p.1-x.index), x.advance⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Check absolute locations as well as the relative list. Subtraction") < 0 { return false; }
+    if puts("-- alone would turn an earlier absolute offset into offset zero.") < 0 { return false; }
+    if puts("def expected (s : Loan) (i : Nat) (ks : List Nat) : List (Nat × Nat) :=") < 0 { return false; }
+    if puts("  ks.map (fun k => (i+k,byteAt s i k))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem relative (s : Loan) (i : Nat) (ks : List Nat) :") < 0 { return false; }
+    if puts("    (expected s i ks).map (fun p => p.1-i) = ks := by") < 0 { return false; }
+    if puts("  induction ks with") < 0 { return false; }
+    if puts("  | nil => rfl") < 0 { return false; }
+    if puts("  | cons k ks ih =>") < 0 { return false; }
+    if puts("    change (i+k-i)::(expected s i ks).map (fun p => p.1-i) = _") < 0 { return false; }
+    if puts("    have offset : i+k-i = k := by") < 0 { return false; }
+    if puts("      clear ih") < 0 { return false; }
+    if puts("      induction i with") < 0 { return false; }
+    if puts("      | zero => rw [Nat.zero_add]; rfl") < 0 { return false; }
+    if puts("      | succ i h => rw [Nat.succ_add,Nat.succ_sub_succ_eq_sub,h]") < 0 { return false; }
+    if puts("    rw [offset,ih]") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The validator always reads the head first. It dispatches only for") < 0 { return false; }
+    if puts("-- non-ASCII, including a truncated multibyte sequence.") < 0 { return false; }
+    if puts("def choose (s : Loan) (n i : Nat) (reject : Bool) : Choice :=") < 0 { return false; }
+    if puts("  let head := byteAt s i 0") < 0 { return false; }
+    if puts("  if head < 128 then ⟨[], if head == 0 && reject then 0 else 1⟩") < 0 { return false; }
+    if puts("  else selected s n i") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def pulse (s : Loan) (n i : Nat) (reject : Bool) (x : Step) : Bool :=") < 0 { return false; }
+    if puts("  let d := choose s n i reject") < 0 { return false; }
+    if puts("  (x.index == i) && ((x.head == byteAt s i 0) &&") < 0 { return false; }
+    if puts("    ((x.called == decide (128 ≤ x.head)) &&") < 0 { return false; }
+    if puts("      (decide (x.reads = expected s i d.probes) &&") < 0 { return false; }
+    if puts("        ((x.advance == d.advance) && ByteCursor.entry s n i (project s x)))))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Accounted (s : Loan) (n v i : Nat) (reject : Bool) (x : Step) : Prop :=") < 0 { return false; }
+    if puts("  let d := choose s n i reject") < 0 { return false; }
+    if puts("  x.index = i ∧ x.head = byteAt s i 0 ∧ x.called = decide (128 ≤ x.head) ∧") < 0 { return false; }
+    if puts("  x.reads = expected s i d.probes ∧ x.advance = d.advance ∧") < 0 { return false; }
+    if puts("  ByteCursor.Authorized s n v i (project s x)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem accounted {s n v i x reject} (live : holds s = true) (bound : n ≤ s.bound)") < 0 { return false; }
+    if puts("    (reach : ByteCursor.Reach s n v i) (ok : pulse s n i reject x = true) :") < 0 { return false; }
+    if puts("    ByteCursor.accepts s n i (project s x) = true ∧ Accounted s n v i reject x := by") < 0 { return false; }
+    if puts("  obtain ⟨pos,a⟩ := both ok") < 0 { return false; }
+    if puts("  obtain ⟨head,b⟩ := both a") < 0 { return false; }
+    if puts("  obtain ⟨called,c⟩ := both b") < 0 { return false; }
+    if puts("  obtain ⟨loads,d⟩ := both c") < 0 { return false; }
+    if puts("  obtain ⟨moves,entered⟩ := both d") < 0 { return false; }
+    if puts("  have idx := Nat.eq_of_beq_eq_true pos") < 0 { return false; }
+    if puts("  have bytes := of_decide_eq_true loads") < 0 { return false; }
+    if puts("  have advance := Nat.eq_of_beq_eq_true moves") < 0 { return false; }
+    if puts("  have probes : (project s x).probes = (choose s n i reject).probes := by") < 0 { return false; }
+    if puts("    change x.reads.map (fun p => p.1-x.index) = _") < 0 { return false; }
+    if puts("    rw [idx,bytes,relative]") < 0 { return false; }
+    if puts("  have pair : ByteCursor.accepts s n i (project s x) = true ∧") < 0 { return false; }
+    if puts("      ByteCursor.Authorized s n v i (project s x) := by") < 0 { return false; }
+    if puts("    by_cases ascii : byteAt s i 0 < 128") < 0 { return false; }
+    if puts("    · have small := ByteCursor.fits live bound") < 0 { return false; }
+    if puts("      have fixed := ByteCursor.binding small (ByteCursor.reached small reach).2 entered") < 0 { return false; }
+    if puts("      have positive : 1 ≤ n-i := by") < 0 { return false; }
+    if puts("        cases h : n-i with") < 0 { return false; }
+    if puts("        | zero =>") < 0 { return false; }
+    if puts("          have eq := remainder (Nat.le_of_lt fixed.1)") < 0 { return false; }
+    if puts("          rw [h,Nat.add_zero] at eq") < 0 { return false; }
+    if puts("          exact False.elim (Nat.ne_of_lt fixed.1 eq)") < 0 { return false; }
+    if puts("        | succ _ => exact Nat.zero_lt_succ _") < 0 { return false; }
+    if puts("      rw [choose,ite_eq_left ascii] at probes advance") < 0 { return false; }
+    if puts("      have count : (project s x).advance ≤ (project s x).count := by") < 0 { return false; }
+    if puts("        rw [fixed.2.2.2]") < 0 { return false; }
+    if puts("        change x.advance ≤ _") < 0 { return false; }
+    if puts("        rw [advance]") < 0 { return false; }
+    if puts("        split <;> first | exact Nat.zero_le _ | exact positive") < 0 { return false; }
+    if puts("      have accept : ByteCursor.accepts s n i (project s x) = true := by") < 0 { return false; }
+    if puts("        rw [ByteCursor.accepts,entered,probes,decide_eq_true count]") < 0 { return false; }
+    if puts("        rfl") < 0 { return false; }
+    if puts("      exact ⟨accept,ByteCursor.step live bound reach accept⟩") < 0 { return false; }
+    if puts("    · rw [choose,ite_eq_right ascii] at probes advance") < 0 { return false; }
+    if puts("      exact authorize live bound reach entered probes advance") < 0 { return false; }
+    if puts("  exact ⟨pair.1,idx,Nat.eq_of_beq_eq_true head,eq_of_beq called,bytes,advance,pair.2⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def check (s : Loan) (n : Nat) (reject : Bool) (verdict : Nat) : Nat → List Step → Bool") < 0 { return false; }
+    if puts("  | i, [] => (i == n) && (verdict == 1)") < 0 { return false; }
+    if puts("  | i, x::xs => pulse s n i reject x &&") < 0 { return false; }
+    if puts("      (if x.advance = 0 then xs.isEmpty && (verdict == 0)") < 0 { return false; }
+    if puts("       else check s n reject verdict (wordAdd s.width i x.advance) xs)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("inductive Walk (s : Loan) (n : Nat) (reject : Bool) : Nat → Nat → Nat → List Step → Prop where") < 0 { return false; }
+    if puts("  | done {v} : Walk s n reject 1 v n []") < 0 { return false; }
+    if puts("  | stop {v i x} : Accounted s n v i reject x → x.advance = 0 → Walk s n reject 0 v i [x]") < 0 { return false; }
+    if puts("  | more {result v i x xs} : Accounted s n v i reject x → 0 < x.advance →") < 0 { return false; }
+    if puts("      Walk s n reject result (v+1) (wordAdd s.width i x.advance) xs →") < 0 { return false; }
+    if puts("      Walk s n reject result v i (x::xs)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem safe {s n v i reject verdict xs} (live : holds s = true) (bound : n ≤ s.bound)") < 0 { return false; }
+    if puts("    (reach : ByteCursor.Reach s n v i) (ok : check s n reject verdict i xs = true) :") < 0 { return false; }
+    if puts("    Walk s n reject verdict v i xs := by") < 0 { return false; }
+    if puts("  induction xs generalizing v i with") < 0 { return false; }
+    if puts("  | nil =>") < 0 { return false; }
+    if puts("    obtain ⟨endAt,result⟩ := both ok") < 0 { return false; }
+    if puts("    rw [Nat.eq_of_beq_eq_true result,Nat.eq_of_beq_eq_true endAt]") < 0 { return false; }
+    if puts("    exact .done") < 0 { return false; }
+    if puts("  | cons x xs ih =>") < 0 { return false; }
+    if puts("    obtain ⟨first,more⟩ := both ok") < 0 { return false; }
+    if puts("    obtain ⟨admit,proof⟩ := accounted live bound reach first") < 0 { return false; }
+    if puts("    cases Nat.eq_zero_or_pos x.advance with") < 0 { return false; }
+    if puts("    | inl zero =>") < 0 { return false; }
+    if puts("      rw [ite_eq_left zero] at more") < 0 { return false; }
+    if puts("      cases xs with") < 0 { return false; }
+    if puts("      | nil =>") < 0 { return false; }
+    if puts("        rw [Nat.eq_of_beq_eq_true (both more).2]") < 0 { return false; }
+    if puts("        exact .stop proof zero") < 0 { return false; }
+    if puts("      | cons _ _ => cases more") < 0 { return false; }
+    if puts("    | inr pos =>") < 0 { return false; }
+    if puts("      rw [ite_eq_right (Nat.ne_of_gt pos)] at more") < 0 { return false; }
+    if puts("      exact .more proof pos (ih (.again reach admit pos) more)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The observed inputs start one byte into a 40-byte modeled block.") < 0 { return false; }
+    if puts("def positions : Nat → Nat → List Nat") < 0 { return false; }
+    if puts("  | _, 0 => []") < 0 { return false; }
+    if puts("  | lo, n+1 => lo::positions (lo+1) n") < 0 { return false; }
+    if puts("def readByte : List Nat → Nat → Nat") < 0 { return false; }
+    if puts("  | [], _ => 0") < 0 { return false; }
+    if puts("  | b::_, 0 => b") < 0 { return false; }
+    if puts("  | _::bs, k+1 => readByte bs k") < 0 { return false; }
+    if puts("def loan (w : Nat) (bs : List Nat) : Loan :=") < 0 { return false; }
+    if puts("  ⟨w,1,4194304,40,1,bs.length,positions 2 bs.length,") < 0 { return false; }
+    if puts("    fun p => (p.owner == 1) && (decide (2 ≤ p.field) && decide (p.field < 2+bs.length)),") < 0 { return false; }
+    if puts("    fun p => readByte bs (p.field-2),[]⟩") < 0 { return false; }
+    if puts("structure Sample where") < 0 { return false; }
+    if puts("  bytes : List Nat") < 0 { return false; }
+    if puts("  reject : Bool") < 0 { return false; }
+    if puts("  verdict : Nat") < 0 { return false; }
+    if puts("  steps : List Step") < 0 { return false; }
+    if puts("def test (w : Nat) (r : Sample) : Bool :=") < 0 { return false; }
+    if puts("  let s := loan w r.bytes") < 0 { return false; }
+    if puts("  holds s && check s r.bytes.length r.reject r.verdict 0 r.steps") < 0 { return false; }
+    if puts("def Correct (w : Nat) (r : Sample) : Prop :=") < 0 { return false; }
+    if puts("  let s := loan w r.bytes") < 0 { return false; }
+    if puts("  holds s = true ∧ Walk s r.bytes.length r.reject r.verdict 0 0 r.steps") < 0 { return false; }
+    if puts("theorem batch {w} {rows : List Sample} (ok : rows.all (test w) = true) :") < 0 { return false; }
+    if puts("    ∀ r, r ∈ rows → Correct w r := by") < 0 { return false; }
+    if puts("  intro r seen") < 0 { return false; }
+    if puts("  induction seen with") < 0 { return false; }
+    if puts("  | head =>") < 0 { return false; }
+    if puts("    rw [List.all_cons] at ok") < 0 { return false; }
+    if puts("    obtain ⟨live,verified⟩ := both (both ok).1") < 0 { return false; }
+    if puts("    exact ⟨live,safe live (Nat.le_refl _) .first verified⟩") < 0 { return false; }
+    if puts("  | tail _ _ ih => rw [List.all_cons] at ok; exact ih (both ok).2") < 0 { return false; }
+    return true;
+}
+
+fn lean_utf8_measured(): bool {
+    if puts("-- Each view is captured independently. Pin the cases too, so omitted") < 0 { return false; }
+    if puts("-- rows, repeated empty samples or changed policies cannot pass silently.") < 0 { return false; }
+    if puts("def casesExpected : List (List Nat × Bool) :=") < 0 { return false; }
+    if puts("  [([],false),([194],false),([194,162],false),") < 0 { return false; }
+    if puts("   ([194,162,65,0,226,130,172,240,159,152,128,65],false),") < 0 { return false; }
+    if puts("   ([194,162,65,0,226,130,172,240,159,152,128,65],true),") < 0 { return false; }
+    if puts("   ([194,65],false),([65,194,162],false),([65,194],false)]") < 0 { return false; }
+    if puts("theorem measured :") < 0 { return false; }
+    if puts("    source32.map (fun x => (x.bytes,x.reject)) = casesExpected ∧") < 0 { return false; }
+    if puts("    source32 = reload32 ∧ source32 = source64 ∧ source32 = reload64 ∧") < 0 { return false; }
+    if puts("    source32.all (test 4) = true ∧ source32.all (test 8) = true :=") < 0 { return false; }
+    if puts("  ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩") < 0 { return false; }
+    if puts("theorem checked : ∀ r, r ∈ source32 → Correct 4 r ∧ Correct 8 r := by") < 0 { return false; }
+    if puts("  intro r hit") < 0 { return false; }
+    if puts("  obtain ⟨_,_,_,_,a,b⟩ := measured") < 0 { return false; }
+    if puts("  exact ⟨batch a r hit,batch b r hit⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Same return code and same observed byte value. Only the address") < 0 { return false; }
+    if puts("-- changes. Saturating subtraction would map the wrong address to zero.") < 0 { return false; }
+    if puts("def shifted : Step := ⟨1,194,true,1,[(1,194)],0⟩") < 0 { return false; }
+    if puts("def bad : Step := ⟨0,194,true,2,[(0,194),(1,65)],0⟩") < 0 { return false; }
+    if puts("def controls (w : Nat) : Bool :=") < 0 { return false; }
+    if puts("  let a := loan w [65,194]") < 0 { return false; }
+    if puts("  let b := loan w [194,65]") < 0 { return false; }
+    if puts("  pulse a 2 1 false shifted &&") < 0 { return false; }
+    if puts("  !(pulse a 2 1 false {shifted with reads := [(0,194)]}) &&") < 0 { return false; }
+    if puts("  check b 2 false 0 0 [bad] &&") < 0 { return false; }
+    if puts("  !(check b 2 false 0 0 [{bad with reads := [(0,194)]}]) &&") < 0 { return false; }
+    if puts("  !(check b 2 false 0 0 [{bad with reads := [(0,194),(1,66)]}]) &&") < 0 { return false; }
+    if puts("  !(check b 2 false 0 0 [{bad with reads := [(1,65),(0,194)]}]) &&") < 0 { return false; }
+    if puts("  !(check b 2 false 1 0 [bad]) &&") < 0 { return false; }
+    if puts("  !(check b 2 false 0 0 [bad,bad])") < 0 { return false; }
+    if puts("theorem rejected : controls 4 = true ∧ controls 8 = true := ⟨rfl,rfl⟩") < 0 { return false; }
+    if puts("end Utf8Walk") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.relative") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.accounted") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.safe") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.batch") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.measured") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.checked") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.rejected") < 0 { return false; }
+    return true;
+}

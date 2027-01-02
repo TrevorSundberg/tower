@@ -1,0 +1,99 @@
+import tower;
+import utility_checks;
+import frontend_units;
+import proof_program;
+import proof_lean_nat;
+import proof_lean_utf8_walk;
+import utf8_observations;
+import .compiler.format_types;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// Project actual input reads, including the second lead read made by
+// the decoder. Scalar stores are verified separately by the observer.
+fn utf8_row(context: void*, input: u8*, length: usize, reject: u32, result: u64, events: vector(Utf8Event)*): bool {
+    var rows = bits(usize*, context);
+    if *rows != 0 { puts(","); }
+    *rows = *rows + 1;
+    lean_text("⟨[");
+    for (var j = 0 .. length) {
+        if j != 0 { lean_text(","); }
+        lean_decimal(convert(u64, input[j]));
+    }
+    lean_text(reject != 0 ? "],true," : "],false,");
+    lean_decimal(result);
+    lean_text(",[");
+    var i: usize = 0;
+    while i < events.length {
+        if i != 0 { lean_text(","); }
+        var head = &events.data[i++];
+        if head.kind != Utf8Action.Head || head.offset >= length { return false; }
+        lean_text("⟨"); lean_index(head.offset); lean_text(","); lean_decimal(head.value);
+        var advance: u64 = 0;
+        var call = i < events.length && events.data[i].kind == Utf8Action.Start;
+        if call {
+            lean_text(",true,"); lean_decimal(events.data[i++].value); lean_text(",[");
+            if i == events.length || events.data[i++].kind != Utf8Action.Clear { return false; }
+            var first = i;
+            while i < events.length && events.data[i].kind == Utf8Action.Probe {
+                if i != first { lean_text(","); }
+                var read = &events.data[i++];
+                lean_text("("); lean_index(read.offset); lean_text(","); lean_decimal(read.value); lean_text(")");
+            }
+            if i < events.length && events.data[i].kind == Utf8Action.Store { i++; }
+            if i == events.length || events.data[i].kind != Utf8Action.Finish { return false; }
+            advance = events.data[i++].value;
+        } else {
+            // ASCII has no decoder descriptor. Its extent is the rest of the loan.
+            lean_text(",false,"); lean_index(length - head.offset); lean_text(",[");
+        }
+        if i < events.length && events.data[i].kind == Utf8Action.Advance {
+            var after = events.data[i++].offset;
+            if after <= head.offset { return false; }
+            var amount = convert(u64, after - head.offset);
+            if call && amount != advance { return false; }
+            advance = amount;
+        } else if i != events.length || advance != 0 { return false; }
+        lean_text("],"); lean_decimal(advance); lean_text("⟩");
+    }
+    lean_text("]⟩");
+    return true;
+}
+
+fn utf8_rows(p: ProofProgram*, name: u8*): bool {
+    if p.error != null { puts(p.error); return false; }
+    lean_text("def "); lean_text(name); puts(" : List Sample := [");
+    var count: usize = 0;
+    if !utf8_observe(&p.program, bits(void*, &count), utf8_row) || count != 8 { return false; }
+    return puts("]") >= 0;
+}
+
+// The compiler module uses ordinary Tower. Observing its typed Foundation
+// does not grant its exported raw pointers a Stronghold contract.
+fn utf8_pair(root: ProofRoot*, path: u8*, source: ByteBuffer*, width: u32): bool {
+    var initial = proof_compile(root, path, source.data, source.length, width);
+    if initial == null { return false; }
+    defer proof_release(initial);
+    if !utf8_rows(initial, width == 4 ? "source32" : "source64") { return false; }
+    var formatted: FormatResult = default;
+    defer format_dispose(&formatted);
+    format_entity(&formatted, initial.program.root, null, null, null);
+    if formatted.failed || formatted.text.length == 0 { return false; }
+    var reload = proof_compile(root, path, formatted.text.data, formatted.text.length, width);
+    if reload == null { return false; }
+    defer proof_release(reload);
+    return utf8_rows(reload, width == 4 ? "reload32" : "reload64");
+}
+
+fn lean_utf8_samples(root: ProofRoot*): bool {
+    var path: vector(u8) = default;
+    defer path.dispose();
+    units_path(root.path, "/compiler/utf8.tower", &path);
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    proof_file(root, path.data);
+    if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
+    return lean_utf8_walk() && utf8_pair(root, path.data, &source, 4)
+        && utf8_pair(root, path.data, &source, 8) && lean_utf8_measured();
+}

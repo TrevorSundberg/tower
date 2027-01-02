@@ -74,6 +74,11 @@ checks each borrowed read separately from the number of bytes
 consumed. The [journal](../journal/2027-01-02.md#stronghold--check-borrowed-reads-at-a-moving-cursor)
 distinguishes the measured packet from the more general model.
 
+The [UTF-8 walk](stronghold-safety-goal.md#checking-which-bytes-the-utf-8-validator-actually-reads)
+checks the order and values of the decoder's reads even on failure.
+The [journal](../journal/2027-01-02.md#stronghold--verify-the-ordered-reads-of-the-utf-8-validator)
+distinguishes the eight proven projections from the larger test sweep.
+
 ## Short answer
 
 Yes. Tower is already a language written as a library:
