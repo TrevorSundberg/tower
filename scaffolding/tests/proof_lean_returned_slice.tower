@@ -1,0 +1,606 @@
+import tower;
+import utility_checks;
+import proof_program;
+import proof_lean_nat;
+import proof_lean_slice;
+import proof_packet_script;
+import .stronghold.array_owner;
+import .stronghold.byte_reader;
+import .stronghold.profile;
+import .stronghold.record_access;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+// Capture the complete straight-line inspect body of stronghold_subrange.
+// Discard only pure temporaries. Resolve field addresses from their defining
+// expressions separately from the profile's slot numbers and watch.
+fn subrange_observation(p: ProofProgram*, audit: StrongholdByteAudit*): bool {
+    var cut = &audit.subrange;
+    if cut.call == null || cut.frame == null || audit.ranges.length != 4
+        || audit.watches.length != 0 || audit.indices.length != 0 || audit.helpers.length != 0
+        || audit.required.length != 0 || audit.writes.length != 0 || audit.guaranteed.length != 0 { return false; }
+    var f = cut.frame;
+    if f.parameters.length != 0 || !sem_equal(sem_name(f), "inspect")
+        || !byte_slot(f, cut.owner) || !byte_slot(f, cut.input) || !byte_slot(f, cut.output)
+        || cut.input == cut.output || !sem_equal(sem_name(sem_get(cut.call.binding)), "span_slice") { return false; }
+    // The caller must run exactly once. The admission traversal can
+    // visit a function just once even if multiple calls reach it.
+    var entry = false;
+    foreach (var item in &sem_get(p.program.root).items) {
+        var n = sem_get(item);
+        if n.kind == KType || n.kind == KFunction && !n.exported { continue; }
+        if entry || !array_edges(n, KCall, false, 0) || !record_edges(n)
+            || !owned_element_type(&n.type, p.width, SVoid, 0) || sem_get(n.binding) != f { return false; }
+        entry = true;
+    }
+    if !entry { return false; }
+    var a = &audit.ranges.data[0];
+    var layout = sem_get(cut.input).type.record;
+    var args = cut.call.items.data;
+    var input = sample_descriptor(f, args[0], layout, true);
+    var output = sample_descriptor(f, args[3], layout, true);
+    if input != sem_get(cut.input).index + 1 || output != sem_get(cut.output).index + 1
+        || a.capacity != 6 || a.kind != ByteReadKind.Slice
+        || !sem_equal(sem_name(sem_get(a.call.binding)), "read") { return false; }
+    var sentinel = sample_sentinel(a.call, p.width);
+    if sentinel == null { return false; }
+    var owner = sem_get(cut.owner).index + 1;
+    var writes: usize = 0;
+    var count: usize = 0;
+    var cut_seen = false;
+    var printed: void* = null;
+    var pending: void* = null;
+    lean_text("  ⟨"); lean_index(convert(usize, p.width)); lean_text(","); lean_index(owner);
+    lean_text(","); lean_index(a.capacity); lean_text(","); lean_index(cut.start);
+    lean_text(","); lean_index(cut.bound); lean_text(","); lean_index(cut.first);
+    lean_text(","); lean_index(cut.last); lean_text(","); lean_index(cut.maximum); puts(",[");
+    foreach (var item in &sem_get(f.body).items) {
+        var n = sem_get(item);
+        if pending != null && n.kind != KAssign { return false; }
+        if printed != null {
+            if !byte_node(n, KPrint) || packet_origin(f, n.value) != printed { return false; }
+            printed = null;
+        } else if n.kind == KAssign {
+            var dest = sem_get(n.target);
+            if !byte_node(dest, KLoad) { return false; }
+            if !array_literal(n.value, p.width, SU8) {
+                if writes != a.capacity || !sample_field_store(f, n, cut.owner, layout, p.width, pending) { return false; }
+                pending = null;
+                continue;
+            }
+            var address = packet_definition(f, dest.value);
+            if pending != null || !byte_node(address, KAddress) { return false; }
+            var pos = packet_position(f, sem_get(address.value), cut.owner, p.width);
+            if pos == 0 { return false; }
+            if writes < a.capacity {
+                lean_text("    (⟨"); lean_index(owner); lean_text(","); lean_decimal(pos);
+                lean_text("⟩,"); lean_decimal(sem_get(n.value).bits); puts("),");
+                if ++writes == a.capacity { puts("  ],["); }
+            } else {
+                if !cut_seen { return false; }
+                lean_text("    .write "); lean_decimal(pos); lean_text(" ");
+                lean_decimal(sem_get(n.value).bits); puts(",");
+            }
+        } else if n.kind == KCall {
+            if n != cut.call || cut_seen || writes != a.capacity { return false; }
+            lean_text("    .cut "); lean_index(input); lean_text(" "); lean_index(output);
+            lean_text(" "); lean_decimal(sem_get(args[1]).bits);
+            lean_text(" "); lean_decimal(sem_get(args[2]).bits); puts(",");
+            cut_seen = true;
+        } else if n.kind == KDeclare {
+            if n.value == null { continue; }
+            var rhs = sem_get(n.value);
+            if rhs.kind == KAddress || rhs.kind == KOperand || rhs.kind == KBits { continue; }
+            if rhs.kind == KLoad && writes == a.capacity { pending = item; continue; }
+            if !cut_seen { return false; }
+            if rhs.kind == KIndex {
+                var pos = packet_position(f, rhs, cut.owner, p.width);
+                if pos == 0 { return false; }
+                lean_text("    .peek "); lean_decimal(pos); puts(",");
+            } else {
+                if count >= audit.ranges.length { return false; }
+                var row = &audit.ranges.data[count++];
+                if row.kind != ByteReadKind.Slice || row.frame != f || row.call != rhs
+                    || row.data != null || row.count != null || rhs.binding != a.call.binding
+                    || row.owner != cut.owner || row.capacity != a.capacity || row.maximum != cut.maximum
+                    || row.first != cut.first || row.last != cut.last || !byte_slot(f, row.view)
+                    || !array_literal(rhs.items.data[1], p.width, SUSize) { return false; }
+                var slot = sample_descriptor(f, rhs.items.data[0], layout, true);
+                if slot != sem_get(row.view).index + 1 { return false; }
+                lean_text("    .get "); lean_index(slot); lean_text(" ");
+                lean_decimal(sem_get(rhs.items.data[1]).bits); lean_text(" "); lean_decimal(sentinel.bits); puts(",");
+            }
+            printed = item;
+        } else { return false; }
+    }
+    puts("  ]⟩,");
+    return count == audit.ranges.length && printed == null && pending == null;
+}
+
+// Each cut uses the actual parent pair.
+// The accumulated offset is a mathematical index into the original loan.
+fn lean_nested_subranges(): void {
+    puts("namespace ReturnedSpan");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange");
+    puts("");
+    puts("def subspan (v : Span) (lo hi : Nat) : Span :=");
+    puts("  let endAt := stop v.length hi");
+    puts("  if lo < endAt then");
+    puts("    ⟨v.data.map (fun p => Member.mk p.owner (p.field+lo)),endAt-lo⟩");
+    puts("  else ⟨none,0⟩");
+    puts("");
+    puts("theorem subspanEmpty (v : Span) (lo hi : Nat) (gone : stop v.length hi ≤ lo) :");
+    puts("    subspan v lo hi = ⟨none,0⟩ ∧ ∀ m i, read m (subspan v lo hi) i = none := by");
+    puts("  have pair : subspan v lo hi = ⟨none,0⟩ := ite_eq_right (Nat.not_lt.mpr gone)");
+    puts("  refine ⟨pair,?_⟩");
+    puts("  intro m i");
+    puts("  rw [pair]");
+    puts("  exact ite_eq_right (Nat.not_lt_zero i)");
+    puts("");
+    puts("-- Each step uses actual endpoints lo and hi and analysis bounds l and h.");
+    puts("-- A copy preserves the same pair, offset and cover.");
+    puts("inductive Nested (s : Loan) (count : Nat) : Nat → Span → Cover → Prop where");
+    puts("  | root : Nested s count 0 ⟨some ⟨s.owner,s.start+1⟩,count⟩");
+    puts("      ⟨s.start,s.start+s.bound,s.bound,false⟩");
+    puts("  | step {d : Nat} {v : Span} {w : Cover} {lo hi l h : Nat} {dynamic : Bool} :");
+    puts("      l ≤ lo → (dynamic = false → l = lo) → (hi ≤ h ∨ h = w.maximum) →");
+    puts("      Nested s count d v w →");
+    puts("      Nested s count (d+lo) (subspan v lo hi) (narrow w l h dynamic)");
+    puts("");
+    puts("-- Empty descendants need no representable address. For a nonempty one");
+    puts("-- only the actual length has to fit at the accumulated offset.");
+    puts("theorem nestedInvariant {s : Loan} {count d : Nat} {v : Span} {w : Cover}");
+    puts("    (fits : count ≤ s.bound) (path : Nested s count d v w) :");
+    puts("    Covers w (s.start+d) v.length ∧ (0 < v.length →");
+    puts("      v.data = some ⟨s.owner,s.start+d+1⟩ ∧ d+v.length ≤ count) := by");
+    puts("  induction path with");
+    puts("  | root => exact ⟨initial fits,fun _ => ⟨rfl,Nat.le_of_eq (Nat.zero_add count)⟩⟩");
+    puts("  | @step d v w lo hi l h dynamic lower fixed high _ ih =>");
+    puts("    cases Nat.lt_or_ge lo (stop v.length hi) with");
+    puts("    | inr gone =>");
+    puts("      rw [(subspanEmpty v lo hi gone).1]");
+    puts("      exact ⟨⟨Nat.zero_le _,fun pos => False.elim (Nat.not_lt_zero _ pos)⟩,");
+    puts("        fun pos => False.elim (Nat.not_lt_zero _ pos)⟩");
+    puts("    | inl live =>");
+    puts("      have fit := lengthFit live");
+    puts("      have prior := ih.2 (Nat.lt_of_le_of_lt (Nat.zero_le lo) fit.2)");
+    puts("      let here := {s with start := s.start+d}");
+    puts("      have image : subspan v lo hi = slice here v.length lo hi := by");
+    puts("        unfold subspan");
+    puts("        dsimp only");
+    puts("        rw [ite_eq_left live,prior.1]");
+    puts("        exact (ite_eq_left live).symm");
+    puts("      rw [image]");
+    puts("      constructor");
+    puts("      · rw [← Nat.add_assoc s.start d lo]");
+    puts("        exact narrows here ih.1 lower fixed high");
+    puts("      intro pos");
+    puts("      constructor");
+    puts("      · rw [(inside here v.length lo hi 0 pos).1]");
+    puts("        change some (Member.mk s.owner (s.start+d+1+lo)) = some (Member.mk s.owner (s.start+(d+lo)+1))");
+    puts("        rw [Nat.succ_add,Nat.add_assoc s.start d lo]");
+    puts("      · rw [size,Nat.add_assoc d lo,fit.1]");
+    puts("        exact Nat.le_trans (Nat.add_le_add_left (clamped v.length hi).1 d) prior.2");
+    puts("");
+    puts("theorem nestedAddress {s : Loan} {count d : Nat} {v : Span} {w : Cover}");
+    puts("    (ready : holds {s with changes := []} = true) (fits : count ≤ s.bound)");
+    puts("    (path : Nested s count d v w) (live : 0 < v.length) :");
+    puts("    v.data = some ⟨s.owner,s.start+d+1⟩ ∧");
+    puts("    s.start+d < s.capacity ∧ s.address+(s.start+d) < limit s.width := by");
+    puts("  obtain ⟨ptr,room⟩ := (nestedInvariant fits path).2 live");
+    puts("  have lt : d < count := Nat.lt_of_lt_of_le (Nat.add_lt_add_left live d) room");
+    puts("  obtain ⟨_,valid,small,_⟩ := ByteRange.index ready rfl fits lt");
+    puts("  exact ⟨ptr,valid,small⟩");
+    puts("");
+    puts("-- The final watch protects the selected byte through all later stores.");
+    puts("theorem nestedSafe {s : Loan} {count d : Nat} {v : Span} {w : Cover}");
+    puts("    (ready : holds {s with changes := []} = true) (fits : count ≤ s.bound)");
+    puts("    (path : Nested s count d v w) (clear : unmodified w s = true) (i : Nat) :");
+    puts("    (i ≥ v.length ∧ read (applyStores s.changes s.memory) v i = none) ∨");
+    puts("    (d+i < count ∧ ∃ item, read (applyStores s.changes s.memory) v i = some item ∧");
+    puts("      Safe s (d+i) item) := by");
+    puts("  cases Nat.lt_or_ge i v.length with");
+    puts("  | inr past => exact .inl ⟨past,ite_eq_right (Nat.not_lt.mpr past)⟩");
+    puts("  | inl takes =>");
+    puts("    have inv := nestedInvariant fits path");
+    puts("    obtain ⟨ptr,room⟩ := inv.2 (Nat.lt_of_le_of_lt (Nat.zero_le _) takes)");
+    puts("    have lt := Nat.lt_of_lt_of_le (Nat.add_lt_add_left takes d) room");
+    puts("    obtain ⟨_,a,b,c,seen,e,f,_,_⟩ := ByteRange.index ready rfl fits lt");
+    puts("    have kept := protectedByte inv.1 clear takes");
+    puts("    rw [Nat.add_assoc s.start d i] at kept");
+    puts("    refine .inr ⟨lt,⟨⟨s.owner,s.start+(d+i)+1⟩,s.memory ⟨s.owner,s.start+(d+i)+1⟩⟩,");
+    puts("      ?_,a,b,c,seen,e,f,kept,rfl⟩");
+    puts("    unfold read");
+    puts("    rw [ite_eq_left takes,ptr]");
+    puts("    change some (load _ _ _) = _");
+    puts("    unfold load");
+    puts("    dsimp only");
+    puts("    rw [Nat.succ_add,Nat.add_assoc s.start d i,stable _ _ _ kept]");
+    puts("end ReturnedSpan");
+    puts("#print axioms ReturnedSpan.subspanEmpty");
+    puts("#print axioms ReturnedSpan.nestedInvariant");
+    puts("#print axioms ReturnedSpan.nestedAddress");
+    puts("#print axioms ReturnedSpan.nestedSafe");
+}
+
+// Model the shifted reader in driver_stronghold.tower.
+// Members use one-based byte positions.
+fn lean_triple_subranges(): void {
+    puts("namespace ReturnedSpan");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange");
+    puts("def tripleLoan (width base : Nat) : Loan :=");
+    puts("  let xs : Stores := [(⟨1,1⟩,7),(⟨1,2⟩,3),(⟨1,3⟩,65),(⟨1,4⟩,0),(⟨1,5⟩,66),(⟨1,6⟩,67)]");
+    puts("  ⟨width,1,base,6,1,5,[2,3,4,5,6],Packet.written xs,applyStores xs (fun _ => 0),[(⟨1,2⟩,71)]⟩");
+    puts("def triplePair (lo hi : Nat) := subspan (subspan ⟨some ⟨1,2⟩,5⟩ lo hi) 1 3");
+    puts("def tripleWatch := narrow (narrow ⟨1,6,5,false⟩ 0 5 true) 1 3 false");
+    puts("");
+    puts("theorem tripleSafe (width base lo hi : Nat) (target : width = 4 ∨ width = 8)");
+    puts("    (room : base+6 ≤ limit width) :");
+    puts("    let s := tripleLoan width base");
+    puts("    let before := applyStores s.changes s.memory");
+    puts("    let saved := triplePair lo hi");
+    puts("    let kept := subspan saved 0 2");
+    puts("    let suffix := subspan saved 2 99");
+    puts("    (∀ i, (i ≥ kept.length ∧ read before kept i = none) ∨");
+    puts("      (lo+1+i < 5 ∧ ∃ item, read before kept i = some item ∧ Safe s (lo+1+i) item)) ∧");
+    puts("    suffix = ⟨none,0⟩ ∧ read (applyStores [(⟨1,6⟩,68)] before) suffix 0 = none := by");
+    puts("  dsimp only");
+    puts("  let s := tripleLoan width base");
+    puts("  have wide : 6 < limit width := by");
+    puts("    cases target with");
+    puts("    | inl h => rw [h] <;> decide");
+    puts("    | inr h => rw [h] <;> decide");
+    puts("  have ready : holds {s with changes := []} = true := by");
+    puts("    change ((decide (6 < limit width) && true) && (decide (base+6 ≤ limit width) && true)) = true");
+    puts("    rw [decide_eq_true wide,decide_eq_true room] <;> rfl");
+    puts("  have fits : 5 ≤ s.bound := Nat.le_refl 5");
+    puts("  have original : Nested s 5 0 ⟨some ⟨1,2⟩,5⟩ ⟨1,6,5,false⟩ := .root");
+    puts("  have window := Nested.step (dynamic := true) (hi := hi) (h := 5) (w := ⟨1,6,5,false⟩)");
+    puts("    (Nat.zero_le lo) (fun bad => by cases bad) (.inr rfl) original");
+    puts("  rw [Nat.zero_add lo] at window");
+    puts("  have pair : Nested s 5 (lo+1) (triplePair lo hi) tripleWatch :=");
+    puts("    Nested.step (dynamic := false) (Nat.le_refl 1) (fun _ => rfl) (.inl (Nat.le_refl 3)) window");
+    puts("  have kept := Nested.step (dynamic := false) (Nat.le_refl 0) (fun _ => rfl) (.inl (Nat.le_refl 2)) pair");
+    puts("  have short : (triplePair lo hi).length ≤ 2 := (nestedInvariant fits pair).1.1");
+    puts("  have gone := subspanEmpty (triplePair lo hi) 2 99 (Nat.le_trans (clamped _ 99).1 short)");
+    puts("  exact ⟨nestedSafe ready fits kept rfl,gone.1,gone.2 _ 0⟩");
+    puts("");
+    puts("-- The same-value store to the final byte would invalidate the kept view.");
+    puts("theorem tripleTail (width base : Nat) :");
+    puts("    let s := tripleLoan width base");
+    puts("    let watch := narrow tripleWatch 0 2 false");
+    puts("    watch.first = 2 ∧ watch.through = 6 ∧ watch.maximum = 2 ∧");
+    puts("    read (applyStores s.changes s.memory) (subspan (triplePair 3 99) 0 2) 0 = some (⟨1,6⟩,67) ∧");
+    puts("    unmodified watch {s with changes := [(⟨1,6⟩,67)]} = false ∧");
+    puts("    unmodified (narrow tripleWatch 2 99 false) {s with changes := [(⟨1,2⟩,71),(⟨1,6⟩,68)]} = true :=");
+    puts("  ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩");
+    puts("end ReturnedSpan");
+    puts("#print axioms ReturnedSpan.tripleSafe");
+    puts("#print axioms ReturnedSpan.tripleTail");
+}
+
+fn lean_returned_header(): void {
+    puts("namespace FramedSlice");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange ReturnedSpan");
+    puts("set_option maxRecDepth 8192");
+    puts("set_option maxHeartbeats 4000000");
+    puts("inductive Op where");
+    puts("  | put (dst : Nat) (data : Bool) (src : MeasuredSlice.Source)");
+    puts("  | cut (input output lo hi : Nat)");
+    puts("  | write (pos value : Nat)");
+    puts("  | get (slot i sentinel : Nat)");
+    puts("  | peek (pos : Nat)");
+    puts("structure Capture where");
+    puts("  width : Nat");
+    puts("  owner : Nat");
+    puts("  capacity : Nat");
+    puts("  start : Nat");
+    puts("  bound : Nat");
+    puts("  first : Nat");
+    puts("  last : Nat");
+    puts("  maximum : Nat");
+    puts("  writes : Stores");
+    puts("  events : List Op");
+    puts("def captures : List Capture := [");
+}
+
+fn lean_returned_proofs(): void {
+    puts("-- A complete pair is copied from one pre-store file. After the cut,");
+    puts("-- fresh copies carry the origin of the result even when its length is zero.");
+    puts("structure Cut where");
+    puts("  input : Nat");
+    puts("  count : Nat");
+    puts("  lo : Nat");
+    puts("  hi : Nat");
+    puts("structure Request where");
+    puts("  cut : Cut");
+    puts("  pointer : Nat");
+    puts("  length : Nat");
+    puts("  index : Nat");
+    puts("  sentinel : Nat");
+    puts("  changes : Stores");
+    puts("inductive Action where");
+    puts("  | guarded (r : Request)");
+    puts("  | direct (offset : Nat) (changes : Stores)");
+    puts("structure Frame where");
+    puts("  file : MeasuredSlice.File");
+    puts("  derived : Nat → Bool");
+    puts("  cut : Option Cut");
+    puts("  changes : Stores");
+    puts("");
+    puts("def duplicate (f : Frame) (dst src d s : Nat) : Option Frame :=");
+    puts("  if MeasuredSlice.Pair f.file dst src d s then");
+    puts("    some {f with file := MeasuredSlice.copyFields f.file dst src,");
+    puts("                 derived := fun slot => if dst = slot then f.derived src else f.derived slot}");
+    puts("  else none");
+    puts("theorem provenance {f g dst src d s} (ok : duplicate f dst src d s = some g) :");
+    puts("    MeasuredSlice.Pair f.file dst src d s ∧ (∀ side, g.file dst side = f.file src side) ∧");
+    puts("    g.derived dst = f.derived src := by");
+    puts("  unfold duplicate at ok");
+    puts("  split at ok");
+    puts("  · rename_i pair");
+    puts("    cases ok");
+    puts("    exact ⟨pair,fun _ => ite_eq_left (Eq.refl dst),ite_eq_left (Eq.refl dst)⟩");
+    puts("  · cases ok");
+    puts("");
+    puts("-- Follow the helper's comparison and both return paths. Zero is an");
+    puts("-- initialized null word. Reading an absent field fails before the cut.");
+    puts("def perform (f : Frame) (input output lo hi : Nat) : Option Frame := do");
+    puts("  let p ← f.file input true");
+    puts("  let n ← f.file input false");
+    puts("  if f.cut.isSome || p == 0 || output == 0 || (f.file output true).isSome ||");
+    puts("      (f.file output false).isSome then none else");
+    puts("    let endAt := if hi > n then n else hi");
+    puts("    let q := if lo >= endAt then 0 else p+lo");
+    puts("    let k := if lo >= endAt then 0 else endAt-lo");
+    puts("    let next := MeasuredSlice.store (MeasuredSlice.store f.file output true q) output false k");
+    puts("    return ⟨next,fun slot => slot == output,some ⟨p,n,lo,hi⟩,[]⟩");
+    puts("");
+    puts("-- Each load sees only preceding stores. In particular a final packet");
+    puts("-- write can affect direct readback without spoiling an earlier borrow.");
+    puts("def run (x : Capture) : List Op → Frame → Option (List Action)");
+    puts("  | [], f => if f.cut.isSome then some [] else none");
+    puts("  | .put dst side (.literal v) :: tail, f =>");
+    puts("      if f.cut.isSome || dst == 0 then none");
+    puts("      else run x tail {f with file := MeasuredSlice.store f.file dst side v}");
+    puts("  | .put _ false (.copy _) :: _, _ => none");
+    puts("  | .put dst true (.copy src) :: tail, f =>");
+    puts("      match tail with");
+    puts("      | .put d false (.copy s) :: rest => do");
+    puts("          let g ← duplicate f dst src d s");
+    puts("          run x rest g");
+    puts("      | [] => none");
+    puts("      | .put _ true _ :: _ => none");
+    puts("      | .put _ false (.literal _) :: _ => none");
+    puts("      | .write _ _ :: _ => none");
+    puts("      | .cut _ _ _ _ :: _ => none");
+    puts("      | .get _ _ _ :: _ => none");
+    puts("      | .peek _ :: _ => none");
+    puts("  | .cut input output lo hi :: tail, f => do");
+    puts("      let g ← perform f input output lo hi");
+    puts("      run x tail g");
+    puts("  | .write pos value :: tail, f =>");
+    puts("      if f.cut.isSome && decide (0 < pos ∧ pos ≤ x.capacity ∧ value < 256) then");
+    puts("        run x tail {f with changes := f.changes ++ [(⟨x.owner,pos⟩,value)]}");
+    puts("      else none");
+    puts("  | .get slot i sentinel :: tail, f => do");
+    puts("      let c ← f.cut");
+    puts("      let p ← f.file slot true");
+    puts("      let n ← f.file slot false");
+    puts("      if !f.derived slot then none else");
+    puts("        let rest ← run x tail f");
+    puts("        return .guarded ⟨c,p,n,i,sentinel,f.changes⟩ :: rest");
+    puts("  | .peek pos :: tail, f => do");
+    puts("      if pos == 0 then none else");
+    puts("        let rest ← run x tail f");
+    puts("        return .direct (pos-1) f.changes :: rest");
+    puts("termination_by structural ops _ => ops");
+    puts("");
+    puts("def replay (x : Capture) := run x x.events ⟨fun _ _ => none,fun _ => false,none,[]⟩");
+    puts("def memory (x : Capture) := applyStores x.writes (fun _ => 0)");
+    puts("def loan (x : Capture) (base : Nat) (later : Stores) : Loan :=");
+    puts("  ⟨x.width,x.owner,base,x.capacity,x.start,x.bound,");
+    puts("    (List.range x.bound).map (fun i => x.start+i+1),");
+    puts("    Packet.written x.writes,memory x,later⟩");
+    puts("def packetLoan (x : Capture) (base : Nat) (later : Stores) : Loan :=");
+    puts("  ⟨x.width,x.owner,base,x.capacity,0,x.capacity,");
+    puts("    (List.range x.capacity).map (fun i => i+1),");
+    puts("    Packet.written x.writes,applyStores later (memory x),[]⟩");
+    puts("def decode (x : Capture) (r : Request) : Span :=");
+    puts("  ⟨if r.pointer == 0 then none else some ⟨x.owner,r.pointer⟩,r.length⟩");
+    puts("def cover (x : Capture) (c : Cut) :=");
+    puts("  narrow ⟨x.start,x.start+x.bound,x.bound,false⟩ c.lo c.hi false");
+    puts("def agrees (x : Capture) (r : Request) : Bool :=");
+    puts("  let w := cover x r.cut");
+    puts("  decide (r.cut.input = x.start+1 ∧ r.cut.count ≤ x.bound ∧ r.sentinel < 256 ∧");
+    puts("    x.maximum = w.maximum ∧ x.first = (if w.maximum == 0 then 0 else w.first+1) ∧");
+    puts("    x.last = (if w.maximum == 0 then 0 else w.through))");
+    puts("def consistent (x : Capture) (r : Request) : Bool :=");
+    puts("  let c := r.cut");
+    puts("  agrees x r && (holds (loan x 0 []) &&");
+    puts("    (decide (r.pointer = (if c.lo < stop c.count c.hi then c.input+c.lo else 0) ∧");
+    puts("      r.length = stop c.count c.hi - c.lo) && unmodified (cover x c) (loan x 0 r.changes)))");
+    puts("def valid (x : Capture) : Action → Bool");
+    puts("  | .guarded r => consistent x r");
+    puts("  | .direct i later => decide (i < x.capacity) && holds (packetLoan x 0 later)");
+    puts("def good (x : Capture) : Bool :=");
+    puts("  match replay x with");
+    puts("  | none => false");
+    puts("  | some actions => actions.all (valid x)");
+    puts("def result (x : Capture) : Action → Nat");
+    puts("  | .guarded r =>");
+    puts("      match read (applyStores r.changes (memory x)) (decode x r) r.index with");
+    puts("      | none => r.sentinel");
+    puts("      | some item => item.2");
+    puts("  | .direct i later => (load (applyStores later (memory x)) ⟨x.owner,1⟩ i).2");
+    puts("");
+    puts("-- Check the structural routes separately. Two same-valued copies may");
+    puts("-- both be valid yet differ from the one selected by this caller.");
+    puts("def fixture (w : Nat) (parsed : Bool) : Capture :=");
+    puts("  let all := if parsed then 21 else 2");
+    puts("  let arg := if parsed then 31 else 32");
+    puts("  let out := if parsed then 30 else 31");
+    puts("  let body := if parsed then 28 else 3");
+    puts("  let saved := if parsed then 58 else 4");
+    puts("  ⟨w,1,6,0,6,3,5,3,");
+    puts("    [(⟨1,1⟩,7),(⟨1,2⟩,3),(⟨1,3⟩,65),(⟨1,4⟩,0),(⟨1,5⟩,66),(⟨1,6⟩,67)],");
+    puts("    [.put all true (.literal 1),.put all false (.literal 6),");
+    puts("     .put arg true (.copy all),.put arg false (.copy all),.cut arg out 2 5,");
+    puts("     .put body true (.copy out),.put body false (.copy out),");
+    puts("     .put 60 true (.copy body),.put 60 false (.copy body),");
+    puts("     .put saved true (.copy 60),.put saved false (.copy 60),.write 6 68,");
+    puts("     .put 86 true (.copy saved),.put 86 false (.copy saved),.get 86 0 99,");
+    puts("     .put 101 true (.copy saved),.put 101 false (.copy saved),.get 101 1 99,");
+    puts("     .put 116 true (.copy saved),.put 116 false (.copy saved),.get 116 2 99,");
+    puts("     .put 131 true (.copy saved),.put 131 false (.copy saved),.get 131 3 99,");
+    puts("     .peek 6,.write 4 74,.peek 4]⟩");
+    puts("theorem projected :");
+    puts("    captures = [fixture 4 false,fixture 4 true,fixture 8 false,fixture 8 true] := rfl");
+    puts("def requests : List Action :=");
+    puts("  let trailer : Stores := [(⟨1,6⟩,68)]");
+    puts("  let get := fun i => Action.guarded ⟨⟨1,6,2,5⟩,3,3,i,99,trailer⟩");
+    puts("  [get 0,get 1,get 2,get 3,.direct 5 trailer,.direct 3 (trailer ++ [(⟨1,4⟩,74)])]");
+    puts("");
+    puts("-- State the recovered requests once. This separates checking the copy");
+    puts("-- route from all later normalization of memory and watch calculations.");
+    puts("theorem recovered {x} (member : x ∈ captures) : replay x = some requests := by");
+    puts("  unfold captures at member");
+    puts("  cases member with");
+    puts("  | head => rfl");
+    puts("  | tail _ rest =>");
+    puts("    cases rest with");
+    puts("    | head => rfl");
+    puts("    | tail _ rest =>");
+    puts("      cases rest with");
+    puts("      | head => rfl");
+    puts("      | tail _ rest =>");
+    puts("        cases rest with");
+    puts("        | head => rfl");
+    puts("        | tail _ rest => cases rest");
+    puts("theorem measured {x} (member : x ∈ captures) : good x = true := by");
+    puts("  have checked : captures.all (fun row => requests.all (valid row)) = true := rfl");
+    puts("  unfold good");
+    puts("  rw [recovered member]");
+    puts("  have pass := MeasuredSlice.member checked member");
+    puts("  exact pass");
+    puts("def outputs (x : Capture) := (replay x).map fun actions => actions.map (result x)");
+    puts("theorem replies {x} (member : x ∈ captures) :");
+    puts("    outputs x = some [65,0,66,99,68,74] := by");
+    puts("  have all : captures.all (fun row => decide (requests.map (result row) = [65,0,66,99,68,74])) = true := rfl");
+    puts("  have row := MeasuredSlice.member all member");
+    puts("  have expected : requests.map (result x) = [65,0,66,99,68,74] := of_decide_eq_true row");
+    puts("  unfold outputs");
+    puts("  rw [recovered member]");
+    puts("  exact congrArg some expected");
+    puts("");
+    puts("-- Move the write to just before the last guard. It still conflicts even");
+    puts("-- if the value is unchanged and the guard will return without loading.");
+    puts("theorem lifetime :");
+    puts("    let x := fixture 4 false");
+    puts("    let trailer : Stores := [(⟨1,6⟩,68)]");
+    puts("    let check := fun later => valid x (.guarded ⟨⟨1,6,2,5⟩,3,3,3,99,trailer ++ later⟩)");
+    puts("    check [] = true ∧ check [(⟨1,4⟩,0)] = false ∧ check [(⟨1,4⟩,74)] = false ∧");
+    puts("    valid x (.direct 3 (trailer ++ [(⟨1,4⟩,74)])) = true :=");
+    puts("  ⟨rfl,rfl,rfl,rfl⟩");
+    puts("");
+    puts("");
+    puts("-- Address zero in the finite check imposes no constraint on a real");
+    puts("-- base beyond room for the allocation in the selected address space.");
+    puts("theorem located (s : Loan) (base : Nat)");
+    puts("    (ok : holds s = true) (room : base+s.capacity ≤ limit s.width) :");
+    puts("    holds {s with address := base} = true := by");
+    puts("  obtain ⟨layout,rest⟩ := both ok");
+    puts("  change (covers s.width s.capacity s.start s.bound s.positions &&");
+    puts("    (decide (base+s.capacity ≤ limit s.width) && s.positions.all (ready s))) = true");
+    puts("  rw [layout,decide_eq_true room,(both rest).2]");
+    puts("  rfl");
+    puts("");
+    puts("theorem resolved (x : Capture) (base : Nat) (r : Request)");
+    puts("    (ok : consistent x r = true) :");
+    puts("    decode x r = slice (loan x base r.changes) r.cut.count r.cut.lo r.cut.hi := by");
+    puts("  obtain ⟨head,tail⟩ := both ok");
+    puts("  obtain ⟨whereAt,_,_⟩ := of_decide_eq_true head");
+    puts("  obtain ⟨pointer,length⟩ := of_decide_eq_true (both (both tail).2).1");
+    puts("  unfold decode");
+    puts("  rw [pointer,length,whereAt]");
+    puts("  cases Nat.lt_or_ge r.cut.lo (stop r.cut.count r.cut.hi) with");
+    puts("  | inl live =>");
+    puts("    rw [ite_eq_left live,ite_eq_right");
+    puts("      (show (x.start+1+r.cut.lo == 0) ≠ true from by");
+    puts("        intro h");
+    puts("        have nz := Nat.eq_of_beq_eq_true h");
+    puts("        rw [Nat.succ_add] at nz");
+    puts("        cases nz)]");
+    puts("    exact (ite_eq_left live).symm");
+    puts("  | inr gone =>");
+    puts("    have zero := (empty (loan x base r.changes) r.cut.count r.cut.lo r.cut.hi 0 gone).1");
+    puts("    rw [ite_eq_right (Nat.not_lt.mpr gone),← size (loan x base r.changes),zero]");
+    puts("    rfl");
+    puts("");
+    puts("def SafeAction (x : Capture) (base : Nat) : Action → Prop");
+    puts("  | .guarded r =>");
+    puts("    let s := loan x base r.changes");
+    puts("    let current := applyStores r.changes (memory x)");
+    puts("    decode x r = slice s r.cut.count r.cut.lo r.cut.hi ∧");
+    puts("    ∀ i, (i ≥ r.length ∧ read current (decode x r) i = none) ∨");
+    puts("      (r.cut.lo+i < r.cut.count ∧ r.cut.lo+i < r.cut.hi ∧");
+    puts("       ∃ item, read current (decode x r) i = some item ∧ Safe s (r.cut.lo+i) item)");
+    puts("  | .direct i later => Safe (packetLoan x base later) i");
+    puts("      (load (applyStores later (memory x)) ⟨x.owner,1⟩ i)");
+    puts("");
+    puts("theorem checked {x : Capture} (base : Nat) (ok : good x = true)");
+    puts("    (room : base+x.capacity ≤ limit x.width) :");
+    puts("    ∃ actions, replay x = some actions ∧ ∀ a ∈ actions, SafeAction x base a := by");
+    puts("  unfold good at ok");
+    puts("  cases eq : replay x with");
+    puts("  | none => rw [eq] at ok; cases ok");
+    puts("  | some actions =>");
+    puts("    rw [eq] at ok");
+    puts("    refine ⟨actions,rfl,?_⟩");
+    puts("    intro a member");
+    puts("    have hit := MeasuredSlice.member (show actions.all (valid x) = true from ok) member");
+    puts("    cases a with");
+    puts("    | direct i later =>");
+    puts("      obtain ⟨inside,layout⟩ := both hit");
+    puts("      have ready := located (packetLoan x 0 later) base layout room");
+    puts("      exact (ByteRange.index (s := packetLoan x base later) ready rfl");
+    puts("        (Nat.le_refl _) (of_decide_eq_true inside)).2");
+    puts("    | guarded r =>");
+    puts("      have shape := resolved x base r hit");
+    puts("      refine ⟨shape,?_⟩");
+    puts("      intro i");
+    puts("      change (i ≥ (decode x r).length ∧ _) ∨ _");
+    puts("      rw [shape]");
+    puts("      obtain ⟨head,tail⟩ := both (show consistent x r = true from hit)");
+    puts("      have fits := (of_decide_eq_true head).2.1");
+    puts("      have ready := located (loan x 0 []) base (both tail).1 room");
+    puts("      exact watchedSafe (s := loan x base r.changes) (w := ⟨x.start,x.start+x.bound,x.bound,false⟩)");
+    puts("        (dynamic := false) (l := r.cut.lo) (h := r.cut.hi) ready fits (initial fits)");
+    puts("        (Nat.le_refl _) (fun _ => rfl) (.inl (Nat.le_refl _)) (both (both tail).2).2 i");
+    puts("");
+    puts("theorem evidence {x : Capture} (member : x ∈ captures) (base : Nat)");
+    puts("    (room : base+x.capacity ≤ limit x.width) :");
+    puts("    replay x = some requests ∧ ∀ a ∈ requests, SafeAction x base a := by");
+    puts("  obtain ⟨actions,eq,safe⟩ := checked base (measured member) room");
+    puts("  rw [recovered member] at eq");
+    puts("  cases eq");
+    puts("  exact ⟨recovered member,safe⟩");
+    puts("");
+    puts("end FramedSlice");
+    puts("#print axioms FramedSlice.provenance");
+    puts("#print axioms FramedSlice.measured");
+    puts("#print axioms FramedSlice.replies");
+    puts("#print axioms FramedSlice.projected");
+    puts("#print axioms FramedSlice.recovered");
+    puts("#print axioms FramedSlice.located");
+    puts("#print axioms FramedSlice.resolved");
+    puts("#print axioms FramedSlice.checked");
+    puts("#print axioms FramedSlice.evidence");
+    puts("#print axioms FramedSlice.lifetime");
+}

@@ -90,7 +90,7 @@ fn case_group(check: Check*, tool: u8*, group: u8*, cases: u8**, count: usize): 
 }
 
 // Laws and theorems in their own grammars. Field joins also use observations
-// from nine byte examples covering initialization, views, prefixes, indices and slices.
+// from ten byte examples covering initialization, views, prefixes, indices and slices.
 fn proofs_of_grammars(check: Check*): void {
     var cases: u8*[5] = {
         "field-joins --field-joins",

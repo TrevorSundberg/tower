@@ -86,21 +86,28 @@ fn sample_slice_call(row: StrongholdByteRange*, layout: void*, width: u32): bool
     if !byte_node(ptr, KAddress) { return false; }
     var pos = packet_position(f, sem_get(ptr.value), row.owner, width);
     if pos == 0 { return false; }
+    var sentinel = sample_sentinel(call, width);
+    if sentinel == null { return false; }
+    lean_text("    .ask "); lean_index(sem_get(row.view).index + 1);
+    lean_text(" ⟨"); lean_decimal(pos); lean_text(","); lean_decimal(sem_get(row.count).bits);
+    lean_text(","); lean_index(row.start); lean_text(","); lean_index(row.maximum);
+    lean_text(","); lean_index(row.first); lean_text(","); lean_index(row.last);
+    lean_text(","); lean_decimal(sentinel.bits); puts("⟩,");
+    return true;
+}
+
+fn sample_sentinel(call: FoundationNode*, width: u32): FoundationNode* {
+    var sentinel: FoundationNode* = null;
     var prelude = sem_get(sem_get(call.binding).body);
     var body = sem_get(prelude.items.data[prelude.items.length - 1]);
     foreach (var raw in &body.items) {
         var branch = sem_get(raw);
         if branch.kind != KIf { continue; }
         var end = sem_get(sem_get(branch.body).items.data[0]);
-        if !array_literal(end.value, width, SU8) { return false; }
-        lean_text("    .ask "); lean_index(sem_get(row.view).index + 1);
-        lean_text(" ⟨"); lean_decimal(pos); lean_text(","); lean_decimal(sem_get(row.count).bits);
-        lean_text(","); lean_index(row.start); lean_text(","); lean_index(row.maximum);
-        lean_text(","); lean_index(row.first); lean_text(","); lean_index(row.last);
-        lean_text(","); lean_decimal(sem_get(end.value).bits); puts("⟩,");
-        return true;
+        if sentinel != null || !array_literal(end.value, width, SU8) { return null; }
+        sentinel = sem_get(end.value);
     }
-    return false;
+    return sentinel;
 }
 
 // Check a denial and a retry against the very same typed reader.
@@ -245,7 +252,45 @@ fn lean_slice_proofs(): void {
     puts("  decide (r.pointer = c.origin ∧ c.origin = c.start+1 ∧ r.count = c.length ∧");
     puts("          c.length ≤ c.maximum ∧ c.sentinel < 256) &&");
     puts("    (holds (loan x r) && RangeWatch.matchesRange (watch x r) r.slot (loan x r) c.maximum)");
+    puts("-- Slot numbers are one-based within this caller. Literal field updates are");
+    puts("-- independent. A lowered descriptor copy owns two adjacent projected stores.");
+    puts("def store (m : File) (dst : Nat) (data : Bool) (v : Nat) : File :=");
+    puts("  fun slot side => if dst == slot && data == side then some v else m slot side");
+    puts("");
+    puts("def copyFields (m : File) (dst src : Nat) : File :=");
+    puts("  fun slot side => if dst = slot then m src side else m slot side");
+    puts("");
+    puts("abbrev Pair (m : File) (dst src otherDst otherSrc : Nat) : Prop :=");
+    puts("  dst = otherDst ∧ src = otherSrc ∧ 0 < dst ∧ 0 < src ∧ dst ≠ src ∧");
+    puts("  m dst true = none ∧ m dst false = none ∧");
+    puts("  (m src true).isSome = true ∧ (m src false).isSome = true");
+    puts("");
+    puts("def paired : List Event → File → Bool");
+    puts("  | [], _ => true");
+    puts("  | .put dst side (.literal v) :: rest, m =>");
+    puts("    decide (0 < dst) && paired rest (store m dst side v)");
+    puts("  | .ask slot _ :: rest, m =>");
+    puts("    (m slot true).isSome && ((m slot false).isSome && paired rest m)");
+    puts("  | .put _ false (.copy _) :: _, _ => false");
+    puts("  | .put dst true (.copy src) :: rest, m =>");
+    puts("    match rest with");
+    puts("    | .put otherDst false (.copy otherSrc) :: later =>");
+    puts("      decide (Pair m dst src otherDst otherSrc) && paired later (copyFields m dst src)");
+    puts("    | [] => false");
+    puts("    | .ask _ _ :: _ => false");
+    puts("    | .put _ true _ :: _ => false");
+    puts("    | .put _ false (.literal _) :: _ => false");
+    puts("termination_by structural ops _ => ops");
+    puts("");
+    puts("-- The suffix starts with both words drawn from the very same pre-store file.");
+    puts("theorem copied {m dst src d s later}");
+    puts("    (ok : paired (.put dst true (.copy src) :: .put d false (.copy s) :: later) m = true) :");
+    puts("    Pair m dst src d s ∧ (∀ side, copyFields m dst src dst side = m src side) ∧");
+    puts("    paired later (copyFields m dst src) = true := by");
+    puts("  change (decide (Pair m dst src d s) && paired later (copyFields m dst src)) = true at ok");
+    puts("  exact ⟨of_decide_eq_true (both ok).1, fun _ => ite_eq_left (Eq.refl dst), (both ok).2⟩");
     puts("def valid (x : Sample) : Bool :=");
+    puts("  paired x.events (fun _ _ => none) &&");
     puts("  match requests x with");
     puts("  | none => false");
     puts("  | some rs => rs.length == 2 && rs.all (agrees x)");
@@ -310,6 +355,7 @@ fn lean_slice_proofs(): void {
     puts("                        result x r i = item.2 ∧ result x r i < 256) := by");
     puts("  have ok := member checked seen");
     puts("  unfold valid at ok");
+    puts("  have ok := (both ok).2");
     puts("  cases h : requests x with");
     puts("  | none => rw [h] at ok; cases ok");
     puts("  | some rs =>");
@@ -340,7 +386,37 @@ fn lean_slice_proofs(): void {
     puts("  cases safe (i := i) ok with");
     puts("  | inl skip => exact ⟨ok,skip.2.1,skip.2.2.1⟩");
     puts("  | inr took => exact False.elim (Nat.not_lt_of_le stop took.1)");
+    puts("-- Only change the length source in the first reader's argument. Both 31 and");
+    puts("-- 4 still contain (3,3) after 3 widens. Either complete route is legitimate.");
+    puts("def route (pointer count : Nat) : Sample :=");
+    puts("  let x := expected 4 3 4");
+    puts("  {x with events := x.events.take 7 ++");
+    puts("    [.put 57 true (.copy pointer), .put 57 false (.copy count)] ++ x.events.drop 9}");
+    puts("");
+    puts("theorem equalWords :");
+    puts("    route 4 4 = expected 4 3 4 ∧ valid (route 4 4) = true ∧ valid (route 31 31) = true ∧");
+    puts("    requests (route 4 31) = requests (route 4 4) ∧");
+    puts("    valid (route 4 31) = false ∧ valid (route 31 4) = false :=");
+    puts("  ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩");
+    puts("");
+    puts("-- A written zero is present. A missing length or a second store that");
+    puts("-- intervenes before the count is copied must prevent a completed copy.");
+    puts("def initial : File := fun slot _ => if slot = 3 then some 0 else none");
+    puts("def move : List Event := [.put 4 true (.copy 3), .put 4 false (.copy 3)]");
+    puts("theorem controls :");
+    puts("    paired move initial = true ∧");
+    puts("    paired move (fun slot side => if side then initial slot side else none) = false ∧");
+    puts("    paired (move ++ move) initial = false ∧");
+    puts("    paired [.put 3 true (.copy 3), .put 3 false (.copy 3)] initial = false ∧");
+    puts("    paired [.put 4 true (.copy 3), .put 5 false (.copy 3)] initial = false ∧");
+    puts("    paired [.put 4 false (.copy 3), .put 4 true (.copy 3)] initial = false ∧");
+    puts("    paired [.put 4 true (.copy 3)] initial = false ∧");
+    puts("    paired [.put 4 true (.copy 3), .put 3 false (.literal 0), .put 4 false (.copy 3)] initial = false :=");
+    puts("  ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩");
     puts("end MeasuredSlice");
+    puts("#print axioms MeasuredSlice.copied");
+    puts("#print axioms MeasuredSlice.equalWords");
+    puts("#print axioms MeasuredSlice.controls");
     puts("#print axioms MeasuredSlice.safe");
     puts("#print axioms MeasuredSlice.projected");
     puts("#print axioms MeasuredSlice.checked");

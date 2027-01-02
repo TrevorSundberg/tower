@@ -475,12 +475,50 @@ original initialized byte within the owner and address space. It
 assumes a live parent, valid bounds on the captured values, and a
 complete history with no writes in the protected interval.
 
-The compiler checks and proof model are still separate. In particular,
-the byte audit declines this call until its projection records the
-clamp, output, intervening copies and use. Correspondence with the
-typed Foundation walk, completeness of the store history and the
-owner's lifetime remain trusted. This result covers read-only byte
-subranges and gives no general rule for escaping borrowed fields.
+The [returned-slice observer](../../scaffolding/tests/proof_lean_returned_slice.tower)
+now follows [the saved payload](../../scaffolding/examples/stronghold_subrange.tower)
+from the packet through the call to `span_slice` and the copies into
+each reader. It requires one call to the private entry function and
+one cut with literal endpoints. The observer takes the watch from the
+checked call, then resolves the descriptor fields independently from
+the typed caller. `FramedSlice.projected` pins the precise route through
+the slots, including a different temporary on Foundation reload.
+`recovered` reconstructs the ordered reads with the writes preceding
+each one. Keeping both checks matters. Two distinct routes can deliver
+identical values. A pointer and count copied from different slots must
+fail even if both slots have equal contents.
+
+For each of the four captures, `FramedSlice.evidence` proves safety of
+the two direct reads and the guarded reads for **every** index, at
+any base where the allocation fits. `replies` establishes the modeled
+output `65 0 66 99 68 74`. A write to the trailer before the reads is
+valid. Writing zero back to the payload before the final guard still
+conflicts, even though index 3 returns 99 without loading.
+
+For any finite chain of cuts, `ReturnedSpan.nestedInvariant` relates
+a nonempty result to the original owner and the sum of the actual
+offsets. `nestedAddress` proves the resulting address fits. Empty
+results need no address. `nestedSafe` establishes a safe read or no
+load under the same owner and history assumptions, provided each
+endpoint estimate is sound.
+
+[The bounds proof](../../scaffolding/tests/proof_lean_slice_bounds.tower)
+derives the estimates for every combination of literal and runtime
+endpoints. A variable start can move the protected bytes within the
+parent even when the child length is at most one. `childRoom` and
+`nestedRoom` show that every nonempty watch has room for the maximum
+length at every depth. `storedWord` uses the array cap to prove that
+one plus the maximum fits either target word and that the inclusive
+interval passes the next cut's width test. When the maximum reaches
+zero, `noWatch` shows that all descendants keep the empty encoding.
+A zero length on one execution alone does not justify ending the loan.
+
+`observedCuts` compares 20 calls to the compiler's `slice_narrow`
+with the model, including maximum word values and a shifted parent.
+These are synthetic metadata cases. The caller observation above
+covers a single fixed cut. The proof still trusts the typed lowering, helper recognition,
+faithful extraction of all effects and the live allocation. General
+escaping references and concurrent modification remain open.
 
 ## Acceptance order
 

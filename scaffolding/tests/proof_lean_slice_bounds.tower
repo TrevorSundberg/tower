@@ -1,0 +1,264 @@
+import tower;
+import utility_checks;
+import proof_lean_nat;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .stronghold.byte_slices;
+import .stronghold.returned_address;
+
+// Compare the actual narrowing decision with the proof's stored form.
+// Neither the parent nor the fresh child requires a packet allocation.
+// Both names fit the fixed buffer, so the checker never grows it.
+fn measure_cut(width: u32, first: usize, last: usize, maximum: usize, shifted: bool,
+               lo: u64, hi: u64, low_literal: bool, high_literal: bool): void {
+    var owner: u8 = 0;
+    var names: ReturnedAddress[2] = default;
+    names[0].cell = bits(void*, &owner);
+    names[0].element = first;
+    names[0].through = last;
+    var loans: ReturnedAddresses = default;
+    loans.names.data = &names[0];
+    loans.names.capacity = 2;
+    loans.names.length = maximum == 0 ? 0 : 1;
+    var parent: SliceFact = {bound:maximum + 1, loan:loans.names.length, subrange:true, shifted:shifted, ..default};
+    var child: SliceFact = default;
+    var word: FoundationType = {scalar:SUSize, pointer_bytes:width, ..default};
+    var start: FoundationNode = {kind:KOperand, type:word, constant:low_literal, bits:lo, ..default};
+    var stop: FoundationNode = {kind:KOperand, type:word, constant:high_literal, bits:hi, ..default};
+    var at: usize = 0;
+    var issue = slice_narrow(&parent, &child, &loans, &start, &stop, 7, null, &at);
+    utility_check(names[0].paths.read == (maximum != 0), "Use the parent watch before narrowing");
+    if maximum != 0 && (first == 0 || last < first || last - first + 1 < maximum) {
+        // These controls request a nonempty child of a malformed parent.
+        utility_check(issue != null && child.loan == 0 && child.bound == 0 && loans.names.length == 1,
+            "Reject a parent that cannot protect the advertised length");
+        return;
+    }
+    utility_check(issue == null && child.subrange && child.version == 1 && child.bound != 0
+        && (child.bound == 1) == (child.loan == 0), "Narrow a valid byte interval");
+    lean_text("  ⟨"); lean_decimal(width); lean_text(",⟨"); lean_index(first - 1); lean_text(","); lean_index(last);
+    lean_text(","); lean_index(maximum); lean_text(shifted ? ",true⟩," : ",false⟩,");
+    lean_decimal(lo); lean_text(","); lean_decimal(hi);
+    lean_text(low_literal ? ",true," : ",false,"); lean_text(high_literal ? "true," : "false,");
+    lean_text("⟨"); lean_index(child.bound);
+    if child.loan == 0 {
+        utility_check(loans.names.length == parent.loan && !child.shifted, "Empty result has no loan");
+        puts(",none⟩⟩,");
+    } else {
+        utility_check(maximum != 0 && loans.names.length == 2 && child.loan == 2
+            && names[1].element >= first && names[1].through <= last
+            && names[1].through >= names[1].element && names[1].through - names[1].element >= child.bound - 2
+            && names[1].cell == names[0].cell && names[1].slot == null && names[1].position == 7,
+            "A narrowed watch must keep its owner and use a fresh name");
+        lean_text(",some ("); lean_index(names[1].element); lean_text(",");
+        lean_index(names[1].through); puts(child.shifted ? ",true)⟩⟩," : ",false)⟩⟩,");
+    }
+}
+
+fn measure_endpoints(width: u32, high: u64): void {
+    var cap = convert(usize, FoundationArrayLengthLimit);
+    measure_cut(width, 1, cap, cap, false, 0, high, true, true);
+    measure_cut(width, 1, cap, cap, false, FoundationArrayLengthLimit - 1, high, true, true);
+    measure_cut(width, cap, cap, 1, false, 0, high, true, true);
+    measure_cut(width, 1, cap, cap, false, FoundationArrayLengthLimit, high, true, true);
+    measure_cut(width, cap, cap, 1, false, high, high, true, true);
+    measure_cut(width, 1, 0, 0, false, 0, high, false, false);
+    measure_cut(width, 2, cap, cap - 1, false, 0, 2, false, true);
+    measure_cut(width, 2, cap, 2, true, 1, 0, true, false);
+    measure_cut(width, 2, 3, 2, false, 1, 0, true, false);
+    measure_cut(width, 2, 6, 5, false, 3, 99, false, false);
+    measure_cut(width, 1, cap - 1, cap, false, 0, 1, true, true);
+    measure_cut(width, 0, cap, cap, false, 0, 1, true, true);
+    measure_cut(width, cap, cap - 1, 1, false, 0, 1, true, true);
+}
+
+fn lean_watch_room(): void {
+    puts("namespace ReturnedSpan");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange");
+    puts("");
+    puts("-- Covers bounds the current span. The checker also needs enough room");
+    puts("-- for every length the analysis permits, even when this span is empty.");
+    puts("def Room (w : Cover) := 0 < w.maximum → w.first+w.maximum ≤ w.through");
+    puts("");
+    puts("theorem childRoom (w : Cover) (l h : Nat) (dynamic : Bool) (room : Room w) :");
+    puts("    let child := narrow w l h dynamic");
+    puts("    child.maximum ≤ w.maximum ∧ (0 < child.maximum →");
+    puts("      (w.first ≤ child.first ∧ child.first+child.maximum ≤ child.through ∧");
+    puts("        child.through ≤ w.through)) := by");
+    puts("  dsimp only [narrow]");
+    puts("  have cap := (clamped w.maximum h).1");
+    puts("  refine ⟨Nat.le_trans (Nat.sub_le _ _) cap,?_⟩");
+    puts("  intro live");
+    puts("  have before : l < stop w.maximum h := by");
+    puts("    cases Nat.lt_or_ge l (stop w.maximum h) with");
+    puts("    | inl lt => exact lt");
+    puts("    | inr ge =>");
+    puts("      have bad := Nat.sub_le_sub_right ge l");
+    puts("      rw [Nat.sub_self] at bad");
+    puts("      exact False.elim (Nat.not_lt_zero _ (Nat.lt_of_lt_of_le live bad))");
+    puts("  have within := room (Nat.lt_of_le_of_lt (Nat.zero_le l) (Nat.lt_of_lt_of_le before cap))");
+    puts("  have bound := Nat.le_trans (Nat.add_le_add_left cap w.first) within");
+    puts("  refine ⟨Nat.le_add_right _ _,?_⟩");
+    puts("  rw [Nat.add_assoc, remainder (Nat.le_of_lt before)]");
+    puts("  cases e : w.shifted with");
+    puts("  | false => exact ⟨Nat.le_refl _,bound⟩");
+    puts("  | true => exact ⟨bound,Nat.le_refl _⟩");
+    puts("");
+    puts("theorem nestedRoom {s : Loan} {count d : Nat} {v : Span} {w : Cover}");
+    puts("    (path : Nested s count d v w) :");
+    puts("    w.maximum ≤ s.bound ∧ (0 < w.maximum →");
+    puts("      s.start ≤ w.first ∧ w.first+w.maximum ≤ w.through ∧ w.through ≤ s.start+s.bound) := by");
+    puts("  induction path with");
+    puts("  | root => exact ⟨Nat.le_refl _, fun _ => ⟨Nat.le_refl _,Nat.le_refl _,Nat.le_refl _⟩⟩");
+    puts("  | @step d v w lo hi l h dynamic lower fixed high _ ih =>");
+    puts("    have fit := childRoom w l h dynamic (fun live => (ih.2 live).2.1)");
+    puts("    refine ⟨Nat.le_trans fit.1 ih.1,?_⟩");
+    puts("    intro live");
+    puts("    have p := ih.2 (Nat.lt_of_lt_of_le live fit.1)");
+    puts("    have c := fit.2 live");
+    puts("    exact ⟨Nat.le_trans p.1 c.1,c.2.1,Nat.le_trans c.2.2 p.2.2⟩");
+    puts("");
+    puts("-- For a nonzero maximum, the compiler stores a one-based start,");
+    puts("-- an inclusive end, and a bound encoded as one plus the maximum.");
+    puts("theorem nextWatch {s : Loan} {count d : Nat} {v : Span} {w : Cover}");
+    puts("    (ready : holds {s with changes := []} = true) (path : Nested s count d v w)");
+    puts("    (live : 0 < w.maximum) :");
+    puts("    w.first+1 ≤ w.through ∧ w.through ≤ s.capacity ∧ w.through < limit s.width ∧");
+    puts("    w.maximum-1 ≤ w.through-(w.first+1) := by");
+    puts("  obtain ⟨_,inside,through⟩ := (nestedRoom path).2 live");
+    puts("  have first := Nat.le_trans (Nat.add_le_add_left live w.first) inside");
+    puts("  obtain ⟨size,more⟩ := both (both ready).1");
+    puts("  obtain ⟨start,endCheck⟩ := both more");
+    puts("  have room := Nat.add_le_add_left (of_decide_eq_true (both endCheck).1) s.start");
+    puts("  rw [remainder (Nat.le_of_lt (of_decide_eq_true start))] at room");
+    puts("  have fits := Nat.le_trans through room");
+    puts("  refine ⟨first,fits,Nat.lt_of_le_of_lt fits (of_decide_eq_true size),?_⟩");
+    puts("  apply ShiftedOffset.within");
+    puts("  rw [Nat.add_comm,Nat.add_assoc,remainder live]");
+    puts("  exact inside");
+    puts("");
+    puts("end ReturnedSpan");
+    puts("#print axioms ReturnedSpan.childRoom");
+    puts("#print axioms ReturnedSpan.nestedRoom");
+    puts("#print axioms ReturnedSpan.nextWatch");
+}
+
+fn lean_watch_endpoints(): void {
+    puts("namespace ReturnedSpan");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange");
+    puts("-- The endpoints are evaluated word values. Only literal values are");
+    puts("-- available to the analysis. A variable start shifts the new cover.");
+    puts("def endpointCover (w : Cover) (lo hi : Nat) (loLiteral hiLiteral : Bool) : Cover :=");
+    puts("  narrow w (if loLiteral then lo else 0) (if hiLiteral then hi else w.maximum) (!loLiteral)");
+    puts("");
+    puts("theorem endpointStep {s : Loan} {count d : Nat} {v : Span} {w : Cover}");
+    puts("    (path : Nested s count d v w) (lo hi : Nat) (loLiteral hiLiteral : Bool) :");
+    puts("    Nested s count (d+lo) (subspan v lo hi) (endpointCover w lo hi loLiteral hiLiteral) := by");
+    puts("  unfold endpointCover");
+    puts("  refine Nested.step ?_ ?_ ?_ path");
+    puts("  · cases loLiteral");
+    puts("    · exact Nat.zero_le lo");
+    puts("    · exact Nat.le_refl lo");
+    puts("  · cases loLiteral");
+    puts("    · intro impossible; cases impossible");
+    puts("    · intro _; rfl");
+    puts("  · cases hiLiteral");
+    puts("    · exact .inr rfl");
+    puts("    · exact .inl (Nat.le_refl hi)");
+    puts("");
+    puts("theorem endpointSafe {s : Loan} {count d : Nat} {v : Span} {w : Cover}");
+    puts("    (ready : holds {s with changes := []} = true) (fits : count ≤ s.bound)");
+    puts("    (path : Nested s count d v w) (lo hi : Nat) (loLiteral hiLiteral : Bool)");
+    puts("    (clear : unmodified (endpointCover w lo hi loLiteral hiLiteral) s = true) (i : Nat) :");
+    puts("    let child := subspan v lo hi");
+    puts("    (i ≥ child.length ∧ read (applyStores s.changes s.memory) child i = none) ∨");
+    puts("    (d+lo+i < count ∧ ∃ item, read (applyStores s.changes s.memory) child i = some item ∧");
+    puts("      Safe s (d+lo+i) item) :=");
+    puts("  nestedSafe ready fits (endpointStep path lo hi loLiteral hiLiteral) clear i");
+    puts("");
+    puts("end ReturnedSpan");
+    puts("#print axioms ReturnedSpan.endpointStep");
+    puts("#print axioms ReturnedSpan.endpointSafe");
+}
+
+fn lean_stored_watch(): void {
+    puts("namespace ReturnedSpan");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange");
+    puts("");
+    puts("-- The checker drops the endpoints and the shift flag for a cover");
+    puts("-- known to be empty. This says nothing about testing the actual count.");
+    puts("structure Stored where");
+    puts("  bound : Nat");
+    puts("  watch : Option (Nat × Nat × Bool)");
+    puts("");
+    puts("def record (w : Cover) : Stored :=");
+    puts("  if 0 < w.maximum then ⟨w.maximum+1,some (w.first+1,w.through,w.shifted)⟩");
+    puts("  else ⟨1,none⟩");
+    puts("");
+    puts("theorem noWatch {w : Cover} (gone : w.maximum = 0) (l h : Nat) (dynamic : Bool) :");
+    puts("    record w = ⟨1,none⟩ ∧ record (narrow w l h dynamic) = ⟨1,none⟩ ∧");
+    puts("    (narrow w l h dynamic).maximum = 0 := by");
+    puts("  have zero := Nat.eq_zero_of_le_zero (Nat.le_trans");
+    puts("    (Nat.sub_le (stop w.maximum h) l) (Nat.le_trans (clamped w.maximum h).1 (Nat.le_of_eq gone)))");
+    puts("  have child : (narrow w l h dynamic).maximum = 0 := zero");
+    puts("  unfold record");
+    puts("  rw [child,gone]");
+    puts("  exact ⟨rfl,rfl,rfl⟩");
+    puts("");
+    puts("theorem storedWord {s : Loan} {count d : Nat} {v : Span} {w : Cover}");
+    puts("    (width : ShiftedOffset.target s.width) (small : s.capacity ≤ ShiftedOffset.maximum)");
+    puts("    (ready : holds {s with changes := []} = true) (path : Nested s count d v w) :");
+    puts("    (record w).bound = w.maximum+1 ∧ (record w).bound < limit s.width ∧");
+    puts("    (0 < w.maximum → (record w).watch = some (w.first+1,w.through,w.shifted) ∧");
+    puts("      w.first+1 ≤ w.through ∧ w.through ≤ s.capacity ∧");
+    puts("      (record w).bound-2 ≤ w.through-(w.first+1)) := by");
+    puts("  have room : s.bound ≤ s.capacity := by");
+    puts("    obtain ⟨_,more⟩ := both (both ready).1");
+    puts("    have short := of_decide_eq_true (both (both more).2).1");
+    puts("    exact Nat.le_trans short (Nat.sub_le _ _)");
+    puts("  have fits := Nat.le_trans (nestedRoom path).1 (Nat.le_trans room small)");
+    puts("  have safe := Nat.lt_of_le_of_lt (Nat.add_le_add_right fits 1) (ShiftedOffset.representable width)");
+    puts("  unfold record");
+    puts("  cases Nat.lt_or_ge 0 w.maximum with");
+    puts("  | inl someBytes =>");
+    puts("    rw [ite_eq_left someBytes]");
+    puts("    obtain ⟨first,last,_,enough⟩ := nextWatch ready path someBytes");
+    puts("    refine ⟨rfl,safe,fun _ => ⟨rfl,first,last,?_⟩⟩");
+    puts("    exact (Nat.succ_sub_succ_eq_sub w.maximum 1).symm ▸ enough");
+    puts("  | inr gone =>");
+    puts("    have empty := Nat.eq_zero_of_le_zero gone");
+    puts("    rw [ite_eq_right (Nat.not_lt.mpr gone),empty]");
+    puts("    rw [empty] at safe");
+    puts("    exact ⟨rfl,safe,fun hit => False.elim (Nat.not_lt_zero _ hit)⟩");
+    puts("");
+    puts("end ReturnedSpan");
+    puts("#print axioms ReturnedSpan.noWatch");
+    puts("#print axioms ReturnedSpan.storedWord");
+}
+
+fn lean_measured_cuts(): void {
+    puts("namespace ReturnedSpan");
+    puts("open FieldJoin.ByteRange");
+    puts("structure CutRow where");
+    puts("  width : Nat");
+    puts("  parent : Cover");
+    puts("  lo : Nat");
+    puts("  hi : Nat");
+    puts("  lowLiteral : Bool");
+    puts("  highLiteral : Bool");
+    puts("  observed : Stored");
+    puts("");
+    puts("def cutRows : List CutRow := [");
+    measure_endpoints(4, 4294967295);
+    measure_endpoints(8, 18446744073709551615);
+    puts("]");
+    puts("");
+    puts("def matchesCut (r : CutRow) : Bool :=");
+    puts("  let expected := record (endpointCover r.parent r.lo r.hi r.lowLiteral r.highLiteral)");
+    puts("  decide (r.lo < limit r.width) && decide (r.hi < limit r.width) &&");
+    puts("    r.observed.bound == expected.bound && r.observed.watch == expected.watch");
+    puts("");
+    puts("theorem observedCuts : cutRows.length = 20 ∧ cutRows.all matchesCut = true := ⟨rfl,rfl⟩");
+    puts("end ReturnedSpan");
+    puts("#print axioms ReturnedSpan.observedCuts");
+}

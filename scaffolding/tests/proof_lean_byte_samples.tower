@@ -5,6 +5,8 @@ import proof_lean_nat;
 import proof_lean_local_table;
 import proof_lean_shift;
 import proof_lean_slice;
+import proof_lean_returned_slice;
+import proof_lean_slice_bounds;
 import proof_shift_watch;
 import proof_lean_shift_watch;
 import proof_lean_byte_returns;
@@ -110,7 +112,7 @@ fn packet_observation(p: ProofProgram*, audit: StrongholdByteAudit*, name: u8*, 
     return false;
 }
 
-enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift, Watch, Slice }
+enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift, Watch, Slice, Subrange }
 
 // Keep the prefix trace and the two parallel lists for the copied pointer
 // separate. Only numbers survive release of a compiled program.
@@ -162,11 +164,13 @@ fn prefix_observation(p: ProofProgram*, audit: StrongholdByteAudit*, scripts: Pa
 }
 
 fn packet_admission(p: ProofProgram*, sample: PacketSample, data: PacketMeasurements*): bool {
-    var audit: StrongholdByteAudit = {observe_slices:sample == PacketSample.Slice, ..default};
+    var cut = sample == PacketSample.Subrange;
+    var audit: StrongholdByteAudit = {observe_slices:cut || sample == PacketSample.Slice, observe_subrange:cut, ..default};
     defer stronghold_clear_bytes(&audit);
     var at: usize = 0;
     var problem = stronghold_admit_observed(&p.program, p.width, &p.budget, &at, null, null, null, null, &audit);
     if problem != null { puts(problem); return false; }
+    if cut { return subrange_observation(p, &audit); }
     if sample == PacketSample.Slice { return slice_observation(p, &audit); }
     if sample == PacketSample.Table { return table_observation(p, &audit, TableRead.Direct); }
     if sample == PacketSample.Offset { return table_observation(p, &audit, TableRead.Address); }
@@ -313,5 +317,14 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     if !packet_capture(root, "/examples/stronghold_slice.tower", PacketSample.Slice, &data) { return false; }
     lean_slice_proofs();
     lean_subrange_proofs();
+    lean_nested_subranges();
+    lean_triple_subranges();
+    lean_returned_header();
+    if !packet_capture(root, "/examples/stronghold_subrange.tower", PacketSample.Subrange, &data) { return false; }
+    lean_returned_proofs();
+    lean_watch_room();
+    lean_watch_endpoints();
+    lean_stored_watch();
+    lean_measured_cuts();
     return true;
 }
