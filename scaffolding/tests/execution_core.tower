@@ -306,15 +306,17 @@ fn execution_staged_storage_tests(modules: void*): void {
         execution_compile(&fast, source, 8, modules);
         execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged storage engines start");
         // Byte runs decode at startup, about 20 steps per byte.
-        execution_run(&graph, 1000, 2000000);
+        var compared = execution_run(&graph, 1000, 2000000);
         execution_run(&fast, 1000, 2000000);
-        execution_check(execution_text(&graph.output, "0\n") && execution_text(&fast.output, "0\n"),
+        execution_check(fast.machine.done && !fast.machine.failed
+            && execution_text(&graph.output, "0\n") && execution_text(&fast.output, "0\n"),
             "Graph and Fast keep relocated staged storage identities");
-        execution_roundtrip(&graph, modules, false);
+        var replayed = execution_roundtrip(&graph, modules, false);
+        execution_check(compared && replayed, "Imported storage must compare before and after formatting");
     }
 }
 
-fn execution_roundtrip(original: ExecutionSession*, modules: void*, structural: bool): void {
+fn execution_roundtrip(original: ExecutionSession*, modules: void*, structural: bool): bool {
     var text: FormatResult;
     var again: FormatResult;
     fill(&text, 0, sizeof(FormatResult));
@@ -338,11 +340,12 @@ fn execution_roundtrip(original: ExecutionSession*, modules: void*, structural: 
     // Rich fixtures can exceed the original tiny-program budget. Bound their
     // replay using the already completed graph execution, with lowering slack.
     var replay_limit = convert(usize, original.machine.steps) * 2 + 10000;
-    execution_run(&round, 7, replay_limit);
+    var compared = execution_run(&round, 7, replay_limit);
     execution_check(execution_equal(&original.output, &round.output) && execution_equal(&original.error, &round.error), "round trip preserves execution");
     execution_session_close(&round);
     format_dispose(&text);
     format_dispose(&again);
+    return compared;
 }
 
 fn execution_core_output(index: usize): u8* {

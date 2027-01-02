@@ -128,9 +128,9 @@ fn meaning_difference(m: Meaning*, graph: ExecutionTranscript*): u8* {
     return null;
 }
 
-export fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void {
+export fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): bool {
     check_foundation_meaning(root, width, fuel, graph);
-    check_row_transcript(root, width, fuel, graph, meaning_fixture_call);
+    return check_row_transcript(root, width, fuel, graph, meaning_fixture_call);
 }
 // Without the rows, whose evaluator takes long for a program with many steps.
 export fn check_foundation_meaning(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void {
@@ -140,6 +140,7 @@ export fn check_foundation_meaning(root: void*, width: usize, fuel: usize, graph
     m.context = bits(void*, graph.files);
     m.input = graph.input;
     m.input_length = graph.input_length;
+    execution_module_memory(&m, root);
     foundation_meaning(&m, root, width, fuel);
     var difference = meaning_difference(&m, graph);
     if difference == null && graph.files != null && graph.files.next != graph.files.length {
@@ -380,11 +381,21 @@ export fn check_heap_program(root: void*, width: usize, reason: u8*, transcript:
         && meaning_equal(m.undefined, strlen(m.undefined), reason, strlen(reason)) && m.output.length == 0, reason);
 }
 
+export fn check_index_rejection(root: void*, width: usize): void {
+    var m: Meaning = default;
+    defer meaning_close(&m);
+    execution_module_memory(&m, root);
+    foundation_meaning(&m, root, width, 12000);
+    meaning_check(m.outcome == MeaningOutcome.Undefined && m.undefined == "Array index outside declared extent",
+        "Index must name an element unless forming an end address");
+}
+
 // Mutate only private state or a local copy of the borrowed view. The
 // caller's memory and the original transcript must survive these checks.
 export fn check_meaning_controls(root: void*, width: usize, graph: ExecutionTranscript*, uninitialized: bool): void {
     var m: Meaning = default;
     defer meaning_close(&m);
+    execution_module_memory(&m, root);
     foundation_meaning(&m, root, width, 12000);
     meaning_check(meaning_difference(&m, graph) == null, "unaltered transcript");
     if uninitialized {

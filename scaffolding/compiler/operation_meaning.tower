@@ -19,6 +19,7 @@ extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
 struct OpModel {
     m: Meaning*;
     program: OpProgram*;
+    prepared_root_bytes: usize;
     results: vector(u64);   // Of the last call.
 }
 
@@ -52,7 +53,12 @@ fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: u
     m.frame = m.stack;
     m.stack += size;
     defer { m.stack = m.frame; m.frame = caller; m.depth--; }
-    fill(m.initialized.data + m.frame, 0, size);
+    // Preserve a prepared module frame once. Added row slots, later
+    // invocations and all callees still start uninitialized.
+    var prepared = r.prepared_root_bytes;
+    r.prepared_root_bytes = 0;
+    if convert(u64, prepared) > body.frame_bytes { model_broken(m, "Prepared module exceeds its frame", at); return; }
+    fill(m.initialized.data + m.frame + prepared, 0, size - prepared);
     var values: vector(u64) = default; defer values.dispose();
     if !values.reserve(body.op_count) { meaning_resource(m); return; }
     values.length = body.op_count;

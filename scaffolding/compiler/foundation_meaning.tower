@@ -178,6 +178,10 @@ fn meaning_pointer(m: Meaning*, node: void*, at: usize): MeaningPointer {
 }
 
 fn meaning_place(m: Meaning*, node: void*, at: usize): u64 {
+    return meaning_location(m, node, at, false);
+}
+
+fn meaning_location(m: Meaning*, node: void*, at: usize, address_operand: bool): u64 {
     if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return 0; }
     var n = sem_get(node);
     if n.kind == KLoad { return meaning_value(m, n.value, at); }
@@ -187,7 +191,15 @@ fn meaning_place(m: Meaning*, node: void*, at: usize): u64 {
         if n.kind == KIndex {
             var value = meaning_value(m, n.right, at);
             var index = meaning_extend_sign(value, &sem_get(n.right).type);
-            if !n.indirect && index >= convert(u64, sem_get(sem_get(n.left).type.record).length) {
+            // A saved assignment address still has the strict checked limit.
+            // Generated storage projections may lack a limit, so also check
+            // the declared extent. Only an address's final index may equal it.
+            var outside = n.index_limit != 0 && index >= convert(u64, n.index_limit);
+            if !n.indirect {
+                var length = convert(u64, sem_get(sem_get(n.left).type.record).length);
+                if index > length || (index == length && !address_operand) { outside = true; }
+            }
+            if outside {
                 meaning_undefined(m, "Array index outside declared extent", at);
             }
             offset = index * convert(u64, semantic_size(&n.type));
@@ -312,7 +324,7 @@ fn meaning_value(m: Meaning*, node: void*, at: usize): u64 {
         }
     }
     if n.kind == KString { return meaning_literal(m, node, n, at); }
-    if n.kind == KAddress { return meaning_place(m, n.value, at); }
+    if n.kind == KAddress { return meaning_location(m, n.value, at, true); }
     if n.kind == KOperand && n.constant { return n.bits; }
     if n.kind == KOperand || n.kind == KField || n.kind == KIndex || n.kind == KLoad {
         var address = meaning_place(m, node, at);

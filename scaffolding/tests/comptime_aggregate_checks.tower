@@ -27,11 +27,12 @@ fn comptime_aggregate_source_tests(modules: void*, root: u8*, filename: u8*): vo
         execution_compile(&graph, source.data, width, modules);
         execution_compile(&fast, source.data, width, modules);
         execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Staged aggregate engines start");
-        execution_run(&graph, 1000, 2000000);
+        var compared = execution_run(&graph, 1000, 2000000);
         execution_run(&fast, 1000, 2000000);
         execution_same(&graph, &fast);
         execution_check(graph.machine.done && graph.error.length == 0 && execution_text(&graph.output, "0\n"), "Staged aggregate values and relocations");
-        execution_roundtrip(&graph, modules, false);
+        var replayed = execution_roundtrip(&graph, modules, false);
+        execution_check(compared && replayed, "Staged aggregates must compare with the rows before and after formatting");
         var canonical: vector(u8) = default;
         defer vector_dispose(&canonical);
         for(var workers: usize = 1; workers <= 8; workers *= 2) {

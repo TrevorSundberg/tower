@@ -292,6 +292,8 @@ These are the rows of level 0. Bytecode without optimization is written directly
 
 **How this is tested.** `operation_meaning.tower` runs rows, as slowly and simply as `foundation_meaning.tower` runs the checked program. Each program of the execution suites goes through both, with the same input and the same memory at the start. The result, the output, the message of a trap and its place, the heap and the module variables have to be equal, for 4 and 8 byte pointers. The rows are written with 1, 2, 4 and 8 threads and have to be the same bytes, and the checker of rows looks at every function. A program that only stops because its steps run out can't be compared. Neither can one that reads memory which it never wrote.
 
+The staged aggregate and imported storage tests require a completed comparison both on the original program and on the program read back from formatted Foundation. Forming an address may select the end of an array at the final index. A read, a write or an intermediate index must select an element. To model a Tower call before a module initializer runs, the tests start source scalar variables that retain an explicit initializer at zero. Generated temporaries and unwritten slots still need a write. This setup applies only to execution tests.
+
 The suites run every program once more from its bytecode. `tests/execution_random_rows.tower` also runs 1,204 whole programs of random rows, first in the model and then from their bytecode. They have what no source can say yet: results of `if`, `switch`, blocks and loops, values for labels, and loops with several entries.
 
 ## Labels become blocks

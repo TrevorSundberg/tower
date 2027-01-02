@@ -60,10 +60,24 @@ fn execution_heap_lifetimes(modules: void*): void {
 
 var ExecutionHeapBudgetBytes: usize = 33554432;
 var ExecutionHeapStackBase: usize = 16;
+extern fn check_index_rejection(root: void*, width: usize): void;
+
+fn execution_index_rejection(modules: void*, width: u32, source: u8*): void {
+    var session: ExecutionSession = default;
+    execution_compile(&session, source, width, modules);
+    defer execution_close_checked(&session);
+    check_index_rejection(session.program.root, convert(usize, width));
+}
+
 fn execution_matrix(modules: void*): void {
     var trials: usize = 0;
     for(var width: u32 = 4; width <= 8; width += 4) {
         if !execution_covers(width) { continue; }
+        // Run these out-of-bounds cases only in the Foundation model.
+        execution_index_rejection(modules, width, "import tower; var a:i32[2]=default; var p=&a[3];");
+        execution_index_rejection(modules, width, "import tower; struct Cell { n:i32; } var a:Cell[2]=default; var p=&a[2].n;");
+        execution_index_rejection(modules, width, "import tower; var a:i32[2]=default; var n=a[2];");
+        execution_index_rejection(modules, width, "import tower; fn f():i32 {return 1;} var a:i32[2]=default; a[2]=f();");
         for(var fixture: usize = 0; execution_cases(fixture) != null; fixture++) {
             var execution_fixture = execution_cases(fixture);
             puts(execution_fixture);

@@ -79,7 +79,7 @@ extern fn frontend_modules_source_location(modules: void*, offset: usize, local:
 extern fn frontend_modules_set_target_simd128(modules: void*, value: bool): void;
 extern fn dynamic_native_target(): u8*;
 extern fn check_foundation_meaning(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void;
-extern fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void;
+extern fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): bool;
 
 // More steps than any program of this folder takes, so that one without end does not hang.
 var EngineSteps: usize = 400000000;

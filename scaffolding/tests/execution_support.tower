@@ -15,7 +15,7 @@ import .compiler.execution_session;
 import .compiler.execution_package;
 import .compiler.foundation_tags;
 
-extern fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void;
+extern fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): bool;
 extern fn exit(status: i32): void;
 
 extern fn puts(text: u8*): i32;
@@ -93,11 +93,11 @@ fn execution_buffer_text(text: ByteBuffer*, wanted: u8*): bool {
 }
 
 fn execution_equal(left: work_vector(u8)*, right: work_vector(u8)*): bool {
-    return left.length == right.length &&(left.length == 0 || memcmp(left.data, right.data, left.length) == 0);
+    return execution_bytes_equal(left.data, left.length, right.data, right.length);
 }
 
 fn execution_text(text: work_vector(u8)*, wanted: u8*): bool {
-    return text.length == strlen(wanted) &&(text.length == 0 || memcmp(text.data, wanted, text.length) == 0);
+    return execution_bytes_equal(text.data, text.length, wanted, strlen(wanted));
 }
 
 fn execution_compile(session: ExecutionSession*, text: u8*, width: u32, modules: void*): void {
@@ -117,7 +117,8 @@ fn execution_drive(session: ExecutionSession*, budget: usize, limit: usize): voi
     }
 }
 
-fn execution_run(session: ExecutionSession*, budget: usize, limit: usize): void {
+// Return true for a successful run compared by the independent models.
+fn execution_run(session: ExecutionSession*, budget: usize, limit: usize): bool {
     execution_drive(session, budget, limit);
     // Programs with stdin or files replay in their own adapters. The
     // endless programs compare prefixes at their own stopping points.
@@ -125,12 +126,13 @@ fn execution_run(session: ExecutionSession*, budget: usize, limit: usize): void 
         && session.fixtures == null && session.foreign_call == null && session.write_output == null
         && session.machine.temporal == null && session.graph_temporal == null
         && session.machine.storage_error == WorkBudgetError.None {
-        execution_meaning(session, limit);
+        return execution_meaning(session, limit) && !session.machine.failed;
     }
+    return false;
 }
 
 fn execution_transcript(graph: ExecutionSession*): ExecutionTranscript {
-    var receipt: ExecutionTranscript = {
+    return {
         input: null, input_length: 0, cursor: 0, files: null,
         done: graph.machine.done, failed: graph.machine.failed,
         result: graph.machine.entry_result, truncated: graph.machine.output_truncated,
@@ -138,13 +140,13 @@ fn execution_transcript(graph: ExecutionSession*): ExecutionTranscript {
         error: graph.error.data, error_length: graph.error.length, offset: graph.machine.error_offset,
         memory: graph.machine.memory.data, memory_length: graph.machine.memory.length
     };
-    return receipt;
 }
 
-fn execution_meaning(graph: ExecutionSession*, fuel: usize): void {
+fn execution_meaning(graph: ExecutionSession*, fuel: usize): bool {
     var receipt = execution_transcript(graph);
-    check_foundation_transcript(graph.program.root, convert(usize, graph.program.pointer_bytes), fuel, &receipt);
+    var compared = check_foundation_transcript(graph.program.root, convert(usize, graph.program.pointer_bytes), fuel, &receipt);
     execution_bytecode(graph, fuel);
+    return compared;
 }
 
 fn execution_same(graph: ExecutionSession*, fast: ExecutionSession*): void {
