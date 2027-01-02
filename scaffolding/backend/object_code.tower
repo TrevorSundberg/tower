@@ -1,15 +1,45 @@
 import tower;
+import elf_relocate;
 import elf_types;
 import macho_types;
-import object_code_types;
 import pe_types;
 import .library.byte_span;
 import .library.stable_sort;
 import .library.vector;
 
-// Finds the machine code in an object, a program or a library for Windows, Linux or macOS, and the
-// names of its functions. It is for showing them. The linkers have readers of their own, which also
-// check and keep what a program needs. All processors of Tower write the smallest byte first.
+// Finds the machine code in an object, a program or a library for Windows, Linux or macOS, the names
+// in it, and the places that a linker still has to fill in. It is for showing them. The linkers have
+// readers of their own, which also check and keep what a program needs. All processors of Tower write
+// the smallest byte first.
+//
+// An address is the one in memory. Objects for Windows and Linux have none yet, and there it counts
+// from the start of the section.
+
+struct CodeSection { name: ByteSpan; address: u64; bytes: ByteSpan; }    // bytes only if they are code
+struct CodeName { section: u32; address: u64; name: ByteSpan; }
+// A place in the code whose number only the linker knows, because it is the address of something.
+struct CodeLink {
+    section: u32; address: u64;
+    name: ByteSpan;              // of this something. Empty if only its section has one
+    target: u32; place: u64;     // its section, or 0, and its address there
+    added: i64;                  // so many bytes behind it
+    relative: bool;              // the distance counts from here, but the processor counts from the next instruction
+    form: u8*;                   // how an assembler writes it, with * for the name. Null for a rare kind
+    kind: u32;
+}
+struct ObjectReader {
+    file: ByteSpan;
+    wrong: bool;                 // something lies behind the end of the file
+    sections: vector(CodeSection);    // all of them, by their numbers
+    names: vector(CodeName);     // in the order of their sections and addresses, also those of data
+    links: vector(CodeLink);     // in the same order
+}
+fn object_order(section: u32, address: u64, other_section: u32, other_address: u64): i32 {
+    if section != other_section { return section < other_section ? -1 : 1; }
+    return address < other_address ? -1 : address > other_address ? 1 : 0;
+}
+fn CodeName_compare(left: CodeName, right: CodeName): i32 { return object_order(left.section, left.address, right.section, right.address); }
+fn CodeLink_compare(left: CodeLink, right: CodeLink): i32 { return object_order(left.section, left.address, right.section, right.address); }
 
 fn object_number(r: ObjectReader*, at: u64, width: u64): u64 {
     var end = convert(u64, r.file.length);
@@ -17,6 +47,10 @@ fn object_number(r: ObjectReader*, at: u64, width: u64): u64 {
     var value: u64 = 0;
     for (var i: u64 = 0 .. width) { value |= convert(u64, r.file.data[convert(usize, at + i)]) << (i * 8); }
     return value;
+}
+fn object_signed(r: ObjectReader*, at: u64, width: u64): i64 {
+    var unused = 64 - width * 8;
+    return bits(i64, object_number(r, at, width) << unused) >> unused;
 }
 fn object_bytes(r: ObjectReader*, at: u64, size: u64): ByteSpan {
     var end = convert(u64, r.file.length);
@@ -29,11 +63,16 @@ fn object_name(r: ObjectReader*, at: u64, most: u64): ByteSpan {
     while !r.wrong && name.length < most && at + name.length < r.file.length && name.data[name.length] != 0 { name.length++; }
     return name;
 }
-fn object_section(r: ObjectReader*, number: u64, name: ByteSpan, address: u64, bytes: ByteSpan): void {
-    *vector_extend(&r.sections) = {number: convert(u32, number), name: name, address: address, bytes: bytes};
+// What a name of the file stands for.
+struct ObjectSymbol { name: ByteSpan; section: u64; address: u64; }
+fn object_symbol(r: ObjectReader*, symbol: ObjectSymbol): void {
+    if symbol.name.length != 0 { *vector_extend(&r.names) = {section: convert(u32, symbol.section), address: symbol.address, name: symbol.name}; }
 }
-fn object_symbol(r: ObjectReader*, section: u64, address: u64, name: ByteSpan): void {
-    if name.length != 0 { *vector_extend(&r.names) = {section: convert(u32, section), address: address, name: name}; }
+fn object_link(r: ObjectReader*, section: u64, offset: u64, symbol: ObjectSymbol, added: i64, kind: u64): CodeLink* {
+    var link = vector_extend(&r.links);
+    *link = {section: convert(u32, section), address: r.sections.data[convert(usize, section)].address + offset, name: symbol.name,
+        target: convert(u32, symbol.section), place: symbol.address, added: added, kind: convert(u32, kind), ..default};
+    return link;
 }
 
 // Where ELF has what we need. The fields of a section are those of its header.
@@ -52,48 +91,87 @@ fn elf_places(wide: bool): ElfPlaces {
         flags: ElfSectionAt.Flags, address: ElfSectionAt.Address, offset: ElfSectionAt.Offset, size: ElfSectionAt.Size, link: ElfSectionAt.Link, header_bytes: ElfSectionBytes,
         symbol_bytes: ElfSymbolBytes, value: ElfSymbolAt.Value, info: ElfSymbolAt.Info, section: ElfSymbolAt.Section};
 }
+// The sections of a file, and its table of symbols. The numbers of more than 65,279 sections stand in
+// another table beside it: `large`.
+struct ElfReader { p: ElfPlaces; table: u64; stride: u64; count: u64; symbols: u64; symbol_count: u64; texts: u64; large: u64; }
+fn elf_type(r: ObjectReader*, e: ElfReader*, section: u64): ElfSectionType {
+    return convert(ElfSectionType, convert(u32, object_number(r, e.table + section * e.stride + ElfSectionAt.Type, ElfWordBytes)));
+}
+fn elf_field(r: ObjectReader*, e: ElfReader*, section: u64, field: u64): u64 {
+    return object_number(r, e.table + section * e.stride + field, field == e.p.link || field == 0 ? ElfWordBytes : e.p.word);
+}
+fn elf_symbol(r: ObjectReader*, e: ElfReader*, number: u64): ObjectSymbol {
+    var at = e.symbols + number * e.p.symbol_bytes;
+    var section = object_number(r, at + e.p.section, ElfHalfBytes);
+    if section == ElfExtended && e.large != 0 { section = object_number(r, e.large + number * ElfWordBytes, ElfWordBytes); }
+    // Numbers above that of the last section mean no section.
+    if section >= e.count || (object_number(r, at + e.p.info, 1) & ElfTypeMask) == ElfTypeFile { section = ElfUndefined; }
+    return {name: object_name(r, e.texts + object_number(r, at, ElfWordBytes), maxof(u64)), section: section, address: object_number(r, at + e.p.value, e.p.word)};
+}
+var ElfTypeFile: u64 = 4;
+// Assemblers for Arm write $x, $a or $t where code begins and $d where data begins, also as $x.5.
+fn elf_is_mark(name: ByteSpan): bool {
+    if name.length < 2 || name.data[0] != b'$' || (name.length > 2 && name.data[2] != b'.') { return false; }
+    return name.data[1] == b'x' || name.data[1] == b'd' || name.data[1] == b'a' || name.data[1] == b't';
+}
 fn object_elf(r: ObjectReader*): void {
-    var p = elf_places(object_number(r, ElfHeaderAt.Class, 1) == ElfClass64);
-    var table = object_number(r, p.table, p.word);
-    if table == 0 { return; }
-    var stride = object_number(r, p.section_bytes, ElfHalfBytes);
-    if stride < p.header_bytes { r.wrong = true; return; }
-    var count = object_number(r, p.count, ElfHalfBytes);
-    var names = object_number(r, p.texts, ElfHalfBytes);
+    var wide = object_number(r, ElfHeaderAt.Class, 1) == ElfClass64;
+    var e: ElfReader = {p: elf_places(wide), ..default};
+    e.table = object_number(r, e.p.table, e.p.word);
+    if e.table == 0 { return; }
+    e.stride = object_number(r, e.p.section_bytes, ElfHalfBytes);
+    if e.stride < e.p.header_bytes { r.wrong = true; return; }
+    e.count = object_number(r, e.p.count, ElfHalfBytes);
+    var names = object_number(r, e.p.texts, ElfHalfBytes);
     // Larger numbers stand in the first section.
-    if count == 0 { count = object_number(r, table + p.size, p.word); }
-    if names == ElfExtended { names = object_number(r, table + p.link, ElfWordBytes); }
-    var texts = object_number(r, table + names * stride + p.offset, p.word);
-    for (var i: u64 = 0; i < count && !r.wrong; i++) {
-        var at = table + i * stride;
-        if (object_number(r, at + p.flags, p.word) & ElfFlagExecute) == 0 || object_number(r, at + ElfSectionAt.Type, ElfWordBytes) == ElfSectionType.NoBits { continue; }
-        object_section(r, i, object_name(r, texts + object_number(r, at, ElfWordBytes), maxof(u64)), object_number(r, at + p.address, p.word),
-            object_bytes(r, object_number(r, at + p.offset, p.word), object_number(r, at + p.size, p.word)));
+    if e.count == 0 { e.count = elf_field(r, &e, 0, e.p.size); }
+    if names == ElfExtended { names = elf_field(r, &e, 0, e.p.link); }
+    var texts = elf_field(r, &e, names, e.p.offset);
+    for (var i: u64 = 0; i < e.count && !r.wrong; i++) {
+        var type = elf_type(r, &e, i); var at = elf_field(r, &e, i, e.p.offset); var size = elf_field(r, &e, i, e.p.size);
+        var code = (elf_field(r, &e, i, e.p.flags) & ElfFlagExecute) != 0 && type != ElfSectionType.NoBits;
+        *vector_extend(&r.sections) = {name: object_name(r, texts + elf_field(r, &e, i, 0), maxof(u64)), address: elf_field(r, &e, i, e.p.address),
+            bytes: code ? object_bytes(r, at, size) : default};
+        // A file has only one of each.
+        if type == ElfSectionType.Symbols { e.symbols = at; e.symbol_count = size / e.p.symbol_bytes; e.texts = elf_field(r, &e, elf_field(r, &e, i, e.p.link), e.p.offset); }
+        if type == ElfSectionType.SymbolIndexes { e.large = at; }
     }
-    // In an object the address of a symbol counts from the start of its section, and that is at 0.
-    for (var i: u64 = 0; i < count && !r.wrong; i++) {
-        var at = table + i * stride;
-        if object_number(r, at + ElfSectionAt.Type, ElfWordBytes) != ElfSectionType.Symbols { continue; }
-        var first = object_number(r, at + p.offset, p.word);
-        var end = first + object_number(r, at + p.size, p.word);
-        texts = object_number(r, table + object_number(r, at + p.link, ElfWordBytes) * stride + p.offset, p.word);
-        // The numbers of more than 65,279 sections stand in a table of their own.
-        var large: u64 = 0;
-        for (var k: u64 = 0; k < count && !r.wrong; k++) {
-            var other = table + k * stride;
-            if object_number(r, other + ElfSectionAt.Type, ElfWordBytes) == ElfSectionType.SymbolIndexes && object_number(r, other + p.link, ElfWordBytes) == i {
-                large = object_number(r, other + p.offset, p.word);
-            }
-        }
-        for (var symbol = first; symbol < end && !r.wrong; symbol += p.symbol_bytes) {
-            var section = object_number(r, symbol + p.section, ElfHalfBytes);
-            if section == ElfExtended && large != 0 { section = object_number(r, large + (symbol - first) / p.symbol_bytes * ElfWordBytes, ElfWordBytes); }
-            if section == ElfUndefined || (object_number(r, symbol + p.info, 1) & ElfTypeMask) == ElfTypeFile { continue; }
-            object_symbol(r, section, object_number(r, symbol + p.value, p.word), object_name(r, texts + object_number(r, symbol, ElfWordBytes), maxof(u64)));
+    var machine = object_number(r, ElfHeaderAt.Machine, ElfHalfBytes);
+    for (var i: u64 = 0; i < e.symbol_count && !r.wrong; i++) {
+        var symbol = elf_symbol(r, &e, i);
+        if symbol.section != ElfUndefined && (machine == ElfMachine.X64 || !elf_is_mark(symbol.name)) { object_symbol(r, symbol); }
+    }
+    for (var i: u64 = 0; wide && i < e.count && !r.wrong; i++) {
+        if elf_type(r, &e, i) != ElfSectionType.Rela { continue; }
+        // A program has some for the time when it starts, and they name no section.
+        var section = object_number(r, e.table + i * e.stride + ElfSectionAt.Info, ElfWordBytes);
+        if section >= e.count || r.sections.data[convert(usize, section)].bytes.length == 0 { continue; }
+        var at = elf_field(r, &e, i, e.p.offset);
+        for (var end = at + elf_field(r, &e, i, e.p.size); at < end && !r.wrong; at += ElfRelaBytes) {
+            var info = object_number(r, at + ElfRelaAt.Info, ElfAddressBytes);
+            var link = object_link(r, section, object_number(r, at + ElfRelaAt.Offset, ElfAddressBytes), elf_symbol(r, &e, info >> ElfSymbolIndexShift),
+                object_signed(r, at + ElfRelaAt.Addend, ElfAddressBytes), info & ElfKindMask);
+            if machine == ElfMachine.X64 { elf_x64_form(link); }
+            if machine == ElfMachine.Arm64 { elf_arm64_form(link); }
         }
     }
 }
-var ElfTypeFile: u64 = 4;
+var ElfKindMask: u64 = 4294967295;
+fn elf_x64_form(link: CodeLink*): void {
+    var kind = convert(ElfX64Reloc, link.kind);
+    var got = kind == ElfX64Reloc.GotPc32 || kind == ElfX64Reloc.GotPcRelax || kind == ElfX64Reloc.GotPcRexRelax;
+    link.relative = got || kind == ElfX64Reloc.Pc32 || kind == ElfX64Reloc.Plt32;
+    link.form = got ? "*@GOTPCREL" : link.relative || kind == ElfX64Reloc.Abs64 || kind == ElfX64Reloc.Abs32 || kind == ElfX64Reloc.Signed32 ? "*" : null;
+}
+fn elf_arm64_form(link: CodeLink*): void {
+    var kind = convert(ElfArmReloc, link.kind);
+    if kind == ElfArmReloc.GotPage21 { link.form = ":got:*"; }
+    else if kind == ElfArmReloc.GotLoad64 { link.form = ":got_lo12:*"; }
+    else if kind == ElfArmReloc.Call26 || kind == ElfArmReloc.Jump26 || kind == ElfArmReloc.Cond19 || kind == ElfArmReloc.Test14 || kind == ElfArmReloc.Load19
+        || kind == ElfArmReloc.Adr21 || kind == ElfArmReloc.Page21 { link.form = "*"; }
+    else if kind == ElfArmReloc.Add12 || kind == ElfArmReloc.Load8 || kind == ElfArmReloc.Load16 || kind == ElfArmReloc.Load32 || kind == ElfArmReloc.Load64
+        || kind == ElfArmReloc.Load128 { link.form = ":lo12:*"; }
+}
 
 // An object with more than 65,279 sections begins with this number, and its fields lie elsewhere.
 var LargeObjectSignature: u64 = 4294901760;
@@ -106,76 +184,155 @@ var LargeSymbolBytes: u64 = 20;
 var PeImageSignature: u64 = 23117;    // MZ
 var PeImageBase32At: u64 = 28;
 
+struct CoffReader { base: u64; table: u64; count: u64; symbols: u64; symbol_bytes: u64; section_bytes: u64; texts: u64; }
 // Names of more than 8 bytes stand behind the symbols.
-fn coff_name(r: ObjectReader*, at: u64, texts: u64): ByteSpan {
-    if object_number(r, at, PeWord) == 0 { return object_name(r, texts + object_number(r, at + PeWord, PeWord), maxof(u64)); }
+fn coff_name(r: ObjectReader*, c: CoffReader*, at: u64): ByteSpan {
+    if object_number(r, at, PeWord) == 0 { return object_name(r, c.texts + object_number(r, at + PeWord, PeWord), maxof(u64)); }
     var name = object_name(r, at, PeNameBytes);
     if name.length < 2 || name.data[0] != b'/' { return name; }
     var place: u64 = 0;
     for (var i: usize = 1 .. name.length) { place = place * 10 + name.data[i] - b'0'; }
-    return object_name(r, texts + place, maxof(u64));
+    return object_name(r, c.texts + place, maxof(u64));
+}
+fn coff_symbol(r: ObjectReader*, c: CoffReader*, at: u64): ObjectSymbol {
+    var section = object_number(r, at + PeSymbolAt.Section, c.section_bytes);
+    // Numbers above that of the last section mean no section.
+    if section > c.count { section = 0; }
+    var begin = section == 0 ? 0 : r.sections.data[convert(usize, section)].address;
+    return {name: coff_name(r, c, at), section: section, address: begin + object_number(r, at + PeSymbolAt.Value, PeWord)};
 }
 fn object_coff(r: ObjectReader*): void {
     var image = object_number(r, 0, PeHalf) == PeImageSignature;
     var header = image ? object_number(r, PeDosPointerAt, PeWord) + PeSignatureBytes : 0;
     var large = object_number(r, 0, PeWord) == LargeObjectSignature;
     var optional = header + PeObjectHeaderBytes;
-    var table = large ? LargeTableAt : optional + object_number(r, header + PeObjectAt.Optional, PeHalf);
-    var count = large ? object_number(r, LargeSectionsAt, PeWord) : object_number(r, header + PeObjectAt.Sections, PeHalf);
-    var symbols = object_number(r, large ? LargeSymbolsAt : header + PeObjectAt.Symbols, PeWord);
-    var size = large ? LargeSymbolBytes : PeSymbolBytes;
-    var texts = symbols + object_number(r, large ? LargeSymbolCountAt : header + PeObjectAt.SymbolCount, PeWord) * size;
-    var base = !image ? 0 : object_number(r, optional, PeHalf) == PeMagic64 ? object_number(r, optional + PeOptionalAt.ImageBase, PeAddress) : object_number(r, optional + PeImageBase32At, PeWord);
-    for (var i: u64 = 0; i < count && !r.wrong; i++) {
-        var at = table + i * PeSectionBytes;
-        if (object_number(r, at + PeSectionAt.Flags, PeWord) & PeCode) == 0 { continue; }
+    var c: CoffReader = {
+        base: !image ? 0 : object_number(r, optional, PeHalf) == PeMagic64 ? object_number(r, optional + PeOptionalAt.ImageBase, PeAddress) : object_number(r, optional + PeImageBase32At, PeWord),
+        table: large ? LargeTableAt : optional + object_number(r, header + PeObjectAt.Optional, PeHalf),
+        count: large ? object_number(r, LargeSectionsAt, PeWord) : object_number(r, header + PeObjectAt.Sections, PeHalf),
+        symbols: object_number(r, large ? LargeSymbolsAt : header + PeObjectAt.Symbols, PeWord),
+        symbol_bytes: large ? LargeSymbolBytes : PeSymbolBytes, section_bytes: large ? PeWord : PeHalf, ..default};
+    c.texts = c.symbols + object_number(r, large ? LargeSymbolCountAt : header + PeObjectAt.SymbolCount, PeWord) * c.symbol_bytes;
+    *vector_extend(&r.sections) = default;    // they begin with number 1
+    for (var i: u64 = 0; i < c.count && !r.wrong; i++) {
+        var at = c.table + i * PeSectionBytes;
         // In a program the rest of the last page is no code.
         var length = object_number(r, at + PeSectionAt.Size, PeWord); var used = object_number(r, at + PeSectionAt.VirtualSize, PeWord);
         if image && used < length { length = used; }
-        object_section(r, i + 1, coff_name(r, at, texts), base + object_number(r, at + PeSectionAt.Address, PeWord), object_bytes(r, object_number(r, at + PeSectionAt.Data, PeWord), length));
+        var code = (object_number(r, at + PeSectionAt.Flags, PeWord) & PeCode) != 0;
+        *vector_extend(&r.sections) = {name: coff_name(r, &c, at), address: c.base + object_number(r, at + PeSectionAt.Address, PeWord),
+            bytes: code ? object_bytes(r, object_number(r, at + PeSectionAt.Data, PeWord), length) : default};
     }
-    if symbols == 0 { return; }
+    if c.symbols == 0 || r.wrong { return; }
     // Some symbols have more entries behind them, and the last byte says how many.
-    for (var at = symbols; at < texts && !r.wrong; at += size * (1 + object_number(r, at + size - 1, 1))) {
-        var section = object_number(r, at + PeSymbolAt.Section, large ? PeWord : PeHalf);
-        if section == 0 || section > count { continue; }
-        var begin = object_number(r, table + (section - 1) * PeSectionBytes + PeSectionAt.Address, PeWord);
-        object_symbol(r, section, base + begin + object_number(r, at + PeSymbolAt.Value, PeWord), coff_name(r, at, texts));
+    for (var at = c.symbols; at < c.texts && !r.wrong; at += c.symbol_bytes * (1 + object_number(r, at + c.symbol_bytes - 1, 1))) {
+        var symbol = coff_symbol(r, &c, at);
+        if symbol.section != 0 { object_symbol(r, symbol); }
+    }
+    if image { return; }
+    var x64 = object_number(r, large ? LargeMachineAt : PeObjectAt.Machine, PeHalf) == PeMachineX64;
+    for (var i: u64 = 1; i <= c.count && !r.wrong; i++) {
+        var header_at = c.table + (i - 1) * PeSectionBytes; var section = r.sections.data[convert(usize, i)];
+        if section.bytes.length == 0 { continue; }
+        var first = object_number(r, header_at + PeSectionAt.Relocations, PeWord); var count = object_number(r, header_at + PeSectionAt.RelocationCount, PeHalf);
+        // The number of more than 65,534 stands in the first one.
+        if count == PeRelocationCountLimit && (object_number(r, header_at + PeSectionAt.Flags, PeWord) & PeRelocationOverflow) != 0 { count = object_number(r, first, PeWord); first += PeRelocationBytes; count--; }
+        for (var k: u64 = 0; k < count && !r.wrong; k++) {
+            var at = first + k * PeRelocationBytes;
+            var place = object_number(r, at, PeWord); var kind = object_number(r, at + PeRelocationAt.Kind, PeHalf);
+            var symbol = coff_symbol(r, &c, c.symbols + object_number(r, at + PeRelocationAt.Symbol, PeWord) * c.symbol_bytes);
+            // Each section has a symbol with its own name.
+            if symbol.section != 0 && span_equal(symbol.name, r.sections.data[convert(usize, symbol.section)].name) { symbol.name = default; }
+            var from = convert(u64, bits(usize, section.bytes.data) - bits(usize, r.file.data)) + place;
+            var link = object_link(r, i, place, symbol, 0, kind);
+            if !x64 { continue; }
+            link.added = object_signed(r, from, kind == PeRelocation.Address64 ? PeAddress : PeWord);
+            link.relative = kind >= PeRelocation.Relative32 && kind <= PeRelocation.Relative32_5;
+            // The distance in the instruction counts from so many bytes behind its own beginning.
+            if link.relative { link.added -= convert(i64, PeWord + kind - PeRelocation.Relative32); }
+            link.form = link.relative || kind == PeRelocation.Address64 || kind == PeRelocation.Address32 ? "*" : kind == PeRelocation.Rva32 ? "*@IMGREL" : null;
+        }
     }
 }
+enum PeRelocationAt: u64 { Symbol = 4, Kind = 8 }
 
 enum MachoSegmentAt: u64 { Sections = 64 }
 enum MachoSymbolsAt: u64 { Table = 8, Count = 12, Texts = 16 }
+fn macho_symbol(r: ObjectReader*, command: u64, number: u64): ObjectSymbol {
+    var at = object_number(r, command + MachoSymbolsAt.Table, MachoWord) + number * MachoSymbolBytes;
+    // Not those for debuggers.
+    var defined = (object_number(r, at + MachoSymbolAt.Type, 1) & (MachoDebug | MachoTypeMask)) == MachoDefined;
+    var section = defined ? object_number(r, at + MachoSymbolAt.Section, 1) : 0;
+    return {name: object_name(r, object_number(r, command + MachoSymbolsAt.Texts, MachoWord) + object_number(r, at, MachoWord), maxof(u64)),
+        section: section < r.sections.length ? section : 0, address: object_number(r, at + MachoSymbolAt.Value, MachoAddress)};
+}
 fn object_macho(r: ObjectReader*): void {
-    var number: u64 = 0;
-    var at = MachoHeaderBytes;
-    for (var i: u64 = 0; i < object_number(r, MachoHeaderAt.Commands, MachoWord) && !r.wrong; i++) {
-        var command = object_number(r, at, MachoWord);
-        if command == MachoCommand.Segment {
-            for (var k: u64 = 0; k < object_number(r, at + MachoSegmentAt.Sections, MachoWord) && !r.wrong; k++) {
-                var section = at + MachoSegmentBytes + k * MachoSectionBytes;
-                number++;
-                if (object_number(r, section + MachoSectionAt.Flags, MachoWord) & MachoOnlyCode) == 0 { continue; }
-                object_section(r, number, object_name(r, section, MachoNameBytes), object_number(r, section + MachoSectionAt.Address, MachoAddress),
-                    object_bytes(r, object_number(r, section + MachoSectionAt.Data, MachoWord), object_number(r, section + MachoSectionAt.Size, MachoAddress)));
+    *vector_extend(&r.sections) = default;    // they begin with number 1
+    var symbols: u64 = 0;
+    // The symbols stand behind the sections, and what the linker has to fill in needs both.
+    for (var pass = 0 .. 2) {
+        var at = MachoHeaderBytes; var number: u64 = 0;
+        for (var i: u64 = 0; i < object_number(r, MachoHeaderAt.Commands, MachoWord) && !r.wrong; i++) {
+            var command = object_number(r, at, MachoWord);
+            if command == MachoCommand.Segment {
+                for (var k: u64 = 0; k < object_number(r, at + MachoSegmentAt.Sections, MachoWord) && !r.wrong; k++) {
+                    var section = at + MachoSegmentBytes + k * MachoSectionBytes;
+                    number++;
+                    if pass == 0 { macho_section(r, section); } else if symbols != 0 { macho_links(r, section, number, symbols); }
+                }
             }
+            if command == MachoCommand.Symbols { symbols = at; }
+            var bytes = object_number(r, at + MachoWord, MachoWord);
+            if bytes < 2 * MachoWord { r.wrong = true; }
+            at += bytes;
         }
-        if command == MachoCommand.Symbols {
-            var symbols = object_number(r, at + MachoSymbolsAt.Table, MachoWord); var texts = object_number(r, at + MachoSymbolsAt.Texts, MachoWord);
-            for (var k: u64 = 0; k < object_number(r, at + MachoSymbolsAt.Count, MachoWord) && !r.wrong; k++) {
-                var symbol = symbols + k * MachoSymbolBytes;
-                // Not those for debuggers.
-                if (object_number(r, symbol + MachoSymbolAt.Type, 1) & (MachoDebug | MachoTypeMask)) != MachoDefined { continue; }
-                object_symbol(r, object_number(r, symbol + MachoSymbolAt.Section, 1), object_number(r, symbol + MachoSymbolAt.Value, MachoAddress),
-                    object_name(r, texts + object_number(r, symbol, MachoWord), maxof(u64)));
-            }
-        }
-        var bytes = object_number(r, at + MachoWord, MachoWord);
-        if bytes < 2 * MachoWord { r.wrong = true; }
-        at += bytes;
+    }
+    for (var k: u64 = 0; symbols != 0 && k < object_number(r, symbols + MachoSymbolsAt.Count, MachoWord) && !r.wrong; k++) {
+        var symbol = macho_symbol(r, symbols, k);
+        if symbol.section != 0 { object_symbol(r, symbol); }
     }
 }
+fn macho_section(r: ObjectReader*, at: u64): void {
+    var code = (object_number(r, at + MachoSectionAt.Flags, MachoWord) & MachoOnlyCode) != 0;
+    *vector_extend(&r.sections) = {name: object_name(r, at, MachoNameBytes), address: object_number(r, at + MachoSectionAt.Address, MachoAddress),
+        bytes: code ? object_bytes(r, object_number(r, at + MachoSectionAt.Data, MachoWord), object_number(r, at + MachoSectionAt.Size, MachoAddress)) : default};
+}
 var MachoOnlyCode: u64 = 2147483648;
+fn macho_links(r: ObjectReader*, header: u64, number: u64, symbols: u64): void {
+    var section = r.sections.data[convert(usize, number)];
+    if section.bytes.length == 0 { return; }
+    var arm = object_number(r, MachoHeaderAt.Cpu, MachoWord) == MachoCpu.Arm64;
+    var first = object_number(r, header + MachoSectionAt.Relocations, MachoWord); var count = object_number(r, header + MachoSectionAt.RelocationCount, MachoWord);
+    var added: i64 = 0;
+    for (var k: u64 = 0; k < count && !r.wrong; k++) {
+        var at = first + k * MachoRelocBytes;
+        var offset = object_number(r, at, MachoWord); var packed = convert(u32, object_number(r, at + MachoWord, MachoWord));
+        var kind = packed >> MachoRelocTypeShift; var other = packed & MachoRelocSymbolMask;
+        // For arm64 the number that is added comes first, as an entry of its own.
+        if arm && kind == MachoArmReloc.Addend { added = bits(i32, other << 8) >> 8; continue; }
+        var from = convert(u64, bits(usize, section.bytes.data) - bits(usize, r.file.data)) + offset;
+        var wide = (packed >> MachoRelocLengthShift & MachoRelocLengthMask) == 3;
+        if !arm { added = object_signed(r, from, wide ? MachoAddress : MachoWord); }
+        var symbol: ObjectSymbol = {section: other, ..default};
+        if (packed >> MachoRelocExternShift & 1) != 0 { symbol = macho_symbol(r, symbols, other); }
+        // Without a symbol the number in the instruction leads to the address that the thing has in this file.
+        else if other >= r.sections.length { continue; }
+        var link = object_link(r, number, offset, symbol, added, kind);
+        link.relative = !arm && (packed >> MachoRelocPcShift & 1) != 0;
+        if link.relative { link.added += (packed >> MachoRelocExternShift & 1) != 0 ? -convert(i64, MachoWord) : convert(i64, link.address); }
+        if arm { macho_arm64_form(link); } else { macho_x64_form(link); }
+        added = 0;
+    }
+}
+fn macho_x64_form(link: CodeLink*): void {
+    var kind = convert(MachoX64Reloc, link.kind);
+    link.form = kind == MachoX64Reloc.GotLoad || kind == MachoX64Reloc.Got ? "*@GOTPCREL" : kind == MachoX64Reloc.Tlv ? "*@TLVP" : kind == MachoX64Reloc.Subtract ? null : "*";
+}
+fn macho_arm64_form(link: CodeLink*): void {
+    var kind = convert(MachoArmReloc, link.kind);
+    link.form = kind == MachoArmReloc.Branch ? "*" : kind == MachoArmReloc.Page ? "*@PAGE" : kind == MachoArmReloc.PageOffset ? "*@PAGEOFF"
+        : kind == MachoArmReloc.GotPage ? "*@GOTPAGE" : kind == MachoArmReloc.GotOffset ? "*@GOTPAGEOFF" : null;
+}
 
 // Reads a file. False if it is none of these or has a fault.
 fn object_open(r: ObjectReader*, file: ByteSpan): bool {
@@ -187,12 +344,14 @@ fn object_open(r: ObjectReader*, file: ByteSpan): bool {
     else if first == MachoMagic { object_macho(r); }
     else if object_is_coff(r) { object_coff(r); }
     else { return false; }
-    if r.names.length != 0 {
-        var scratch: vector(CodeName) = default; defer vector_dispose(&scratch);
-        if !vector_reserve(&scratch, r.names.length) { return false; }
-        stable_sort(r.names.data, scratch.data, r.names.length);
-    }
-    return !r.wrong;
+    return object_sorted(CodeName, &r.names) && object_sorted(CodeLink, &r.links) && !r.wrong;
+}
+fn object_sorted(T: type, items: vector(T)*): bool {
+    if items.length == 0 { return true; }
+    var scratch: vector(T) = default; defer vector_dispose(&scratch);
+    if !vector_reserve(&scratch, items.length) { return false; }
+    stable_sort(items.data, scratch.data, items.length);
+    return true;
 }
 // An object for Windows begins with the number of its processor.
 fn object_is_coff(r: ObjectReader*): bool {
@@ -201,4 +360,28 @@ fn object_is_coff(r: ObjectReader*): bool {
     var machine = object_number(r, object_number(r, 0, PeWord) == LargeObjectSignature ? LargeMachineAt : 0, PeHalf);
     foreach (var known in &processors) { if known == machine { return true; } }
     return false;
+}
+fn object_close(r: ObjectReader*): void { vector_dispose(&r.sections); vector_dispose(&r.names); vector_dispose(&r.links); }
+
+// The number of the first name or link that is not before this address.
+fn object_first(T: type, items: vector(T)*, section: u32, address: u64): usize {
+    var first: usize = 0; var end = items.length;
+    while first != end {
+        var middle = first + (end - first) / 2; var item = &items.data[middle];
+        if object_order(item.section, item.address, section, address) < 0 { first = middle + 1; } else { end = middle; }
+    }
+    return first;
+}
+// The last name of exactly this address, or null.
+fn object_name_at(r: ObjectReader*, section: u32, address: u64): CodeName* {
+    var found: CodeName* = null;
+    for (var at = object_first(CodeName, &r.names, section, address); at < r.names.length && r.names.data[at].section == section && r.names.data[at].address == address; at++) { found = &r.names.data[at]; }
+    return found;
+}
+// The same for what the code of this section leads to. In a program that can lie in any section.
+fn object_target(r: ObjectReader*, section: u32, address: u64): CodeName* {
+    var found = object_name_at(r, section, address);
+    if r.sections.data[convert(usize, section)].address == 0 { return found; }
+    for (var other: usize = 0; found == null && other < r.sections.length; other++) { found = object_name_at(r, convert(u32, other), address); }
+    return found;
 }

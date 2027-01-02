@@ -2,10 +2,10 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 prepare_script_image() {
-  if [ -f "$repo/build/browser-wasi/script_runtime.wasm" ]; then
+  if [ -f "$repo/build/browser-wasi/script_recorder.wasm" ]; then
     local wasm="$repo/build/browser-wasi"
     node "$repo/playground/scripts/prepare-script-image.mjs" "$wasm/script_program.json" "$wasm/tower.wasm" \
-      "$wasm/script_runtime.wasm" "$wasm/script_recorder.wasm" "$repo/build/browser-wasi-llvm/tower-llvm.wasm" \
+      "$wasm/script_recorder.wasm" "$repo/build/browser-wasi-llvm/tower-llvm.wasm" \
       "$repo/scaffolding/examples/editable_program" main.tower scripts/score.tower scripts/points.tower
   fi
   # The landing page compiles these Foundation images with this tower.wasm.
@@ -13,7 +13,7 @@ prepare_script_image() {
     "$repo/build/browser-wasi/tower.wasm"
 }
 if [[ ${1:-} == --script-only && $# == 1 ]]; then
-  test -f "$repo/build/browser-wasi/script_runtime.wasm"
+  test -f "$repo/build/browser-wasi/script_recorder.wasm"
   prepare_script_image
   exit
 fi

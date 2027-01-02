@@ -119,9 +119,9 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         return 1;
     }
     if word == "begins" {
-        // Goes on until somebody makes the other file, and a little longer.
+        // Goes on until somebody makes the other file, and a little longer. Nobody has to wait for more than half a minute.
         if !put_file(one, "") { return 3; }
-        for (var i: u32 = 0; !file_exists(two); i++) { if i == 3000 { return 1; } pause(10); }
+        for (var i: u32 = 0; !file_exists(two); i++) { if i == 3000 { put_file(plain_text(one, "-late"), ""); return 1; } pause(10); }
         pause(1000);
         return three[0] == 0 || put_file(three, "x") ? 0 : 3;
     }
@@ -362,6 +362,17 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/second", run: "{me} child hello", shows: "hello", ..default});
         return true;
     }
+    if name == "minutes" {
+        // The first two take a second each, as far as anybody knows, and the next one two hours. So it never begins, and the
+        // last one waits for it. Nobody makes the file "never", unless the test does.
+        engine.threads = 2;
+        engine.until = value_of(check, "word") == "word" ? 0 : clock_now() + convert(u64, atoi(value_of(check, "word"))) * Second;
+        add(check, {name: "t/short", run: "{me} child write {state}/short x", shows: "wrote", ..default});
+        add(check, {name: "t/runs", run: "{me} child begins {state}/runs {state}/never", silent: true, ..default});
+        add(check, {name: "t/long", run: "{me} child write {build}/long x", makes: "long", ..default});
+        add(check, {name: "t/after", run: "{me} child read {build}/long", shows: "x", ..default});
+        return true;
+    }
     if name == "stop-and-failure" {
         // The last two need both threads, so they have not begun when the second one fails.
         engine.threads = 2;
@@ -454,6 +465,11 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         // The path of this clone in a file. That file is not shared, and its user reads it.
         add(check, {name: "t/path", run: "{me} child write {build}/p.txt {state}/source.txt", makes: "p.txt", ..default});
         add(check, {name: "t/after", run: "{me} child read {build}/p.txt", shows: "source", ..default});
+        return true;
+    }
+    if name == "kept-code" {
+        add(check, {name: "t/kept", run: "{me} child env TOWER_STORE", shows: "/common/llvm", ..default});
+        add(check, {name: "generations/made", run: "{me} child env TOWER_STORE", prints: "(none)", ..default});
         return true;
     }
     if name == "filled" {
@@ -585,12 +601,13 @@ fn run_table(words: vector(u8*)*): i32 {
     results.folder = state;
     if words.data[1] == "short" { results.limit = 1; results.keep = 2; }
     var name = words.data[1];
-    if name == "clones" || name == "busy" || name == "half" || name == "half-busy" || name == "always" { shared_open(&engine.judge.shared, &files, check.system, state, state); }
+    if name == "clones" || name == "kept-code" || name == "busy" || name == "half" || name == "half-busy" || name == "always" { shared_open(&engine.judge.shared, &files, check.system, state, state); }
     var message: TextBuilder = default; defer message.dispose();
     if !results_open(&results, &message) { print_text(message.c_text()); return 9; }
     // The longest chains start first, so t/reads would come before t/waits.
     if name == "moved-and-changes" { took(&results, &check, "3000 4000 0 2 0 1 2000"); }
     if name == "areas" { took(&results, &check, "1 1000"); }
+    if name == "minutes" { took(&results, &check, "1 1 7200 1"); }
     var judge = &engine.judge;
     judge.check = &check;
     judge.files = &files;
@@ -904,6 +921,30 @@ fn check_hanging(tester: Tester*, base: u8*): void {
     tester.run("stop-and-failure", null, 1, "FAILED t/second: exit status 1\nFAILED: 2 steps ran, 0 results were still valid, 1 failed");
     stop_for_others(tester, base);
     stop_for_main(tester, base);
+    stop_in_time(tester, base);
+}
+// check --minutes
+fn stop_in_time(tester: Tester*, base: u8*): void {
+    // What takes longer than the rest of the time does not begin, and then nobody waits for the end of that time.
+    tester.open(base, "/minutes");
+    tester.put("/never", "");
+    tester.word = "3600";
+    tester.run("minutes", null, 3, "Stopped: 2 steps ran, 0 results were still valid. \nIts time is over, and 2 steps are left. What has passed counts, and the next check goes on from there.");
+    assert(!file_exists(tester.path("/build/long")), "the long one has not begun");
+    // What still runs at the end of the time ends. A slow computer gets more of it, until one has passed and the other has begun.
+    var times: u8*[4] = {"3", "6", "12", "24"}; var begun = false;
+    for (var i: usize = 0; !begun; i++) {
+        assert(i < countof(times), "the first two begin");
+        tester.open(base, "/minutes");
+        tester.word = times[i];
+        tester.run("minutes", null, 3, "Stopped: \nIts time is over, and ");
+        assert(!file_exists(tester.path("/runs-late")), "nobody waits until the second one gives up");
+        begun = file_exists(tester.path("/runs")) && tester.has(".txt", "Stopped: 1 step ran");
+    }
+    assert(tester.has(".txt", "Its time is over, and 3 steps are left."), "only what has passed counts");
+    tester.put("/never", "");
+    tester.word = "word";
+    tester.run("minutes", null, 0, "Passed: 3 steps ran, 1 result was still valid");
 }
 // What counts with the new main too goes on, as long as something of it waits for a thread.
 fn stop_for_main(tester: Tester*, base: u8*): void {
@@ -982,6 +1023,14 @@ fn check_order(tester: Tester*, base: u8*): void {
     assert(room_for(&engine, &more) == Room.NoMemory, "this one takes too long");
     more.time--; engine.computer.free_memory = 115 * Megabyte;
     assert(room_for(&engine, &more) == Room.NoMemory, "too little is left for a small one too");
+    // Another small one has just started and has taken nothing yet.
+    var starts: Trial = default;
+    engine.computer.free_memory = 131 * Megabyte;
+    assert(vector_push(&engine.work, {trial: &starts, plan: &plan, threads: 0, memory: 16 * Megabyte, ..default}) && vector_push(&engine.running, 1), "a small one runs");
+    assert(room_for(&engine, &more) == Room.NoMemory, "there is room for one of the two");
+    engine.computer.free_memory += Megabyte;
+    assert(room_for(&engine, &more) == Room.Enough, "there is room for both");
+    engine.work.length--; engine.running.length--;
     engine.computer.free_memory = 1000 * Megabyte;
     more.memory = 401 * Megabyte;
     engine.running.length = 0;
@@ -1311,6 +1360,9 @@ fn check_sharing(tester: Tester*, base: u8*): void {
     tester.run("clones", null, 0, "Passed: 2 steps ran, 3 results were still valid, 3 of them from other clones");
     // --fresh takes nothing from others.
     tester.run("clones", "--fresh", 0, "Passed: 5 steps ran, 0 results were still valid. ");
+    // What LLVM has made before is for compilers too, but not in a step that compares code, and then not with --fresh.
+    tester.run("kept-code", null, 0, "Passed: 2 steps ran, 0 results were still valid. ");
+    tester.run("kept-code", "--fresh", 1, "FAILED t/kept: it did not print: /common/llvm\n");
 
     // Cleaning. What a clone has too takes no room, so it stays. But a folder that a killed check has begun goes.
     var folder = plain_text(common, "/store");
@@ -1345,24 +1397,24 @@ fn check_sharing(tester: Tester*, base: u8*): void {
     // the one that somebody used later. What a step made is there completely or not at all.
     assert(file_set_modified(mark, now - hour) == 0, "another hour later");
     clean_common(&shared, 0, 0);
-    put_result(common, 0, 1000, 100, 0, "");
-    put_result(common, 1, 1000, 1, 0, "");
-    put_result(common, 2, 100000, 100, 0, "");
-    put_result(common, 3, 1000, 100, 24, "");
-    put_result(common, 4, 1000, 100, 1, "");
+    put_result(common, 0, 10000, 100, 0, "");
+    put_result(common, 1, 10000, 1, 0, "");
+    put_result(common, 2, 28000, 100, 0, "");
+    put_result(common, 3, 10000, 100, 24, "");
+    put_result(common, 4, 10000, 100, 1, "");
     put_result(common, 5, 10, 100, 0, "m 6666666666666666666666666666666666666666666666666666666666666666\n");    // its second file is gone
     assert(file_set_modified(mark, now - hour) == 0, "another hour later");
-    clean_common(&shared, 4000, 0);
-    assert(has_result(common, 0) && has_result(common, 3) && has_result(common, 4) && !has_result(common, 5) && folder_bytes(folder) == 3000, "three of them fit into 3000 bytes");
+    clean_common(&shared, 52000, 0);
+    assert(has_result(common, 0) && has_result(common, 3) && has_result(common, 4) && !has_result(common, 5) && folder_bytes(folder) == 30000, "three of them fit into 39000 bytes");
     assert(file_set_modified(mark, now - hour) == 0, "another hour later");
-    clean_common(&shared, 2999, 0);
-    assert(has_result(common, 0) && has_result(common, 4) && !has_result(common, 3) && folder_bytes(folder) == 2000, "the one that nobody has used for a day goes first");
+    clean_common(&shared, 29999, 0);
+    assert(has_result(common, 0) && has_result(common, 4) && !has_result(common, 3) && folder_bytes(folder) == 20000, "the one that nobody has used for a day goes first");
     // The large one comes again, and now a clone has it too. So it takes no room, and all three stay.
     put_result(common, 2, 100000, 100, 0, "");
     var name = "/store/2222222222222222222222222222222222222222222222222222222222222222";
     assert(directory_create(tester.path("/store")) == 0 && file_link(plain_text(common, name), tester.path(name)) == 0, "another name for it");
     assert(file_set_modified(mark, now - hour) == 0, "another hour later");
-    clean_common(&shared, 2999, 0);
+    clean_common(&shared, 29999, 0);
     assert(has_result(common, 0) && has_result(common, 2) && has_result(common, 4), "what a clone has stays");
 }
 // What another clone runs now is worth waiting for, unless its check is killed or paused.

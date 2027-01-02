@@ -29,7 +29,7 @@ extern fn interpreter_invocation_step(invocation: IMInvocation*, budget: usize):
 fn sem_check_root_is_definition(root: void*): bool {
     if root == null { return false; }
     var node = sem_child(root, 0);
-    if node != null && sem_is(node, "Statement") && sem_child_count(node) == 1 {
+    if node != null && sem_is(node, Rule.Statement) && sem_child_count(node) == 1 {
         node = sem_child(node, 0);
     }
     return sem_check_is_definition(node);
@@ -66,7 +66,7 @@ fn sem_check_resolve_output(node: void*, instances: SemanticTable*): void* {
         if cur == null { return null; }
         if sem_get(cur) != null { return cur; }
         if instances != null && sem_find(instances, null, cur) != null { return cur; }
-        if sem_is(cur, "CoreAttributed") {
+        if sem_is(cur, Rule.CoreAttributed) {
             var wrap = sem_member(cur, "declaration");
             if wrap != null && sem_child_count(wrap) != 0 {
                 cur = sem_child(wrap, 0);
@@ -141,12 +141,12 @@ fn sem_checks_walk(c: SemanticContext*, roots: void**, bases: usize*, count: usi
                 node = visit.instance;
                 visit.instance = null;
             }
-            if sem_is(node, "CoreSyntaxOperand") && sem_member(node, "splice") == null { continue; }
+            if sem_is(node, Rule.CoreSyntaxOperand) && sem_member(node, "splice") == null { continue; }
             var emitted = sem_run_actual(c, node);
             var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
             var hooks = data != null && data.entries.length != 0;
             var checked_entity = hooks ? sem_check_resolve_output(emitted, instances) : emitted;
-            if instances != null && checked_entity != null && (hooks || sem_is(node, "CoreFunction")) {
+            if instances != null && checked_entity != null && (hooks || sem_is(node, Rule.CoreFunction)) {
                 var group = sem_find(instances, null, checked_entity);
                 if group != null {
                     // Process any wrappers in the source tree with the concrete
@@ -357,7 +357,7 @@ fn sem_checked_trap_stub(c: SemanticContext*, return_type: FoundationType*, stub
 }
 
 fn sem_publish_check_queries(c: SemanticContext*): void {
-    if !sem_ok(c) { return; }
+    if !sem_ok(c) || !c.checked_queries { return; }
     var stubs: vector(void*) = default;
     defer stubs.dispose();
     var builders: vector(void*) = default;

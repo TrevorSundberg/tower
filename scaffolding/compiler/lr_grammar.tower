@@ -1,6 +1,7 @@
 import tower;
 import parser_nodes;
 import parser_types;
+import rule_names;
 import regex_lowering;
 import .library.work_buffer;
 import .library.work_buffer_types;
@@ -95,7 +96,7 @@ fn lr_grammar_name_add(value: LRGrammar*, name: u8*, index: usize*): bool {
     }
     var entry = bits(LRGrammarName*, lr_grammar_allocate(value, sizeof(LRGrammarName), alignof(LRGrammarName)));
     if entry == null { return false; }
-    *entry = {text: lr_grammar_text(value, name), hash: hash, ..default};
+    *entry = {text: lr_grammar_text(value, name), hash: hash, rule: rule_number(name), ..default};
     var ok = entry.text != null;
     ok &&= lr_grammar_ok(value, value.names.push_result(value.budget, entry));
     if !ok {

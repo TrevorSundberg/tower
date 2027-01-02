@@ -172,7 +172,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var value = im_producer(m, n.value, false);
         if !h.failed {
             var id = opcode_store(h, node, opcode_value(h, place),
-                im_type_size(&im_cached_node(m, target).type), place, value);
+                im_type_size(&im_node(target).type), place, value);
             if !h.failed { h.rows.at(id-1).extent = im_memory_size(m); }
         }
     }

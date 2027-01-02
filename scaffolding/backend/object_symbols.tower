@@ -1,0 +1,319 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_foundation_type;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .compiler.type_object_index_api;
+import .compiler.type_object_index_types;
+import .library.hash_index;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .compiler.attribute_text;
+import text;
+
+// A ForeignName of foreign_reader.tower.
+extern fn foreign_symbol(profile: u32, name: u8*): void*;
+extern fn foreign_name_text(name: void*): u8*;
+extern fn foreign_name_error(name: void*): u8*;
+extern fn foreign_name_close(name: void*): void;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn semantic_alignment(type: FoundationType*): usize;
+
+// What an object file holds besides code: a symbol for each function, variable and text that the
+// rows of a program name, and the bytes with which its data begins. It is the same for every
+// processor, so the writers for WebAssembly and for machine code share it.
+struct ObjectSymbols {
+    // Set these before.
+    budget: WorkBudget*;
+    pointer_bytes: u32;
+    foreign: u32;              // How C and C++ spell their functions there, see foreign_profile_for_target.
+    library: bool;             // Nobody runs the program's own code. So data has its values from the start.
+    program: OpProgram*;
+
+    // Symbol 0 is none. The function at place n of the program is symbol n + 1. Behind them stand
+    // variables and texts, in the order in which the rows name them.
+    symbols: work_vector(ObjectSymbol);
+    texts: work_vector(u8);    // The names, each with a 0 behind it. An empty one comes first.
+    data: work_vector(u8);
+    references: work_vector(ObjectReference);
+    // For each constant of a function, the symbol that it names, or the number of the type. Those of
+    // the function at place n begin at starts[n].
+    constants: work_vector(u32);
+    starts: work_vector(u32);
+
+    variables: work_vector(u32);   // The symbol of each variable of the program, by its number.
+    texts_here: work_vector(u32);  // The same for the texts of one function, by their number in it.
+    types: TypeObjectIndex;
+    public: HashIndex;             // Finds the symbols that others can see by their names.
+    link_name: void*; link_module: void*;   // The types of these attributes.
+    filled: usize;                 // So many symbols have their data.
+
+    // Why there is no object, and where in the source. Without a text, `error` tells it. `subject` is
+    // the name behind the text.
+    problem: u8*; subject: u32; place: usize;
+    error: WorkBudgetError;
+}
+struct ObjectSymbol {
+    entity: void*;             // The checked function or variable. Null for a text, and for what only the writer knows.
+    name: u32;                 // Where its name begins in `texts`.
+    module: u32;               // The same for the module from which WebAssembly imports it. "" is the usual one.
+    flags: u32;
+    alignment: u32;
+    size: u64;                 // How much room the data takes.
+    start: u32;                // Where its first bytes stand in `data`, if it doesn't begin with zeros only.
+    first: u32; count: u32;    // Its entries of `references`, in the order of their places.
+}
+// At this place of some data stands the address of another symbol, or of something in it.
+struct ObjectReference { at: u32; symbol: u32; add: u64; }
+
+// Flags of a symbol.
+var ObjectFunction: u32 = 1;   // Everything else is data.
+var ObjectOutside: u32 = 2;    // Somebody else defines it.
+var ObjectPrivate: u32 = 4;    // Nobody else can see it.
+var ObjectExported: u32 = 8;   // The source gives it to others with `export`.
+var ObjectConstant: u32 = 16;  // Nobody writes into this data.
+var ObjectZeros: u32 = 32;     // All of this data begins as zeros.
+var ObjectWeak: u32 = 64;      // It stays only if nobody else defines it.
+
+fn object_symbols_dispose(o: ObjectSymbols*): void {
+    o.symbols.dispose(); o.texts.dispose(); o.data.dispose(); o.references.dispose(); o.constants.dispose(); o.starts.dispose();
+    o.variables.dispose(); o.texts_here.dispose(); o.public.dispose();
+    type_object_index_dispose(&o.types);
+}
+
+// `functions` are all functions of the checked program, because some of them tell what an attribute means.
+fn object_symbols(o: ObjectSymbols*, program: OpProgram*, functions: void**, count: usize): bool {
+    o.symbols.length = 0; o.texts.length = 0; o.data.length = 0; o.references.length = 0; o.constants.length = 0; o.starts.length = 0;
+    o.variables.length = 0; o.filled = 0; o.problem = null; o.subject = 0; o.place = 0; o.program = program;
+    o.error = o.public.reset(o.budget, 16);
+    o.link_name = null; o.link_module = null;
+    for (var i = 0 .. count) {
+        var f = sem_get(functions[i]);
+        o.link_name = attribute_text_record(f, "tower_link_name_v1") ?? o.link_name;
+        o.link_module = attribute_text_record(f, "tower_link_module_v1") ?? o.link_module;
+    }
+    object_push(o, &o.texts, 0);
+    object_push(o, &o.symbols, init(ObjectSymbol) {..default});
+    for (var i: usize = 0; i < program.functions.length && !object_failed(o); i++) { object_function(o, program.functions.data[i].entity, i == 0); }
+    foreach (var &function in &program.functions) { if !object_failed(o) { object_constants(o, function.body); } }
+    // What data refers to can be data that no row names.
+    for (; o.filled < o.symbols.length && !object_failed(o); o.filled++) { object_fill(o, convert(u32, o.filled)); }
+    return !object_failed(o);
+}
+fn object_failed(o: ObjectSymbols*): bool { return o.problem != null || o.error != WorkBudgetError.None; }
+fn object_push(T: type, o: ObjectSymbols*, column: work_vector(T)*, element: T): void {
+    if o.error == WorkBudgetError.None { o.error = column.push_result(o.budget, element); }
+}
+fn object_refuse(o: ObjectSymbols*, problem: u8*, subject: u32, n: FoundationNode*): void {
+    if object_failed(o) { return; }
+    o.problem = problem; o.subject = subject; o.place = n.start;
+}
+// Adds a text and a 0, and returns where it begins. The second part can be empty.
+fn object_text(o: ObjectSymbols*, first: u8*, second: u8*): u32 {
+    var start = convert(u32, o.texts.length);
+    for (var i: usize = 0; first[i] != 0; i++) { object_push(o, &o.texts, first[i]); }
+    for (var i: usize = 0; second[i] != 0; i++) { object_push(o, &o.texts, second[i]); }
+    object_push(o, &o.texts, 0);
+    return start;
+}
+fn object_name(o: ObjectSymbols*, symbol: u32): u8* { return o.texts.data + o.symbols.data[symbol].name; }
+fn object_add(o: ObjectSymbols*, symbol: ObjectSymbol): u32 {
+    var number = convert(u32, o.symbols.length);
+    object_push(o, &o.symbols, symbol);
+    return object_failed(o) ? 0 : number;
+}
+
+// A function from outside that no row names, such as one of Tower's runtime. An empty module is the usual one.
+fn object_outside(o: ObjectSymbols*, name: u8*, module: u8*): u32 {
+    return object_add(o, {name: object_text(o, name, ""), module: object_text(o, module, ""), flags: ObjectFunction | ObjectOutside, ..default});
+}
+// A text that no row names, such as the message of a trap.
+fn object_message(o: ObjectSymbols*, message: u8*): u32 {
+    var start = convert(u32, o.data.length);
+    for (var i: usize = 0; message[i] != 0; i++) { object_push(o, &o.data, message[i]); }
+    object_push(o, &o.data, 0);
+    return object_add(o, {flags: ObjectPrivate | ObjectConstant, alignment: 1, size: convert(u64, o.data.length) - start, start: start, ..default});
+}
+
+// The symbol of a function. Only names that others can see have to differ.
+fn object_function(o: ObjectSymbols*, entity: void*, main: bool): void {
+    var n = sem_get(entity);
+    var symbol: ObjectSymbol = {entity: entity, flags: ObjectFunction, ..default};
+    if main { symbol.name = object_text(o, "tower_main", ""); }
+    else if !n.external && !n.exported { symbol.name = object_text(o, "tower.fn.", sem_name(n)); symbol.flags |= ObjectPrivate; }
+    else {
+        symbol.flags |= n.external ? ObjectOutside : ObjectExported;
+        symbol.name = object_public_name(o, n);
+        if n.external { symbol.module = object_attribute(o, n, o.link_module, "Invalid link module attribute; use link_module(\"module\") from library.link_name"); }
+    }
+    var number = object_add(o, symbol);
+    if object_failed(o) || (symbol.flags & ObjectPrivate) != 0 { return; }
+    var name = object_name(o, number);
+    if !main && object_reserved(name) { object_refuse(o, "Function symbol conflicts with Tower runtime: ", symbol.name, n); return; }
+    var search = o.public.find(object_hash(name));
+    for (var other = o.public.next(&search); other != 0; other = o.public.next(&search)) {
+        if backend_equal(object_name(o, other), name) { object_refuse(o, "Duplicate or reserved foreign symbol: ", symbol.name, n); return; }
+    }
+    o.error = o.public.add(o.budget, search, number);
+}
+fn object_hash(name: u8*): u32 {
+    var word: u64 = 0;
+    for (var i: usize = 0; name[i] != 0; i++) { word = (word ^ name[i]) * HashFactor; word ^= word >> 32; }
+    return hash_word(word);
+}
+// Where the text of an attribute begins. 0 if the function has none.
+fn object_attribute(o: ObjectSymbols*, n: FoundationNode*, type: void*, mistake: u8*): u32 {
+    var value = type == null ? null : foundation_attribute_get(n, type);
+    if value == null { return 0; }
+    var text: vector(u8) = default; defer text.dispose();
+    if !attribute_text(value, &text) { object_refuse(o, mistake, 0, n); return 0; }
+    return object_text(o, text.data, "");
+}
+// The name of a function that others define or call: the one of its attribute, or as C or C++ spell it.
+fn object_public_name(o: ObjectSymbols*, n: FoundationNode*): u32 {
+    var linked = object_attribute(o, n, o.link_name, "Invalid link name attribute; use link_name(\"symbol\") from library.link_name");
+    if linked != 0 || object_failed(o) { return linked; }
+    var spelling = foreign_symbol(o.foreign, sem_name(n)); defer foreign_name_close(spelling);
+    if spelling == null { o.error = WorkBudgetError.Memory; return 0; }
+    var start = object_text(o, foreign_name_text(spelling), "");
+    var mistake = foreign_name_error(spelling);
+    if mistake[0] != 0 { object_refuse(o, "", object_text(o, mistake, ""), n); }
+    return start;
+}
+// Names that only the runtime may use.
+fn object_reserved(name: u8*): bool {
+    var names: u8*[7] = {"tower_main", "tower_print", "tower_strict_float_print", "tower_trap", "tower_allocate", "tower_reallocate", "tower_deallocate"};
+    foreach (var reserved in &names) { if backend_equal(name, reserved) { return true; } }
+    return false;
+}
+
+// Finds out for each constant of a function which symbol or type it names.
+fn object_constants(o: ObjectSymbols*, body: Body*): void {
+    object_push(o, &o.starts, convert(u32, o.constants.length));
+    if body == null { return; }
+    o.texts_here.length = 0;
+    for (var i: u32 = 0; i < body.constant_count && !object_failed(o); i++) {
+        var constant = body.constants[i];
+        var kind = constant.kind;
+        var number: u32 = 0;
+        if kind == OpConstantKind.Function || kind == OpConstantKind.Host || kind == OpConstantKind.Slot {
+            number = o.program.places.data[sem_get(body.symbols[constant.symbol]).index] + 1;
+        } else if kind == OpConstantKind.Variable { number = object_variable(o, body.symbols[constant.symbol]); }
+        else if kind == OpConstantKind.Text {
+            while o.texts_here.length <= constant.symbol && !object_failed(o) { object_push(o, &o.texts_here, 0); }
+            if object_failed(o) { return; }
+            number = o.texts_here.data[constant.symbol];
+            if number == 0 {
+                number = object_literal(o, sem_get(body.symbols[constant.symbol]));
+                o.texts_here.data[constant.symbol] = number;
+            }
+        } else if kind == OpConstantKind.Type {
+            var type = operation_foundation_type(body, constant.symbol, o.pointer_bytes);
+            type.denied_arithmetic = convert(u32, constant.bits);
+            number = object_type(o, &type);
+        }
+        object_push(o, &o.constants, number);
+    }
+}
+// Types as values are numbers, the same for equal types in the whole program.
+fn object_type(o: ObjectSymbols*, type: FoundationType*): u32 {
+    var number = type_object_index_intern(&o.types, o.budget, type);
+    if o.types.error != WorkBudgetError.None && o.error == WorkBudgetError.None { o.error = o.types.error; }
+    return convert(u32, number);
+}
+// A program can write into its texts, so they are no constant data.
+fn object_literal(o: ObjectSymbols*, n: FoundationNode*): u32 {
+    var start = convert(u32, o.data.length);
+    foreach (var byte in &n.name) { object_push(o, &o.data, byte); }
+    object_push(o, &o.data, 0);
+    return object_add(o, {flags: ObjectPrivate, alignment: 1, size: convert(u64, n.name.length) + 1, start: start, ..default});
+}
+fn object_variable(o: ObjectSymbols*, declaration: void*): u32 {
+    var n = sem_get(declaration);
+    while o.variables.length <= n.index && !object_failed(o) { object_push(o, &o.variables, 0); }
+    if object_failed(o) { return 0; }
+    if o.variables.data[n.index] == 0 {
+        // What a stage has made has no name in the source.
+        var made = o.library && program_storage(declaration) != null && !n.static_initializer;
+        var number = object_add(o, {
+            entity: declaration, name: object_text(o, made ? "tower.staged" : "tower.global.", made ? "" : sem_name(n)),
+            flags: ObjectPrivate | ObjectZeros, alignment: convert(u32, semantic_alignment(&n.type)), size: convert(u64, semantic_size(&n.type)), ..default
+        });
+        if number == 0 { return 0; }
+        o.variables.data[n.index] = number;
+    }
+    return o.variables.data[n.index];
+}
+
+// The first bytes of a variable. A program has code that gives its variables their values. Until then
+// they are zeros, which the rules allow and which the interpreter has as well.
+fn object_fill(o: ObjectSymbols*, number: u32): void {
+    var entity = o.symbols.data[number].entity;
+    if !o.library || entity == null || (o.symbols.data[number].flags & ObjectFunction) != 0 { return; }
+    var n = sem_get(entity);
+    var storage = program_storage(entity);
+    if storage == null && n.value != null {
+        var value = sem_get(n.value);
+        if value.kind == KString { object_start(o, number, {symbol: object_literal(o, value), ..default}); return; }
+        if value.kind == KFunctionReference { object_start(o, number, {symbol: object_place(o, value.binding, n), ..default}); return; }
+        if value.kind == KTypeReference { object_number(o, number, convert(u64, object_type(o, &value.element))); return; }
+        if value.constant { object_number(o, number, value.bits); return; }
+        storage = value.kind != KOperand || value.binding == null || value.type.pointers == 0 ? null : program_storage(value.binding);
+        if storage == null || storage.target == null { object_refuse(o, "Library module variable has no static initial value", 0, n); return; }
+    }
+    if storage == null { return; }
+    if storage.target != null { object_start(o, number, {symbol: object_variable(o, storage.target), add: storage.offset, ..default}); return; }
+    // An allocation of a stage can be larger than its type says.
+    o.symbols.data[number].size = convert(u64, storage.data.length);
+    var start = o.data.length;
+    var zeros = storage.slots.length == 0;
+    foreach (var byte in &storage.data) { object_push(o, &o.data, byte); zeros &&= byte == 0; }
+    if zeros { o.data.length = start; return; }
+    object_begin(o, number, start);
+    foreach (var &slot in &storage.slots) {
+        if slot.target == null && slot.function == null { object_store(o, start + slot.offset, slot.size, convert(u64, object_type(o, &slot.type))); continue; }
+        object_store(o, start + slot.offset, slot.size, 0);
+        var target = slot.target != null ? object_variable(o, slot.target) : object_place(o, slot.function, n);
+        object_refer(o, number, {at: convert(u32, slot.offset), symbol: target, add: slot.target != null ? slot.target_offset : 0});
+    }
+}
+fn object_begin(o: ObjectSymbols*, number: u32, start: usize): void {
+    var symbol = &o.symbols.data[number];
+    symbol.start = convert(u32, start);
+    symbol.first = convert(u32, o.references.length);
+    symbol.flags &= ~ObjectZeros;
+}
+fn object_refer(o: ObjectSymbols*, number: u32, reference: ObjectReference): void {
+    object_push(o, &o.references, reference);
+    o.symbols.data[number].count++;
+}
+// Data that is one address.
+fn object_start(o: ObjectSymbols*, number: u32, reference: ObjectReference): void {
+    object_begin(o, number, o.data.length);
+    for (var i: u32 = 0 .. o.pointer_bytes) { object_push(o, &o.data, 0); }
+    object_refer(o, number, reference);
+}
+// Data that is one number.
+fn object_number(o: ObjectSymbols*, number: u32, value: u64): void {
+    if value == 0 { return; }
+    var start = o.data.length; var size = convert(usize, o.symbols.data[number].size);
+    object_begin(o, number, start);
+    for (var i: usize = 0 .. size) { object_push(o, &o.data, 0); }
+    object_store(o, start, size, value);
+}
+// Every processor for which Tower makes code stores the lowest byte first.
+fn object_store(o: ObjectSymbols*, at: usize, size: usize, value: u64): void {
+    if object_failed(o) { return; }
+    for (var i: usize = 0 .. size) { o.data.data[at + i] = i < 8 ? convert(u8, value >> (convert(u64, i) * 8) & 255) : 0; }
+}
+// The symbol of a function that only data refers to. It is one of the program, too.
+fn object_place(o: ObjectSymbols*, function: void*, n: FoundationNode*): u32 {
+    var index = sem_get(function).index;
+    var place = index < o.program.places.length ? o.program.places.data[index] : 0;
+    if place == 0 { object_refuse(o, "Library initializer refers to a function without rows", 0, n); }
+    return place + 1;
+}

@@ -79,11 +79,10 @@ fn storage_program(check: Check*): void {
     reading_step(check, {name: "storage/compiler", run: "{build}/storage/compiler{exe} {scaffolding}", folder: "{scaffolding}", memory: 1500,
         shows: "Tower compiler storage: snapshots, payloads, aliases, deep clones and failure cleanup passed.\nDiagnostic construction preserves first cause, exact source ownership and allocation-free retries.\nModule and inspection registry admission faults passed.\nComponent page allocation and publication failure cleanup passed\nArchetype query, transition and leased-publication failure cleanup passed\nStaged names and provenance ownership allocation failures passed\nRuntime table allocation failures, retry, conflict order and cleanup passed.",
         ..default});
-    var suites: StorageSuite[10] = {
+    var suites: StorageSuite[9] = {
         {"scratch memory", "scratch", "Scratch boundary target bytes, chunk bytes, requests, joined chunks, peak charged bytes:\nScratch identity: list count, total probes, maximum probes, live bytes, peak bytes", false},
         {"scan for captured values", "capture-scan", "Capture scan: 8 serial ownership trials; repeated use, Capacity/Memory/prior Busy, terminal retry, fresh success, zero owners.", false},
         {"limit of generic code", "generic-quota", "Generic clone causes: success, quota, Capacity and actual Memory; recovery and zero owners passed.", false},
-        {"calls that need a declaration", "declaration-calls", "Declaration calls: zero retained buffers after failed and fresh compiles.", true},
         {"modules from LLVM", "backend-import", "Backend reconstruction admission and terminal cleanup passed.\nOverflow verified LLVM / canonical recheck / Graph+Fast and zero owners passed.", true},
         {"bytes from LLVM", "backend-import-bytes", "Counted LLVM bytes: fresh Foundation execution, guards, callback/phi and zero owners passed at32/64 bits.", true},
         {"new grammar after a refusal", "syntax-reset-resources", "0", false},
@@ -116,7 +115,7 @@ fn import_tests(check: Check*): void {
     set(check, "overflow", "storage/overflow {counted} core/frontend core/backend-checks core/interpreter");
     test_unit(check, "storage/processes", "host/process_{os}.tower");
     var with: TextBuilder = default; defer with.dispose();
-    with.text("TOWER_OVERFLOW_TARGET={triple} TOWER_OVERFLOW_CLANG={clang} TOWER_OVERFLOW_RUNTIME={build}/compiler/share/tower");
+    with.text("TOWER_OVERFLOW_TARGET={triple} TOWER_OVERFLOW_RUNTIME={build}/compiler/share/tower");
     if check.system == CheckSystem.Windows { with.text(" TOWER_OVERFLOW_LIBRARY={build}/compiler/lib/kernel32.lib"); }
     storage_tests(check, "backend_overflow_native", 2, "storage/processes {overflow}", null, null, line_text(&with));
 }
@@ -135,7 +134,7 @@ fn session_tests(check: Check*): void {
     set(check, "sessions", "storage/sessions {posix} core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf");
     set(check, "sessions", "{sessions} {registry-entry} llvm core/frontend core/evaluation core/clock");
     storage_tests(check, "backend_response_checks", 2, "{counted} {sessions}", null, null, null);
-    var runtime = "TOWER_CONSTANT_ADDRESS_RUNTIME={build}/wasm/guest-runtime.o";
+    var runtime = "TOWER_CONSTANT_ADDRESS_RUNTIME={wasm-runtime}";
     storage_tests(check, "backend_source_native", 8, "{sessions} workers/threads", null,
         "scaffolding/tests/backend_pointer_order.tower scaffolding/tests/struct_reconstruction_small.tower", runtime);
     storage_tests(check, "backend_constant_address", 6, "{sessions} workers/threads", null, "scaffolding/tests/backend_constant_address.tower", runtime);

@@ -1,0 +1,94 @@
+import tower;
+import .backend.wasm_bytes;
+import .backend.wasm_code;
+import .backend.wasm_object_types;
+import .backend.wasm_places;
+import .backend.wasm_validate;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.vector;
+
+// What a linker does with the code of a function, as simple as possible: it numbers the functions
+// and their signatures and fills the gaps. The functions of the runtime come first, as WasmRuntime
+// numbers them. Every other function has a signature of its own.
+struct WasmSignatures {
+    pointer_bytes: u32;
+    list: vector(WasmSignature);
+    numbers: vector(u32);         // The signature of each function.
+    globals: u8[3]; writes: bool[3]; table: u8[1]; memory: u8[1];
+}
+var WasmRuntimeCount: u32 = 6;
+
+fn signatures_dispose(s: WasmSignatures*): void { signatures_shorten(s, 0); s.list.dispose(); s.numbers.dispose(); }
+fn signatures_shorten(s: WasmSignatures*, count: usize): void {
+    while s.list.length > count { s.list.length--; free(s.list.data[s.list.length].takes.data); free(s.list.data[s.list.length].gives.data); }
+}
+fn signatures_type(s: WasmSignatures*, class: OpClass): u8 { return operation_bytes(class, s.pointer_bytes) == 0 ? 0 : convert(u8, wasm_type(class, s.pointer_bytes)); }
+// Returns its number.
+fn signatures_add(s: WasmSignatures*, takes: u8*, count: usize, gives: u8*, results: usize): u32 {
+    var signature: WasmSignature = {takes: {data: alloc(u8, count + 1), length: count}, gives: {data: alloc(u8, results + 1), length: results}};
+    if count != 0 { copy(signature.takes.data, takes, count); }
+    if results != 0 { copy(signature.gives.data, gives, results); }
+    s.list.push(signature);
+    return convert(u32, s.list.length - 1);
+}
+fn signatures_runtime(s: WasmSignatures*, pointer_bytes: u32): void {
+    s.pointer_bytes = pointer_bytes;
+    signatures_shorten(s, 0);
+    var word = signatures_type(s, OpClass.Pointer);
+    var i32_type = convert(u8, WasmValueType.I32); var i64_type = convert(u8, WasmValueType.I64);
+    var takes: u8[3] = {i32_type, i64_type, i32_type};
+    signatures_add(s, &takes[0], 3, null, 0);
+    signatures_add(s, &takes[1], 2, null, 0);
+    takes = {word, word, word};
+    signatures_add(s, &takes[0], 2, null, 0);
+    signatures_add(s, &takes[0], 2, &word, 1);
+    signatures_add(s, &takes[0], 3, &word, 1);
+    signatures_add(s, &takes[0], 1, null, 0);
+    s.globals = {word, word, word}; s.writes = {true, false, false};
+    s.table = {convert(u8, WasmValueType.FuncRef)}; s.memory = {word};
+}
+// What the call in this row passes and gets.
+fn signatures_call(s: WasmSignatures*, body: Body*, row: u32): u32 {
+    var op = body.ops[row];
+    var takes: vector(u8) = default; defer takes.dispose();
+    var gives: vector(u8) = default; defer gives.dispose();
+    for (var i: u32 = 0 .. op.c) { takes.push(signatures_type(s, signatures_class(body, body.list[op.b + i]))); }
+    if op.type != 0 { gives.push(signatures_type(s, operation_class(body.types, op.type))); }
+    else { for (var i = row + 1; i < body.op_count && body.ops[i].code == OpCode.Result; i++) { gives.push(signatures_type(s, operation_class(body.types, body.ops[i].type))); } }
+    return signatures_add(s, takes.data, takes.length, gives.data, gives.length);
+}
+// The signature of the function itself, as its rows have it.
+fn signatures_own(s: WasmSignatures*, body: Body*): u32 {
+    var takes: vector(u8) = default; defer takes.dispose();
+    var gives: vector(u8) = default; defer gives.dispose();
+    for (var i: u32 = 1 .. body.parameter_count + 1) { takes.push(signatures_type(s, operation_class(body.types, body.ops[i].type))); }
+    for (var row: u32 = 1 .. body.op_count) {
+        var op = body.ops[row];
+        if op.code != OpCode.Return { continue; }
+        for (var i: u32 = 0 .. op.b) { gives.push(signatures_type(s, signatures_class(body, body.list[op.a + i]))); }
+        break;
+    }
+    return signatures_add(s, takes.data, takes.length, gives.data, gives.length);
+}
+fn signatures_class(body: Body*, value: u32): OpClass {
+    return operation_class(body.types, (value & OpConstantBit) != 0 ? body.constants[value & ~OpConstantBit].type : body.ops[value].type);
+}
+// Every signature also belongs to a function with its number.
+fn signatures_names(s: WasmSignatures*): WasmNames {
+    while s.numbers.length < s.list.length { s.numbers.push(convert(u32, s.numbers.length)); }
+    return {signatures: s.list.data, signature_count: convert(u32, s.list.length), functions: s.numbers.data, function_count: convert(u32, s.list.length),
+        globals: &s.globals[0], global_writes: &s.writes[0], global_count: 3, tables: &s.table[0], table_count: 1, memories: &s.memory[0], memory_count: 1, ..default};
+}
+// Writes the number into the gap, as long as that is. False if it doesn't fit.
+fn signatures_fill(s: WasmSignatures*, code: u8*, gap: WasmGap*, value: u64): bool {
+    var rest = bits(i64, value);
+    if s.pointer_bytes == 4 { rest = convert(i64, bits(i32, convert(u32, value & 4294967295))); }
+    var bytes = code + gap.at;
+    for (var more = true; more; bytes += 1) {
+        more = (bytes[0] & 128) != 0;
+        bytes[0] = (bytes[0] & 128) | convert(u8, bits(u64, rest) & 127);
+        rest >>= 7;
+    }
+    return rest == 0 || rest == -1;
+}

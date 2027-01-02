@@ -11,6 +11,8 @@ struct LexiconLiteral {
     text: u8*;
     length: usize;
     id: u32;
+    // One more than the index of the next literal that begins with the same byte, or zero.
+    next: u32;
     word: bool;
     declaration: bool;
 }
@@ -19,6 +21,10 @@ struct SyntaxLexicon {
     tokens: vector(LexiconToken);
     literals: vector(LexiconLiteral);
     starts: vector(LexiconLiteral);
+    // One more than the index of the first literal that begins with each byte, or zero.
+    first: u32[256];
+    // A bit for each byte that one of `starts` begins with.
+    start_bytes: u64[4];
 }
 
 fn lexicon_letter(byte: u8): bool {
@@ -103,23 +109,56 @@ export fn lexicon_destroy(value: SyntaxLexicon*): void {
     free(value);
 }
 
-export fn lexicon_token(value: SyntaxLexicon*, table: LexerTable*, id: u32, style: u8*, skipped: bool, contextual: bool, identifier: bool): bool {
-    var entry: LexiconToken = {
-        table: table, id: id, style: style, skipped: skipped, contextual: contextual, identifier: identifier, before_identifier: false
-    };
+// Most patterns can't begin with the next character. Their bits say so without a look at the table.
+fn lexicon_entry_table(entry: LexiconToken*, table: LexerTable*): void {
+    entry.table = table;
+    entry.begins = default;
+    if table.accepting.length == 0 { return; }
+    for (var byte = 0 .. countof(table.ascii)) {
+        var column = convert(usize, table.ascii[byte]);
+        if column != 0 && table.transitions.data[column - 1] >= 0 {
+            entry.begins[byte >> 6] |= convert(u64, 1) << convert(u64, byte & 63);
+        }
+    }
+}
+
+fn lexicon_begins(entry: LexiconToken*, source: u8*, length: usize, start: usize): bool {
+    if start >= length { return false; }
+    var byte = convert(usize, source[start]);
+    return byte >= 128 || (entry.begins[byte >> 6] & convert(u64, 1) << convert(u64, byte & 63)) != 0;
+}
+
+export fn lexicon_entry(value: SyntaxLexicon*, row: LexiconToken*): bool {
+    var entry = *row;
+    lexicon_entry_table(&entry, row.table);
     return value.tokens.push(entry);
 }
 
+export fn lexicon_token(value: SyntaxLexicon*, table: LexerTable*, id: u32, style: u8*, skipped: bool, contextual: bool, identifier: bool): bool {
+    var entry: LexiconToken = {
+        table: table, id: id, style: style, skipped: skipped, contextual: contextual, identifier: identifier, before_identifier: false, ..default
+    };
+    return lexicon_entry(value, &entry);
+}
+
+// The grammar allows no empty literal. Those that begin with the same byte stay in their order.
 export fn lexicon_literal(value: SyntaxLexicon*, text: u8*, length: usize, id: u32, declaration: bool): bool {
-    var literal: LexiconLiteral = { text: text, length: length, id: id, word: lexicon_word(text, length), declaration: declaration };
-    return value.literals.push(literal);
+    if length == 0 { return false; }
+    var literal: LexiconLiteral = { text: text, length: length, id: id, next: 0, word: lexicon_word(text, length), declaration: declaration };
+    if !value.literals.push(literal) { return false; }
+    var link = &value.first[convert(usize, text[0])];
+    while *link != 0 { link = &value.literals.data[*link - 1].next; }
+    *link = convert(u32, value.literals.length);
+    return true;
 }
 
 export fn lexicon_start(value: SyntaxLexicon*, text: u8*, length: usize): bool {
     var literal: LexiconLiteral = default;
     literal.text = text;
     literal.length = length;
-    return value.starts.push(literal);
+    if length == 0 || !value.starts.push(literal) { return false; }
+    value.start_bytes[convert(usize, text[0]) >> 6] |= convert(u64, 1) << convert(u64, text[0] & 63);
+    return true;
 }
 
 fn lexicon_choice_init(choice: LexiconChoice*): void {
@@ -157,9 +196,9 @@ export fn lexicon_candidate(entry: LexiconToken*, source: u8*, length: usize, st
 // token; equal-length literals win. The exact same path serves diagnostic peeks.
 export fn lexicon_choose(value: SyntaxLexicon*, source: u8*, length: usize, start: usize, declaration: bool, runtime: LRRuntime*, state: usize, choice: LexiconChoice*): void {
     lexicon_choice_init(choice);
-    var index: usize = 0;
-    for(; index != value.tokens.length; index++) {
-        var entry = &value.tokens.data[index];
+    if start >= length { return; }
+    foreach (var &entry in &value.tokens) {
+        if !lexicon_begins(entry, source, length, start) { continue; }
         if !entry.contextual {
             lexicon_candidate(entry, source, length, start, choice);
         } else {
@@ -174,10 +213,10 @@ export fn lexicon_choose(value: SyntaxLexicon*, source: u8*, length: usize, star
             }
         }
     }
-    index = 0;
     var punctuation = false;
-    for(; index != value.literals.length; index++) {
-        var literal = &value.literals.data[index];
+    for (var next = value.first[convert(usize, source[start])]; next != 0;) {
+        var literal = &value.literals.data[next - 1];
+        next = literal.next;
         // LR acceptance cannot make a nonmatching or shorter literal win.
         // Test source bytes first; querying the frozen table is pure, and
         // matching literals retain their original order and contextual policy.
@@ -206,7 +245,9 @@ export fn lexicon_choose(value: SyntaxLexicon*, source: u8*, length: usize, star
     if declaration && punctuation && runtime is not null
         && !lexicon_accepts(runtime, state, choice.id, choice) {
         var selected: LexiconLiteral* = null;
-        foreach (var &literal in &value.literals) {
+        for (var next = value.first[convert(usize, source[start])]; next != 0;) {
+            var literal = &value.literals.data[next - 1];
+            next = literal.next;
             if literal.word || literal.length >= choice.length { continue; }
             if selected is not null && literal.length <= selected.length { continue; }
             if lexicon_prefix(source, length, start, literal.text, literal.length)
@@ -218,22 +259,14 @@ export fn lexicon_choose(value: SyntaxLexicon*, source: u8*, length: usize, star
 
 export fn lexicon_skip(value: SyntaxLexicon*, source: u8*, length: usize, start: usize, choice: LexiconChoice*): void {
     lexicon_choice_init(choice);
-    var index: usize = 0;
-    loop {
-        if index == value.tokens.length {
-            return;
-        }
-        var entry = &value.tokens.data[index];
-        if entry.skipped {
-            lexicon_candidate(entry, source, length, start, choice);
-        }
-        index++;
+    foreach (var &entry in &value.tokens) {
+        if entry.skipped && lexicon_begins(entry, source, length, start) { lexicon_candidate(entry, source, length, start, choice); }
     }
 }
 
 export fn lexicon_bind_identifier(value: SyntaxLexicon*, table: LexerTable*): void {
     foreach (var &entry in &value.tokens) {
-        if entry.identifier { entry.table = table; return; }
+        if entry.identifier { lexicon_entry_table(entry, table); return; }
     }
 }
 
@@ -252,6 +285,9 @@ export fn lexicon_identifier(value: SyntaxLexicon*, source: u8*, length: usize, 
 }
 
 export fn lexicon_declaration(value: SyntaxLexicon*, source: u8*, length: usize, start: usize): bool {
+    if start >= length { return false; }
+    var byte = source[start];
+    if (value.start_bytes[convert(usize, byte) >> 6] & convert(u64, 1) << convert(u64, byte & 63)) == 0 { return false; }
     var index: usize = 0;
     loop {
         var done = index == value.starts.length;

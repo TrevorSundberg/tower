@@ -44,8 +44,12 @@ fn area_compiler(check: Check*): void {
             run: "{check} do copy {build}/compiler/share/tower/targets/kernel32.lib {build}/compiler/lib/kernel32.lib", ..default});
     }
     module_tests(check, "core/objects with many relocations", "backend/coff_object_test.tower", "2 tests passed");
-    set(check, "compiler-parts", "core/driver core/compiler core/interpreter core/memory core/threads");
-    program(check, "compiler/tower", "{compiler-parts}");
+    module_tests(check, "core/the place of a function in a library of Windows", "backend/library_entry_test.tower", "1 test passed");
+    native_tests(check, "core/the passes for ordinary code", "backend/ordinary_passes_test.tower", 2, "llvm");
+    native_tests(check, "core/stored results of LLVM", "backend/stored_code_test.tower", 3, "llvm");
+    set(check, "compiler-parts", "core/driver core/result-store core/compiler core/interpreter core/memory core/threads");
+    program(check, "core/tower", "{compiler-parts}");
+    step(check, {name: "compiler/tower (program)", makes: "compiler/tower{exe}", run: "{check} do copy {build}/core/tower{exe} {build}/compiler/tower{exe}", ..default});
     // So that it has the language in its memory at once: host/language_image.tower. area_driver.tower compares the
     // results with the ones without that file.
     step(check, {name: "compiler/language.image", makes: "compiler/share/tower/language.image", silent: true,
@@ -91,9 +95,8 @@ fn moved_sources(check: Check*, folder: u8*): void {
         run: "{check} do copy {scaffolding}/tests/moved_inputs {moved-to}/sources", ..default});
     step(check, {name: "core/moved/{moved}/widths.o", makes: "core/moved/{moved}/objects/widths.o",
         run: "{tower} {moved-to}/sources/app/widths.tower --library --emit object --jobs 1 -o {moved-to}/objects/widths.o", ..default});
-    step(check, {name: "core/moved/{moved}/widths.a", makes: "core/moved/{moved}/widths.a", folder: "{moved-to}/objects",
-        run: check.system == CheckSystem.Windows ? "{llvm}/bin/lld-link{exe} /lib /nologo /out:{moved-to}/widths.a widths.o"
-            : "{llvm}/bin/llvm-ar{exe} rcs {moved-to}/widths.a widths.o", ..default});
+    step(check, {name: "core/moved/{moved}/widths.a", makes: "core/moved/{moved}/widths.a",
+        run: "{build}/core/archive{exe} {moved-to}/widths.a {moved-to}/objects/widths.o", ..default});
     step(check, {name: "core/moved/{moved}/main", makes: "core/moved/{moved}/main{exe}",
         run: "{tower} {moved-to}/sources/app/main.tower --jobs 1 --link {moved-to}/widths.a -o {moved-to}/main{exe}", ..default});
 }
@@ -108,6 +111,7 @@ fn system_values(check: Check*): void {
     // The two kinds of Macs have different functions for files.
     set(check, "host-unit", system == CheckSystem.MacOS && !arm64 ? "host_macos_x64" : "host_{os}");
     set(check, "host-files", system == CheckSystem.MacOS ? "files_{os-cpu}" : "files_{os}");
+    set(check, "result-store", system == CheckSystem.MacOS ? "result_store_{os-cpu}" : "result_store_{os}");
 }
 
 // What Tower's own runtime and the operating system give to a program.
@@ -115,13 +119,15 @@ fn system_libraries(check: Check*): void {
     set(check, "allocator", "compiler_runtime_allocate tower_allocate compiler_runtime_reallocate tower_reallocate");
     set(check, "allocator", "{allocator} compiler_runtime_deallocate tower_deallocate");
     bound_unit(check, "core/allocate", "compiler/units/allocate_{os}.tower",
-        "{allocator} --state block-heap --keep compiler_heap --keep compiler_heap_use --exports bound");
+        "{allocator} --state block-heap --keep compiler_heap --keep compiler_heap_size --keep compiler_heap_use --exports bound");
     // With nothing but the C library's allocator, for programs with a checker that watches it: checked_part in build.tower.
-    bound_unit(check, "core/allocate-plain", "compiler/units/allocate.tower", "{allocator} --keep compiler_heap --keep compiler_heap_use --exports bound");
+    bound_unit(check, "core/allocate-plain", "compiler/units/allocate.tower", "{allocator} --keep compiler_heap --keep compiler_heap_size --keep compiler_heap_use --exports bound");
     bound_unit(check, "core/trap", "host/memory_trap.tower", "compiler_runtime_trap tower_trap --exports bound");
     unit(check, "core/output", "host/memory_output_{os-family}.tower");
     unit(check, "core/output-values", "host/platform_output.tower");
     unit(check, "core/host", "compiler/units/{host-unit}_driver.tower");
+    // For --store. It has files, a clock and bytes of its own inside.
+    bound_unit(check, "core/result-store", "compiler/units/{result-store}.tower", "--keep result_store_open --keep result_store_close --keep result_store_counts --exports bound");
     set(check, "printing", "guest_runtime_float_print tower_strict_float_print guest_runtime_float_binary tower_strict_float_binary");
     set(check, "printing", "{printing} guest_runtime_float_convert tower_strict_float_convert");
     set(check, "printing", "{printing} guest_runtime_float_from_integer tower_strict_float_from_integer");
@@ -166,7 +172,7 @@ fn test_libraries(check: Check*): void {
     set(check, "counters", "--keep tower_test_buffer_count --keep tower_test_buffer_allocations --keep tower_test_buffer_fail_next");
     set(check, "counters", "{counters} --keep tower_test_buffer_fail_after --keep tower_test_buffer_fail_requests");
     bound_unit(check, "core/allocate-counted", "compiler/units/allocate_counted.tower",
-        "{allocator} --state compiler-tests {counters} --exports bound");
+        "{allocator} --state compiler-tests {counters} --keep compiler_heap --keep compiler_heap_size --exports bound");
     unit(check, "core/work-serial", "compiler/units/work_serial.tower");
     // For test programs that read many files: reading_step in build.tower.
     unit(check, "core/files-read", "tests/files_read_{os-family}.tower");
@@ -188,19 +194,24 @@ fn compiler_libraries(check: Check*): void {
     unit(check, "core/frontend-units", "compiler/frontend_units.tower");
     unit(check, "core/interpreter", "compiler/units/interpreter.tower");
     unit(check, "core/bytecode", "compiler/units/bytecode.tower");
+    unit(check, "core/optimizer", "compiler/units/optimizer.tower");
     set(check, "frontend", "core/parser-format core/parser-integration core/syntax-baseline core/graph-components");
     set(check, "frontend", "{frontend} core/semantics core/frontend-units core/entity-store core/entity-lifecycle core/legacy");
-    set(check, "frontend", "{frontend} core/utf8 core/bytes core/bytecode");
+    set(check, "frontend", "{frontend} core/utf8 core/bytes core/bytecode core/optimizer");
     archive(check, "core/frontend", "core/parser core/template-build core/legacy-storage {frontend}");
 
     registry_unit(check, "backend-native", "compiler/units/backend_{os}_registry.tower");
     bound_unit(check, "core/backend-once", "backend/target_once_state.tower", "--state backend-registry");
     unit(check, "core/shader-emission", "backend/shader_emission.tower");
+    unit(check, "core/rows-output", "compiler/units/rows_output.tower");
+    unit(check, "core/machine-output", "compiler/units/machine_output.tower");
+    unit(check, "core/wasm-output", "compiler/units/wasm_output.tower");
     unit(check, "core/link-wasm", "backend/linker_tower_wasm.tower");
     unit(check, "core/link-macho", "backend/linker_tower_macho.tower");
     unit(check, "core/link-native", "backend/linker_tower_native.tower");
     unit(check, "core/link-hosted-elf", "backend/linker_tower_hosted_elf.tower");
-    set(check, "backend", "core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf llvm");
+    set(check, "backend", "core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf");
+    set(check, "backend", "{backend} core/rows-output core/machine-output core/wasm-output llvm");
     // LLVM's threads start at functions that are looked up by name.
     var system = target_system(check);
     set(check, "backend", system == CheckSystem.Windows ? "{backend} find:backend_windows_entry"
@@ -300,18 +311,29 @@ fn import_library(check: Check*, functions: u8*, makes: u8*): void {
         run: "{build}/{import-library}{exe} {scaffolding}/targets/{functions}.def {build}/{library}", ..default});
 }
 
-// The runtimes that the compiler links into the programs of each target.
+// The compiler itself makes what it links into programs, as it makes those programs. So no result
+// depends on the compiler that a check begins with. It does that in another folder than its own,
+// because a step with {tower} waits until everything lies beside it.
+fn lonely_compiler(check: Check*): u8* {
+    step(check, {name: "core/tower.image", makes: "core/tower.image", silent: true,
+        run: "{build}/core/tower{exe} --save-language-image {build}/core/tower.image --foundation {scaffolding}/foundation.tower",
+        reads: "{clang} {scaffolding}/bedrock.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower", ..default});
+    return "{build}/core/tower{exe} --language-image {build}/core/tower.image";
+}
+
+// The runtimes of the programs of each target.
 fn language_runtimes(check: Check*): void {
+    set(check, "wasm-runtime", "{build}/compiler/share/tower/targets/wasm32-unknown-unknown-runtime.o");
     var resources = guest_resources();
     foreach (var &resource in &resources.entries) {
         set(check, "runtime", resource.file);
         set(check, "runtime-target", resource.target);
         set(check, "runtime-source", resource.source);
         var line: TextBuilder = default; defer line.dispose();
-        line.text(first_with_language(check)).text(" {scaffolding}/{runtime-source} --jobs 1 --target {runtime-target} --library --emit llvm");
+        line.text(lonely_compiler(check)).text(" {scaffolding}/{runtime-source} --jobs 1 --target {runtime-target} --library --emit llvm");
         line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
         line.text(" -o {build}/core/{runtime} --depfile {build}/core/{runtime}.d");
-        step(check, {name: "core/{runtime}", run: line_text(&line), makes: "core/{runtime}", depfile: "{build}/core/{runtime}.d", ..default});
+        step(check, {name: "core/{runtime}", run: line_text(&line), makes: "core/{runtime}", depfile: "{build}/core/{runtime}.d", reads: "{clang}", ..default});
         var words: vector(u8*) = default; defer vector_dispose(&words);
         if !guest_resource_command(resource, "{build}/core/runtime-bind{exe}", "{build}/compiler/share/tower/{runtime}", &words) { no_memory(); }
         words.data[1] = "{build}/core/{runtime}";
@@ -320,7 +342,7 @@ fn language_runtimes(check: Check*): void {
         step(check, {name: "compiler/{runtime}", run: line_text(&line), makes: "compiler/share/tower/{runtime}", ..default});
         set(check, "runtime-object", resource.object);
         words.length = 0;
-        if !guest_object_command(resource, "{clang}", "{build}/compiler/share/tower/{runtime}", "{build}/compiler/share/tower/{runtime-object}", &words) { no_memory(); }
+        if !guest_object_command("{build}/core/runtime-bind{exe}", "{build}/compiler/share/tower/{runtime}", "{build}/compiler/share/tower/{runtime-object}", &words) { no_memory(); }
         line.clear();
         foreach (var word in &words) { if word != null { line.text(word).text(" "); } }
         step(check, {name: "compiler/{runtime-object}", run: line_text(&line), makes: "compiler/share/tower/{runtime-object}", ..default});
@@ -338,11 +360,11 @@ fn process_libraries(check: Check*): void {
         set(check, "process-output", span_equal(resource.file, "bytes.obj")
             ? "core/{process-file}" : "compiler/share/tower/targets/{process-file}");
         var line: TextBuilder = default; defer line.dispose();
-        line.text(first_with_language(check)).text(" {scaffolding}/{process-source} --jobs 1 --target {process-target} --library --emit object");
+        line.text(lonely_compiler(check)).text(" {scaffolding}/{process-source} --jobs 1 --target {process-target} --library --emit object");
         line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
         line.text(" -o {build}/{process-output} --depfile {build}/core/{process-file}.d");
         step(check, {name: "{process-output}", makes: "{process-output}", run: line_text(&line),
-            depfile: "{build}/core/{process-file}.d", ..default});
+            depfile: "{build}/core/{process-file}.d", reads: "{clang}", ..default});
     }
     // Windows already builds this tool for the device libraries.
     var windows = check.system == CheckSystem.Windows;

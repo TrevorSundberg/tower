@@ -7,6 +7,7 @@ import lowering;
 import pipeline;
 import observation_types;
 import .compiler.semantic_program_types;
+import .host.result_store_types;
 import .library.compiler_work_types;
 import .library.work_graph;
 import .library.work_pool;
@@ -89,6 +90,7 @@ struct BackendUnits {
     optimize: bool;
     optimize_size: bool;
     checked_indexing: bool;
+    results: ResultStore*; // Borrowed, or null. See stored_code.tower.
     started: bool;
     finished: bool;
     cancelled: bool;
@@ -166,6 +168,7 @@ fn backend_unit_execute(payload: void*): void {
     if batch.optimize_size && !backend_set_size_optimization(job.backend, true) {
         job.resource_error = "Cannot configure size optimization for compilation unit"; return;
     }
+    if batch.results != null && !backend_use_results(job.backend, batch.results) { return; }
     if !backend_retain_ir(job.backend, !batch.discard_ir) {
         job.resource_error = "Cannot configure fresh backend IR retention"; return;
     }
@@ -402,6 +405,12 @@ export fn backend_units_set_checked_indexing(batch: BackendUnits*, enabled: bool
 export fn backend_units_set_size_optimization(batch: BackendUnits*, enabled: bool): bool {
     if batch == null || batch.started || batch.finished || (enabled && !batch.optimize) { return false; }
     batch.optimize_size = enabled;
+    return true;
+}
+
+export fn backend_units_use_results(batch: BackendUnits*, results: ResultStore*): bool {
+    if batch == null || batch.started || batch.finished { return false; }
+    batch.results = results;
     return true;
 }
 

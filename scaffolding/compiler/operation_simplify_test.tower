@@ -1,0 +1,99 @@
+import tower;
+import .library.testing;
+import .library.work_budget_types;
+import .tests.operation_runs;
+import .tests.operation_walks;
+import foundation_memory;
+import operation_body;
+import operation_types;
+
+var walks: Walks;
+
+// The same program before and after the walks. Each of these has to do its part without the others.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var ways: u32[6] = {WalksUnused, WalksSimplify, WalksSimplify | WalksUnused | WalksSummaries, WalksSimplify | WalksUnused | WalksRanges | WalksSelects,
+        WalksSimplify | WalksUnused | WalksSummaries | WalksCallees, WalksSimplify | WalksUnused | WalksSummaries | WalksCallees | WalksRanges | WalksSelects};
+    var before: Seen = default; defer before.output.dispose();
+    var after: Seen = default; defer after.output.dispose();
+    var ended: u32 = 0; var trapped: u32 = 0;
+    for (var seed: u64 = 1 .. 1500) {
+        t.random.random.seed(seed, 0);
+        run_program(&t.random, 1 + t.random.random.below(5), 20 + t.random.random.below(100));
+        walks_run(t, false, 30000, &before);
+        assert(before.outcome != MeaningOutcome.Unsupported && before.outcome != MeaningOutcome.Resource && !before.undefined, "The model can't run a program of the test");
+        // Nobody can wait for these.
+        if before.outcome == MeaningOutcome.Running { continue; }
+        if before.outcome == MeaningOutcome.Returned { ended++; } else { trapped++; }
+        foreach (var how in &ways) {
+            assert(walks_all(t, how), t.fault);
+            walks_run(t, true, 30000, &after);
+            assert(seen_same(&before, &after), "A program does something else after the walks");
+        }
+        assert(walks_again(t, ways[5]), t.fault);
+        walks_run(t, true, 30000, &after);
+        assert(seen_same(&before, &after), "A program does something else after all walks have seen it twice");
+    }
+    assert(ended > 800 && trapped > 100, "Most programs have to come to their end, and some have to trap");
+}
+
+fn add(writer: BodyWriter*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return body_add(writer, {code: code, type: type, a: a, b: b, c: c}, 0); }
+fn show(writer: BodyWriter*, value: u32): void { add(writer, OpCode.Print, 0, value, 0, 0); }
+// How many loads stay, and whether the function can write where others see it.
+struct Left { loads: u32; writes: bool; }
+fn left_of(t: Walks*, writer: BodyWriter*): Left {
+    add(writer, OpCode.Return, 0, 0, 0, 0);
+    var body: Body = default; defer body_dispose(&body);
+    assert(body_finish(writer, &body) == WorkBudgetError.None, "The writer refuses the function");
+    assert(walks_function(t, &body, WalksSimplify | WalksUnused, 0), t.fault);
+    var left: Left = {loads: 0, writes: (t.summaries[0].effects & OpWrites) != 0};
+    for (var row: u32 = 1 .. t.bodies[0].op_count) { if t.bodies[0].ops[row].code == OpCode.Load { left.loads++; } }
+    return left;
+}
+
+// A load that waits for another thread ends what was known about memory. A store of another group does not.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var written: BodyWriter = default; defer body_writer_dispose(&written);
+    var writer = &written;
+    var word = convert(u16, OpClass.U32);
+    // The last round has atomic loads instead of an order.
+    for (var order: u32 = 0 .. 7) {
+        var atomic = order == 6;
+        var waits = atomic || order == convert(u32, OpOrder.Acquire) || order == convert(u32, OpOrder.AcquireRelease) || order == convert(u32, OpOrder.Sequential);
+        body_begin(writer, 32);
+        var words = body_type(writer, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 1, bytes: 4, alignment: 4, ..default});
+        var access = body_access(writer, {order: convert(OpOrder, atomic ? 0 : order), ..default});
+        var code = atomic ? OpCode.AtomicLoad : OpCode.Load; if atomic { access = 0; }
+        var data = add(writer, OpCode.Param, words, 0, 0, 0);
+        var flag = add(writer, OpCode.Param, words, 1, 0, 0);
+        show(writer, add(writer, OpCode.Load, word, data, 0, 0));
+        show(writer, add(writer, code, word, flag, 0, access));
+        show(writer, add(writer, OpCode.Load, word, data, 0, 0));
+        var begin = add(writer, OpCode.Loop, 0, 0, 0, 0);
+        show(writer, add(writer, OpCode.Load, word, data, 0, 0));
+        var ready = add(writer, code, word, flag, 0, access);
+        add(writer, OpCode.If, 0, add(writer, OpCode.Ne, convert(u16, OpClass.Bool), ready, body_constant(writer, {type: word, kind: OpConstantKind.Number, ..default}), 0), 0, 0);
+        add(writer, OpCode.Leave, 0, 0, 0, begin);
+        add(writer, OpCode.End, 0, 0, 0, 0);
+        add(writer, OpCode.Next, 0, 0, 0, begin);
+        add(writer, OpCode.End, 0, 0, 0, 0);
+        var left = left_of(t, writer);
+        // An access with an order always stays. Without one, all loads of the same place are one. Atomic loads are not counted.
+        assert(left.loads == (atomic ? 3 : waits ? 5 : order == 0 ? 2 : 3), "A load was taken from the wrong place");
+        assert(left.writes == waits, "The caller has to know that memory can have changed");
+    }
+    for (var group: u16 = 0 .. 3) {
+        body_begin(writer, 32);
+        var words = body_type(writer, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 1, bytes: 4, alignment: 4, ..default});
+        var mine = body_access(writer, {group: 1, ..default}); var other = body_access(writer, {group: group, ..default});
+        var data = add(writer, OpCode.Param, words, 0, 0, 0);
+        var next = add(writer, OpCode.Param, words, 1, 0, 0);
+        var value = add(writer, OpCode.Load, word, data, 0, mine);
+        add(writer, OpCode.Store, 0, next, add(writer, OpCode.Add, word, value, value, 0), other);
+        show(writer, add(writer, OpCode.Load, word, data, 0, mine));
+        assert(left_of(t, writer).loads == (group == 2 ? 1 : 2), "Only a store of another group leaves the value as it was");
+    }
+}

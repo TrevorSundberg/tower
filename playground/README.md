@@ -66,7 +66,7 @@ of a fresh run and of each repair. An Interpreter | LLVM switch picks the
 engine and keeps the files and inputs. Only LLVM mode, or an edit of the
 syntax listing, starts `landing-llvm-worker.js` and downloads
 `tower-llvm.wasm.gz`. It compiles the project with the temporal opcode
-profile, links the replay guest with `native_generic_host.o` and
+profile, links the replay guest with `native_generic_host.a` and
 `frame-math.o`, records the current stdin and repairs each splice with
 `prepare` and `accept`. Only a guest that crashed is replaced; its next run
 records again and says so. The page stops a compiled run after 10 seconds. In LLVM

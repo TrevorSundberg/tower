@@ -87,9 +87,9 @@ fn child(words: vector(u8*)*): i32 {
     }
     if word == "write" { print_text("wrote"); return put_file(path, "x") ? 0 : 3; }
     if word == "wait" {
-        // Says that it runs, and goes on when it may.
+        // Says that it runs, and goes on when it may. After five minutes nobody will say so any more.
         put_file(plain_text(path, "-runs"), "");
-        while !file_exists(path) { pause(10); }
+        for (var i: u32 = 0; !file_exists(path); i++) { if i == 30000 { return 1; } pause(10); }
         print_text("waited");
         return words.length < 4 || put_file(words.data[3], "x") ? 0 : 3;
     }
@@ -107,11 +107,20 @@ fn compile(words: vector(u8*)*): i32 {
         // What it was started with, and where a system looks for LLVM's library.
         foreach (var word in words) { print_text(plain_text(word, "\n")); }
         print_text(plain_text("PATH=", getenv_or("PATH", ""))); print_text("\n");
-        print_text(plain_text("LD_LIBRARY_PATH=", getenv_or("LD_LIBRARY_PATH", ""))); print_text("\n");
+        var library_path = check.system == CheckSystem.MacOS ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
+        print_text(plain_text(plain_text(library_path, "="), getenv_or(library_path, ""))); print_text("\n");
     }
     for (var i: usize = 1; i + 1 < words.length; i++) {
         if words.data[i] == "-o" { output = words.data[i + 1]; }
         if words.data[i] == "--depfile" { depfile = words.data[i + 1]; }
+    }
+    if program.data == "slow" {
+        // --stop leaves its wish in the folder above that of the output. After five minutes nobody will say so any more.
+        put_file(plain_text(output, "-runs"), "");
+        var above: ByteBuffer = default; defer bytes_dispose(&above);
+        if !bytes_assign_text(&above, output, strlen(output)) || !path_parent(&above) || !path_parent(&above) { return 3; }
+        var stop = plain_text(above.data, "/stop");
+        for (var i: u32 = 0; !file_exists(stop); i++) { if i == 30000 { return 1; } pause(10); }
     }
     var line: TextBuilder = default; defer line.dispose();
     line.text(output).text(": ").text(words.data[0]).text("\n");
@@ -145,7 +154,11 @@ fn small_table(check: Check*, state: u8*): bool {
         step(check, {name: "t/draws", run: "{first} child read {build}/cards.txt", with: check.no_cards ? "CARDS=none" : null, shows: check.no_cards ? "no card" : "card 1", ..default});
     }
     if text.data == "site" { step(check, {name: "t/site", run: "{first} child write {build}/site/page.html", makes: "site", ..default}); }
-    if text.data == "renew" { step(check, {name: "engines/generated_code.tsv", run: "{first} child write {build}/engines/generated_code.tsv", makes: "engines/generated_code.tsv", ..default}); }
+    if text.data == "renew" {
+        step(check, {name: "engines/generated_code.tsv", run: "{first} child write {build}/engines/generated_code.tsv", makes: "engines/generated_code.tsv", ..default});
+        step(check, {name: "engines/benchmarks.tsv", run: "{first} child write {build}/engines/benchmarks.tsv", makes: "engines/benchmarks.tsv", ..default});
+    }
+    if text.data == "times" { step(check, {name: "compare/times", run: "{first} child read {repo}/a.txt", shows: "text", always: true, ..default}); }
     if text.data == "wait" { step(check, {name: "t/wait", run: "{first} child wait {state}/../go", shows: "waited", ..default}); }
     if text.data == "ask" {
         // Both have to run at the same time, on a small computer too.
@@ -227,7 +240,25 @@ fn Tester_run(tester: Tester*, option: u8*, value: u8*, status: i32, wanted: u8*
     tester.start(option, value, output, &process);
     tester.wants(&process, output, status, wanted);
 }
+// Starts the check program of the files under test, as the one that somebody has started does.
+fn Tester_inside(tester: Tester*, tree: u8*, option: u8*, value: u8*, status: i32, wanted: u8*): void {
+    var words: u8*[7] = {tester.me, "--inside", tester.state, tree, option, value, null};
+    var environment: Environment = default; defer environment.dispose();
+    tester.environment(&environment);
+    var options: ProcessOptions = {environment: environment.list(), output: plain_text(tester.base, "/inner.txt"), tree: true, ..default};
+    var inner: ChildProcess = default;
+    assert(process_open(&inner, &words[0], &options), "start the check program of these files");
+    tester.wants(&inner, options.output, status, wanted);
+}
 fn Tester_kept(tester: Tester*, name: u8*): u8* { return plain_text(tester.state, name); }
+// The folder of another clone, whose first and last checks began then.
+fn Tester_other(tester: Tester*, name: u8*, clone: u8*, first: i64, last: i64): u8* {
+    var folder = plain_text(plain_text(tester.base, "/checks/"), name);
+    var objects = plain_text(folder, "/git/objects/info/alternates"); var results = plain_text(folder, "/results.txt");
+    assert(put_file(objects, plain_text(clone, "/.git/objects\n")) && file_set_modified(objects, first) == 0, "the folder of another clone");
+    assert(last == 0 || put_file(results, "") && file_set_modified(results, last) == 0, "its results");
+    return folder;
+}
 // Whether the private copy has this tree.
 fn Tester_has_tree(tester: Tester*, tree: u8*): bool {
     return get_file(tester.kept("/git/files.txt"), &tester.text) && text_starts_with(tester.text.data, plain_text(tree, " "));
@@ -278,7 +309,6 @@ fn new_repository(tester: Tester*): u8* {
     tester.compiler(plain_text(tester.clone, compiler.c_text()));
     tester.put("/scaffolding/check/check.tower", ""); tester.put("/scaffolding/check/table.tower", "");
     tester.put("/scaffolding/foundation.tower", ""); tester.put("/scaffolding/host/tool_targets.tower", ""); tester.put("/scaffolding/host/tool_targets_next.tower", "");
-    tester.put(plain_text(compiler.c_text(), "/lib/kernel32.lib"), "");
     tester.put("/a.txt", "text a"); tester.put("/sub/b.txt", "text b"); tester.put("/.gitignore", "ignored*\n");
     tester.git("git init --quiet --initial-branch=main");
     tester.git("git add -A");
@@ -350,8 +380,8 @@ fn check_edits(tester: Tester*): void {
     assert(file_set_modified(edited, moment) == 0, "in the same moment");
     tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
     assert(get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 9"), "what is in the file now");
-    // A tree that Git has, whatever the files are.
-    tester.run("--tree", first, 0, "Passed: 0 steps ran, 2 results were still valid");
+    // A tree that Git has, whatever the files are. Here only the beginning of its number.
+    tester.run("--tree", check_copy({data: first, length: 12}), 0, "Passed: 0 steps ran, 2 results were still valid");
     // The check program of an older commit reads these two files, and has to find this tree.
     var listing: ByteBuffer = default; defer bytes_dispose(&listing);
     tester.git(plain_text("git ls-tree -r -t -z ", first));
@@ -363,6 +393,9 @@ fn check_edits(tester: Tester*): void {
     tester.run("--times", "t/c", 2, "No step has a name that begins with t/c");
     tester.run("t/c", null, 2, "No step has a name that begins with t/c");
     tester.run("--strict", null, 0, "Strictly passed: 2 steps ran");
+    // How long it may take. The program that somebody has started tells that of these files what is left.
+    tester.run("--minutes", "60", 0, "about an hour\nPassed: 0 steps ran, 2 results were still valid");
+    tester.run("--minutes", "0", 2, "Unknown option --minutes");
     // As on a computer without a graphics card. What passed with the cards counts again afterwards.
     assert(put_file(plain_text(tester.base, "/checks/cards.txt"), "card 1"), "the cards of this computer");
     tester.put("/table.txt", "cards");
@@ -420,19 +453,34 @@ fn check_edits(tester: Tester*): void {
     assert(directory_create(plain_text(tester.base, "/empty")) == 0, "an empty folder");
     tester.run("--copy", plain_text("site=", plain_text(tester.base, "/empty")), 0, "Passed: 0 steps ran, 3 results were still valid");
     assert(file_exists(plain_text(tester.base, "/empty/page.html")), "the new folder");
-    // The list in Git that a step makes. No other step runs.
-    tester.put("/table.txt", "renew"); tester.put("/a.txt", "text 8");
-    var list = plain_text(tester.clone, "/scaffolding/check/generated_code.tsv");
-    tester.run("--renew", null, 0, "Passed: 1 step ran, 0 results were still valid\nMade anew: ");
+    // Four other clones had checks too. Three of them are gone, one of these was used today, and one began today.
+    var now = clock_unix_seconds() * 1000000000; var long_ago = (clock_unix_seconds() - 8 * 24 * 3600) * 1000000000;
+    var no_clone = plain_text(tester.base, "/no such clone");
+    var gone = tester.other("gone-01234567", no_clone, long_ago, long_ago); var there = tester.other("there-01234567", tester.clone, long_ago, long_ago);
+    var used = tester.other("used-01234567", no_clone, long_ago, now); var begun = tester.other("begun-01234567", no_clone, now, 0);
+    tester.put("/a.txt", "text of the next commit");
+    tester.run(null, null, 0, "Passed: 1 step ran, 2 results were still valid");
+    assert(!directory_exists(gone) && directory_exists(there) && directory_exists(tester.state), "only what nobody can use any more goes");
+    assert(directory_exists(used) && directory_exists(begun), "and not at once");
+    // What a step found out that somebody asks for. It runs each time.
+    tester.put("/table.txt", "times"); tester.put("/a.txt", "text 8");
+    for (var i = 0; i < 2; i++) { tester.run("compare/times", null, 0, "text 8\nPassed: 1 step ran, 0 results were still valid"); }
+    // The lists in Git that steps make. No other step runs.
+    tester.put("/table.txt", "renew");
+    var list = plain_text(tester.clone, "/scaffolding/check/generated_code.tsv"); var other = plain_text(tester.clone, "/scaffolding/check/benchmarks.tsv");
+    tester.run("--renew", null, 0, "Passed: 2 steps ran, 0 results were still valid\nMade anew: ");
     assert(get_file(list, &tester.text) && span_equal(tester.text.data, "x"), "the list");
-    tester.run("--renew", null, 0, "Passed: 0 steps ran, 1 result was still valid\nThis list is up to date: ");
-    assert(file_remove(list) == 0, "remove the list");
+    assert(get_file(other, &tester.text) && span_equal(tester.text.data, "x"), "the other list");
+    assert(file_remove(other) == 0, "one list is missing");
+    tester.run("--renew", null, 0, "Passed: 0 steps ran, 2 results were still valid\nThis list is up to date: ");
+    assert(file_exists(other), "it is there again");
+    assert(file_remove(list) == 0 && file_remove(other) == 0, "remove the lists");
     // With a compiler from outside of Git, the check program and its steps are made again.
     tester.put("/bootstrap/first.txt", "other https://example.invalid/first.tar.gz 1 x\n");
     tester.run(null, null, 2, "tools/first: bootstrap/first.txt has no compiler for ");
     tester.first = plain_text(tester.base, "/first compiler");
     tester.compiler(tester.first);
-    tester.run(null, null, 0, "Passed: 3 steps ran, 0 results were still valid");
+    tester.run(null, null, 0, "Passed: 4 steps ran, 0 results were still valid");
     check_start(tester);
 }
 // The published program has the compiler beside it make the check program of this clone. .githooks/check
@@ -455,8 +503,8 @@ fn check_start(tester: Tester*): void {
     var both: ChildProcess[2] = default;
     for (var i: usize = 0 .. 2) { start_compiler_as_hook(tester, null, outputs[i], &both[i]); }
     var wanted: TextBuilder = default; defer wanted.dispose();
-    wanted.text("scaffolding/check/check.tower\n--later\n--cc\n").text(tester.base).text("/no-llvm/bin/clang\n");
-    if on_windows() { wanted.text("--link\n").text(tester.first).text("/lib/kernel32.lib\nno-llvm\\bin;"); }
+    wanted.text("scaffolding/check/check.tower\n--later\n");
+    if on_windows() { wanted.text("no-llvm\\bin;"); }
     else { wanted.text("PATH=").text(tester.base).text("/no-llvm/bin:\nLD_LIBRARY_PATH=").text(tester.base).text("/no-llvm/lib"); }
     for (var i: usize = 0 .. 2) {
         tester.wants(&both[i], outputs[i], 0, wanted.c_text());
@@ -569,16 +617,11 @@ fn check_repairs(tester: Tester*): void {
     // Its mark has another form, or it has changed the files since.
     var mark = tester.kept("/git/files.txt"); var made = tester.made("table program");
     assert(get_file(mark, &tester.text) && tester.text.length > 40, "a mark");
-    var words: u8*[6] = {tester.me, "--inside", tester.state, check_copy({data: tester.text.data, length: 40}), "--fresh", null};
-    var environment: Environment = default; defer environment.dispose();
-    tester.environment(&environment);
-    var options: ProcessOptions = {environment: environment.list(), output: plain_text(tester.base, "/inner.txt"), tree: true, ..default};
+    var tree = check_copy({data: tester.text.data, length: 40});
     for (var changed = 0 .. 2) {
-        assert(put_file(mark, words[3]), "a mark of another version");
+        assert(put_file(mark, tree), "a mark of another version");
         if changed == 1 { assert(put_file(tester.kept("/files/a.txt"), "other"), "another way to write files"); }
-        var inner: ChildProcess = default;
-        assert(process_open(&inner, &words[0], &options), "start the check program of these files");
-        tester.wants(&inner, options.output, 0, "Passed: 2 steps ran, 0 results were still valid");
+        tester.inside(tree, "--fresh", null, 0, "Passed: 2 steps ran, 0 results were still valid");
         assert(get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 4") && get_file(mark, &tester.text) && tester.text.length > 41, "it has prepared them again");
     }
     // An older one has not made the program with the rows either.
@@ -587,12 +630,17 @@ fn check_repairs(tester: Tester*): void {
 // Several checks at once, and one that has to stop.
 fn check_several(tester: Tester*): void {
     new_repository(tester);
-    // Two checks of one clone: the second waits. The files of the first stay as they were.
+    // One that has to end in a second. The step that runs then would go on for longer.
     tester.put("/table.txt", "wait");
+    tester.git("git add -A");
+    var runs = plain_text(tester.base, "/checks/go-runs");
+    tester.inside(tester.git("git write-tree"), "--seconds", "1", 3, "Stopped: 0 steps ran, 2 results were still valid\nIts time is over, and 1 step is left. What has passed counts");
+    file_remove(runs);
+
+    // Two checks of one clone: the second waits. The files of the first stay as they were.
     var process: ChildProcess = default; var second: ChildProcess = default;
     var output = plain_text(tester.base, "/first.txt"); var other = plain_text(tester.base, "/second.txt");
     tester.start(null, null, output, &process);
-    var runs = plain_text(tester.base, "/checks/go-runs");
     while !file_exists(runs) { assert(!process_ended(&process), "the first one runs"); pause(10); }
     tester.put("/a.txt", "text 5");
     tester.start(null, null, other, &second);
@@ -635,11 +683,20 @@ fn check_several(tester: Tester*): void {
     tester.git("git add -A");
     tree = tester.git("git write-tree");
     tester.also = "--stop";
-    tester.run("--tree", "no-such-tree", 2, "This failed: git diff-tree");
+    tester.run("--tree", "no-such-tree", 2, "Git knows no such tree or commit: no-such-tree");
     assert(!process_ended(&process), "it goes on");
     tester.run("--tree", tree, 0, "starts nothing new. Waiting for what it has begun.\nIt has ended");
     tester.also = null;
     tester.wants(&process, output, 3, "Ending what has to run again with the next files: t/reads\nStopped: 1 step ran, 2 results were still valid");
+
+    // The same while the check program of these files is compiled.
+    tester.put("/scaffolding/check/check.tower", "slow");
+    tester.start(null, null, output, &process);
+    while !file_exists(plain_text(tester.kept("/program/check"), on_windows() ? ".exe-runs" : "-runs")) { assert(!process_ended(&process), "it compiles"); pause(10); }
+    tester.also = "--stop";
+    tester.run(null, null, 0, "starts nothing new. Waiting for what it has begun.\nIt has ended");
+    tester.also = null;
+    tester.wants(&process, output, 3, "Stopped before its first step");
 }
 // The step that waits for the end of this check has begun.
 fn say_moved(context: void*): u8* {
@@ -656,6 +713,9 @@ fn tree_checks(): i32 {
     if group == "--inside" {
         var text: ByteBuffer = default;
         if words.length > 2 && get_file(plain_text(words.data[1], "/files/table.txt"), &text) && text.data == "crash" { return 77; }
+        for (var i: usize = 3; i + 1 < words.length; i++) {
+            if words.data[i] == "--seconds" { print_text(atoi(words.data[i + 1]) > 3000 && atoi(words.data[i + 1]) <= 3600 ? "about an hour\n" : "another time\n"); }
+        }
         return check_inside(&words, own_table);
     }
     if span_ends_with(group, ".tower") { return compile(&words); }

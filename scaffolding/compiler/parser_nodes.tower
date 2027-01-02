@@ -1,6 +1,7 @@
 import tower;
 
 import parser_types;
+import rule_names;
 import .library.vector;
 import .library.work_budget_types;
 
@@ -243,7 +244,13 @@ export fn node_match_set_label(value: ParserMatchData*, label: u8*): bool {
 
 export fn node_match_set_label_result(value: ParserMatchData*, label: u8*): WorkBudgetError {
     if value == null || label == null { return WorkBudgetError.Invalid; }
+    return node_match_set_known_label(value, label, rule_number(label));
+}
+// The same when the number is known already. The spelling of a token isn't the name of a rule.
+fn node_match_set_known_label(value: ParserMatchData*, label: u8*, rule: Rule): WorkBudgetError {
     var count: usize = 0;
-    for(; label[count] != 0; count++) {}
-    return node_text_set_result(&value.label, label, count);
+    while label[count] != 0 { count++; }
+    var error = node_text_set_result(&value.label, label, count);
+    if error == WorkBudgetError.None { value.name = rule; }
+    return error;
 }

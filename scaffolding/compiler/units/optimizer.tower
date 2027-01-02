@@ -1,0 +1,19 @@
+import tower;
+// What makes the rows of a program faster, for the unit of the bytecode and for those that write
+// object files. They call it through compiler/optimizer_api.tower. The oldest compiler that has to
+// build them allows 512 types and functions made from generic ones in a unit, and together with the
+// bytecode these would need more.
+import compiler.operation_blocks;
+import compiler.operation_body;
+import compiler.optimizer;
+import library.work_budget_types;
+
+// For the tests, which would have too many functions from templates for that compiler with a writer of blocks of
+// their own. `output` stays empty if there is no label.
+export fn operation_without_labels(body: Body*, pointer_bytes: u32, budget: WorkBudget*, output: Body*): WorkBudgetError {
+    if !operation_has_labels(body) { return WorkBudgetError.None; }
+    var blocks: OpBlocks = {pointer_bytes: pointer_bytes, ..default}; defer operation_blocks_dispose(&blocks);
+    blocks.writer.budget = budget;
+    operation_blocks(&blocks, body, output);
+    return blocks.writer.error;
+}

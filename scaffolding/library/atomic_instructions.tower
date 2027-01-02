@@ -1,0 +1,16 @@
+import tower;
+import atomics;
+
+// Those of Tower's instructions that work on a number that several threads use, for words of 4 bytes. Like
+// in library/instructions.tower, who reads the instructions of a program finds one of them for each call.
+// They end the program for null, and for an address that is no multiple of 4. Those that give a number give
+// the one that stood there before.
+fn atomic_load(address: u32*): u32 instruction { return tower_atomic_load_acquire_u32(address); }
+fn atomic_store(address: u32*, value: u32): void instruction { tower_atomic_store_release_u32(address, value); }
+fn atomic_add(address: u32*, amount: u32): u32 instruction { return tower_atomic_fetch_add_acq_rel_u32(address, amount); }
+fn atomic_or(address: u32*, mask: u32): u32 instruction { return tower_atomic_fetch_or_acq_rel_u32(address, mask); }
+fn atomic_exchange(address: u32*, value: u32): u32 instruction { return tower_atomic_exchange_acq_rel_u32(address, value); }
+// Writes `desired` if the number is `prior`.
+fn atomic_compare_exchange(address: u32*, prior: u32, desired: u32): u32 instruction { return tower_atomic_compare_exchange_acq_rel_u32(address, prior, desired); }
+// Tells the processor that this thread waits for another one.
+fn relax(): void instruction { tower_atomic_relax(); }

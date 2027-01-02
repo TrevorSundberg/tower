@@ -1,0 +1,263 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_meaning;
+import .compiler.operation_program;
+import .compiler.operation_relation;
+import .compiler.operation_types;
+import .library.vector;
+import operation_runs;
+import operation_walks;
+
+// What the passes have noted is compared with what happens. A program runs as it was written, and then
+// after the optimizer. Every value that an old row has had must be one that the noted row had, too, and
+// in the same order.
+
+// A way through calls from the program's own code to a function, in the run after the optimizer.
+struct Path {
+    before: u32; row: u32;      // The path of its caller, and the row that calls.
+    function: u32;              // Its place in the program.
+    first: u32;                 // Where its rows begin in `runs`,
+    noted: u32;                 // and the numbers of the old ones in `matched`.
+}
+struct Step { path: u32; next: u32; called: u32; }      // For each entry of the new trace: the next time of the same row. For a call, the path of its callee.
+struct Runs { first: u32; last: u32; }                  // The first time of a row and the latest one. They count from 1.
+struct Matched { at: u32; value: u64; }                 // Where a value of an old row was found last. For a known one, its value.
+// One call in the run before it: the path that has its rows now, and as which copy. Then how many rounds
+// of each loop have begun, and for each loop the Next that led to this one.
+struct Frame { found: bool; to: u32; copy: u32; rounds: u32; }
+
+// For each function of the program, in its order. Whoever runs the passes sets the relations.
+var relations: OpRelation*[RunFunctionsMost];
+var bodies: Body*[RunFunctionsMost];                            // As they were. They have to stay there.
+var loops: vector(u32); var loops_first: u32[RunFunctionsMost]; // For each of their rows the loop around it, or 0.
+var old: vector(OpTraced); var now: vector(OpTraced);
+var paths: vector(Path); var steps: vector(Step); var runs: vector(Runs); var matched: vector(Matched);
+var frames: vector(Frame); var rounds: vector(u32); var ways: vector(u32); var calls: vector(u32);     // For each entry of the old trace the frame of its callee.
+var labels: bool;               // Some function has them. The pass that takes them away chooses between two of them by a number of its own.
+var compared: u32[7];           // How many rows that have run have had each fate.
+var loose: u32;                 // From this entry of the old trace on, a value can be missing.
+var fault: u8*; var fault_at: u32;      // The first thing that is wrong, and the entry of the old trace where that is.
+
+fn relates_dispose(): void {
+    loops.dispose(); old.dispose(); now.dispose(); paths.dispose(); steps.dispose(); runs.dispose(); matched.dispose();
+    frames.dispose(); rounds.dispose(); ways.dispose(); calls.dispose();
+}
+// So many more, all 0. Returns where they begin.
+fn more(T: type, column: vector(T)*, count: usize): u32 {
+    var first = column.length;
+    assert_done(column.reserve(first + count));
+    column.length = first + count;
+    fill(column.data + first, 0, count * sizeof(T));
+    return convert(u32, first);
+}
+fn relation_at(path: u32): OpRelation* { return relations[paths.data[path].function]; }
+fn child(before: u32, row: u32): u32 {
+    for (var i: u32 = 1 .. convert(u32, paths.length)) { if paths.data[i].before == before && paths.data[i].row == row { return i; } }
+    return 0;
+}
+fn add_path(program: OpProgram*, before: u32, row: u32, function: u32): u32 {
+    assert_done(paths.push(init(Path) {before: before, row: row, function: function, first: more(&runs, program.functions.data[function].body.op_count), noted: more(&matched, relations[function].fates.length)}));
+    return convert(u32, paths.length - 1);
+}
+// Sorts what has run after the optimizer by path and row.
+fn read_run(program: OpProgram*): void {
+    paths.length = 0; runs.length = 0; matched.length = 0; steps.length = 0;
+    more(&steps, now.length);
+    add_path(program, 0, 0, 0);
+    for (var i: usize = 0 .. now.length) {
+        var entry = now.data[i]; var path: u32 = 0;
+        if entry.caller != 0 {
+            var caller = &steps.data[entry.caller - 1]; var row = now.data[entry.caller - 1].row;
+            if caller.called == 0 { caller.called = child(caller.path, row); }
+            if caller.called == 0 { caller.called = add_path(program, caller.path, row, entry.function); }
+            path = caller.called;
+        }
+        steps.data[i].path = path;
+        if !entry.done { continue; }
+        var run = &runs.data[paths.data[path].first + entry.row];
+        if run.first == 0 { run.first = convert(u32, i) + 1; } else { steps.data[run.last - 1].next = convert(u32, i) + 1; }
+        run.last = convert(u32, i) + 1;
+    }
+}
+// Finds the loop around each row. The End of a loop stands behind it.
+fn read_loops(program: OpProgram*): void {
+    loops.length = 0; labels = false;
+    for (var i: usize = 0 .. program.functions.length) {
+        var body = program.functions.data[i].body; var around: u32 = 0;
+        bodies[i] = body; loops_first[i] = more(&loops, body.op_count);
+        for (var row: u32 = 1 .. body.op_count) {
+            if body.ops[row].code == OpCode.End && body.ops[body.ops[row].a].code == OpCode.Loop { around = loops.data[loops_first[i] + body.ops[row].a]; }
+            loops.data[loops_first[i] + row] = around;
+            if body.ops[row].code == OpCode.Label { labels = true; }
+            if body.ops[row].code == OpCode.Loop { around = row; }
+        }
+    }
+}
+
+// The number that an old row has in the relation of the function where it is now. In the head of a turned
+// loop `rest` gets the one that it has for the rest of the round, otherwise 0.
+fn number_of(relation: OpRelation*, frame: Frame*, function: u32, row: u32, rest: u32*): u32 {
+    *rest = 0;
+    var around: u32[64]; var depth: u32 = 0;
+    for (var at = loops.data[loops_first[function] + row]; at != 0; at = loops.data[loops_first[function] + at]) { around[depth++] = at; }
+    var one = &relation.copies.data[frame.copy];
+    while depth != 0 {
+        depth--;
+        // The copy that has this round of the loop, and the row in it.
+        var from = one.first + around[depth] - one.start; var round = rounds.data[frame.rounds + around[depth]];
+        for (var k: usize = 1 .. relation.copies.length) {
+            var copy = &relation.copies.data[k];
+            if copy.from != from || copy.function != null || row < copy.start || row - copy.start >= relation_rows(relation, copy) { continue; }
+            if round != copy.round && (copy.every == 0 || round < copy.round || (round - copy.round) % copy.every != 0) { continue; }
+            if copy.by != 0 && copy.by != one.first + ways.data[frame.rounds + around[depth]] - one.start { continue; }
+            if copy.round == 0 || copy.every != 0 { *rest = one.first + row - one.start; }
+            one = copy;
+            break;
+        }
+    }
+    return one.first + row - one.start;
+}
+fn frame_of(entry: u32): Frame* { var caller = old.data[entry].caller; return &frames.data[caller == 0 ? 0 : calls.data[caller - 1]]; }
+fn open_frame(frame: Frame, function: u32): void { frame.rounds = more(&rounds, bodies[function].op_count); more(&ways, bodies[function].op_count); assert_done(frames.push(frame)); }
+// Where the rows of a callee are after the optimizer. `entry` is the call in the old trace.
+fn follow(program: OpProgram*, entry: u32): Frame {
+    var row = old.data[entry]; var caller = frame_of(entry); var next: Frame = default;
+    if !caller.found { return next; }
+    var relation = relation_at(caller.to);
+    var rest: u32 = 0;
+    var number = number_of(relation, caller, row.function, row.row, &rest);
+    for (var k: u32 = 1 .. convert(u32, relation.copies.length)) {
+        if relation.copies.data[k].from == number && relation.copies.data[k].function != null { return {found: true, to: caller.to, copy: k, rounds: 0}; }
+    }
+    var call = relation.fates.data[number].now;
+    // Nobody needed it, or it gets its value from another call that has the rows of its callee in its place.
+    if call == 0 || program.functions.data[paths.data[caller.to].function].body.ops[call].code != OpCode.Call { return next; }
+    next.to = child(caller.to, call);
+    next.found = next.to != 0;
+    if !next.found && fault_at < loose { fault = "The call that was noted for another one has never run"; }
+    return next;
+}
+// Goes through the old run once, in its order.
+fn compare_runs(program: OpProgram*): u8* {
+    frames.length = 0; rounds.length = 0; ways.length = 0; calls.length = 0; fault = null;
+    more(&calls, old.length);
+    open_frame({found: true, ..default}, 0);
+    for (var i: u32 = 0; i < convert(u32, old.length) && fault == null; i++) {
+        var entry = &old.data[i]; var op = &bodies[entry.function].ops[entry.row];
+        fault_at = i;
+        if entry.caller != 0 && calls.data[entry.caller - 1] == 0 {
+            var next = follow(program, entry.caller - 1);
+            calls.data[entry.caller - 1] = convert(u32, frames.length);
+            open_frame(next, entry.function);
+        }
+        var frame = frame_of(i);
+        if op.code == OpCode.Loop { rounds.data[frame.rounds + entry.row] = 0; }
+        if entry.done && frame.found && fault == null {
+            var rest: u32 = 0;
+            var number = number_of(relation_at(frame.to), frame, entry.function, entry.row, &rest);
+            compared[convert(u32, relation_at(frame.to).fates.data[number].why)]++;
+            compare_row(program, frame, entry, op, number);
+            if rest != 0 && op.type != 0 && fault == null && goes_on(i) { compare_row(program, frame, entry, op, rest); }
+        }
+        if op.code == OpCode.Next { rounds.data[frame.rounds + op.c]++; ways.data[frame.rounds + op.c] = entry.row; }
+    }
+    return fault;
+}
+// Whether the rest of the round comes behind this row in the head of a loop.
+fn goes_on(entry: u32): bool {
+    var function = old.data[entry].function; var ops = bodies[function].ops; var around = loops.data[loops_first[function] + old.data[entry].row];
+    for (var at = entry + 1; at < old.length && old.data[at].caller == old.data[entry].caller; at++) {
+        var row = old.data[at].row;
+        if row >= ops[around].c || row <= around { return false; }
+        // The first If that leaves the loop ends the head, and its End is the last row of it.
+        if ops[row].code == OpCode.End && ops[ops[row].a].code == OpCode.If && leaves(ops, ops[row].a, around) { return true; }
+    }
+    return false;
+}
+fn leaves(ops: Op*, first: u32, around: u32): bool {
+    var last = &ops[ops[first].c - 1];
+    return last.code == OpCode.Return || last.code == OpCode.Leave && last.c <= around;
+}
+fn compare_row(program: OpProgram*, frame: Frame*, entry: OpTraced*, op: Op*, number: u32): void {
+    var place = &paths.data[frame.to]; var relation = relation_at(frame.to); var ops = program.functions.data[place.function].body.ops;
+    var fate = relation.fates.data[number]; var seen = &matched.data[place.noted + number];
+    if fate.why == OpWhy.Unreached { if fault_at < loose { fault = "A row has run that nobody was said to reach"; } return; }
+    if fate.why == OpWhy.Known {
+        if seen.at != 0 && seen.value != entry.value { fault = "A row was said to have one value"; }
+        *seen = {at: 1, value: entry.value};
+    }
+    if fate.now == 0 || fate.why == OpWhy.Unneeded { return; }
+    var code = ops[fate.now].code;
+    // So two copies of a function never share it, and each can be done again without the other.
+    if (code == OpCode.Store || code == OpCode.Fill || code == OpCode.Print) && fate.why != OpWhy.Done { fault = "Two rows share one that others notice"; return; }
+    // The others have no value. Who comes to one of the last three has done the part in front of it, and that part can stand elsewhere now.
+    if op.type == 0 && op.code != OpCode.Store && op.code != OpCode.Print {
+        if op.code == OpCode.Else || op.code == OpCode.Case || op.code == OpCode.End { return; }
+        if runs.data[place.first + fate.now].first == 0 && fault_at < loose { fault = "A row has run, and the one that was noted for it never has"; }
+        return;
+    }
+    // The values come in the same order. One time of the new row can stand for several of the old one.
+    var to = seen.at != 0 ? seen.at : runs.data[place.first + fate.now].first;
+    if fault_at >= loose && (seen.at == 0 ? to == 0 : steps.data[to - 1].next == 0 && now.data[to - 1].value != entry.value) { return; }
+    while to != 0 && now.data[to - 1].value != entry.value { to = steps.data[to - 1].next; }
+    if to == 0 { fault = "A row had a value that the one that was noted for it never had"; return; }
+    seen.at = to;
+}
+// What ends the program can stand in front of the loops that it was in. What nobody notices in there
+// doesn't run any more then, and perhaps no way leads there. So this is where the outermost of these loops
+// has begun, through all calls.
+fn find_loose(outcome: MeaningOutcome): u32 {
+    var from = convert(u32, old.length);
+    if outcome != MeaningOutcome.Trap { return from; }
+    for (var at = from; at != 0; at = old.data[at - 1].caller) {
+        var entry = &old.data[at - 1]; var outer: u32 = 0;
+        for (var loop_row = loops.data[loops_first[entry.function] + entry.row]; loop_row != 0; loop_row = loops.data[loops_first[entry.function] + loop_row]) { outer = loop_row; }
+        if outer == 0 { continue; }
+        from = at;
+        while old.data[from - 1].row != outer || old.data[from - 1].caller != entry.caller { from--; }
+        from--;
+    }
+    return from;
+}
+// What nobody can find the old row of, and others notice.
+fn compare_asked(program: OpProgram*): u8* {
+    for (var i: usize = 0 .. program.functions.length) {
+        var body = program.functions.data[i].body; var relation = relations[i];
+        if relation.asked.length != body.op_count { return "Every row has to say for which old one it was written"; }
+        for (var row: u32 = 1 .. body.op_count) {
+            var asked = relation.asked.data[row]; var code = body.ops[row].code;
+            if asked >= relation.fates.length { return "There is no such old row"; }
+            var chooses = code == OpCode.If || code == OpCode.Switch;
+            if asked == 0 && (chooses && !labels || code == OpCode.Store || code == OpCode.Print || code == OpCode.Call || code == OpCode.Return || code == OpCode.Trap || code == OpCode.Free) { return "A row does something that no old one asked for"; }
+            if asked != 0 && relation.fates.data[asked].why == OpWhy.Unreached { return "A row was written for one that nobody reaches"; }
+            // So an edit can change each choice without the others, also in every round of a loop that has become its rounds.
+            if asked != 0 && chooses && relation.fates.data[asked].now != row { return "Two rows choose for one old one"; }
+        }
+    }
+    return null;
+}
+
+// Runs the program as it is, and keeps what each of its rows did.
+//
+//     relates_keep(t, false, fuel, &before);
+//     // The passes change the program here, and set `relations`.
+//     fault = relates_right(t, fuel, &before);
+fn relates_keep(t: Walks*, after: bool, fuel: usize, seen: Seen*): void {
+    old.length = 0;
+    t.model.trace = &old;
+    walks_run(t, after, fuel, seen);
+    t.model.trace = null;
+    read_loops(&t.program);
+}
+// Runs what the passes have made of it. Returns what is wrong with it, or with what they have noted.
+fn relates_right(t: Walks*, fuel: usize, before: Seen*): u8* {
+    var after: Seen = default; defer after.output.dispose();
+    now.length = 0;
+    t.model.trace = &now;
+    walks_meaning(t, fuel, &after);
+    t.model.trace = null;
+    if !seen_same(before, &after) { return "The program does something else after the passes"; }
+    read_run(&t.program);
+    loose = find_loose(before.outcome);
+    return compare_asked(&t.program) ?? compare_runs(&t.program);
+}

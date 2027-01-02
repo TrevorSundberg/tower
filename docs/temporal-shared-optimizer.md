@@ -402,12 +402,17 @@ only the dynamic facts required to distinguish it, bind its inputs,
 repair its outputs and preserve every observable part of the logical
 history. These can include exact selections, control outcomes, reader
 links, values at possible convergence points, effects and terminal
-state. Use a lossless representation. If an intermediate is needed
-for repair, retain it or split there. Do not reconstruct it later by
-rerunning a prefix. For inspection alone, one private call may run
-again from its recorded inputs, if it is proved to depend on nothing
-else and to have no effects. So values that only an inspector would
-read need not be kept. The owner decided this on 1 January 2027.
+state. Use a lossless representation. A repair restarts at the start of
+the recorded piece that holds the changed operation. It never starts
+earlier, and never goes backward from there. Such a piece has no call,
+no loop and no effect outside, and depends on its recorded inputs
+alone. If an intermediate is needed beyond its piece, retain it or
+split there. Do not reconstruct it by rerunning what stands before the
+piece. The inspector may run such a piece again to show a value inside
+of it, and also a whole private call that is proved to depend on its
+recorded inputs alone and to have no effects. So values that only an
+inspector would read need not be kept. The owner decided this on
+1 January 2027.
 
 One place to keep that information is the proposed
 [`memory_add` operation](optimizer.md). When a redundant store emits
@@ -462,8 +467,8 @@ Today's recorder keeps 56 bytes for every operation that has run, and
 its links on top of that. The next one works on
 [Tower's rows](tower-instructions.md) and keeps one **record** for a
 whole piece of work. This is the plan for it. The numbers come from
-[counting in the model](journal/2027-01-01-2.md#temporal--how-large-a-record-should-be),
-and nothing of it is built yet.
+[counting in the model](journal/2027-01-01-2.md#temporal--how-large-a-record-should-be).
+The first step is built, see [the order](#in-which-order).
 
 ### What a record is
 
@@ -522,8 +527,25 @@ thrown away at any time:
 
 To show a value inside of a record, the inspector runs that record
 again from its inputs. A record depends on nothing else, and has no
-effects. The owner has allowed this for a private call. Whether it goes
-for every record is asked.
+effect outside. The owner has allowed this for every record, and for a
+whole private call (1 January 2027).
+
+### What a debugger gets
+
+The Playground is to get a visual debugger that walks through a recorded
+run and shows the history as it is really saved (the owner, 1 January
+2027). So the description of a way also has the layout of its records, as
+data: for each value or range of bytes the row it belongs to, its place in
+the record, its width and its form. The recorder writes by this table, and
+so the two can't differ. It is made while compiling, and a record gets no
+larger for it.
+
+With the relation between the rows of each pass, a reader can then say
+for each value of a step that it is stored, that it was computed again,
+or which pass has removed it. A test adds up a history by this table.
+Each of its bytes belongs to exactly one entry, every stored value is the
+one in memory, and every value that was computed again is the one that a
+recording of everything has.
 
 ### What may move
 
@@ -708,9 +730,10 @@ descriptions of them.
 What does happen is that a record runs from its first row, although only
 a later one needs it. That is a piece of code without a call or a loop
 in it, at most 58 rows in these programs. Running only the changed row
-would take a record for each one. `AGENTS.md` says that a repair never
-restarts from an earlier point. The owner decides whether that means a
-record, too.
+would take a record for each one. The owner has allowed this on
+1 January 2027: a repair restarts at the start of the recorded piece that
+holds the changed operation, never earlier, and never goes backward from
+there.
 
 ### What has to hold after every edit
 
@@ -747,7 +770,13 @@ another one.
 
 ### In which order
 
-1. The query about private scratch.
+1. The query about private scratch. Done on 1 January 2027:
+   [`operation_scratch`](../scaffolding/compiler/operation_scratch.tower)
+   says for each byte of a variable, and for each byte behind an address
+   that a call gets, whether the call may read it before it writes it,
+   may write it, or has always written it at the end. What it can't
+   prove, it tells with the row that stands in the way.
+   [What it found](journal/2027-01-02.md#temporal--what-a-call-does-with-memory-that-only-it-can-see).
 2. Recording in the model of the rows.
 3. Repair in the same model.
 4. The writer: the pass that puts the recording into the rows, so that

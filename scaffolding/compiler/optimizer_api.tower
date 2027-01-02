@@ -1,0 +1,13 @@
+import tower;
+import operation_program;
+import operation_target;
+import .library.work_budget_types;
+
+// The optimizer for the other units of the compiler. Its walks and types are compiled once, in
+// units/optimizer.tower. Everybody else has an address of it.
+
+// Optimizes all functions of a program. The limits of the level replace those in `target`, and level 0
+// leaves the rows as they are. The new rows belong to the optimizer, so it has to go before the program
+// does, also after an error. Then the program has its own rows again.
+extern fn optimizer_open(program: OpProgram*, budget: WorkBudget*, target: OpTarget*, level: u32, optimizer: void**): WorkBudgetError;
+extern fn optimizer_dispose(optimizer: void*): void;

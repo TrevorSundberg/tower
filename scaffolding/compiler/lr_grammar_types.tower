@@ -1,5 +1,6 @@
 import tower;
 import lr_types;
+import rule_names;
 import .library.work_arena_types;
 import .library.work_budget_types;
 import .library.work_buffer_types;
@@ -12,6 +13,7 @@ struct LRGrammarName {
     hash: usize;
     next: usize;
     order: usize;
+    rule: Rule;
 }
 
 struct LRGrammarRule {

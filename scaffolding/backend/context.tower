@@ -5,6 +5,7 @@ import foreign_api;
 import text;
 import observation_types;
 import .compiler.foundation_types;
+import .host.result_store_types;
 import .library.vector;
 import .library.work_budget_types;
 
@@ -79,7 +80,8 @@ struct Backend {
     source_root: void*;
     script_stdout: bool; // The native watch supplies a provisional output buffer.
     script_symbols: vector(void*); // Exact LLVM import declarations for this object.
-    locals: vector(void*);
+    locals: vector(void*); // For each local of the function its place in memory, or its value.
+    values: vector(u8); // For each local a BackendLocal.
     globals: vector(BackendAssociation);
     strings: vector(BackendAssociation);
     type_values: vector(FoundationType);
@@ -122,6 +124,8 @@ struct Backend {
     sanitizer_attribute: void*; // Optional LLVM attribute on every definition, owned by the context.
     optimize_size: bool; // Every definition is minsize/optsize unless it asks for speed or optsize.
     linker_exports: bool; // Defer wasm export selection to the linker.
+    runtime_unit: bool; // A part of Tower's runtime: its link names may be Tower's own, and only they leave the object.
+    runtime_taken: u32; // One bit for each function of the runtime that this module has.
     omit_tower_imports: bool; // Traps become llvm.trap; print and the tower.* imports are absent.
     object_addressing: bool; // Addresses stay within their object (or one past): inbounds GEPs.
     small_aggregates: bool; // Internal functions return small aggregates as integer values.
@@ -133,6 +137,10 @@ struct Backend {
     rounds: bool; // The target has instructions for ceil, floor, trunc and nearest (SSE4.1, arm64, wasm). Else their Tower bodies run.
     reload: BackendReloadPlan*; // Borrowed through lowering; see backend_enable_reload.
     reload_slots: vector(BackendAssociation); // Host: dynamic function -> slot global.
+    // What the target machine was made with, which LLVM doesn't tell. They are in the key of a stored result.
+    relocation: u32;
+    code_model: u32;
+    results: ResultStore*; // Borrowed, or null. See stored_code.tower.
 }
 
 fn backend_observe(b: Backend*, phase: BackendPhase, entering: bool): void {
@@ -226,10 +234,12 @@ export fn backend_raw(b: Backend*): u8* {
 
 // Configure only before lowering. Default preserves both immutable text views.
 // Object-only callers can avoid rendering them without changing verification,
-// optimization, emission or the authoritative Foundation input.
+// optimization, emission or the authoritative Foundation input. Without the text
+// nobody reads the names of local values either, so LLVM need not make them.
 export fn backend_retain_ir(b: Backend*, retain: bool): bool {
     if b == null || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
     b.discard_ir = !retain;
+    if b.context != null { LLVMContextSetDiscardValueNames(b.context, retain ? 0 : 1); }
     return true;
 }
 
@@ -308,6 +318,7 @@ export fn backend_close(b: Backend*): void {
     vector_dispose(&b.reload_slots);
     vector_dispose(&b.graphics_entries);
     vector_dispose(&b.locals);
+    vector_dispose(&b.values);
     vector_dispose(&b.globals);
     vector_dispose(&b.strings);
     vector_dispose(&b.type_values);

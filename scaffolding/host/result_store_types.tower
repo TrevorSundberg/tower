@@ -1,0 +1,16 @@
+import tower;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.sha256;
+
+// A store of results, as those see it who make them. See result_store.tower.
+// A key is the digest of everything that a result depends on.
+struct ResultStore {
+    context: void*;
+    // The bytes of a result, which lie in `memory`. False when the store doesn't have it.
+    find: function(bool, void*, Sha256Digest*, ByteBuffer*, ByteSpan*);
+    // Adds a result, or doesn't. Nobody has to know.
+    keep: function(void, void*, Sha256Digest*, ByteSpan);
+    // What the makers of these results are, as a text or a digest. It belongs into every key.
+    maker: Sha256Digest;
+}

@@ -4,8 +4,8 @@ import .library.byte_span;
 import .library.hex_text;
 import .library.vector;
 
-// The instructions of a processor as a table, for the disassembler now and for the writer of
-// machine code later. The table is read from rows of text. A row has a name and all its forms:
+// The instructions of a processor as a table, for the disassembler and for the writer of machine
+// code. The table is read from rows of text. A row has a name and all its forms:
 //
 //     add 00 Eb,Gb; 01 Ev,Gv; 02 Gb,Eb                   x64, see isa_x64_rows.tower
 //     add 11000000 RD,RN,#i; 0b000000 Rd,Rn,Ma           arm64, see isa_arm64_rows.tower
@@ -19,8 +19,9 @@ import .library.vector;
 // `comptime` for one in a module of the compiler. When they can, the table is built while the
 // compiler is compiled. Rows and forms stay as they are.
 
-// An operand is a kind and a detail, one character each, as the rows write them.
-struct IsaOperand { kind: u8; detail: u8; }
+// An operand is a kind and a detail, one character each, as the rows write them. `role` is what a
+// processor's own module makes of the two, so that it needn't compare letters for each instruction.
+struct IsaOperand { kind: u8; detail: u8; role: u8; }
 var IsaOperandCount: usize = 4;
 struct IsaForm {
     name: u16;     // where it begins in the table's names
@@ -153,9 +154,58 @@ fn isa_hexadecimal(out: vector(u8)*, value: u64): void {
     backend_text(out, "0x"); backend_text_append(out, &digits[0], count);
 }
 
-// Writes the instruction at the beginning of some bytes as text: a tab, its name, a tab and its
-// operands. Returns the number of its bytes, 0 if they are none of the table. Each processor has
-// such a function.
+// An instruction between its bytes and its text: a form, and what stands for its operands. Who writes
+// machine code fills in the same record, so each form is known in one place for both directions. He
+// finds the form by its text, see isa_find.tower.
+//
+//     bytes -> x64_read -> IsaCode -> x64_text -> text
+//                          IsaCode -> x64_write -> bytes
+//     word -> arm64_read -> IsaCode -> arm64_text -> text
+//                           IsaCode -> arm64_write -> word
+enum IsaValueKind: u8 { None, Register, Address, Number }
+struct IsaValue {
+    number: i64;         // a constant, or the distance in an address
+    kind: IsaValueKind;
+    base: u8;            // the register, or the one that an address begins with
+    index: u8;           // the second register of an address
+    scale: u8;
+    change: u8;          // arm64: how a register is shifted or extended before it is used
+    later: bool;         // x64: somebody fills the number in later, so it gets all the bytes that it can have
+    at: u8; bytes: u8;   // x64: where the number stands in the instruction
+}
+fn isa_register(number: u8): IsaValue { return {kind: IsaValueKind.Register, base: number, ..default}; }
+fn isa_constant(number: i64): IsaValue { return {kind: IsaValueKind.Number, number: number, ..default}; }
+struct IsaCode {
+    form: IsaForm*;
+    values: IsaValue[4];
+    size: u8;            // in bytes, if several operands share one
+    condition: u8;       // if the name has one
+    // Only x64 has these. The prefixes are their bytes.
+    vex: bool; lock: bool; address32: bool; segment: u8; repeat: u8;
+    // Only arm64 has these: the size of an element and of a whole vector, and how an access to
+    // memory is ordered (1 release, 2 acquire).
+    element: u8; whole: u8; order: u8;
+}
+
+// What each processor has for its table.
+enum IsaTarget: u8 {
+    None,
+    Place,       // the operand itself is a place in memory, like that of a jump
+    Distance     // it is an address that begins with the one of the next instruction
+}
+struct IsaProcessor {
+    // Reads the instruction at the beginning of some bytes. Returns the number of its bytes, 0 if they
+    // are none of the table.
+    read: function(usize, IsaTable*, u8*, usize, IsaCode*);
+    // Writes it as text: a tab, its name, a tab and its operands. What is given for an operand replaces
+    // its number.
+    text: function(void, IsaTable*, IsaCode*, ByteSpan*, vector(u8)*);
+    // Where an operand leads, if the next instruction has this address.
+    target: function(IsaTarget, IsaCode*, usize, u64, u64*);
+    // The operand whose number begins so many bytes behind the instruction does, or IsaOperandCount.
+    number: function(usize, IsaCode*, usize);
+}
+// Reads and writes in one step, and returns the number of bytes.
 var IsaInstruction: type = function(usize, IsaTable*, u8*, usize, vector(u8)*);
 
 // Writes the word with this number from a text of words, 0 is the first one.
@@ -170,7 +220,8 @@ fn isa_word(out: vector(u8)*, words: u8*, number: u32): void {
     while words[end] != b' ' && words[end] != 0 { end++; }
     backend_text_append(out, &words[at], end - at);
 }
+// A hexadecimal number with its sign: 0x10, -0x10.
 fn isa_signed(out: vector(u8)*, value: i64): void {
     if value < 0 { backend_text(out, "-"); }
-    backend_decimal(out, value < 0 ? ~bits(u64, value) + 1 : bits(u64, value));
+    isa_hexadecimal(out, value < 0 ? ~bits(u64, value) + 1 : bits(u64, value));
 }

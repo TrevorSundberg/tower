@@ -72,7 +72,7 @@ fn compile(words: u8*, from: u8*, jobs: u8*): Result {
     var said = read("said");
     var lines = span_lines(span(said));
     foreach (var &line in &lines) {
-        if span_starts_with(*line, "Tower timings (ms): {") { continue; }
+        if span_starts_with(*line, "Tower timings (ms): {") || span_starts_with(*line, "Kept results: ") { continue; }
         if span_starts_with(*line, "The language ") { bytes_append(&result.image, line.data, line.length); continue; }
         if span_starts_with(*line, "Imported modules: ") { bytes_append(&result.imports, line.data, line.length); continue; }
         result.said.text(*line).text("\n");

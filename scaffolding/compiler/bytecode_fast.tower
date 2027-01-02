@@ -64,7 +64,7 @@ fn byte_fast(Steps: type, m: IMState*, run: ByteRun*): void {
             here += 2; continue;
         }
         if code == ByteCode.Compute {
-            r[here.a] = byte_compute(convert(OpCode, here[1].b), convert(OpClass, here[1].a), r[here.b], r[here.c]);
+            r[here.a] = byte_compute(convert(OpCode, here[1].b), convert(OpClass, here[1].a), convert(OpClass, here[1].c), r[here.b], r[here.c]);
             here += 2; continue;
         }
         if code == ByteCode.Move { r[here.a] = r[here.b]; here += 1; continue; }
@@ -284,9 +284,10 @@ fn byte_number(T: type, x: T, y: T, operation: u16): T {
     return operation == convert(u16, OMul) ? x * y : x / y;
 }
 // An operation that never traps.
-fn byte_compute(code: OpCode, class: OpClass, x: u64, y: u64): u64 {
+fn byte_compute(code: OpCode, class: OpClass, to: OpClass, x: u64, y: u64): u64 {
+    if code == OpCode.TruncSat { return scalar_saturated(class, to, 8, x); }
     var result: u64;
-    if scalar_has(code) { scalar_binary(code, class, 8, x, y, &result); } else { scalar_single(code, class, x, &result); }
+    if scalar_has(code) { scalar_binary(code, class, 8, x, y, &result); } else { scalar_single(code, class, 8, x, &result); }
     return result;
 }
 // The conversions between floats and whole numbers that nearly always fit, and those between numbers

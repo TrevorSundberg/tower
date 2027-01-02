@@ -173,6 +173,13 @@ fn sem_lift_target(c: SemanticContext*, block: void*, n: void*): void* {
     return target;
 }
 
+// The variable of a value that a block or label hands on, see semantic_regions.tower. Nothing else
+// writes it, and operation_build.tower looks for it here.
+fn sem_lift_hands(target: void*): bool {
+    var n = sem_get(target);
+    return n.kind == KOperand && !n.constant && n.binding != null && sem_get(n.binding).op == DeclareFixed;
+}
+
 fn sem_lift_address(c: SemanticContext*, block: void*, n: void*): void* {
     var target = sem_lift_target(c, block, n);
     return sem_ok(c) ? sem_get(target).value : null;
@@ -967,7 +974,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             sem_aggregate_transfer(c, block, destination, from, &signature.result_type, null);
             statement.value = null;
         }
-        if assignment {
+        if assignment && !sem_lift_hands(statement.target) {
             statement.target = sem_lift_target(c, block, statement.target);
             if !sem_ok(c) { return; }
         }

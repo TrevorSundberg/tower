@@ -1,0 +1,24 @@
+import tower;
+import machine_calls_checks;
+
+// The program of machine_calls.tower for Linux and macOS, where a function of C++ finds the callers.
+
+extern fn _Unwind_Backtrace(found: function(i32, void*, void*), argument: void*): i32;
+extern fn _Unwind_GetIP(frame: void*): u64;
+extern fn _Unwind_GetCFA(frame: void*): u64;
+extern fn _Unwind_GetGR(frame: void*, register: i32): u64;
+
+struct Walk { found: function(bool, FoundCaller*); begun: bool; }
+fn walk_frame(frame: void*, argument: void*): i32 {
+    var walk = bits(Walk*, argument);
+    if !walk.begun { walk.begun = true; return 0; }     // walk_callers itself
+    var caller: FoundCaller = {place: _Unwind_GetIP(frame), stack: _Unwind_GetCFA(frame),
+        first: _Unwind_GetGR(frame, calls_arm64() ? 19 : 3), second: _Unwind_GetGR(frame, calls_arm64() ? 20 : 12)};
+    return walk.found(&caller) ? 0 : 5;
+}
+fn walk_callers(found: function(bool, FoundCaller*)): void {
+    var walk: Walk = {found: found, ..default};
+    _Unwind_Backtrace(walk_frame, bits(void*, &walk));
+}
+export fn look_around(): i32 { calls_look(walk_callers); return calls_answer(); }
+calls_program(walk_callers);

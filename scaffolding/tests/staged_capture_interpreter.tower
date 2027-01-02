@@ -1,0 +1,8 @@
+import .compiler.interpreter_abi;
+import .compiler.interpreter_storage;
+import .compiler.interpreter;
+import .compiler.fast_interpreter;
+import .compiler.bytecode_package;
+
+// compiler/units/interpreter.tower without semantic_known_publish. tests/staged_capture_publication.tower takes that
+// function's name, looks at the values that a worker has captured, and then calls the real one by another name.

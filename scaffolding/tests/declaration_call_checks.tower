@@ -75,8 +75,7 @@ fn declaration_call_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usi
 // Two wrappers hide the provider. The back edge must not make the advice
 // depend on how often a path visits the same module.
 fn hidden_call_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usize, source: u8*, wanted: u8*): void {
-    var batch = frontend_units_create(1, workers, 8, 1, 1, bedrock, foundation, root);
-    units_check(batch != null, "Hidden call batch");
+    var batch = units_open(1, workers, 8, false, 1, 1, bedrock, foundation, root);
     defer frontend_units_close(batch);
     units_check(frontend_units_source(batch, 1, "order.tower", source, strlen(source)), "Hidden call source");
     var environment = frontend_units_environment(batch, 1);
@@ -110,8 +109,7 @@ fn imported_trace_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usize
         : "import left.order as a; import right.order as b; var n=a.total()+b.total();";
     var client = "import .items; fn total():i32{\nreturn price(i32);}";
     var items = "import tower; fn price(T:type):T{\nreturn missing;}";
-    var batch = frontend_units_create(1, workers, 8, 1, 1, bedrock, foundation, root);
-    units_check(batch != null, "Imported generic call batch");
+    var batch = units_open(1, workers, 8, false, 1, 1, bedrock, foundation, root);
     defer frontend_units_close(batch);
     units_check(frontend_units_source(batch, 1, "checkout.tower", main, strlen(main)), "Client selection");
     var env = frontend_units_environment(batch, 1);
@@ -133,6 +131,20 @@ fn imported_trace_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usize
         "A call frame leaves the primary error at the original token");
 }
 
+fn hidden_call_trials(root: u8*, bedrock: u8*, foundation: u8*, workers: usize): void {
+    imported_trace_trial(root, bedrock, foundation, workers, false);
+    imported_trace_trial(root, bedrock, foundation, workers, true);
+    hidden_call_trial(root, bedrock, foundation, workers, "import outer; var n=price();",
+        "Unknown function 'price'; 'price' is declared in a module this one does not import; add `import \"line-items.tower\";`");
+    hidden_call_trial(root, bedrock, foundation, workers, "import outer; import \"line-items.tower\"; var n=price();", null);
+    hidden_call_trial(root, bedrock, foundation, workers, "import { tax } from \"line-items.tower\"; var n=price();",
+        "Unknown function 'price'. Include `price` in the import list from `\"line-items.tower\"`");
+    hidden_call_trial(root, bedrock, foundation, workers, "import outer; import store; var n=price();",
+        "Unknown function 'price'. Several modules declare this name. Import the intended one explicitly");
+    hidden_call_trial(root, bedrock, foundation, workers, "import outer; import { tax } from \"line-items.tower\"; import other as alt; var n=price();",
+        "Unknown function 'price'; did you mean 'alt.price'?");
+}
+
 fn declaration_call_checks(root: u8*, workers: usize): void {
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
@@ -140,17 +152,8 @@ fn declaration_call_checks(root: u8*, workers: usize): void {
     defer vector_dispose(&bedrock);
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
-    imported_trace_trial(root, bedrock.data, foundation.data, workers, false);
-    imported_trace_trial(root, bedrock.data, foundation.data, workers, true);
-    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import outer; var n=price();",
-        "Unknown function 'price'; 'price' is declared in a module this one does not import; add `import \"line-items.tower\";`");
-    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import outer; import \"line-items.tower\"; var n=price();", null);
-    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import { tax } from \"line-items.tower\"; var n=price();",
-        "Unknown function 'price'. Include `price` in the import list from `\"line-items.tower\"`");
-    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import outer; import store; var n=price();",
-        "Unknown function 'price'. Several modules declare this name. Import the intended one explicitly");
-    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import outer; import { tax } from \"line-items.tower\"; import other as alt; var n=price();",
-        "Unknown function 'price'; did you mean 'alt.price'?");
+    hidden_call_trials(root, bedrock.data, foundation.data, 1);
+    hidden_call_trials(root, bedrock.data, foundation.data, workers);
     var failures: bool[2];
     failures[0] = true; failures[1] = false;
     var cases = sizeof(decltype(failures)) / sizeof(bool);

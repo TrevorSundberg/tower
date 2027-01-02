@@ -21,7 +21,8 @@ import tree;
 //     check --no-cards ...  as on a computer without a graphics card
 //     check --tree ID ...   a tree that Git has, instead of the files
 //     check --times [NAME...]    how long they took when they last passed
-//     check --renew         puts the list of the code that the compiler makes into the clone
+//     check --renew         puts the lists of the code that the compiler makes, and of the
+//                           instructions that the benchmarks take, into the clone
 //     check --copy site=FOLDER    a folder that the steps have made in {build}, if all passed
 //     check --land          brings the commits of this clone into main. landing.tower explains
 //                           that, and what Git's hooks start with --commit and --push

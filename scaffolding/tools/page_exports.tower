@@ -1,0 +1,145 @@
+import tower;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
+import .library.text_builder;
+import .library.text_map;
+import .library.vector;
+
+// The compilers that run as WebAssembly export only the functions in a list. This program reads the
+// scripts that call them. It finds a name that the list lacks, one that no script has any more, and
+// one that no compiler has any more.
+//
+//     page_exports LIST NAME.functions... -- FOLDER-OR-FILE...
+//
+// The linker writes NAME.functions beside NAME.wasm: every function that the units of that compiler
+// mark with "export". Each word of a script counts, because a name can also stand in a text. A name
+// that a script puts together from two parts is no word, so that is an error here.
+
+enum PageExit: i32 { Success = 0, Failure = 1, Usage = 2 }
+var PageFileLimit: usize = 67108864;
+
+struct PageName { text: ByteSpan; listed: bool; made: bool; used: bool; }
+// The names lie in the texts of the lists.
+struct PageExports { lists: vector(ByteBuffer); names: vector(PageName); places: TextMap; scripts: usize; faults: usize; }
+
+fn page_close(page: PageExports*): void {
+    foreach (var &list in &page.lists) { bytes_dispose(list); }
+    vector_dispose(&page.lists); vector_dispose(&page.names); page.places.dispose();
+}
+
+fn page_fault(page: PageExports*, place: u8*, name: ByteSpan, problem: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(place).text(": ").text(name).text(" ").text(problem);
+    program_print(line.c_text());
+    page.faults++;
+}
+
+fn page_read(path: u8*, out: ByteBuffer*): bool {
+    var error = file_read_all(path, PageFileLimit, out);
+    if error != 0 { program_print(path); program_print(file_error_text(error)); }
+    return error == 0;
+}
+
+fn page_letter(c: u8): bool {
+    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_';
+}
+fn page_quote(c: u8): bool { return c == b'\'' || c == b'"' || c == b'`'; }
+
+// One name in each line. A line with # in front is a comment.
+fn page_list(page: PageExports*, path: u8*, listed: bool): bool {
+    var file: ByteBuffer = default;
+    if !page_read(path, &file) || !vector_push(&page.lists, file) { bytes_dispose(&file); return false; }
+    var found: usize = 0;
+    var lines = span_lines({data: file.data, length: file.length});
+    foreach (var &line in &lines) {
+        var length: usize = 0;
+        while length < line.length && page_letter(line.data[length]) { length++; }
+        if length == 0 { continue; }
+        found++;
+        var place: u32 = 0;
+        if page.places.get(line.data, length, &place) { page.names.data[convert(usize, place)].made ||= !listed; continue; }
+        if !page.places.put(line.data, length, convert(u32, page.names.length))
+            || !vector_push(&page.names, {text: {data: line.data, length: length}, listed: listed, made: !listed, used: false}) { return false; }
+    }
+    if found == 0 { program_print(path); program_print("This list has no names."); }
+    return found != 0;
+}
+
+fn page_begins_name(page: PageExports*, word: ByteSpan): bool {
+    foreach (var &name in &page.names) { if span_starts_with(name.text, word) { return true; } }
+    return false;
+}
+
+// exports['first_' + x] or exports[`first_${x}`]. The word is between first and end.
+fn page_put_together(text: ByteSpan, first: usize, end: usize): bool {
+    if first < 2 || text.data[first - 2] != b'[' || !page_quote(text.data[first - 1]) || end == text.length { return false; }
+    if text.data[end] == b'$' { return true; }
+    if !page_quote(text.data[end]) { return false; }
+    end++;
+    while end < text.length && text.data[end] == b' ' { end++; }
+    return end < text.length && text.data[end] == b'+';
+}
+
+fn page_script(page: PageExports*, path: u8*): bool {
+    var file: ByteBuffer = default; defer bytes_dispose(&file);
+    if !page_read(path, &file) { return false; }
+    page.scripts++;
+    var text: ByteSpan = {data: file.data, length: file.length};
+    for (var at: usize = 0; at < text.length; at++) {
+        var first = at;
+        while at < text.length && page_letter(text.data[at]) { at++; }
+        if at == first { continue; }
+        var word = span_slice(text, first, at);
+        if page_put_together(text, first, at) && page_begins_name(page, word) {
+            page_fault(page, path, word, "is only a part of a name. Write the whole names of the functions, so that they are found.");
+        }
+        var place: u32 = 0;
+        if !page.places.get(word.data, word.length, &place) { continue; }
+        var name = &page.names.data[convert(usize, place)];
+        if !name.listed && !name.used { page_fault(page, path, word, "is a function that the list of exports lacks."); }
+        name.used = true;
+    }
+    return true;
+}
+
+fn page_place(page: PageExports*, path: u8*): bool {
+    if !directory_exists(path) { return page_script(page, path); }
+    var list: FileList = default; defer file_list_dispose(&list);
+    var error = directory_list(path, true, &list);
+    if error != 0 { program_print(path); program_print(file_error_text(error)); return false; }
+    var file: ByteBuffer = default; defer bytes_dispose(&file);
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        var script = path_ends_with(name, ".mjs") || path_ends_with(name, ".js") || path_ends_with(name, ".html");
+        if script && (!path_join(&file, path, name) || !page_script(page, file.data)) { return false; }
+    }
+    return true;
+}
+
+fn page_exports(): PageExit {
+    var page: PageExports = default; defer page_close(&page);
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    var scripts = false;
+    for (var count: usize = 0; program_argument(count, &word); count++) {
+        if span_equal(word.data, "--") { scripts = true; continue; }
+        if !(scripts ? page_place(&page, word.data) : page_list(&page, word.data, count == 0)) { return PageExit.Failure; }
+    }
+    if page.scripts == 0 { program_print("usage: page_exports LIST NAME.functions... -- FOLDER-OR-FILE..."); return PageExit.Usage; }
+    var listed: usize = 0;
+    foreach (var &name in &page.names) {
+        if !name.listed { continue; }
+        listed++;
+        if !name.made { page_fault(&page, "The list of exports", name.text, "is in no compiler any more."); }
+        if !name.used { page_fault(&page, "The list of exports", name.text, "is used by no script any more. Take it out."); }
+    }
+    var line: TextBuilder = default; defer line.dispose();
+    line.format("{} scripts use {} exported functions.").value(page.scripts).value(listed);
+    program_print(line.c_text());
+    return page.faults == 0 ? PageExit.Success : PageExit.Failure;
+}
+
+program_exit(convert(i32, page_exports()));

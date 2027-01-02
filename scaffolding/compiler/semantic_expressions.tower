@@ -14,6 +14,7 @@ import semantic_attributes;
 import semantic_check_builtins;
 import semantic_statements;
 import semantic_modules;
+import semantic_regions;
 import semantic_defines;
 import semantic_work_ids;
 import .library.work_budget_types;
@@ -49,19 +50,19 @@ var SurfaceLastDigit: u8 = 57;
 // Type-position applications can execute an ordinary type-producing function.
 // They retain their source grouping while sharing call checking and queries.
 fn sem_value_call_syntax(node: void*): bool {
-    return sem_is(node, "CoreCall") || sem_is(node, "CoreType") && sem_member(node, "args") != null;
+    return sem_is(node, Rule.CoreCall) || sem_is(node, Rule.CoreType) && sem_member(node, "args") != null;
 }
 
 fn sem_surface_unwrap(n: void*): void* {
     loop {
-    var label = sem_label(n);
-        var wrapper = sem_equal(label, "TowerExpression");
-        wrapper ||= sem_equal(label, "TowerComma");
-        wrapper ||= sem_equal(label, "CoreOperand");
-        wrapper ||= sem_equal(label, "CoreCallArgument");
-        wrapper ||= sem_equal(label, "CoreTypeArgument");
-        wrapper ||= sem_equal(label, "CoreValue");
-        wrapper ||= sem_equal(label, "CoreMetadataOperand");
+    var rule = sem_rule(n);
+        var wrapper = rule == Rule.TowerExpression;
+        wrapper ||= rule == Rule.TowerComma;
+        wrapper ||= rule == Rule.CoreOperand;
+        wrapper ||= rule == Rule.CoreCallArgument;
+        wrapper ||= rule == Rule.CoreTypeArgument;
+        wrapper ||= rule == Rule.CoreValue;
+        wrapper ||= rule == Rule.CoreMetadataOperand;
         // A computed rule may also have a single child or a capture named
         // value. Keep the rule until we know whether its result is needed.
         if !wrapper || sem_attached_run(n) != null {
@@ -87,7 +88,7 @@ fn sem_surface_unwrap(n: void*): void* {
 // A syntax query borrows the existing result in the operand's lexical scope.
 // Never recheck a replacement input with the inspecting caller's context.
 export fn sem_checked_expression(node: void*): FoundationNode* {
-    if !sem_is(node, "TowerExpression") { return null; }
+    if !sem_is(node, Rule.TowerExpression) { return null; }
     return sem_get(sem_surface_unwrap(node));
 }
 
@@ -220,7 +221,7 @@ fn sem_aggregate_initialization(c: SemanticContext*, n: void*, expected_type: Fo
     if elements != null {
         // Stop at the complete element. A capture can contain expressions
         // and commas of its own, just like parentheses or nested braces.
-        var values = sem_collect_either(c, elements, "TowerExpression", "CoreSyntaxOperand");
+        var values = sem_collect_either(c, elements, Rule.TowerExpression, Rule.CoreSyntaxOperand);
         if !sem_ok(c) { return null; }
         var array = type.scalar == SArray;
         var count = array ? record.length : record.items.length;
@@ -255,7 +256,7 @@ fn sem_aggregate_initialization(c: SemanticContext*, n: void*, expected_type: Fo
     var fields = &record.items;
     var supplied = sem_table(c);
     if !sem_ok(c) { return default; }
-    var entries = sem_collect(c, list, "TowerInitializerEntry");
+    var entries = sem_collect(c, list, Rule.TowerInitializerEntry);
     if !sem_ok(c) { return default; }
     for(var i: usize = 0; i < entries.length && sem_ok(c); i++) {
         var entry = sem_child(entries.data[i], 0);
@@ -310,8 +311,8 @@ fn sem_initial_value(c: SemanticContext*, n: void*, expected_type: FoundationTyp
     c.context_type = expected_type;
     defer { c.context_type = previous_type; }
     var source = sem_surface_unwrap(n);
-    if sem_is(source, "TowerStorageFill") { return sem_storage_fill(c, source, expected_type); }
-    if sem_is(source, "TowerInitializer") {
+    if sem_is(source, Rule.TowerStorageFill) { return sem_storage_fill(c, source, expected_type); }
+    if sem_is(source, Rule.TowerInitializer) {
         if c.value_depth >= 128 {
             sem_fail(c, source, "Foundation expression nesting limit is 128");
             return source;
@@ -387,7 +388,7 @@ fn sem_surface_nullable(c: SemanticContext*, n: void*, expected_type: Foundation
 
 fn sem_surface_nullable_impl(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
     n = sem_surface_unwrap(n);
-    if !sem_is(n, "TowerNullAccess") {
+    if !sem_is(n, Rule.TowerNullAccess) {
         return sem_operand(c, n, expected_type);
     }
     if sem_get(n) != null {
@@ -396,7 +397,7 @@ fn sem_surface_nullable_impl(c: SemanticContext*, n: void*, expected_type: Found
     c.surface_expressions = true;
     var source = sem_surface_unwrap(sem_member(n, "base"));
     var base: void* = null;
-    if sem_is(source, "CoreLocation") {
+    if sem_is(source, Rule.CoreLocation) {
         base = sem_location(c, source, 0);
     }
     else {
@@ -568,7 +569,7 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
 // written once. Returns false when the target is not a selector.
 fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*, op: u32): bool {
     var target = sem_surface_unwrap(left);
-    if !sem_is(target, "CoreLocation") { return false; }
+    if !sem_is(target, Rule.CoreLocation) { return false; }
     var field = sem_member(target, "field");
     if field == null { return false; }
     var name = sem_identifier(c, field);
@@ -871,7 +872,7 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
 fn sem_surface_addressable(n: void*): bool {
     var value = sem_get(n);
     if value == null { return false; }
-    if value.kind == KOperand { return value.binding != null && !value.constant; }
+    if value.kind == KOperand { return value.binding != null && !value.constant && !sem_region_fixed(value.binding); }
     if value.kind == KLoad { return true; }
     if value.kind == KField || value.kind == KIndex {
         return value.indirect || sem_surface_addressable(value.left);
@@ -882,9 +883,9 @@ fn sem_surface_addressable(n: void*): bool {
 fn sem_surface_place(c: SemanticContext*, n: void*): void* {
     n = sem_surface_unwrap(n);
     var value: void* = null;
-    var dereference = sem_is(n, "TowerExpression") && sem_member(n, "left") == null
+    var dereference = sem_is(n, Rule.TowerExpression) && sem_member(n, "left") == null
     && sem_member(n, "right") != null && sem_tokens(c, sem_child(n, 0)) == "*";
-    if sem_is(n, "CoreLocation") {
+    if sem_is(n, Rule.CoreLocation) {
         value = sem_location(c, n, 0);
     } else { if dereference {
         value = sem_surface(c, n, null);
@@ -895,7 +896,7 @@ fn sem_surface_place(c: SemanticContext*, n: void*): void* {
     if !sem_ok(c) {
         return value;
     }
-    if !sem_surface_addressable(value) {
+    if !sem_region_refuses(c, n, value) && !sem_surface_addressable(value) {
         sem_fail(c, n, "Operator requires an addressable location");
     }
     return value;
@@ -910,16 +911,16 @@ fn sem_surface_operator(c: SemanticContext*, n: void*, left: void*): u8* {
 // ordinary operand checker, so a void branch cannot initialize a local or argument.
 fn sem_surface_discard(c: SemanticContext*, n: void*): void* {
     n = sem_surface_unwrap(n);
-    if sem_is(n, "CoreCall") {
+    if sem_is(n, Rule.CoreCall) {
         return sem_call(c, n);
     }
     var condition = sem_member(n, "condition");
-    var comma = sem_is(n, "TowerComma") && sem_member(n, "left") != null;
+    var comma = sem_is(n, Rule.TowerComma) && sem_member(n, "left") != null;
     if condition == null && !comma {
         var result = sem_operand(c, n, null);
         // Bare and module-qualified names can grow into void calls, including
         // for updates. Holes inside operands or arguments still need values.
-        if c.editor != null && c.editor.found && sem_is(n, "CoreLocation") {
+        if c.editor != null && c.editor.found && sem_is(n, Rule.CoreLocation) {
             var bare_name = c.editor.node == sem_member(n, "name");
             var module_name = c.editor.node == n && c.editor.module != null;
             if bare_name || module_name {
@@ -1133,6 +1134,13 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
                         sem_fail(c, n, sem_cat(c, "Integer literal out of range for ", sem_type_name(c, type)));
                         return n;
                     }
+                    if sem_exact(c.current) {
+                        // Among instructions `-5` is a number, as in Foundation.
+                        var number = sem_get(magnitude);
+                        sem_set_type(&number.type, type);
+                        number.bits = (0 - number.bits) & semantic_mask(type);
+                        return sem_surface_expected(c, magnitude, expected_type);
+                    }
                     if sem_get(magnitude).bits <= maximum {
                         sem_set_type(&sem_get(magnitude).type, type);
                         operand = magnitude;
@@ -1258,7 +1266,7 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         }
         var flow: u32 = FlowStop;
         var keyword: void* = null;
-        for (var i = 0 .. sem_child_count(n)) { if sem_is(sem_child(n, i), "return") { keyword = sem_child(n, i); } }
+        for (var i = 0 .. sem_child_count(n)) { if sem_spelled(sem_child(n, i), "return") { keyword = sem_child(n, i); } }
         value.third = sem_exit(c, n, keyword, returned, &flow);
         if !sem_ok(c) { return n; }
         sem_set_type(&value.type, &first.type);
@@ -1336,8 +1344,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
             }
         }
         var initial = sem_surface_unwrap(right);
-        var named = sem_is(initial, "TowerInitializer");
-        if !compound && semantic_aggregate(input) && (sem_is(initial, "TowerStorageFill") || named) {
+        var named = sem_is(initial, Rule.TowerInitializer);
+        if !compound && semantic_aggregate(input) && (sem_is(initial, Rule.TowerStorageFill) || named) {
             value.value = sem_initial_value(c, initial, input);
             value.kind = named ? SurfaceInitializerStore : SurfaceStorageFillStore;
             sem_set_type(&value.type, sem_type_new(c, SVoid, 0, null));
@@ -1416,12 +1424,12 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
         var site = n;
         for (var i = 0 .. sem_child_count(n)) {
             var child = sem_child(n, i);
-            if sem_is(child, "}") { site = child; break; }
+            if sem_spelled(child, "}") { site = child; break; }
         }
         sem_fail(c, site, "A match expression requires a final _ => value");
         return n;
     }
-    var arms = sem_collect(c, sem_member(n, "value_arms"), "TowerValueArm");
+    var arms = sem_collect(c, sem_member(n, "value_arms"), Rule.TowerValueArm);
     if arms == null { return n; }
     if arms.length > 128 { sem_fail(c, n, "match supports at most 128 arms"); return n; }
     if !sem_push_checked(c, arms, fallback) { return n; }
@@ -1470,13 +1478,13 @@ fn sem_match_value(c: SemanticContext*, n: void*, selector: void*, expected_type
         var patterns = sem_member(arm, "patterns");
         var matched = patterns == null;
         var previous = seen.length;
-        var keys = sem_collect(c, patterns, "TowerMatchLiteral");
+        var keys = sem_collect(c, patterns, Rule.TowerMatchLiteral);
         if keys == null { return n; }
         if keys.length > 128 { sem_fail(c, arm, "match supports at most 128 patterns per arm"); return n; }
         for (var j = 0 .. keys.length) {
             var site = keys.data[j];
             var first = sem_child(site, 0);
-            var key = sem_operand(c, sem_is(first, "CoreLocation") ? first : site, t);
+            var key = sem_operand(c, sem_is(first, Rule.CoreLocation) ? first : site, t);
             if !sem_ok(c) { return n; }
             var pattern = sem_get(key);
             if !pattern.constant { sem_fail(c, site, "Match patterns must be literals or enum members"); return n; }

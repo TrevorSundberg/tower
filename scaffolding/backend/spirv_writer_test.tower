@@ -10,6 +10,7 @@ import .library.work_budget_types;
 import .tests.device_model;
 import .tests.device_nests;
 import .tests.device_rows;
+import device_refusals;
 import shader_stage;
 import spirv_text;
 import spirv_writer;
@@ -36,7 +37,9 @@ fn number_of(h: Hand*, entry: Words*, class: OpClass, number: u32): u32 {
     if class == OpClass.U32 { return word; }
     return class == OpClass.Bool ? row(h, OpCode.Ne, plain(class), word, known(h, OpClass.U32, 3), 0) : row(h, OpCode.Bits, plain(class), word, 0, 0);
 }
+// Rotating, counting and turning around bits is refused so far, see device_refusals.tower.
 fn has_row(facts: OpFacts*, code: OpCode, from: OpClass, to: OpClass): bool {
+    if refusal_of_bits(code) { return false; }
     if facts.a.holds != OpHolds.Value || (facts.effects & ~OpTraps) != 0 || (facts.a.takes & operation_takes(code == OpCode.Select ? OpClass.Bool : from)) == 0 || (facts.result & operation_takes(to)) == 0 { return false; }
     if code == OpCode.Bits { return (from == OpClass.Bool) == (to == OpClass.Bool); }
     return facts.gives == OpGives.Chosen || facts.gives == OpGives.Bool || from == to;

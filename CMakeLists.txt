@@ -173,15 +173,6 @@ if(TOWER_BROWSER)
   include(cmake/TowerIde.cmake)
   tower_ide_integrate(tower-browser)
   if(NOT TOWER_BROWSER_THREADS AND NOT TOWER_BROWSER_LLVM)
-    # The script service owns a separately instantiated compiler and guest history.
-    # Ordinary graph/LLVM runners and user-built compiler generations keep their ABI.
-    add_executable(tower-script-runtime)
-    set_target_properties(tower-script-runtime PROPERTIES LINKER_LANGUAGE CXX OUTPUT_NAME script_runtime SUFFIX .wasm)
-    get_target_property(browser_libraries tower-browser LINK_LIBRARIES)
-    get_target_property(browser_options tower-browser LINK_OPTIONS)
-    target_link_libraries(tower-script-runtime PRIVATE ${browser_libraries})
-    target_link_options(tower-script-runtime PRIVATE ${browser_options})
-    tower_ide_integrate(tower-script-runtime SCRIPT)
     function(tower_browser_module target source output)
       set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${source}")
       set(product "${CMAKE_CURRENT_BINARY_DIR}/${output}.wasm")
@@ -194,7 +185,7 @@ if(TOWER_BROWSER)
     tower_browser_module(tower-stream-history host/stream_history.tower stream_history)
     tower_browser_module(tower-script-recorder host/ide_script_recorder.tower script_recorder)
     # The emitted guest and its recorder share one linear memory and indirect
-    # function table. Package a relocatable input for the browser linker.
+    # function table. Package both as one library for the browser linker.
     get_filename_component(bootstrap_dir "${TOWER_BOOTSTRAP_COMPILER}" DIRECTORY)
     get_filename_component(sdk_bin "${CMAKE_C_COMPILER}" DIRECTORY)
     set(guest_runtime "${bootstrap_dir}/share/tower/runtime-wasm32.ll")
@@ -209,15 +200,16 @@ if(TOWER_BROWSER)
       COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${generic_entry}" --library --emit object --jobs 1
         --target wasm32-unknown-unknown -o native_generic_entry.o --depfile native_generic_entry.d
       DEPFILE native_generic_entry.d DEPENDS "${generic_entry}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
-    add_custom_command(OUTPUT native_generic_host.o COMMAND "${sdk_bin}/wasm-ld" -r
-      native_generic_entry.o native_opcode_runtime.o "${guest_libc}" -o native_generic_host.o
-      DEPENDS native_generic_entry.o native_opcode_runtime.o "${guest_libc}" VERBATIM)
-    add_custom_target(tower-native-generic-host ALL DEPENDS native_generic_host.o)
+    add_custom_command(OUTPUT native_generic_host.a
+      COMMAND "${CMAKE_COMMAND}" -E rm -f native_generic_host.a
+      COMMAND "${sdk_bin}/llvm-ar" rcs native_generic_host.a native_generic_entry.o native_opcode_runtime.o
+      DEPENDS native_generic_entry.o native_opcode_runtime.o VERBATIM)
+    add_custom_target(tower-native-generic-host ALL DEPENDS native_generic_host.a)
     # import dynamic: the runtime a browser program with dynamic imports links,
     # with the compiler front end, the interpreters, the guest runtime and libc.
     tower_runtime_object(dynamic-browser-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/dynamic_browser.tower" wasm32-unknown-unknown)
     set(dynamic_browser_inputs "${dynamic-browser-session_OBJECT}")
-    foreach(library IN ITEMS tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter tower-compiler-bytecode)
+    foreach(library IN ITEMS tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter tower-compiler-bytecode tower-compiler-optimizer)
       list(APPEND dynamic_browser_inputs "$<TARGET_PROPERTY:${library},INTERFACE_SOURCES>")
     endforeach()
     execute_process(COMMAND "${CMAKE_C_COMPILER}" --print-libgcc-file-name

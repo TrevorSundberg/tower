@@ -1,5 +1,6 @@
 import tower;
 import memory_types;
+import no_heap;
 
 extern fn compiler_memory_reallocate(state: CompilerMemoryState*, pointer: void*, count: usize, size: usize): void*;
 
@@ -19,7 +20,3 @@ export fn compiler_runtime_reallocate(pointer: void*, count: usize, size: usize)
 export fn compiler_runtime_deallocate(pointer: void*): void {
     compiler_memory_deallocate(null, pointer);
 }
-
-// There is no heap of its own here, as in host/memory_heap.tower.
-export fn compiler_heap(): usize { return 0; }
-export fn compiler_heap_use(region: usize): void {}

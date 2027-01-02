@@ -65,7 +65,7 @@ fn sem_operand_needs_copy(c: SemanticContext*, tree: void*, revision: FrontendRe
         var span = sem_match(node);
         if span == null { continue; }
         if span.rule == maxof(usize) {
-            if sem_is(node, "CoreSyntaxOperand") && sem_child_count(node) != 0 { return true; }
+            if sem_is(node, Rule.CoreSyntaxOperand) && sem_child_count(node) != 0 { return true; }
             continue;
         }
         if span.alternative != 0 {

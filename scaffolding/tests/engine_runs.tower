@@ -117,7 +117,7 @@ fn EngineRuns_judge_program(runs: EngineRuns*, run: EngineRun*, engine: u8*, lev
 fn plain_lines(out: TextBuilder*, text: ByteSpan): void {
     for (var i: usize = 0 .. text.length) { if text.data[i] != b'\r' { out.byte(text.data[i]); } }
 }
-fn engine_level(level: usize): u8* { return level == 0 ? " at level 0" : " at level 2"; }
+fn engine_level(level: usize): u8* { return level == 0 ? " at level 0" : level == 1 ? " at level 1" : " at level 2"; }
 // How the list names some code: its bytes, and the first half of its SHA-256.
 fn code_text(code: ByteSpan): TextBuilder {
     var state: Sha256 = default; sha256_init(&state);

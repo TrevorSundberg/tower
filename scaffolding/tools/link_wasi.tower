@@ -28,6 +28,8 @@ import .library.vector;
 // The first form adds what wasi_link_recipe.tower says: startup, memory and the C and C++
 // libraries of the folder. NAME.link lists the arguments that the linker then got, one per
 // line. package_compiler_project repeats this link for the browser from that list.
+// With --only-named-exports, NAME.functions lists all functions that the objects mark as exports, the
+// named ones and those that stay inside. page_exports.tower looks for them in the scripts.
 //
 // Build it with --providers scaffolding/host/tool_targets.tower.
 
@@ -46,23 +48,34 @@ fn write_output(path: u8*, data: u8*, length: usize): bool {
     var error = file_write_atomic(path, data, length);
     return error == 0 || tool_failed("Cannot write", path, file_error_text(error));
 }
-// NAME.link beside NAME.wasm. It names the files of this folder without the folder, so that it
-// is the same wherever the folder lies.
-fn write_arguments(output: u8*, arguments: vector(ByteBuffer)*): bool {
+// A text beside NAME.wasm, with another ending.
+fn write_beside(output: u8*, ending: u8*, text: TextBuilder*): bool {
     var path: TextBuilder = default; defer path.dispose();
-    var lines: TextBuilder = default; defer lines.dispose();
     var name = text_length(output);
     if path_ends_with(output, ".wasm") { name -= text_length(".wasm"); }
-    path.text({data: output, length: name}).text(".link");
-    var folder = name;
+    path.text({data: output, length: name}).text(ending);
+    if !path.ok() || !text.ok() { return tool_failed("No memory left", "", ""); }
+    return write_output(path.c_text(), text.span().data, text.span().length);
+}
+// It names the files of this folder without the folder, so that it is the same wherever the folder
+// lies. The list of exports is in another folder, and the module itself says what it exports.
+fn write_arguments(output: u8*, arguments: vector(ByteBuffer)*): bool {
+    var lines: TextBuilder = default; defer lines.dispose();
+    var folder = text_length(output);
     while folder != 0 && !path_separator(output[folder - 1]) { folder--; }
     for (var at: usize = 1; at < arguments.length; at++) {
         var word = arguments.data[at].data;
+        if text_starts_with(word, "--export-if-defined-list=") { continue; }
         if folder != 0 && span_starts_with(word, {data: output, length: folder}) { word += folder; }
         lines.text(word).text("\n");
     }
-    if !path.ok() || !lines.ok() { return tool_failed("No memory left", "", ""); }
-    return write_output(path.c_text(), lines.span().data, lines.span().length);
+    return write_beside(output, ".link", &lines);
+}
+fn write_functions(output: u8*, link: WasmLink*): bool {
+    if !link.only_named_exports { return true; }
+    var lines: TextBuilder = default; defer lines.dispose();
+    foreach (var &name in &link.marked_exports) { lines.text({data: name.data, length: name.length}).text("\n"); }
+    return write_beside(output, ".functions", &lines);
 }
 
 fn link_command(): bool {
@@ -108,7 +121,7 @@ fn link_command(): bool {
     foreach (var &argument in &arguments) { if span_equal(argument.data, output) { mentions++; } }
     if mentions != 1 { return tool_failed("The output is one of the inputs:", output, ""); }
     if !wasm_link_options_finish(&link, &options) || !wasm_link_run(&link) { return link_error(&link); }
-    return write_output(output, link.output.data, link.output.length) && write_arguments(output, &arguments);
+    return write_output(output, link.output.data, link.output.length) && write_arguments(output, &arguments) && write_functions(output, &link);
 }
 
 program_exit(link_command() ? 0 : 1);

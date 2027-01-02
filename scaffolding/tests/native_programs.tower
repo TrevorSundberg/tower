@@ -1,0 +1,143 @@
+import tower;
+import proof_program;
+import .backend.link_inputs;
+import .backend.link_types;
+import .backend.rows_object_types;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.libc;
+import .library.text_builder;
+import .library.vector;
+
+// Makes programs for Windows and Linux out of the same sources, with Tower's own machine code and
+// linkers. No LLVM is in here. What each of them has to print comes from the interpreter.
+//
+//     native_programs ROOT DEPFILE TARGETS LIST GROUP
+//
+// Each line of LIST is the name of a file below ROOT, which has bedrock.tower. GROUP chooses those behind
+// the line "= GROUP". A line with # says something about the others. TARGETS has what a program is linked
+// with. The folder where this runs gets, for example for tests/value_blocks.tower,
+//
+//     tests_value_blocks.txt    everything that it has to print
+//     tests_value_blocks.exe    the program for Windows, and without .exe for Linux
+//     windows.list, linux.list  what every program does, for check/each.tower
+//
+// DEPFILE gets the list of the files that it has read.
+struct Maker {
+    root: ProofRoot; targets: u8*;
+    windows: TextBuilder; linux: TextBuilder;
+    programs: u32; failed: u32; bytes: u64;
+}
+var RunSteps: usize = 100000000;
+
+extern fn machine_rows_object(request: RowsObject*): bool;
+extern fn rows_object_dispose(request: RowsObject*): void;
+extern fn backend_link_tower_native(link: BackendLink*, triple: u8*): bool;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn make_runnable(path: u8*): bool;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 6 { puts("usage: native_programs ROOT DEPFILE TARGETS LIST GROUP"); return 2; }
+    var m: Maker = {root: {path: argv[1], ..default}, targets: argv[3], ..default};
+    var names: ByteBuffer = default; defer bytes_dispose(&names);
+    if !maker_read(&m, argv[4], &names) { return 1; }
+    var lines = span_lines({data: names.data, length: names.length}); var chosen = false;
+    foreach (var &line in &lines) {
+        var name = *line;
+        if span_starts_with(name, "= ") { chosen = span_equal(span_slice(name, 2, name.length), argv[5]); }
+        else if chosen && name.length != 0 && name.data[0] != b'#' { maker_program(&m, name); }
+    }
+    var ok = maker_write(&m, "windows", ".list", m.windows.span()) && maker_write(&m, "linux", ".list", m.linux.span()) && proof_depfile(&m.root, "programs", argv[2]);
+    proof_root_close(&m.root);
+    var line: TextBuilder = default; defer line.dispose();
+    puts(line.value(m.programs).text(" programs, each for two systems, in ").value(m.bytes / 1024).text(" KB, ").value(m.failed).text(" failed").c_text());
+    return ok && m.failed == 0 && m.programs != 0 ? 0 : 1;
+}
+fn maker_says(m: Maker*, name: ByteSpan, problem: u8*, more: u8*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    puts(line.text(name).text(": ").text(problem).text(more).c_text());
+    m.failed++;
+    return false;
+}
+fn maker_read(m: Maker*, path: u8*, out: ByteBuffer*): bool {
+    proof_file(&m.root, path);
+    return driver_read_file(path, out) || maker_says(m, path, "This file can't be read", "");
+}
+fn maker_write(m: Maker*, name: u8*, ending: u8*, data: ByteSpan): bool {
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(name).text(ending);
+    var file = fopen(path.c_text(), "wb");
+    if file == null { return maker_says(m, path.c_text(), "This file can't be written", ""); }
+    var ok = data.length == 0 || fwrite(data.data, 1, data.length, file) == data.length;
+    return fclose(file) == 0 && ok || maker_says(m, path.c_text(), "This file can't be written", "");
+}
+
+fn maker_program(m: Maker*, name: ByteSpan): bool {
+    m.programs++;
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(m.root.path).text("/").text(name);
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    if !maker_read(m, path.c_text(), &source) { return false; }
+    var p = proof_compile(&m.root, path.c_text(), source.data, source.length, 8);
+    if p == null { return maker_says(m, name, "There is no memory for a compiler world", ""); }
+    defer proof_release(p);
+    if p.error != null { return maker_says(m, name, p.error, ""); }
+    var short: TextBuilder = default; defer short.dispose();
+    for (var i: usize = 0; i + 6 < name.length; i++) { short.byte(name.data[i] == b'/' ? b'_' : name.data[i]); }
+    return maker_wanted(m, p, name, short.c_text())
+        && maker_native(m, p, name, "x86_64-pc-windows-msvc", short.c_text(), ".exe")
+        && maker_native(m, p, name, "x86_64-unknown-linux-gnu", short.c_text(), "");
+}
+// Runs the program in the interpreter. Where that stops with a message, a program prints it, too, and ends with 1.
+fn maker_wanted(m: Maker*, p: ProofProgram*, name: ByteSpan, short: u8*): bool {
+    var session: ExecutionSession = {program: p.program, ..default};
+    // Its other parts belong to the session, but the program stays with p.
+    defer { session.program = default; execution_session_close(&session); }
+    session.machine.budget = &p.budget; session.machine.stack = InterpreterRootBase; session.machine.heap = InterpreterStackBytes;
+    execution_session_step(&session, RunSteps);
+    if !session.machine.done || session.machine.output_truncated { return maker_says(m, name, "It does not come to an end", ""); }
+    var output: TextBuilder = default; defer output.dispose();
+    output.text({data: session.output.data, length: session.output.length});
+    if session.machine.failed { output.text({data: session.error.data, length: session.error.length}).text("\n"); }
+    maker_line(&m.windows, session.machine.failed, short, ".exe"); maker_line(&m.linux, session.machine.failed, short, "");
+    return maker_write(m, short, ".txt", output.span());
+}
+fn maker_line(list: TextBuilder*, fails: bool, short: u8*, ending: u8*): void { list.text(fails ? "1\t@" : "0\t@").text(short).text(".txt\t\t").text(short).text(ending).text("\n"); }
+fn maker_native(m: Maker*, p: ProofProgram*, name: ByteSpan, triple: u8*, short: u8*, ending: u8*): bool {
+    var r: RowsObject = {root: p.program.root, functions: p.program.functions.data, count: p.program.functions.length, pointer_bytes: 8, target: triple, workers: 1, ..default};
+    defer rows_object_dispose(&r);
+    if !machine_rows_object(&r) { return maker_says(m, name, r.problem ?? "There is not enough memory for the code", r.subject); }
+    var windows = span_contains(triple, "windows"); var ok = true;
+    var link: BackendLink = default;
+    defer { backend_link_inputs_release(&link.inputs); link.inputs.dispose(); link.generated.dispose(); link.arguments.dispose(); link.output.dispose(); link.error.dispose(); }
+    var words: u8*[3] = {windows ? "tower-pe-link" : "tower-elf-link", windows ? "/entry:mainCRTStartup" : "-static", windows ? "/subsystem:console" : null};
+    foreach (var word in &words) { if word != null { ok &&= link.arguments.push(word); } }
+    ok &&= backend_link_input_store(&link.inputs, "program.o", r.file, r.size) && link.arguments.push("program.o");
+    var libraries: u8*[4] = {windows ? "x86_64-pc-windows-msvc-runtime.o" : "x86_64-unknown-linux-gnu-runtime.o", "ucrtbase.lib", "kernel32.lib", "kernelbase.lib"};
+    for (var i: u32 = 0; i < (windows ? 4 : 1); i++) {
+        var path: TextBuilder = default; defer path.dispose();
+        var data: ByteBuffer = default; defer bytes_dispose(&data);
+        ok &&= maker_read(m, path.text(m.targets).text("/").text(libraries[i]).c_text(), &data) && backend_link_input_store(&link.inputs, libraries[i], data.data, data.length)
+            && link.arguments.push(libraries[i]);
+    }
+    if !windows { ok &&= link.arguments.push("-o") && link.arguments.push(short); }
+    if !ok { return maker_says(m, name, "There is not enough memory to link it", ""); }
+    if !backend_link_tower_native(&link, triple) { link.error.push(0); return maker_says(m, name, "It can't be linked: ", link.error.data); }
+    m.bytes += link.output.length;
+    return maker_write(m, short, ending, {data: link.output.data, length: link.output.length})
+        && (windows || make_runnable(short) || maker_says(m, name, "This file can't become a program", ""));
+}
+
+// Nothing here calls a function of the system.
+export fn im_pointer_bytes(machine: IMState*): usize { return convert(usize, bits(ExecutionSession*, machine).program.pointer_bytes); }
+export fn im_root(machine: IMState*): void* { return bits(ExecutionSession*, machine).program.root; }
+export fn im_has_foreign(machine: IMState*): bool { return false; }
+export fn im_fail(machine: IMState*, text: u8*, offset: usize): void { execution_session_fail(bits(ExecutionSession*, machine), text, offset); }
+export fn im_append(machine: IMState*, text: u8*, count: usize): void { execution_session_append(bits(ExecutionSession*, machine), text, count); }
+export fn im_missing_foreign(machine: IMState*, node: void*, offset: usize): void { im_fail(machine, "The program calls a function of the system", offset); }
+export fn im_foreign(machine: IMState*, node: void*, args: u64*, count: usize): u64 { im_missing_foreign(machine, node, 0); return 0; }

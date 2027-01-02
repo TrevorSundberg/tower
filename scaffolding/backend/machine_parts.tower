@@ -1,0 +1,139 @@
+import tower;
+import .compiler.compiler_kernel;
+import .library.byte_span;
+import .library.decimal_text;
+import .library.integer_bits;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import machine_types;
+import object_symbols;
+
+// What the object files of all systems have in common: where the code of each function and each piece
+// of data lies, and how others name it. machine_object.tower makes the file.
+struct MachineObject {
+    // Set these before.
+    budget: WorkBudget*;
+    kind: CompilerKernelKind;       // Under which the pool runs machine_object_kernel.
+    system: MachineSystem; arm64: bool;
+    symbols: ObjectSymbols*;
+    functions: MachineFunction*;    // One for each function of the program, in its order.
+    places: u32*;                   // Where each of them begins in the source.
+    // What comes out. If there is no file, `problem`, the symbols or the error say why.
+    file: work_vector(u8);
+    problem: u8*; about: u32;       // The symbol with the problem, if it is about one.
+    error: WorkBudgetError;
+
+    parts: MachinePart[MachinePartCount];
+    spots: work_vector(MachineSpot);          // Where each symbol lies, by its number.
+    runtime: u32[MachineRuntimeCount]; messages: u32[MachineMessageCount];        // The symbols of the functions and texts that the code needs.
+    names: work_vector(u8);
+}
+enum MachinePartKind: u8 { Code, Constants, Data, Zeros, Frames, Callers }
+var MachinePartCount: u32 = convert(u32, MachinePartKind.Callers) + 1;
+struct MachinePart {
+    size: u64; alignment: u32;
+    relocations: u32;               // So many places in it are for the linker.
+    at: u64; relocations_at: u64;   // Where both begin in the file.
+    address: u64;                   // In the addresses of the file, which only macOS has.
+    number: u32;                    // The symbol with which others find what has no name of its own.
+}
+struct MachineSpot {
+    part: u32;                      // Counted from 1. 0 is for a symbol from outside.
+    number: u32;                    // Of the symbol in the file, if others can find it by its name.
+    at: u64; size: u64;             // In its part.
+    relocation: u32;                // The first of its relocations.
+    // Only for a function: its entry in Frames and the one in Callers.
+    frame: u32; frame_bytes: u32; caller: u32;
+}
+// What a relocation names: a symbol of the file, and how far behind it.
+struct MachineTarget { number: u32; add: i64; }
+
+// On arm64 an instruction of Windows or macOS has little room for what is added to a symbol. So a part
+// has such a symbol from time to time.
+var MachineLandmark: u32 = 20;
+
+fn machine_object_dispose(o: MachineObject*): void { o.file.dispose(); o.spots.dispose(); o.names.dispose(); }
+fn machine_object_fine(o: MachineObject*): bool { return o.error == WorkBudgetError.None && o.problem == null && !object_failed(o.symbols); }
+// Only the first problem counts.
+fn machine_refuse(o: MachineObject*, problem: u8*, symbol: u32): void { if o.problem == null { o.problem = problem; o.about = symbol; } }
+fn machine_add(T: type, o: MachineObject*, column: work_vector(T)*, element: T): void {
+    if o.error == WorkBudgetError.None { o.error = column.push_result(o.budget, element); }
+}
+// Adds bytes, or zeros if there is no data. Returns where they begin.
+fn machine_append(o: MachineObject*, column: work_vector(u8)*, data: u8*, count: usize): u32 {
+    var start = column.length;
+    if o.error == WorkBudgetError.None { o.error = column.reserve_result(o.budget, start + count); }
+    if o.error != WorkBudgetError.None || count == 0 { return convert(u32, start); }
+    if data != null { copy(column.data + start, data, count); } else { fill(column.data + start, 0, count); }
+    column.length += count;
+    return convert(u32, start);
+}
+// Every processor for which Tower makes code stores the lowest byte first.
+fn machine_store(at: u8*, value: u64, count: u32): void { for (var i: u32 = 0 .. count) { at[i] = convert(u8, value >> (i * 8) & 255); } }
+fn machine_load(at: u8*, count: u32): u64 {
+    var value: u64 = 0;
+    for (var i: u32 = 0 .. count) { value |= convert(u64, at[i]) << (i * 8); }
+    return value;
+}
+fn machine_word(o: MachineObject*, column: work_vector(u8)*, value: u64, count: u32): void {
+    var bytes: u8[8];
+    machine_store(&bytes[0], value, count);
+    machine_append(o, column, &bytes[0], convert(usize, count));
+}
+// Adds a name with a 0 behind it, and returns where it begins. What is in front can be empty.
+fn machine_name(o: MachineObject*, front: u8*, name: u8*): u32 {
+    var start = machine_append(o, &o.names, front, text_length(front));
+    machine_append(o, &o.names, name, text_length(name) + 1);
+    return start;
+}
+
+fn machine_part(o: MachineObject*, kind: MachinePartKind): MachinePart* { return &o.parts[convert(u32, kind)]; }
+// Makes room in a part, and returns where it begins.
+fn machine_room(part: MachinePart*, size: u64, alignment: u32): u64 {
+    var start = align_up_power_of_two(part.size, convert(u64, alignment));
+    part.size = start + size;
+    if alignment > part.alignment { part.alignment = alignment; }
+    return start;
+}
+// Gives the parts their places in the file behind its headers, and then their relocations. A part with `many`
+// of them or more has one in front that says how many. Returns the end.
+fn machine_layout(o: MachineObject*, start: u64, relocation_bytes: u64, many: u64): u64 {
+    var at = start;
+    for (var i: u32 = 0 .. MachinePartCount) {
+        var part = &o.parts[i];
+        if i == convert(u32, MachinePartKind.Zeros) { continue; }
+        part.at = align_up_power_of_two(at, convert(u64, part.alignment));
+        at = part.at + part.size;
+    }
+    foreach (var &part in &o.parts) {
+        part.relocations_at = align_up_power_of_two(at, 8);
+        if part.relocations != 0 { at = part.relocations_at + (convert(u64, part.relocations) + (part.relocations >= many ? 1 : 0)) * relocation_bytes; }
+    }
+    return align_up_power_of_two(at, 8);
+}
+
+// Others can find only these by their names.
+fn machine_is_public(symbol: ObjectSymbol*): bool { return (symbol.flags & ObjectPrivate) == 0; }
+fn machine_has_name(o: MachineObject*, symbol: u32): bool { return object_name(o.symbols, symbol)[0] != 0; }
+fn machine_has_landmarks(o: MachineObject*): bool { return o.arm64 && o.system != MachineSystem.Linux; }
+fn machine_landmarks(o: MachineObject*, part: MachinePart*): u32 { return machine_has_landmarks(o) ? convert(u32, part.size >> MachineLandmark) + 1 : 1; }
+// The name of a landmark, as LLVM writes it. `name` has room for 16 bytes.
+fn machine_landmark_name(name: u8*, number: u32): u8* {
+    copy(name, "ltmp", 4);
+    name[4 + decimal_unsigned(name + 4, number)] = 0;
+    return name;
+}
+// What the file calls the place so far behind a symbol.
+fn machine_target(o: MachineObject*, symbol: u32, offset: i64): MachineTarget {
+    var spot = &o.spots.data[symbol];
+    // With landmarks each function has its own name in the file, because its place isn't known from the start.
+    if spot.part == 0 || spot.part == 1 && machine_has_landmarks(o) || machine_is_public(&o.symbols.symbols.data[symbol]) { return {number: spot.number, add: offset}; }
+    var add = bits(i64, spot.at) + offset;
+    var landmark = add > 0 && machine_has_landmarks(o) ? add >> MachineLandmark : 0;
+    return {number: o.parts[spot.part - 1].number + convert(u32, landmark), add: add - (landmark << MachineLandmark)};
+}
+// A call goes straight to a function of the same file. On x64 its address is as easy.
+fn machine_is_near(o: MachineObject*, link: MachineLink, symbol: u32): bool {
+    return (link == MachineLink.Call || link == MachineLink.Distance) && o.spots.data[symbol].part == 1;
+}

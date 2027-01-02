@@ -56,11 +56,12 @@ extern fn tower_link_module_v1(value: LinkModule*): void;
 // declared with the function's own parameter and result types, and always
 // inlines it where supported. Scalar floor, ceil, trunc and roundeven keep the
 // body where the processor has no such instruction, as x64 without SSE4.1.
-// Shaders have functions of their own for some of the names, such as
-// llvm.sqrt.f32. The interpreters, compile-time evaluation and everything else
-// run the Tower body, which must compute the same results. The name is the full
-// mangled intrinsic name of 1 to 64 bytes; every parameter of the function is
-// one intrinsic operand.
+// A name in compiler/operation_names.tower, such as llvm.sqrt.f32, is one of
+// Tower's instructions in everything that is made from those: bytecode, shaders,
+// WebAssembly and machine code. The graph interpreter, compile-time evaluation and
+// the other outputs run the Tower body, which must compute the same results. The
+// name is the full mangled intrinsic name of 1 to 64 bytes; every parameter of the
+// function is one intrinsic operand.
 struct LlvmIntrinsic { length: u32; text: u8[64]; }
 
 fn llvm_intrinsic(name: u8*): LlvmIntrinsic {

@@ -184,16 +184,12 @@ reader requires regular sibling files and rejects leaf symlinks. A registered
 project supplies the same three kinds of input under their exact keys.
 The child resolves imports from the selected graph's frozen inputs.
 
-The [loan checks](loans/invalid_test.tower) cover two compiler generations.
-The pinned Linux compiler places four errors immediately after the opening
-brace and runs the file without options in the CMake contract suite.
-The current compiler reports the statement itself. Both paths require
-an exact offset, line, column and diagnostic. To reproduce
-[the native check](../check/area_stronghold.tower) from the checkout, run
+The [loan checks](loans/invalid_test.tower) want the exact offset, line, column
+and text of each error. Repeat [the native check](../check/area_stronghold.tower)
+from the checkout with
 
 ```sh
 tower --test scaffolding/tests/loans/invalid_test.tower --test-details --jobs 1 \
-  --define invalid_test.StatementPositions=true \
   --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower
 ```
 
@@ -582,11 +578,8 @@ dependencies, cycles, weak references, exports, COMDAT alternatives, unused
 malformed members, byte-only plans and deterministic retry cleanup. Memory-profile
 cases cover defined/imported memory, default/custom/empty UTF-8 names, optional
 maximum limits, memory re-exports and invalid requests without partial output.
-Build it with the public bootstrap's `--library`, then link the object with the
-existing `guest-host-library.o`, plus current `host/work_linux.tower` and
-`host/work_dispatch.tower` objects using clang with `-pthread -ldl
--Wl,--export-dynamic-symbol=work_thread_entry`. `wasm_link_reader_wasi.tower` adds
-the existing Tower allocator and a WASI `_start`; compile it for
+`sh .githooks/check wasm/linker` builds and runs it with real worker threads.
+`wasm_link_reader_wasi.tower` adds the existing Tower allocator and a WASI `_start`; compile it for
 `wasm32-unknown-wasi`, link against the compiler project's support archive, and
 run with `node scaffolding/tests/host-wasi.mjs OUTPUT.wasm`.
 
@@ -597,7 +590,8 @@ supports explicit `--whole-archive`, `--export=`, `--export-if-defined=`, `--wra
 allow-undefined lists, stack/memory limits, `--import-memory[=module,name]`,
 `--shared-memory`, `--threads=N` and `-o`. Its optional
 `--export-if-defined-list=FILE` reads one export name per line to avoid host
-command-line limits; `--debug-names` retains symbolic Wasm stack traces.
+command-line limits. `--only-named-exports` keeps every function inside that no such
+option names, although its object marks it as an export; `--debug-names` retains symbolic Wasm stack traces.
 Indexed GNU archives are lazy by default; `--whole-archive` requests every member.
 Thin/BSD-index archives remain unsupported. TLS64, memory64, tags, referential global initializers,
 dynamic/relocatable output and DWARF/custom-section preservation
@@ -2678,9 +2672,9 @@ all of this once; its 120-second limit is unchanged. These are single-owner
 native importer/interpreter checks, not LLVM machine execution or worker scaling.
 
 On a Linux x64 native backend/storage build, `tower-overflow-native-tests
-RESOURCE_ROOT CLANG RUNTIME_ROOT correct|wrong` adds machine-reference evidence
-for that same overflow generator. Run in a fresh artifact directory; `CLANG` is
-an explicit executable and `RUNTIME_ROOT` contains the existing
+RESOURCE_ROOT TARGET RUNTIME_ROOT correct|wrong` adds machine-reference evidence
+for that same overflow generator. Run in a fresh artifact directory; `TARGET` is
+the triple of this computer and `RUNTIME_ROOT` contains the existing
 `runtime-host-linux-x64.ll`. The focused CTests are `tower-overflow-native-correct`
 and `tower-overflow-native-wrong` (the latter requires nonzero exit).
 The correct run checks i1/i8/i16/i32/i64 × both/product/flag × raw/O2: exact native

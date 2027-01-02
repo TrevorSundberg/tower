@@ -6,6 +6,7 @@ import driver_platform;
 import driver_paths;
 import driver_support;
 import driver_request;
+import driver_results;
 import language_image_make;
 import driver_compile;
 import driver_link;
@@ -64,7 +65,7 @@ extern fn fclose(file: void*): i32;
 // Shader modules may refresh generated source, including modules from older releases.
 // Read just the first line's prefix, even when the embedded shader text is large.
 fn driver_can_replace_source(emit: u8*, output: u8*): bool {
-    if driver_same(emit, "source") || driver_same(emit, "foundation") || driver_same(emit, "script-foundation") { return true; }
+    if driver_same(emit, "source") || driver_same(emit, "foundation") || driver_same(emit, "script-foundation") || driver_same(emit, "instructions") { return true; }
     if !driver_same(emit, "wgsl-module") && !driver_same(emit, "glsl-module") { return false; }
     var file = fopen(output, "rb");
     if file == null { return false; }
@@ -282,6 +283,8 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
         && (driver_same(options.target, host_target) || (backend_x64_gnu_target(options.target) && backend_x64_gnu_target(host_target)));
     if options.link_executable { return driver_link_objects(options, located ? resources.data : ""); }
     var result: i32 = 1;
+    driver_results_open(options);
+    defer driver_results_close(options);
     if located {
         var request: DriverRequest;
         // The system takes the memory of a program that ends, which is faster. With this variable the

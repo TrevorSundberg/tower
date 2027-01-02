@@ -11,6 +11,7 @@ library/archive_keep.tower
 library/arithmetic.tower
 library/assertions.tower
 library/atan2f.tower
+library/atomic_instructions.tower
 library/atomics.tower
 library/audio_device.tower
 library/audio_mixer.tower
@@ -82,6 +83,7 @@ library/inflate.tower
 library/input_events.tower
 library/input_feed.tower
 library/input_state.tower
+library/instructions.tower
 library/integer_bits.tower
 library/intervals.tower
 library/javascript_package.tower
@@ -121,6 +123,7 @@ library/lzx.tower
 library/match_value.tower
 library/mdct.tower
 library/module_properties.tower
+library/number_instructions.tower
 library/number_scan.tower
 library/ogg.tower
 library/float_vectors.tower

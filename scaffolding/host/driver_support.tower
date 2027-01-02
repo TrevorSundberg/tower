@@ -6,6 +6,7 @@ import driver_platform;
 
 extern fn strlen(text: u8*): usize;
 
+extern fn strstr(text: u8*, part: u8*): u8*;
 extern fn strcmp(left: u8*, right: u8*): i32;
 
 extern fn getenv(name: u8*): u8*;
@@ -35,6 +36,8 @@ fn driver_wasi_command(target: u8*): bool {
     return driver_same(target, "wasm32-wasi") || driver_same(target, "wasm32-unknown-wasi")
         || driver_same(target, "wasm32-wasip1") || driver_same(target, "wasm32-unknown-wasip1");
 }
+
+fn driver_wasm(target: u8*): bool { return strstr(target, "wasm32") == target; }
 
 // Each argument owns a stable allocation. Growing the pointer vector never
 // invalidates the argv views, and no argument is interpreted by a shell.

@@ -2,7 +2,7 @@
 
 One optimizer for every output: bytecode, WebAssembly, shaders, x64, arm64, C and BrightScript. It reads finished functions of [rows](tower-instructions.md) and writes new ones. This page says how it works, how it is cut into parts, and what each part promises to the others.
 
-**State, 1 January 2027:** designed and tried, and no compiler uses any of it. The numbers on this page come from a trial over the 904 functions of `scaffolding/check/check.tower`, if nothing else is said. [The modules](#f-the-modules) says which parts exist.
+**State, 1 January 2027:** both halves run for bytecode with `--backend tower`, at `--level 1` and `--level 2`. The numbers on this page come from a trial over the 904 functions of `scaffolding/check/check.tower`, if nothing else is said. [The modules](#f-the-modules) says which parts exist.
 
 The [Temporal design brief](temporal-shared-optimizer.md) proposes what
 to preserve when a pass copies, combines or drops rows. An inlined loop
@@ -24,23 +24,25 @@ only the readers of that result.
 | 2 | **Simplify**, forward | the old rows and 1 | new rows | no variables that can be values, no decided branch, no work done twice |
 | 3 | **Unused**, backward | the new rows | a mark for each | what the program can notice, and what that needs |
 | 4 | **Pack** | rows and marks | the kept rows with new numbers | a finished function, and its summary for the callers |
-| 5 | **Loops**: find, then copy | the function of 4 | new rows | tests at the end, fixed work in front, short loops unrolled |
+| 5 | **Loops**: find, then copy | the function of 4 | new rows | tests at the end, fixed work in front, short loops as their rounds |
 | 6 | 1 to 4 again | the rows of 5 | the final function | |
 
-Level 1 runs 1 to 4, and puts finished callees of up to 8 rows in place of their calls. Level 2 runs all. Walks 5 and 6 are left out for a function in which 5 finds nothing to do. 533 of the 904 functions have no loop, so they need only the first four. Vector code goes between 5 and 6 later.
+Both levels run all walks. Level 1 puts finished callees of up to 8 rows in place of their calls, and level 2 also longer ones. Walks 5 and 6 are left out for a function in which 5 finds nothing to do. 533 of the 904 functions have no loop, so they need only the first four. Vector code goes between 5 and 6 later.
 
-A function with labels is turned into blocks before all this (`site`). No pass here ever sees a `label` or a `jump`.
+A function with labels is turned into blocks before all this, by `operation_blocks`. No other pass ever sees a `label` or a `jump`.
+
+`--level` chooses, and `--no-optimize` is level 0. A package holds the rows as they were written, so whoever runs it chooses the level again. What LLVM has optimized stays as it is.
 
 ### Why a look comes first
 
 The `param` rows of a loop stand directly behind the `loop` row. So whoever writes that row must know already which variables the loop changes. One look at the old rows finds this, and everything else that must be known early:
 
-- **Which variables become values.** A *cell* is one place in a variable: the variable, the offset and the type of the access. A variable stays in memory if its address is used for anything but loads and stores of cells, or if two of its cells overlap.
+- **Which variables become values.** A *cell* is one place in a variable: the variable, the offset and the type of the access. A variable stays in memory if its address is used for anything but loads, stores and fills of cells, or if two of its cells overlap.
 - **Which cells each `{ }` writes**, if the variable was made in front of it. An inner region hands its list on to the outer one.
 - **How each `{ }` ends**: how many ways lead out, and whether a part ever reaches its end.
 - **Which calls are inlined**, see d).
 
-A function can have many variables and deep nesting, and then the lists grow with their product. So all lists together may hold 4 entries for each row. Beyond that a variable stays in memory.
+A cell that a `{ }` writes is handed over on each way out of it and at each `next`. With many variables and deep nesting that grows with their product. So all ways together may hand over 4 cells for each row, plus 1,000. Beyond that a variable stays in memory.
 
 ### How the forward walk goes through `{ }`
 
@@ -60,6 +62,8 @@ It is one loop over the old rows with a stack of open regions. It never calls it
 **A value can be used where its `{ }` is still open.** Each new row remembers the row that began the part around it. This one comparison takes the place of a dominator tree, because the rows stand in its order already.
 
 ### Decided by the way
+
+This follows as a commit of its own.
 
 `if is_space(c) { X } else { Y }` becomes, after inlining, a region that hands over `true` or `false`, and an `if` that tests it. Each way out knows already where it goes. The look finds this pair, and the walk writes three blocks instead:
 
@@ -81,9 +85,9 @@ No row is written twice. LLVM needs jump threading and copies of blocks for this
 From the last row to the first: a row stays if the program can notice it, or if a row that stays uses it. Two cases need care.
 
 - A result or a loop parameter that nobody uses loses its place in every list that hands it over. A parameter that only computes its own next value goes with it.
-- A `leave` is kept only if something behind it, in the `{ }` that it leaves, is kept. So `if c { return; }` at the end of an inlined function disappears with its condition.
+- A `leave` is kept only if something behind it, in the `{ }` that it leaves, is kept. So `if c { return; }` at the end of an inlined function disappears with its condition. Sometimes that something is needed only for the next round of a loop, and the walk has passed the `leave` already. Then every `leave` of these `{ }` stays after all.
 
-A loop stays unless its number of rounds is known. The walk notes at the same time what the function can do, which is the summary for its callers.
+An `else` without rows goes, and so do the `{ }` of a block that only its last row leaves. The frame ends with the last variable that stays. A loop stays unless its number of rounds is known. The walk notes at the same time what the function can do, which is the summary for its callers.
 
 ## b) The rules
 
@@ -95,7 +99,7 @@ A rule says that one operation can be written as a cheaper one. There is one doo
 s.rule(x % c, x & (c - 1)).only(RuleUnsigned).given(power(c));
 ```
 
-`x`, `y` and `z` stand for any value, `p` for a bool, `c`, `d` and `e` for numbers. These lines run once when the compiler starts and build one table for all workers, in about 0.2 ms.
+`x`, `y` and `z` stand for any value, `p` for a bool, `c`, `d` and `e` for numbers. These lines run once when the compiler starts and build one table for all workers, in less than 0.1 ms.
 
 - **The right side is one operation, a value of the left side, or a number.** So a rule never adds a row, and nobody counts who else uses the values in between. It is never slower than the old operation: `x * 3 + x` stays a sum.
 - **Each rule stands there once.** Where operands may change places, both ways are tried, and `x < y` is also found as `y > x`. Cranelift writes four to eight lines for that.
@@ -137,19 +141,36 @@ The state of memory is a number: the row that changed it last. Where ways meet t
 - **A load** is looked up under its address, type and state. A store is noted there too, as the load that it answers.
 - **If nothing is found, it looks one state back**, as long as the store in between can't touch the address. After six such steps it gives up.
 - **A store of what is there already is left out.**
+- **A load that waits for another thread** (`acquire` or stronger) changes the state too, because the other one may have written anything before.
 
 | Two accesses never touch each other if | Known from |
 |---|---|
-| they have the same base and their bytes don't overlap | the short chain of `field` and constant `index` rows |
+| they have the same base and their bytes don't overlap | the chain of `field` and constant `index` rows, of up to 16. Behind a longer one nothing is known |
 | both bases are different `local` rows, or different variables of modules | the base |
 | one base is a `local` whose address never leaves the function, and the other is not based on it | the look |
-| their entries in `accesses` say so | the access |
+| they belong to different groups of `accesses` | the access |
 
-There is no rule by type, because Tower's pointers can be cast. A call changes the state unless the summary of the callee says that it writes nothing. It never touches a `local` whose address stays in the function.
+There is no rule by type, because Tower's pointers can be cast. An address that was computed from a variable never reaches another one, however far the index goes.
+
+An index can be negative, and with its own sign, also one of 8 bits. And with pointers of 4 bytes an address can come around. So bytes only count as known if they lie less than 2 GiB behind the base.
+
+**Calls.** A call changes the state unless the summary of the callee says that it writes nothing. The summary also says for each parameter whether the callee may keep the address, and whether it writes through it. So a variable whose address only goes to callees that don't keep it still belongs to this function alone. Another call never touches it, and one that gets the address only if it writes through it.
 
 These always stay, in their order: accesses with a memory order, `alloc`, `realloc`, `free`, calls that can be noticed, group operations of shaders. No load is added that the program would not make. `alloc` and `free` are never removed, because heap addresses have to be equal in every engine.
 
 **What becomes a value.** 2,514 of 2,635 single variables did in the trial, but only 463 of 2,740 structs and arrays. Of the others, 1,732 stay because a call gets their address, 423 because a `fill` clears them, 114 because of an index that isn't known, and none because of a `copy`. So inlining matters most here. After it comes `fill`: with known numbers it writes its byte into each cell. A `copy` between two variables that are cells is one value for each.
+
+**Fields behind a call, later.** A struct stays in memory if a call gets its address, also if the callee only touches one field of it. With a list of the words that a callee reads and writes through each parameter, the other fields could stay values. What it reads would be stored in front of the call, and what it writes loaded behind it. I counted what is left for this after the walks, with callees of up to 8 rows in place:
+
+| | `check.tower` | the compiler's `semantics.tower` |
+|---|---:|---:|
+| Variables in memory | 2,367 | 1,057 |
+| their address only goes to callees that have such a list | 1,848 | 768 |
+| Loads and stores of all functions | 12,589 | 20,664 |
+| that would go, at least | 1,376 | 443 |
+| that would go, at most | 5,664 | 3,699 |
+
+So it is worth about 100 lines, but behind the loops and `operation_inline`. `operation_scratch` makes such a list and puts it into `FunctionSummary.bytes`. Temporal needed it first, to know on which bytes a call depends, and Stronghold proves it for its helpers in `stronghold/local_bytes.tower`. It tells three things apart: bytes that the callee may read before it writes them, bytes that it may write, and bytes that it has written whenever it returns. The optimizer doesn't ask for it yet. With callees of up to 40 rows in place, at least 1,805 of 17,267 and 581 of 36,645 would go. Only to know what a call leaves alone brings nothing: then 56 more loads of `check.tower` have a known value.
 
 ## d) Inlining, and the order of the functions
 
@@ -162,13 +183,16 @@ A call does not have to be visible for this: every function that a body names is
 | Size | Level 1 | Level 2 |
 |---|---|---|
 | up to 8 rows | always | always |
-| up to 40 | no | yes. 10 more for each argument that is a constant which decides a branch inside, or the address of a local that then becomes values |
-| up to 400 | no | if this is the only call of a function that nobody outside can see |
-| a function that calls itself, is larger, or never returns | no | no |
+| up to 40 | no | always |
+| up to 255 | no | if at most 40 of the rows stay with the arguments of this call |
+| up to 400, later | no | if this is the only call of a function that nobody outside can see |
+| a function that calls itself, or is larger | no | no |
+
+`operation_inline` reads a callee of the third line with the arguments of the call. What a constant argument computes or decides would be gone in the caller. So would the loads and stores of a local that can become values because this call was the last use of its address. The rest is counted, and a call in there counts as 5 rows. Without a constant or such a local among the arguments the callee isn't read at all.
 
 A caller may grow to four times its size plus 1,000 rows. Its calls are decided in the order of its rows, by facts of the callee and of the caller alone. So the result does not depend on the number of workers or on who is ready first. The numbers of level 2 are a first choice, and h) has what they cost.
 
-**How.** The walk reads the rows of the callee as if they stood in place of the call. Its parameters are the arguments. `return` leaves a block around it, or is nothing if it is the last row. Its variables get places behind the frame of the caller, and calls that don't overlap share them. Each row keeps its place in the source and the call it came through.
+**How.** The walk reads the rows of the callee as if they stood in place of the call. Its parameters are the arguments. `return` leaves a block around it, or is nothing if it is the last row. Each variable that stays in memory gets a place of its own behind the frame of the caller, even if the same callee stands there twice. So no byte belongs to two variables, and no pass has to ask which of them is there at the moment. Each row keeps its place in the source and the call it came through.
 
 **Jobs.** One coordinator owns the graph. A job is a list of functions that are ready, about 2,000 rows together, longest first, because handing out a job costs more than a small function. Each worker has its own scratch and two writers. Finished functions and summaries are read only. The coordinator publishes them after the join, in the order of the program.
 
@@ -178,14 +202,16 @@ A caller may grow to four times its size plus 1,000 rows. Its calls are decided 
 
 **Facts.** Each new row with an integer, a `bool` or an address has a range: the smallest and the largest number it can be, in the order of its type. They follow from the operation and the ranges of its operands. A range with one number is a constant. In a part of an `if`, its condition is known, so `i < n` gives `i` a largest number there. The older range comes back at the end of the part.
 
-In the trial they took 98 ns for each row, almost as much as the rest of the forward walk, and without the loop pass they decided 3 branches in 60,513 rows. So level 1 and the first half run without them.
+In the trial they took 98 ns for each row, almost as much as the rest of the forward walk, and without the loop pass they decided 3 branches in 60,513 rows. So the first half runs without them.
 
 **What removes a bounds check.** `if i >= n { trap }` in `loop { if i >= n { break; } ... }`:
 
 1. The same comparison again is the same row, and that row is known to be false here.
 2. A comparison of the same two values with another operator is looked up under its relatives.
 3. With different numbers the ranges decide: `i < n` and `n <= 64` give `i <= 63`.
-4. A loop parameter that starts at `a` and grows by a constant step, while a test keeps it below `n`, is between `a` and `n - 1`. This needs the proof that the step can't wrap around, and `n` as the bound gives it. The loop pass hands this range over to the walk behind it.
+4. In the rest of a loop whose head asks the same, the loop pass knows the answer already.
+
+A parameter that grows by a constant step up to a limit has a range, too. In the 969 functions of `check.tower` that decided 2 branches more than the 720 that the ranges decide without it, so nobody asks for it.
 
 **What a pass has proved stands in the row.** `c` of an `index` is 0 if nothing has to be tested. `c` of `div`, `rem` and `convert` is 1 if the row can't trap where it stands. Then it may vanish when nobody needs it, and a writer leaves out the test. It may move only to a place where the same is known. Two equal rows count as equal whatever their `c` says. This comes into `operation_types` right after the shifts, in one commit with the checker and the model.
 
@@ -193,31 +219,70 @@ In the trial they took 98 ns for each row, almost as much as the rest of the for
 
 | Step | What | When |
 |---|---|---|
-| Find | the tree of loops, what each one writes, which rows change in it, parameters with a constant step, the number of rounds | always |
-| Test at the end | the rows in front of the first `leave` are written once in front of the loop, and once at the end of each round | those rows are at most 16 and write nothing |
-| Move out | a row whose operands come from outside stands in front of the loop. A load too, if nothing in the loop can write there and it runs in every round. A row that can trap, only if it is the first effect of every round | the loop runs at least once, which the step before has made sure of |
-| Unroll | the whole loop becomes its rounds, one behind the other | the number of rounds is known, and rounds times rows are at most 200 |
+| Find | the tree of loops, what each one writes, how its parameters change, the number of its rounds | always |
+| Test at the end | the rows up to the first `if` that leaves the loop are its head. They are written once in front of the loop, and once at the end of each round | the head has at most 16 rows, and no call, variable or loop |
+| Move out | a row that gives the same in every round stands in front of the loop, and of as many loops as possible | see below |
+| Copy the rounds | the loop becomes its rounds, one behind the other | the number of rounds is a constant, and together they have at most 200 rows |
 
-Then walks 1 to 4 clean up. Unrolling needs no other change, because a round is only one more copy of the same rows with other numbers for its parameters.
+A loop with its test at the end looks like this. What the head computes for the rest of the round is a parameter of the new loop:
+
+```tower
+if i >= n { break; } else {
+    /* what moves out */
+    loop (i) {
+        /* the rest of the round */
+        next = i + 1;
+        if next >= n { break; }
+        continue (next);
+    }
+}
+```
+
+If several ways lead to the next round, each of them ends with the head, as long as all these heads have at most 48 rows together and no way begins in an inner loop. Otherwise the rest of the round stands in a block, and all of them leave it. In the rest of the round the answer of the test is known: it was no. So `if i >= n { trap }` in there is gone, and what follows it is as sure as in front of it.
+
+**What moves out.**
+
+| Row | Condition |
+|---|---|
+| without effects | its operands come from outside. It also leaves an `if`, so it can run for nothing |
+| `load`, or a call that only reads | also: no row of the loop can write there, and the loop is sure to come there in its first round |
+| one that can trap, also `if c { trap }` | also: nobody could notice anything that the loop does before it |
+
+- **Sure** is a row of the first round if no `if`, no way out and no other loop comes before it. Because the head stands in front of the loop, the rows behind it are sure. A loop may never end, so nothing behind it is sure, unless it becomes its rounds.
+- What another thread has written can be seen behind an atomic operation, and behind a load that waits for such a write. So each of them counts as a write to all memory that others know.
+- So no row in front of a loop traps or reads memory on a way that did not do so before. A recorded run never depends on bytes that the program did not read, and an edit of them wakes nobody for nothing.
+- If somebody counts the steps (`counts_steps` in `OpTarget`), they notice which way an `if` took and that a call ran, and a call stays where it is. So at each trap the number of old rows that have run still follows from the way to it.
+- All loops are left at once. For each row the walk knows the innermost loop in which it has to stay.
+- So that the time never grows faster than the function, a loop with more than 32 rows that write can change everything, and a load leaves at most 8 loops in one pass.
+
+**What becomes of the rows.** The head has two copies in the relation: round 0 in front of the loop, and every round after that at the end of the one before, for each way to it. The loop's own numbers say what the rest of a round has of its values. Each round of a loop that becomes its rounds has a copy, but for the first one, which is the loop itself. Another way out of such a loop stays an `if` in every round, with its own number in each, so an edit can still change where the loop ends. Rounds are never joined: each keeps its own stores. A round has no numbers for rounds of its own, so the loops of a function are written anew only once.
+
+Then walks 1 to 4 run once more, now with ranges, and take nobody's callees. Copied rounds need nothing else, because each of them is the same rows with other numbers for the parameters.
 
 ## f) The modules
 
-Every part is a module of its own, and no compiler links it until the last one is ready. All of them need only `operation_types` and `operation_body` to be written and tested.
+Every part is a module of its own, with its own test. All of them need only `operation_types` and `operation_body`. `compiler/units/optimizer.tower` compiles them for the compiler, once. The bytecode and the writers of object files call it through `compiler/optimizer_api.tower`.
 
 | Module in `compiler/` | Lines | What | Uses | State |
 |---|---:|---|---|---|
-| `operation_target` | 24 | What an output can do, and its limits | | done |
-| `scalar_arithmetic` | 130 | The one definition of arithmetic on numbers | `library/float_bits` | done, workers |
+| `operation_target` | 23 | What an output can do, and its limits | | done |
+| `scalar_arithmetic` | 157 | The one definition of arithmetic on numbers | `library/float_bits` | done, workers |
 | `operation_ranges` | 491 | Ranges, and what a condition says about them | `scalar_arithmetic` | done, workers |
-| `operation_rules`, `_rule_list`, `_rules_typed` | 476, 316, 189 | Terms, the table, the match. The rules. Those by type | `scalar_arithmetic` | done |
-| `operation_values` | 270 | The door | rules, ranges | written |
-| `operation_memory` | 210 | States, and what can't touch each other | values | written |
-| `operation_look` | 600 | Walk 1 | | tried |
-| `operation_simplify` | 800 | Walk 2, without calls | look, memory | tried |
-| `operation_inline` | 350 | The decision, and the callee in place of the call | simplify | tried, with a fault |
-| `operation_unused` | 500 | Walks 3 and 4, and the summary | | tried |
-| `operation_loops`, `operation_loop_copy` | 600, 500 | Walk 5 | values | open |
-| `operation_optimize` | 500 | Levels, order of the functions, jobs, keys | all | open |
+| `operation_rules`, `_rule_list`, `_rules_typed` | 476, 316, 183 | Terms, the table, the match. The rules. Those by type | `scalar_arithmetic` | done |
+| `operation_values` | 302 | The door | rules, ranges | done |
+| `operation_callees` | 70 | What a body may know of the functions that it calls | | done |
+| `operation_groups` | 40 | The functions, in circles that call each other | | done |
+| `operation_scratch`, `operation_scratch_program` | 820, 76 | What a call does with memory, and the same for all functions of a program | callees, groups, ranges | done. Temporal is to ask it, and the optimizer can |
+| `operation_memory` | 261 | States, and what can't touch each other | values, callees | done |
+| `operation_look` | 516 | Walk 1 | callees | done |
+| `operation_simplify` | 608 | Walk 2, also through the callees that replace their calls | look, memory | done |
+| `operation_unused` | 347 | Walks 3 and 4, and the summary | memory | done |
+| `operation_relation` | 243 | What became of each row, if somebody asks | | done |
+| `operation_optimize` | 275 | Levels, both halves of a function, the order of the functions | all | done for one thread. Jobs and keys are open, workers |
+| `operation_inline` | 149 | Which calls are replaced | look | done. The only call of a function is open |
+| `operation_loops`, `operation_loop_copy` | 813 | Walk 5. The second one writes what the first one has found | memory, look, steps | done |
+| `operation_loop_steps` | 91 | What each round adds to a parameter, which test stops it, and how many rounds there are | ranges | done |
+| `operation_division` | | Division by a number that is no power of two | values | open, workers |
 
 The files of the first three say how to call them. These are the calls between the others. They are fixed: whoever needs another one changes this page in the same commit.
 
@@ -232,30 +297,83 @@ fn value_add(v: Values*, op: Op, origin: u32): u32;               // a row or a 
 fn value_number(v: Values*, type: u16, number: u64): u32;
 fn value_known(v: Values*, value: u32): u32;                      // the number that it has to be here, or itself
 fn value_usable(v: Values*, value: u32): bool;
+fn value_lasts(v: Values*, value: u32): bool;                     // the same behind the end of the innermost { }
+fn value_harmless(v: Values*, op: Op*): bool;                     // whether its work may also be done where the program would not do it
 fn value_back(v: Values*, row: u32): void;                        // takes back this row and all behind it
 
-// operation_memory. The door for every pass that looks at memory. Set values once.
+// operation_memory. The door for every pass that looks at memory. Set values and callees once.
 fn memory_begin(m: Memory*, rows: usize): void;                   // begins the values, too
 fn memory_add(m: Memory*, op: Op, origin: u32): u32;              // 0 for a store that changes nothing
+fn memory_back(m: Memory*, row: u32): void;                       // as value_back. None of these rows may have changed memory
 fn memory_loop_writes(m: Memory*): void;                          // behind a `loop` in which something writes
 fn memory_hidden(m: Memory*, local: u32): void;                   // the address of this variable stays in the function
+fn memory_place(body: Body*, address: u32): MemoryPlace;          // its base, and the bytes from there if they are known
+fn memory_apart(rows: MemoryRows*, address: u32, bytes: u64, group: u16, row: u32): bool;   // whether this row leaves these bytes alone
 
-// The walks. A callee without rows isn't inlined, and one without a summary can do anything.
-struct FunctionSummary { effects: u8; returns: bool; size: u32; digest: u64[2]; }
-struct Callee { body: Body*; summary: FunctionSummary*; }
-struct Callees { program: void*; find: function(Callee, Callees*, Entity*); }
+// operation_callees. A callee without rows isn't inlined, and one without a summary can do anything.
+struct FunctionSummary { effects: u8; returns: bool; size: u32; keeps: u64; gives: u64; writes: u64; bytes: work_vector(AddressBytes); listed: bool; alone: bool; digest: u64[2]; }
+struct Callee { body: Body*; summary: FunctionSummary*; relation: OpRelation*; function: Entity*; }
+struct Callees { program: void*; find: function(Callee, Callees*, Entity*); uses: function(void, Callees*, Entity*, u8); }
+
+// operation_scratch. What a call does with its variables and with the bytes behind its addresses. It changes no row.
+fn scratch(s: Scratch*, body: Body*, callees: Callees*, pointer_bytes: u32): void;
+fn scratch_private(owner: ScratchOwner*): bool;                   // whether this variable belongs to one call alone, and could be anywhere
+fn scratch_alone(s: Scratch*): bool;                              // whether only the bytes behind its addresses tell others that the call ran
+fn scratch_summary(s: Scratch*, summary: FunctionSummary*): void; // fills bytes, listed and alone
+fn scratch_program(p: ScratchProgram*, program: OpProgram*): WorkBudgetError;     // the summaries of all functions, without the optimizer
+
+// operation_relation. Every pass that writes rows has a field for its OpRelation, which is null if nobody asks. If not, its
+// writer notes `asks` for each row: the number of the old row at work, or 0.
+fn relation_copy(r: OpRelation*, writer: BodyWriter*, body: Body*, from: u32, function: Entity*, before: OpRelation*): u32;   // one more copy of a body, and the number of its row 0
+fn relation_round(r: OpRelation*, writer: BodyWriter*, start: u32, end: u32, from: u32, round: u32, every: u32, by: u32): u32;       // one more round of a loop. The row plus this is the number
+fn relation_note(r: OpRelation*, writer: BodyWriter*, number: u32, value: u32, none: OpWhy, other: OpWhy): void;            // which value an old row has now
+fn relation_join(next: OpRelation*, writer: BodyWriter*, result: OpRelation*): void;                                        // what `next` did, behind what was done before
+
+// The walks. look_summary says what the function does with the addresses that it gets.
+// Look.inlines decides which calls are replaced. It is asked in the order of the rows.
 fn look(l: Look*, body: Body*, callees: Callees*, target: OpTarget*): void;
+fn look_summary(l: Look*, summary: FunctionSummary*): void;
 fn simplify(s: Simplify*, l: Look*, to: Memory*): void;
-fn unused_remove(u: Unused*, from: BodyWriter*, to: BodyWriter*, callees: Callees*, summary: FunctionSummary*): void;
-fn loops_find(l: Loops*, body: Body*, target: OpTarget*): bool;   // whether there is anything to do
-fn loops_write(l: Loops*, to: Memory*): void;
+fn unused_remove(u: Unused*, from: BodyWriter*, to: BodyWriter*, target: OpTarget*, callees: Callees*, summary: FunctionSummary*): void;
+fn loops_find(l: Loops*, body: Body*, callees: Callees*, target: OpTarget*): bool;   // whether there is anything to do
+fn loops_write(c: LoopCopy*, l: Loops*, to: Memory*): void;
 
-// operation_optimize. One function in the memory of one worker. `result` gets a finished body of its own.
-fn optimize_first(w: OptimizeWorker*, body: Body*, callees: Callees*, result: Body*, summary: FunctionSummary*): WorkBudgetError;
-fn optimize_second(w: OptimizeWorker*, body: Body*, result: Body*): WorkBudgetError;
+// operation_optimize. One function in the memory of one worker. `result` gets a finished body of its own. whole_frame is
+// for the program's own code: the variables of the modules stand at the beginning of its frame.
+fn optimize_first(w: OptimizeWorker*, body: Body*, begun: OpRelation*, callees: Callees*, whole_frame: bool, result: Body*, summary: FunctionSummary*): WorkBudgetError;
+fn optimize_second(w: OptimizeWorker*, body: Body*, begun: OpRelation*, callees: Callees*, whole_frame: bool, result: Body*): WorkBudgetError;   // nothing in `result` if nothing changes
 ```
 
 Each walk remembers the first error in its writer, as `operation_body` does. Nobody asks in between.
+
+### What became of a row
+
+Temporal, a debugger and a profile want to know which work of the program a new row does, and where an old row has gone. They set `relates` in the optimizer. Nobody else pays for it: no row grows, and a walk only asks once for each row whether somebody wants to know.
+
+**No pass counts as done without this.** For every row of level 0 it says which rows have taken its place, or why there is none. That goes for packing, for callees and for loops, and later for vectors. A pass may be bold inside of one result: 64 rounds can become one loop or one vector. But results that can change each by itself stay apart here, so the relation says which lane belongs to which round. What others notice is done by a row of its own for each old one that asked for it.
+
+**Each new row names the old one that asked for it**, or 0 if a pass needed it for itself, such as the parameter that carries a variable around a loop. **Each old row has a fate:**
+
+| Fate | Its value is now | Example |
+|---|---|---|
+| `Done` | in the row that was written for it | |
+| `Shared` | in a row that was written for another one | `a + b` for the second time |
+| `Carried` | in the row that it handed on | the load of a variable that became a value, a parameter that is always the same |
+| `Known` | a constant | `3 * 4` |
+| `Straight` | it had none, and only said where to go on | an `if` whose condition is known |
+| `Unneeded` | nowhere, because nobody could notice it | an `end` whose result nobody uses. The relation still says where it stands |
+| `Unreached` | nowhere, because no way leads there | |
+
+An old row can have several new ones, because a callee stands in place of several calls. So old rows are numbered through all copies: first the function itself, then one copy for each call that was replaced, with the call it replaces. A round of an unrolled loop gets a copy of its own, too, because the same old `if` can be decided in one round and open in the next. If the test of a loop goes to its end, the rows up to the test have two copies, one in front of the loop and one at the end of each round, for each way to the next one. What one walk did and what the walk behind it did are joined into one relation, in one go over both.
+
+**What a run is charged.** Each row of level 0 that runs is one step. A call also takes the frame of its callee, rounded up to 16 bytes, and is one more open call. There are limits for all three, and a recorded run has to end at the same place at every level, although the call is gone. So each copy keeps the frame that its call took. The rest follows from the rows of level 0. The first recorded run that uses optimized rows will ask for more, and nobody else pays for it:
+
+- At each row where ways divide or meet stand three numbers: how many old rows have run since the last such row, and the most open calls and frame bytes that the piece in between reaches. That is one subtraction and two comparisons for each straight piece.
+- An `if` whose ways cost different numbers of steps stays, because nobody could tell afterwards which one it was. If the rows are recorded one by one, every undecided `if` and `switch` stays.
+
+**What a function has used of others** is noted as well, one entry for each callee: its rows, only its size, its effects, or what it does with the addresses it gets. Whoever keeps finished functions compares just these. The entry names the function, because two functions can have the same bits and read different variables. No digest shows that.
+
+The test runs each random program twice in the model, before and after, and writes down every value. What an old row had must have been a value of its new row, in the same order.
 
 **No walk contains a number of an output.** A processor, a graphics card and the bytecode pay differently for a `select`, a call or a copied row. So every limit stands in `OpLimits`, one table for each output and level.
 
@@ -263,11 +381,12 @@ Each walk remembers the first error in its writer, as `operation_body` does. Nob
 
 | Beyond | What happens |
 |---|---|
-| 4 list entries for each row, or 64 cells in one variable | the variable stays in memory |
+| 4 cells handed over for each row, plus 1,000, or 64 cells in one variable | the variable stays in memory |
+| 1,024 bytes of variables in memory, if the callee has any | the call stays a call, because its caller may call itself again and again |
 | the size that a caller may reach | the other calls stay calls |
 | the size that all unrolled loops of a function may add | the other loops stay loops |
 | 65,536 `{ }` inside of each other | calls and decided branches that need another one stay as they are |
-| the numbers of types, constants or rows in a body | the whole function stays as the last finished walk left it |
+| 65,504 types in a body, because of its callees | their calls stay. If that isn't enough, the function stays as the last finished walk left it |
 
 Each limit counts rows, entries or depth, in the order of the rows. None counts time, bytes or free memory. So the result is the same with every number of workers. The budget of the compiler is different: if it refuses memory, the build ends with that error, as everywhere else.
 
@@ -298,11 +417,11 @@ A rule can later be proved for every word and not only tried. It is data, so a s
 | Memory | a store through an unknown pointer is overlooked, a loop keeps the state from in front of it |
 | Inlining | a `return` in a loop leaves only the loop, two calls share variables that live at the same time |
 | Unused | a trap is dropped, a parameter goes from one list and not from the other |
-| Loops | one round too many, a load moves in front of a store, a division in front of its test |
+| Loops | one round too many, a load moves in front of a store, a division in front of its test, a round has the numbers of another one |
 
 ## h) What it costs
 
-All counts are exact. The times were measured while other work used every processor, so they will be repeated, and should fall.
+The first two tables are from the trial. All counts are exact. The times were measured while other work used every processor, so they will be repeated, and should fall.
 
 | Walk | Time for each row it reads | All 904 functions |
 |---|---:|---:|
@@ -323,10 +442,22 @@ All counts are exact. The times were measured while other work used every proces
 | finished, up to 8 rows | 28.1 ms | 733 | 66,703 | 9,842,580 | 95,973 |
 | finished, up to 16 rows | 37.8 ms | 630 | 72,755 | 9,706,605 | 79,198 |
 | finished, up to 40 rows | 55.2 ms | 536 | 113,147 | 9,420,868 | 30,794 |
-| finished, up to 80 rows | 62.3 ms | 471 | 160,438 | one wrong number | |
+| finished, up to 80 rows | 62.3 ms | 471 | 160,438 | wrong, see below | |
 | as they were written, up to 8 rows | 37.2 ms | 752 | 68,121 | 9,850,874 | 96,834 |
 
-So level 1 takes callees of up to 8 rows: 8% more time for the optimizer, 32% fewer calls. Finished callees are cheaper than written ones, because nothing is simplified twice. The trial had no limit for a caller, so the larger sizes will cost less than here. **Open:** the cause of the wrong number. It has to be found before `operation_inline` is written.
+So level 1 takes callees of up to 8 rows: 8% more time for the optimizer, 32% fewer calls. Finished callees are cheaper than written ones, because nothing is simplified twice. The trial had no limit for a caller. Its code is gone, and with it the one wrong number that it gave with callees of up to 80 rows.
+
+**The modules themselves**, with the same 904 functions, on 31 December. `operation_check` finds nothing wrong at any of these sizes, and the program with the nine parts of the library prints the right numbers in the engine, also with callees of up to 200 rows.
+
+| Callees put in place | Time | Functions left | Rows | Loads | Stores | Calls |
+|---|---:|---:|---:|---:|---:|---:|
+| before | | 904 | 80,361 | 14,001 | 11,182 | 6,746 |
+| none | 31.7 ms | 879 | 56,928 | 5,408 | 4,022 | 6,538 |
+| up to 8 rows | 36.8 ms | 746 | 64,158 | 7,197 | 5,392 | 6,046 |
+| up to 40 rows | 53.6 ms | 559 | 105,434 | | | |
+| up to 80 rows | 76.7 ms | 517 | 154,087 | | | |
+
+For the line with none, the trial took 26.0 ms, on the same busy computer at another time.
 
 ## i) What to read, and what to take
 
@@ -343,10 +474,21 @@ LLVM and MLIR at 23.1.8, Cranelift in wasmtime 52.0.1, Go 1.27.5, Binaryen 134. 
 | Order | Go `gc/compile.go` `compileFunctions` | longest first, scratch for each worker | |
 | Ranges | LLVM `ConstantRange.cpp`, MLIR `InferIntRangeCommon.cpp`. Go `ssa/prove.go` `update`, `flowLimit`, `ssa/loopbce.go` `findIndVar` | the formula for each operation, facts from a branch, parameters with a step | a solver that repeats until stable |
 | Unused | Go `ssa/deadcode.go` `liveValues`, LLVM `ADCE.cpp` | | |
-| Loops | LLVM `LoopRotationUtils.cpp` `rotateLoop`, `LICM.cpp` `hoistRegion`, `canSinkOrHoistInst`, `LoopUnroll.cpp` `UnrollLoop`, `ScalarEvolution.cpp` `createAddRecFromPHI`, `howManyLessThans`, `howFarToZero` | when each step is allowed, the formula for the number of rounds | its expressions, the many shapes of loops |
+| Loops | LLVM `LoopRotationUtils.cpp` `rotateLoop`, `LICM.cpp` `hoistRegion`, `canSinkOrHoistInst`, `LoopUnroll.cpp` `UnrollLoop`, `ScalarEvolution.cpp` `createAddRecFromPHI`, `computeExitCountExhaustively` | when each step is allowed, the number of rounds by counting them | its expressions, the many shapes of loops |
 | Division by constants | LLVM `DivisionByConstantInfo.cpp` | all of it, line by line | |
 
-**Not ported at first:** `dse`, `memcpyopt`, `sccp`, `reassociate`, `indvars`, strength reduction, unswitching, `loop-idiom`. In the measurements for the plan, none of them saved more than 2% of the instructions of four or five library programs. Without `inline` they take 1.27 to 1.93 times as long, without `instcombine` 1.01 to 1.23 times. Nobody has measured this for the compiler itself, so the same count runs over `semantics.tower` and the parser once the walks exist. From HotSpot we only read, because of its license.
+**Not ported at first:** `dse`, `memcpyopt`, `sccp`, `reassociate`, `indvars`, strength reduction, unswitching, `loop-idiom`. In the measurements for the plan, none of them saved more than 2% of the instructions of four or five library programs. Without `inline` they take 1.27 to 1.93 times as long, without `instcombine` 1.01 to 1.23 times. Nobody has measured this for the compiler itself, so the same count runs over `semantics.tower` and the parser once level 2 exists. From HotSpot we only read, because of its license.
+
+**Strength reduction** has a count of its own, because our loops walk over arrays of structs. An address on x64 has room for a factor of 1, 2, 4 or 8. These are the `index` rows in loops after level 1, by the size of an element:
+
+| Size of an element | The multiplication takes | `check.tower` | `semantics.tower` |
+|---|---|---:|---:|
+| 1, 2, 4, 8 | nothing | 938 | 1,012 |
+| 16, 32, 64, 1,024 | one shift | 86 | 70 |
+| 24, 40, 72 | one more `lea` | 65 | 55 |
+| others | one multiplication | 81 | 46 |
+
+`site` has counted how often they run, for eleven kernels and nine parts of the library, in the model of the rows. Every `index` that ran in a loop had an element of 1, 4, 8 or 16 bytes. So there is no strength reduction at first. **Open:** the same count for the compiler at work, where the last two lines of the table stand.
 
 ## j) Open questions
 

@@ -1,0 +1,198 @@
+import tower;
+import .compiler.foundation_memory;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_callees;
+import .compiler.operation_check;
+import .compiler.operation_look;
+import .compiler.operation_meaning;
+import .compiler.operation_memory;
+import .compiler.operation_program;
+import .compiler.operation_ranges;
+import .compiler.operation_rule_list;
+import .compiler.operation_rules;
+import .compiler.operation_simplify;
+import .compiler.operation_target;
+import .compiler.operation_types;
+import .compiler.operation_unused;
+import .compiler.operation_values;
+import .library.entity_types;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_runs;
+
+// Sends whole programs through the walks of the optimizer and compares how they run in the model, before
+// and after. The checker of rows looks at every function that a walk has written.
+struct Walks {
+    random: RunRandom;
+    target: OpTarget;
+    table: RuleTable*;
+    writers: BodyWriter[2];
+    values: Values; ranges: Ranges; memory: Memory;
+    look: Look; simplify: Simplify; unused: Unused;
+    callees: Callees;
+    bodies: Body[RunFunctionsMost];                 // What came out for each function,
+    summaries: FunctionSummary[RunFunctionsMost];   // and what its callers may know.
+    checker: OpChecker;
+    model: OpModel; meaning: Meaning; program: OpProgram;
+    fault: u8*; fault_at: u32; fault_in: u32;       // The first rule that a result breaks, in which row and function.
+}
+// Which of them, and how.
+var WalksSimplify: u32 = 1;
+var WalksUnused: u32 = 2;
+var WalksRanges: u32 = 4;
+var WalksCallees: u32 = 8;      // Callees take the place of their calls.
+var WalksSelects: u32 = 16;
+var WalksSummaries: u32 = 32;   // Callers know what their callees do.
+
+// How a program ended, and what it has printed.
+struct Seen { outcome: MeaningOutcome; undefined: bool; result: u64; error: u8*; offset: usize; rows: usize; output: vector(u8); }
+
+fn walks_dispose(t: Walks*): void {
+    run_random_dispose(&t.random);
+    foreach (var &writer in &t.writers) { body_writer_dispose(writer); }
+    foreach (var &body in &t.bodies) { body_dispose(body); }
+    memory_dispose(&t.memory); value_dispose(&t.values); range_dispose(&t.ranges);
+    look_dispose(&t.look); simplify_dispose(&t.simplify); unused_dispose(&t.unused);
+    operation_checker_dispose(&t.checker);
+    t.program.functions.dispose(); t.program.places.dispose();
+    t.model.results.dispose(); meaning_close(&t.meaning);
+    free(t.table);
+}
+fn walks_prepare(t: Walks*): void {
+    t.table = alloc(RuleTable, 1);
+    rules_build(t.table);
+    t.target = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, counts_steps: false,
+        limits: {select_rows: 6, select_values: 3, inline_rows: 40, ..default}};
+    t.values.writer = &t.writers[0]; t.values.target = &t.target; t.values.table = t.table;
+    t.memory.values = &t.values;
+    t.callees = {program: bits(void*, t), find: walks_find, ..default};
+    t.random.pointer_bytes = 8;
+}
+fn walks_find(callees: Callees*, function: Entity*): Callee {
+    var t = bits(Walks*, callees.program);
+    var number = bits(FoundationNode*, function).index - 1;
+    return {body: &t.bodies[number], summary: &t.summaries[number], ..default};
+}
+fn walks_small(l: Look*, op: Op*, callee: Callee*): bool { return callee.summary.size <= l.target.limits.inline_rows; }
+
+// Sends one function through the walks. Its callees are done.
+fn walks_function(t: Walks*, body: Body*, how: u32, number: u32): bool {
+    var callees: Callees* = (how & WalksSummaries) != 0 ? &t.callees : null;
+    t.values.ranges = (how & WalksRanges) != 0 ? &t.ranges : null;
+    t.memory.callees = callees;
+    t.look.inlines = (how & WalksCallees) != 0 ? walks_small : null;
+    t.target.limits.select_rows = (how & WalksSelects) != 0 ? 6 : 0;
+    var summary: FunctionSummary = default;
+    var writer = &t.writers[0];
+    look(&t.look, body, callees, &t.target);
+    look_summary(&t.look, &summary);
+    if (how & WalksSimplify) != 0 { simplify(&t.simplify, &t.look, &t.memory); } else { walks_copy(t, writer, body); }
+    if !walks_right(t, writer, number) { return false; }
+    if (how & WalksUnused) != 0 {
+        writer = &t.writers[1];
+        unused_remove(&t.unused, &t.writers[0], writer, &t.target, callees, &summary);
+        if !walks_right(t, writer, number) { return false; }
+    } else { summary.effects = OpReads | OpWrites | OpAllocates | OpOutside | OpTraps; summary.size = body.op_count; }
+    // The variables of the modules stand at the beginning of the root's frame.
+    if number + 1 == t.random.count && writer.frame_bytes < body.frame_bytes { writer.frame_bytes = body.frame_bytes; }
+    var result: Body = default;
+    if body_finish(writer, &result) != WorkBudgetError.None { t.fault = "The writer refuses the function"; t.fault_in = number; return false; }
+    body_dispose(&t.bodies[number]);
+    t.bodies[number] = result;
+    t.summaries[number] = summary;
+    return true;
+}
+fn walks_copy(t: Walks*, writer: BodyWriter*, body: Body*): void {
+    var from: BodyCopy = default;
+    body_begin(writer, body.op_count);
+    body_copy_begin(&from, writer, body);
+    for (var row: u32 = 1 .. body.op_count) { body_copy_row(&from, row); }
+    body_copy_end(&from);
+    writer.frame_bytes = body.frame_bytes;
+    body_copy_dispose(&from);
+}
+fn walks_right(t: Walks*, writer: BodyWriter*, number: u32): bool {
+    t.fault = null; t.fault_in = number; t.fault_at = 0;
+    if writer.error != WorkBudgetError.None { t.fault = "A walk has failed"; t.fault_at = convert(u32, writer.ops.length); return false; }
+    var view = body_view(writer);
+    var fault = operation_check(&t.checker, &view, t.target.pointer_bytes);
+    t.fault = fault.rule; t.fault_at = fault.at;
+    return fault.rule == null;
+}
+// All functions of the program, the callees first.
+fn walks_all(t: Walks*, how: u32): bool {
+    for (var i: u32 = 0 .. t.random.count) { if !walks_function(t, &t.random.functions[i].body, how, i) { return false; } }
+    return true;
+}
+// The same once more, with what came out.
+fn walks_again(t: Walks*, how: u32): bool {
+    for (var i: u32 = 0 .. t.random.count) { if !walks_function(t, &t.bodies[i], how, i) { return false; } }
+    return true;
+}
+
+// Runs the program as it was written, or what came out. One that breaks a rule before any walk would
+// say nothing about them.
+fn walks_run(t: Walks*, after: bool, fuel: usize, seen: Seen*): void {
+    walks_program(t, after);
+    for (var i: usize = 0; !after && i < t.program.functions.length; i++) {
+        var fault = operation_check(&t.checker, t.program.functions.data[i].body, t.target.pointer_bytes);
+        if fault.rule != null { trap(fault.rule, convert(usize, fault.at)); }
+    }
+    walks_meaning(t, fuel, seen);
+}
+fn walks_program(t: Walks*, after: bool): void {
+    var p = &t.program; var r = &t.random;
+    p.functions.length = 0; p.places.length = 0; p.pointer_bytes = t.target.pointer_bytes;
+    for (var i: u32 = 0 .. r.count) {
+        // The root stands first. Behind it each function has the place of its number.
+        var number = i == 0 ? r.count - 1 : i - 1;
+        var function: OpFunction = {entity: bits(void*, &r.functions[number].node), body: after ? &t.bodies[number] : &r.functions[number].body};
+        assert_done(p.functions.push_result(null, function) == WorkBudgetError.None && p.places.push_result(null, i) == WorkBudgetError.None);
+    }
+}
+fn walks_meaning(t: Walks*, fuel: usize, seen: Seen*): void {
+    var m = &t.meaning;
+    t.model.m = m; t.model.program = &t.program;
+    m.outcome = MeaningOutcome.Running; m.error = null; m.undefined = null; m.offset = 0; m.depth = 0; m.output.length = 0; m.truncated = false; m.result = 0;
+    operation_meaning(&t.model, convert(usize, t.target.pointer_bytes), fuel);
+    seen.outcome = m.outcome; seen.undefined = m.undefined != null; seen.result = m.result; seen.error = m.error; seen.offset = m.offset;
+    seen.rows = fuel - m.fuel;
+    seen.output.length = 0;
+    assert_done(seen.output.reserve(m.output.length));
+    seen.output.length = m.output.length;
+    if m.output.length != 0 { copy(seen.output.data, m.output.data, m.output.length); }
+}
+fn assert_done(done: bool): void { if !done { trap("There is no memory for the test", 0); } }
+
+// Whether nobody could tell the two runs apart.
+fn seen_same(one: Seen*, other: Seen*): bool {
+    if one.outcome != other.outcome || one.output.length != other.output.length { return false; }
+    for (var i: usize = 0 .. one.output.length) { if one.output.data[i] != other.output.data[i] { return false; } }
+    if one.outcome == MeaningOutcome.Returned { return one.result == other.result; }
+    return one.offset == other.offset && walks_text_equal(one.error, other.error);
+}
+fn walks_text_equal(one: u8*, other: u8*): bool {
+    var i: usize = 0;
+    while one[i] != 0 && one[i] == other[i] { i++; }
+    return one[i] == other[i];
+}
+
+// What the model asks the checker of the language about its nodes and types.
+export fn sem_get(node: void*): FoundationNode* { return bits(FoundationNode*, node); }
+export fn semantic_size(t: FoundationType*): usize {
+    if t.pointers != 0 || t.scalar == SFunction { return convert(usize, t.pointer_bytes); }
+    if t.scalar == SBool || t.scalar == SI8 || t.scalar == SU8 { return 1; }
+    if t.scalar == SI16 || t.scalar == SU16 { return 2; }
+    return t.scalar == SI32 || t.scalar == SU32 || t.scalar == SF32 ? 4 : t.scalar == SUSize ? convert(usize, t.pointer_bytes) : 8;
+}
+export fn semantic_alignment(t: FoundationType*): usize { return semantic_size(t); }
+export fn semantic_width(t: FoundationType*): u32 { return convert(u32, semantic_size(t) * 8); }
+export fn semantic_float(t: FoundationType*): bool { return t.pointers == 0 && (t.scalar == SF32 || t.scalar == SF64); }
+export fn semantic_signed(t: FoundationType*): bool { return t.pointers == 0 && (t.scalar == SI8 || t.scalar == SI16 || t.scalar == SI32 || t.scalar == SI64); }
+export fn semantic_aggregate(t: FoundationType*): bool { return t.pointers == 0 && (t.scalar == SStruct || t.scalar == SArray); }
+export fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool { return a.scalar == b.scalar && a.pointers == b.pointers && a.record == b.record; }
+export fn compiler_node_get(node: void*, kind: u32): void* { return null; }

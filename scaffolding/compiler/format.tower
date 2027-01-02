@@ -330,7 +330,7 @@ fn format_reserved(name: vector(u8)*): bool {
     return false;
 }
 
-fn format_identifier(f: FormatEngine*, name: vector(u8)*): void {
+export fn format_identifier(f: FormatEngine*, name: vector(u8)*): void {
     var plain = name.length != 0;
     plain &&= format_alpha(name.data[0]);
     var i: usize = 0;
@@ -361,7 +361,7 @@ fn format_identifier(f: FormatEngine*, name: vector(u8)*): void {
     }
 }
 
-fn format_quote(f: FormatEngine*, value: vector(u8)*): void {
+export fn format_quote(f: FormatEngine*, value: vector(u8)*): void {
     format_escape(f, value.data, value.length, 39);
 }
 

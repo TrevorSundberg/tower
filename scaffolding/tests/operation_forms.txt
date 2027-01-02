@@ -1,0 +1,104 @@
+export fn sum(data: u32*, n: usize): u32 frame(0) {
+    let v15: u32 = loop (total: u32 = 0, i: usize = 0) {
+        let v6: bool = i >= n;
+        if v6 {
+            break(total);
+        }
+        let v10: u32* = &data[i];
+        let v11: u32 = *v10;
+        let v12: u32 = total + v11;
+        let v13: usize = i + 1;
+        continue(v12, v13);
+    }
+    return v15;
+}
+
+fn every(log_1: u32*, yield_2: u32): u32 frame(24) {
+    var pair: Pair place(8);
+    var least: u32 place(16);
+    least = 0;
+    let v6: u32* = &pair.high;
+    *v6 = yield_2;
+    let v27: u32 = loop (v9: u32 = 0) {
+        let v10: bool = v9 >= yield_2;
+        if v10 {
+            break(v9);
+        }
+        let v14: u32* = &log_1[v9];
+        let v15: u32 = *v14;
+        let (v23: u32, v24: u32) = switch v15 {
+            0 | 5 => {
+                yield(v9, 0);
+            }
+            _ => {
+                let v20: u32 = v15 / 2;
+                yield(v20, v15);
+            }
+        }
+        let v25: u32 = v23 + v24;
+        continue(v25);
+    }
+    let v28: bool = v27 != 3;
+    if v28 {
+        print(v27);
+    } else {
+        return yield_2;
+    }
+    let v34: u32 = log(v27);
+    jump(label_36, v34);
+    label(label_36, v37: u32);
+    let least_38: u32 = least;
+    let v39: bool = v37 < least_38;
+    if v39 {
+        jump(label_36, least_38);
+    }
+    return v37;
+}
+
+fn search(data: u32*, n: usize): usize frame(0) {
+    let v28: usize = block_3: {
+        loop_4: loop (y: usize = 0) {
+            let v6: bool = y >= n;
+            if v6 {
+                break block_3(n);
+            }
+            loop (x: usize = 0) {
+                let v12: bool = x >= 10;
+                let v13: usize = y + 1;
+                if v12 {
+                    continue loop_4(v13);
+                }
+                let v17: u32* = instructions.index(data, x, 10);
+                let v18: u32 = *v17;
+                let v19: u32 = instructions.select(v12, v18, 7);
+                let v20: bool = v19 == 0;
+                if v20 {
+                    break block_3(x);
+                }
+                let v24: usize = x + 1;
+                continue(v24);
+            }
+        }
+    }
+    return v28;
+}
+
+fn numbers(x: f32, n: i32): i32 frame(0) {
+    let v3: f32 = number_instructions.abs(x);
+    let v4: f32 = number_instructions.sqrt(v3);
+    let v5: f32 = number_instructions.min(bits(f32, 1056964608), v4);
+    let v6: f32 = number_instructions.ceil(v5);
+    let v7a: f32 = bits(f32, 1056964608);
+    let v7: f32 = number_instructions.nearest(v7a);
+    let v8: f32 = v6 + v7;
+    let v9a: i32 = 3;
+    let v9: i32 = number_instructions.max(v9a, 4);
+    let v10: i32 = number_instructions.trunc_sat(i32, f32, v8);
+    let v11: i32 = number_instructions.reverse_bytes(v10);
+    let v12: i32 = number_instructions.rotate_left(v11, 7);
+    let v13: u32 = bits(u32, v12);
+    let v14: i32 = number_instructions.count_ones(i32, u32, v13);
+    let v15: i32 = number_instructions.max(n, v9);
+    let v16: i32 = number_instructions.max(v14, v15);
+    return v16;
+}

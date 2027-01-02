@@ -9,6 +9,44 @@ dc_cvac comes before sys
 dc_cvau comes before sys
 dc_cvap comes before sys
 dc_civac comes before sys
+913ffc62	add	x2, x3, #0xfff
+91400462	add	x2, x3, #0x1, lsl #12
+add RD,RN,#i is not written with 0x1001
+917ffc62	add	x2, x3, #0xfff, lsl #12
+add RD,RN,#i is not written with 0x1000000
+add RD,RN,#i is not written with -0x1
+f9400062	ldr	x2, [x3]
+f97ffc62	ldr	x2, [x3, #0x7ff8]
+ldr{bhw} Zd,@u is not written with 0x8000
+ldr{bhw} Zd,@u is not written with 0x4
+ldr{bhw} Zd,@u is not written with -0x8
+397ffc62	ldrb	w2, [x3, #0xfff]
+f84ff3e2	ldur	x2, [sp, #0xff]
+ldur{bhw} Zd,@s is not written with 0x100
+f85003e2	ldur	x2, [sp, #-0x100]
+ldur{bhw} Zd,@s is not written with -0x101
+a95f8fe2	ldp	x2, x3, [sp, #0x1f8]
+ldp Rd,Ra,@P is not written with 0x200
+29600fe2	ldp	w2, w3, [sp, #-0x100]
+ldp Rd,Ra,@P is not written with -0x104
+92401c62	and	x2, x3, #0xff
+and RD,Rn,#l is not written with 0x0
+and RD,Rn,#l is not written with 0x5
+927ff862	and	x2, x3, #0xfffffffffffffffe
+121f7862	and	w2, w3, #0xfffffffe
+and RD,Rn,#l is not written with -0x1
+9200f062	and	x2, x3, #0x5555555555555555
+d2dfffe2	mov	x2, #0xffff00000000
+mov Rd,#z is not written with 0x10001
+929fffe2	mov	x2, #-0x10000
+12800002	mov	w2, #-0x1
+15ffffff	b	#0x7fffffc
+b Jb is not written with 0x8000000
+16000000	b	#-0x8000000
+b Jb is not written with 0x2
+347fffe2	cbz	w2, #0xffffc
+cbz Rd,Jc is not written with 0x100000
+90800002	adrp	x2, #-4294967296
 1100005f	mov	wsp, w2
 320313e1	mov	w1, #-0x1ffffffd
 12831041	mov	w1, #-0x1883
@@ -932,3 +970,5 @@ f8831041	prfum	pldl1strm, [x2, #0x31]
 2f03d441	mvni	v1.2s, #0x62, msl #16
 all forms: 791042 instructions, hash 2020547889780343350
 all kinds: 1193461 instructions, hash 290780048524359521
+written again: 1984503, 21884 of them with other bytes
+changed by chance: 746481 written and 196623 refused

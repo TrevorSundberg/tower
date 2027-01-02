@@ -1,0 +1,31 @@
+import tower;
+import ..tests.engines.common;
+import .intgine.physics.fixture;
+import .intgine.physics.physics;
+import library.vector;
+
+// 1,025 bodies in whole numbers: each one is pulled by its neighbors, and then all pairs are found
+// that are near each other. The input says how many steps. ../intgine/physics has the comparison
+// with Burst.
+var Bodies: i32 = 1025;
+fn next_word(seed: u32*): u32 { *seed = *seed * 1664525 + 1013904223; return *seed; }
+fn coordinate(seed: u32*): i32 { return convert(i32, next_word(seed) >> 6) - 33554432; }
+
+fn swing(rounds: u64, sum: Sum*): void {
+    var count = convert(usize, Bodies);
+    var now = alloc(Body, count); var then = alloc(Body, count); var links = alloc(i32, count); var pairs: vector(u64) = default;
+    defer { free(now); free(then); free(links); vector_dispose(&pairs); }
+    var seed = convert(u32, hidden(42));
+    for (var i: usize = 0 .. count) { now[i] = {p: {x: coordinate(&seed), y: coordinate(&seed) / 16}, v: {x: coordinate(&seed) / 256, y: coordinate(&seed) / 256}}; }
+    for (var round: u64 = 0 .. rounds) {
+        pairs.length = 0;
+        broadphase(now, Bodies, links, &pairs);
+        spring(null, now, then, Bodies);
+        foreach (var pair in &pairs) { sum.add(pair); }
+        var other = now; now = then; then = other;
+    }
+    for (var i: usize = 0 .. count) { sum.any(now[i].p.x); sum.any(now[i].p.y); }
+}
+var result: Sum = default;
+swing(number(), &result);
+show("springs", result.value);

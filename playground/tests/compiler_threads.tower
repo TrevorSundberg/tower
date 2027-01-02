@@ -4,6 +4,10 @@ extern fn run_pool(): i32;
 extern fn handoff_gate(): i32;
 extern fn run_until_trap(): u8*;
 extern fn transport_failed(): bool;
+extern fn request_heap(name: u8*, failing_clock: bool): void;
+extern fn heap_code(): i32;
+extern fn heap_running(): usize;
+extern fn heap_failure(slot: u32): u8*;
 
 // Opening worker groups and running source producers may yield to Node.
 extern fn request_open(workers: u32): void;

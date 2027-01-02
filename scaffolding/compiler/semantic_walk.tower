@@ -1,0 +1,50 @@
+import tower;
+import .library.work_arena_api;
+import .library.work_arena_types;
+import .library.work_budget_types;
+
+// The nodes that a walk over a function has met: each once, in the order in which it met them. The memory belongs to
+// the walk's arena, so nothing here gives it back.
+struct SemanticWalk {
+    nodes: void**;
+    length: usize;
+    // Where a node is found again. A power of two, and at least twice as many places as nodes.
+    places: void**;
+    capacity: usize;
+}
+
+var FirstWalkPlaces: usize = 64;
+
+// The lowest bits of an address are nearly always the same. A product moves the other ones there.
+fn sem_walk_place(walk: SemanticWalk*, node: void*): usize {
+    var at = convert(usize, convert(u64, bits(usize, node)) * 11400714819323198485 >> 32) & (walk.capacity - 1);
+    while walk.places[at] != null && walk.places[at] != node { at = (at + 1) & (walk.capacity - 1); }
+    return at;
+}
+
+fn sem_walk_has(walk: SemanticWalk*, node: void*): bool { return walk.length != 0 && walk.places[sem_walk_place(walk, node)] != null; }
+
+// Adds a node that isn't there yet. Nothing changes when there is no memory.
+fn sem_walk_meet(arena: WorkArena*, walk: SemanticWalk*, node: void*): WorkBudgetError {
+    if walk.length * 2 == walk.capacity {
+        if walk.capacity > maxof(usize) / (4 * sizeof(void*)) { return WorkBudgetError.Invalid; }
+        var next: SemanticWalk = {length: walk.length, capacity: walk.capacity == 0 ? FirstWalkPlaces : walk.capacity * 2, ..default};
+        var memory: u8* = null;
+        var error = work_arena_allocate_result(arena, (next.capacity + next.capacity / 2) * sizeof(void*), alignof(void*), &memory);
+        if error != WorkBudgetError.None { return error; }
+        next.places = bits(void**, memory);
+        next.nodes = next.places + next.capacity;
+        fill(next.places, 0, next.capacity * sizeof(void*));
+        for (var i = 0 .. walk.length) {
+            next.nodes[i] = walk.nodes[i];
+            next.places[sem_walk_place(&next, walk.nodes[i])] = walk.nodes[i];
+        }
+        *walk = next;
+    }
+    var at = sem_walk_place(walk, node);
+    if walk.places[at] == null {
+        walk.places[at] = node;
+        walk.nodes[walk.length++] = node;
+    }
+    return WorkBudgetError.None;
+}

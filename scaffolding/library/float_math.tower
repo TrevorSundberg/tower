@@ -15,8 +15,9 @@ fn round_even(value: f32): i32 {
     return whole;
 }
 
-// The functions marked llvm_intrinsic(...) below are one LLVM intrinsic each
-// in compiled code: the backend replaces their bodies, so loops that use them
+// The functions marked llvm_intrinsic(...) below are one of Tower's instructions
+// each, see compiler/operation_names.tower. Where LLVM makes the code, they are one
+// LLVM intrinsic: the backend replaces their bodies, so loops that use them
 // vectorize. Shaders replace those from f32 to 32 bits with the functions of the
 // graphics card. Only its square root may be off, by a few units in the last place.
 // Baseline x86-64 has no instruction that rounds. There the backend keeps the
@@ -120,7 +121,7 @@ fn float_math_sqrt(value: f64): f64 {
 [llvm_intrinsic("llvm.floor.f32")] fn f32_floor(value: f32): f32 {
     var word = bits(u32, value);
     var e = float_math_exponent32(word);
-    if e >= 23 { return value; }
+    if e >= 23 { return value + 0.0; }   // The sum gives every NaN the same bits, like the instruction.
     var negative = (word & 0x80000000) != 0;
     if e < 0 {
         if !negative || (word & 0x7FFFFFFF) == 0 { return bits(f32, word & 0x80000000); }
@@ -166,7 +167,7 @@ fn f32_to_i32_small(value: f32): i32 {
 [llvm_intrinsic("llvm.floor.f64")] fn f64_floor(value: f64): f64 {
     var word = bits(u64, value);
     var e = float_math_exponent64(word);
-    if e >= 52 { return value; }
+    if e >= 52 { return value + 0.0; }
     var negative = (word & 0x8000000000000000) != 0;
     if e < 0 {
         if !negative || (word & 0x7FFFFFFFFFFFFFFF) == 0 { return bits(f64, word & 0x8000000000000000); }
@@ -187,7 +188,7 @@ fn f32_to_i32_small(value: f32): i32 {
 [llvm_intrinsic("llvm.ceil.f32")] fn f32_ceil(value: f32): f32 {
     var word = bits(u32, value);
     var e = float_math_exponent32(word);
-    if e >= 23 { return value; }
+    if e >= 23 { return value + 0.0; }
     var negative = (word & 0x80000000) != 0;
     if e < 0 {
         if negative || word == 0 { return bits(f32, word & 0x80000000); }
@@ -204,7 +205,7 @@ fn f32_to_i32_small(value: f32): i32 {
 [llvm_intrinsic("llvm.ceil.f64")] fn f64_ceil(value: f64): f64 {
     var word = bits(u64, value);
     var e = float_math_exponent64(word);
-    if e >= 52 { return value; }
+    if e >= 52 { return value + 0.0; }
     var negative = (word & 0x8000000000000000) != 0;
     if e < 0 {
         if negative || word == 0 { return bits(f64, word & 0x8000000000000000); }
@@ -221,7 +222,7 @@ fn f32_to_i32_small(value: f32): i32 {
 [llvm_intrinsic("llvm.trunc.f32")] fn f32_trunc(value: f32): f32 {
     var word = bits(u32, value);
     var e = float_math_exponent32(word);
-    if e >= 23 { return value; }
+    if e >= 23 { return value + 0.0; }
     if e < 0 { return bits(f32, word & 0x80000000); }
     var fraction: u32 = 0x007FFFFF;
     return bits(f32, word & ~(fraction >> convert(u32, e)));
@@ -230,7 +231,7 @@ fn f32_to_i32_small(value: f32): i32 {
 [llvm_intrinsic("llvm.trunc.f64")] fn f64_trunc(value: f64): f64 {
     var word = bits(u64, value);
     var e = float_math_exponent64(word);
-    if e >= 52 { return value; }
+    if e >= 52 { return value + 0.0; }
     if e < 0 { return bits(f64, word & 0x8000000000000000); }
     var fraction: u64 = 0x000FFFFFFFFFFFFF;
     return bits(f64, word & ~(fraction >> convert(u64, e)));
@@ -239,7 +240,7 @@ fn f32_to_i32_small(value: f32): i32 {
 // Adding and subtracting 2^23 (2^52) rounds in the default mode, halves to even.
 [llvm_intrinsic("llvm.roundeven.f32")] fn f32_nearest(value: f32): f32 {
     var word = bits(u32, value);
-    if float_math_exponent32(word) >= 23 { return value; }
+    if float_math_exponent32(word) >= 23 { return value + 0.0; }
     var negative = (word & 0x80000000) != 0;
     var shift: f32 = negative ? -8388608.0 : 8388608.0;
     var rounded = (value + shift) - shift;
@@ -249,7 +250,7 @@ fn f32_to_i32_small(value: f32): i32 {
 
 [llvm_intrinsic("llvm.roundeven.f64")] fn f64_nearest(value: f64): f64 {
     var word = bits(u64, value);
-    if float_math_exponent64(word) >= 52 { return value; }
+    if float_math_exponent64(word) >= 52 { return value + 0.0; }
     var negative = (word & 0x8000000000000000) != 0;
     var shift: f64 = negative ? -4503599627370496.0 : 4503599627370496.0;
     var rounded = (value + shift) - shift;

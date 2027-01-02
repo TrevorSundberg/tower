@@ -1,0 +1,52 @@
+import tower;
+import isa;
+import .library.byte_span;
+import .library.hash_index;
+import .library.vector;
+import .library.work_budget_types;
+
+// Finds the forms of a table by their names and operands, written as in their rows: "add Ev,Ib".
+// Who writes instructions looks once for all the forms that he uses, when he starts.
+struct IsaNames { table: IsaTable*; index: HashIndex; }
+
+fn isa_name_hash(name: ByteSpan, operands: IsaOperand*): u32 {
+    var hash: u32 = 0;
+    for (var at: usize = 0 .. name.length) { hash = hash_pair(hash, name.data[at]); }
+    for (var at: usize = 0 .. IsaOperandCount) { hash = hash_pair(hash, convert(u64, operands[at].kind) << 8 | operands[at].detail); }
+    return hash;
+}
+// False if there is no memory.
+fn isa_names(names: IsaNames*, table: IsaTable*): bool {
+    names.table = table;
+    if names.index.reset(null, convert(u32, table.forms.length)) != WorkBudgetError.None { return false; }
+    for (var at: usize = 0 .. table.forms.length) {
+        var form = &table.forms.data[at];
+        var place = names.index.find(isa_name_hash(&table.names.data[form.name], &form.operands[0]));
+        if names.index.add(null, place, convert(u32, at + 1)) != WorkBudgetError.None { return false; }
+    }
+    return true;
+}
+fn isa_names_dispose(names: IsaNames*): void { names.index.dispose(); }
+
+// Null if the table has no such form.
+fn isa_find(names: IsaNames*, text: ByteSpan): IsaForm* {
+    var rest = text;
+    var name = isa_take(&rest);
+    var wanted: IsaOperand[4] = default;
+    var count: usize = 0;
+    var parts = span_split(rest, ",");
+    foreach (var &part in &parts) {
+        if rest.length == 0 { break; }
+        if part.length == 0 || part.length > 2 || count == IsaOperandCount { return null; }
+        wanted[count++] = {kind: part.data[0], detail: part.length == 2 ? part.data[1] : 0, ..default};
+    }
+    var search = names.index.find(isa_name_hash(name, &wanted[0]));
+    loop {
+        var number = names.index.next(&search);
+        if number == 0 { return null; }
+        var form = &names.table.forms.data[number - 1];
+        var same = span_equal(name, &names.table.names.data[form.name]);
+        for (var at: usize = 0 .. IsaOperandCount) { same &&= form.operands[at].kind == wanted[at].kind && form.operands[at].detail == wanted[at].detail; }
+        if same { return form; }
+    }
+}

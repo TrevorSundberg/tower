@@ -186,9 +186,7 @@ struct IMState {
     allocations: work_vector(IMEntry);
     free_blocks: work_vector(IMEntry);
     strings: work_vector(IMEntry);
-    sequenced: work_vector(IMEntry);
     frames: work_vector(IMFrame);
-    node_cache: work_vector(IMEntry);
     function_values: work_vector(void*);
     type_values: TypeObjectIndex;
     // Borrowed from the root world before dispatch; outlives retained storage.
@@ -205,6 +203,7 @@ struct IMState {
     opcodes: TemporalOpcodeHistory*;
     entry_result: u64;
     checked_indexing: bool; // A run-time fixed-array index outside its array fails (--array-bounds checked).
+    level: u32; // How far the rows are optimized before they become bytecode: 0, 1 or 2.
     host: IMHostMemory*; // Null: the interpreter's own memory.
     // A guest fault accepted by the graph observer and not yet bound to
     // its occurrence.

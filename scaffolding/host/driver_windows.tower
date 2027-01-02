@@ -226,8 +226,10 @@ export fn driver_platform_write_result(fd: i32, data: u8*, length: usize): bool 
     return true;
 }
 
+// Windows can hold a program for a moment after its end, above all one that it translates for Arm.
 export fn driver_platform_remove(path: u8*): void {
-    DeleteFileA(path);
+    var tries: u32 = 0;
+    while DeleteFileA(path) == 0 && windows_try_again(&tries) { }
 }
 
 export fn driver_platform_temporary(out: ByteBuffer*): bool {

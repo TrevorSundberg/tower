@@ -1,0 +1,6 @@
+# the size of pointers does not matter
+deflate 0000000000000000
+<fast 1
+deflate 8000269ee78016ba
+<native 5
+deflate 8224ac79c9c7d4cb

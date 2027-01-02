@@ -53,11 +53,12 @@ fn block_free(address: u64, size: u64, free: bool): bool {
     return before;
 }
 
-// The last block that starts at an address or before it, or null.
+// The last block that starts at an address or before it, or null. Below zero the numbers go on at the
+// other end, and there Linux on Arm has the memory of its programs.
 var LargestBlock: usize = 1099511627776; // 1 TiB. More is a mistake
 fn block_before(address: u64): Block* {
     var start = address & ~convert(u64, 15);
-    while address - start <= LargestBlock {
+    while start <= address && address - start <= LargestBlock {
         var chunk = chunk_at(start);
         if chunk != null && chunk.blocks[bit_place(start)] != 0 {
             if (chunk.blocks[bit_place(start)] & bit_of(start)) != 0 { return bits(Block*, start) - 1; }

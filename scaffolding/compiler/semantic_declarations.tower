@@ -109,7 +109,7 @@ fn sem_registered_type_query(c: SemanticContext*, node: void*): usize {
 
 fn sem_array_type_prepared(c: SemanticContext*, node: void*): FoundationType* {
     node = sem_surface_unwrap(node);
-    while (sem_is(node, "CoreTypeArgument") || sem_is(node, "CoreCallArgument") || sem_is(node, "CoreOperand"))
+    while (sem_is(node, Rule.CoreTypeArgument) || sem_is(node, Rule.CoreCallArgument) || sem_is(node, Rule.CoreOperand))
         && sem_child_count(node) == 1 { node = sem_surface_unwrap(sem_child(node, 0)); }
     if c.declaration_state == null { return null; }
     var result = bits(SemanticDeclaration*, entity_component_data(entity_component_get(node, c.declaration_state)));
@@ -192,8 +192,8 @@ fn sem_declaration_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
     var previous = c.current;
     c.current = subject;
     defer c.current = previous;
-    if sem_is(subject, "CoreStruct") {
-        var fields = sem_collect(c, sem_member(subject, "fields"), "CoreField");
+    if sem_is(subject, Rule.CoreStruct) {
+        var fields = sem_collect(c, sem_member(subject, "fields"), Rule.CoreField);
         if !sem_ok(c) { return; }
         var index: usize = 0;
         while index < fields.length {
@@ -201,8 +201,8 @@ fn sem_declaration_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
             index++;
         }
     }
-    if sem_is(subject, "CoreEnum") {
-        var members = sem_collect(c, sem_member(subject, "fields"), "CoreEnumMember");
+    if sem_is(subject, Rule.CoreEnum) {
+        var members = sem_collect(c, sem_member(subject, "fields"), Rule.CoreEnumMember);
         if !sem_ok(c) { return; }
         foreach(var member in members) { sem_declaration_scan_push(c, scan, sem_member(member, "value"), false); }
     }
@@ -256,7 +256,7 @@ fn sem_declaration_layout_waiting_except(c: SemanticContext*, record: void*, pro
 fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usize): FoundationType* {
     if node == null || depth > SemanticProjectionDepthLimit { return null; }
     node = sem_surface_unwrap(node);
-    while (sem_is(node, "CoreTypeArgument") || sem_is(node, "CoreCallArgument") || sem_is(node, "CoreOperand"))
+    while (sem_is(node, Rule.CoreTypeArgument) || sem_is(node, Rule.CoreCallArgument) || sem_is(node, Rule.CoreOperand))
         && sem_child_count(node) == 1 { node = sem_surface_unwrap(sem_child(node, 0)); }
     var type = sem_constructor_prepared(c, node);
     if type == null { type = sem_array_type_prepared(c, node); }
@@ -279,7 +279,7 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
     if base != null {
         if sem_array_count(node) != null || sem_member(node, "field") != null { return null; }
     } else {
-        if !sem_is(node, "TowerExpression") { return null; }
+        if !sem_is(node, Rule.TowerExpression) { return null; }
         base = sem_member(node, "left");
         if base == null || sem_surface_operator(c, node, base) != "*" { return null; }
         var tail = sem_tokens(c, sem_member(node, "right"));
@@ -301,7 +301,7 @@ fn sem_declaration_type_projection(c: SemanticContext*, node: void*, depth: usiz
 // execution or interning and shares the same eligibility with worker admission.
 fn sem_declaration_builtin_projection(c: SemanticContext*, node: void*, builtin: u32): FoundationType* {
     if builtin != KAllocate && builtin != KReallocate && builtin != KBits && builtin != KConvert { return null; }
-    var arguments = sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
+    var arguments = sem_collect(c, sem_member(node, "args"), Rule.CoreCallArgument);
     if !sem_ok(c) { return default; }
     if arguments.length == 0 { return null; }
     var element = sem_declaration_type_projection(c, arguments.data[0], 0);
@@ -314,7 +314,7 @@ fn sem_declaration_builtin_projection(c: SemanticContext*, node: void*, builtin:
 
 // An expression whose operator a type may define, such as `a + b` or `-a`.
 fn sem_declaration_operator(c: SemanticContext*, node: void*): bool {
-    if !sem_is(node, "TowerExpression") || sem_member(node, "condition") != null || sem_member(node, "right") == null { return false; }
+    if !sem_is(node, Rule.TowerExpression) || sem_member(node, "condition") != null || sem_member(node, "right") == null { return false; }
     var left = sem_member(node, "left");
     if left == null { return sem_surface_operator(c, node, null) == "-"; }
     return sem_operator_text_function(sem_surface_operator(c, node, left)) != null;
@@ -353,12 +353,12 @@ fn sem_declaration_location(c: SemanticContext*, node: void*, waiting: usize*, l
 fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, layout: void**, depth: usize, syntax_receiver: bool): FoundationType* {
     if node == null || depth > SemanticProjectionDepthLimit { return null; }
     node = sem_surface_unwrap(node);
-    var label = sem_label(node);
-    if sem_equal(label, "CoreRequiredValue") {
+    var form = sem_rule(node);
+    if form == Rule.CoreRequiredValue {
         return sem_location_projection(c, sem_member(node, "value"), waiting, layout, depth + 1, syntax_receiver);
     }
-    if sem_equal(label, "CoreSyntaxCapture") { return sem_explicit_capture_type(c, node); }
-    if sem_equal(label, "CoreSyntaxOperand") { return sem_syntax_operand_type(c, node); }
+    if form == Rule.CoreSyntaxCapture { return sem_explicit_capture_type(c, node); }
+    if form == Rule.CoreSyntaxOperand { return sem_syntax_operand_type(c, node); }
     if sem_declaration_operator(c, node) && sem_member(node, "left") == null {
         var operand = sem_declaration_location(c, sem_member(node, "right"), waiting, layout, depth + 1);
         if operand == null { return null; }
@@ -414,7 +414,7 @@ fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, la
         if equality && operation != "<=>" { return sem_type_new(c, SBool, 0, null); }
         return result;
     }
-    if sem_equal(label, "TowerExpression") && sem_member(node, "condition") != null {
+    if form == Rule.TowerExpression && sem_member(node, "condition") != null {
         var left = sem_declaration_location(c, sem_member(node, "body"), waiting, layout, depth + 1);
         if left == null { return null; }
         var right = sem_declaration_location(c, sem_member(node, "otherwise"), waiting, layout, depth + 1);
@@ -422,11 +422,11 @@ fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, la
     }
     var operand: void* = null;
     var address = false;
-    if sem_equal(label, "CoreLoad") || sem_equal(label, "CoreAddress") {
+    if form == Rule.CoreLoad || form == Rule.CoreAddress {
         operand = sem_member(node, "name");
-        address = sem_equal(label, "CoreAddress");
+        address = form == Rule.CoreAddress;
     }
-    if sem_equal(label, "TowerExpression") && sem_member(node, "left") == null {
+    if form == Rule.TowerExpression && sem_member(node, "left") == null {
         var operation = sem_surface_operator(c, node, null);
         if operation == "*" || operation == "&" {
             operand = sem_member(node, "right");
@@ -441,11 +441,11 @@ fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, la
         if address { type.pointers++; } else { type.pointers--; }
         return type;
     }
-    if sem_equal(label, "CoreCall") || sem_equal(label, "TowerInvoke") {
+    if form == Rule.CoreCall || form == Rule.TowerInvoke {
         var name = sem_member(node, "name");
         if name == null { name = sem_member(node, "callee"); }
         var target: FoundationType* = null;
-        if sem_equal(label, "TowerInvoke") || sem_call_uses_value(c, name) {
+        if form == Rule.TowerInvoke || sem_call_uses_value(c, name) {
             target = sem_declaration_location(c, name, waiting, layout, depth + 1);
         }
         if target != null {
@@ -453,7 +453,7 @@ fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, la
             return null;
         }
         if *waiting != 0 || *layout != null { return null; }
-        if sem_equal(label, "TowerInvoke") { return null; }
+        if form == Rule.TowerInvoke { return null; }
         var builtin = semantic_builtin_kind(sem_identifier(c, name));
         if !sem_ok(c) { return default; }
         if !sem_call_uses_value(c, name) {
@@ -468,7 +468,7 @@ fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, la
         if !sem_signature_ready(c, function, waiting) { return null; }
         return &sem_get(function).type;
     }
-    if !sem_equal(label, "CoreLocation") && !sem_equal(label, "TowerNullAccess") { return null; }
+    if form != Rule.CoreLocation && form != Rule.TowerNullAccess { return null; }
     var module = sem_namespace(c, node);
     var base = sem_member(node, "base");
     if module != null || base == null {
@@ -548,7 +548,7 @@ fn sem_location_projection(c: SemanticContext*, node: void*, waiting: usize*, la
 // A qualified type reads the declaration in the imported module. Its base
 // names the namespace and does not independently read a declaration type.
 fn sem_declaration_named_type(node: void*): bool {
-    return (sem_is(node, "CoreType") || sem_is(node, "CoreLocation"))
+    return (sem_is(node, Rule.CoreType) || sem_is(node, Rule.CoreLocation))
         && sem_member(node, "args") == null
         && (sem_member(node, "base") == null || sem_member(node, "field") != null);
 }
@@ -556,7 +556,7 @@ fn sem_declaration_named_type(node: void*): bool {
 // Wait for possible conversions before checking a value. Type bindings
 // supply those signatures. A selected conversion records its own read.
 fn sem_declaration_converts(c: SemanticContext*, result: SemanticDeclaration*): bool {
-    return c.implicit_conversions != null && (result.expression || sem_is(result.subject, "CoreDeclare"))
+    return c.implicit_conversions != null && (result.expression || sem_is(result.subject, Rule.CoreDeclare))
         && !sem_type_binding(c, result.subject);
 }
 
@@ -685,8 +685,8 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
                 continue;
             }
         }
-        var label = sem_label(node);
-        if !type && sem_equal(label, "CoreRequiredValue") {
+        var rule = sem_rule(node);
+        if !type && rule == Rule.CoreRequiredValue {
             // A staged aggregate immediately enumerates its scalar leaves.
             // A callable's return identity can publish before record fields;
             // wait for those producers before building the staged initializer.
@@ -702,8 +702,8 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             sem_declaration_scan_push(c, &scan, expression, false);
             continue;
         }
-        if !type && sem_equal(label, "TowerExpression")
-            && sem_is(sem_surface_unwrap(sem_member(node, "right")), "TowerInitializer")
+        if !type && rule == Rule.TowerExpression
+            && sem_is(sem_surface_unwrap(sem_member(node, "right")), Rule.TowerInitializer)
             && sem_surface_operator(c, node, sem_member(node, "left")) == "=" {
             // Inferred declarations may contain a reset expression. Its target
             // supplies the initializer type, so discover the field/layout read
@@ -715,8 +715,8 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
                 if waiting == 0 && (query == 0 || work_task(&c.queries, query).state != WorkState.Succeeded) { *layout = destination.record; }
             }
         }
-        if sem_equal(label, "TowerStorageFill") || sem_equal(label, "TowerInitializer") {
-            if sem_equal(label, "TowerInitializer") {
+        if rule == Rule.TowerStorageFill || rule == Rule.TowerInitializer {
+            if rule == Rule.TowerInitializer {
                 var annotation = sem_member(node, "type");
                 if annotation != null {
                     var prepared = sem_declaration_type_projection(c, annotation, 0);
@@ -744,14 +744,14 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             sem_declaration_scan_push(c, &scan, sem_member(node, "type"), true);
             continue;
         }
-        if sem_equal(label, "TowerTypeProperty") || sem_equal(label, "CoreExpressionType") {
+        if rule == Rule.TowerTypeProperty || rule == Rule.CoreExpressionType {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
-            if !type_input && sem_equal(label, "TowerTypeProperty") { sem_declaration_location(c, operand, &waiting, layout, 0); }
+            if !type_input && rule == Rule.TowerTypeProperty { sem_declaration_location(c, operand, &waiting, layout, 0); }
             sem_declaration_scan_push(c, &scan, operand, type_input);
             continue;
         }
-        if !type && sem_equal(label, "TowerInvoke") {
+        if !type && rule == Rule.TowerInvoke {
             sem_declaration_location(c, node, &waiting, layout, 0);
         }
         if !type && sem_value_call_syntax(node) {
@@ -764,7 +764,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             var builtin = semantic_builtin_kind(name);
             var definition = sem_resolve(c, c.templates, name_node, name);
             if sem_call_uses_value(c, name_node) { sem_declaration_scan_push(c, &scan, name_node, false); }
-            var args = sem_collect(c, sem_member(node, "args"), sem_equal(label, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
+            var args = sem_collect(c, sem_member(node, "args"), rule == Rule.CoreType ? Rule.CoreTypeArgument : Rule.CoreCallArgument);
             if !sem_ok(c) { return default; }
             var argument: usize = 0;
             while argument < args.length {
@@ -779,7 +779,7 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             }
             continue;
         }
-        if !type && (sem_equal(label, "CoreLocation") || sem_equal(label, "TowerNullAccess") || sem_declaration_operator(c, node)) {
+        if !type && (rule == Rule.CoreLocation || rule == Rule.TowerNullAccess || sem_declaration_operator(c, node)) {
             sem_declaration_location(c, node, &waiting, layout, 0);
         }
         var index: usize = 0;
@@ -831,10 +831,10 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
                 continue;
             }
         }
-        var label = sem_label(node);
-        if sem_equal(label, "TowerStorageFill") || sem_equal(label, "TowerInitializer") {
+        var rule = sem_rule(node);
+        if rule == Rule.TowerStorageFill || rule == Rule.TowerInitializer {
             var annotation = sem_member(node, "type");
-            if sem_equal(label, "TowerInitializer") {
+            if rule == Rule.TowerInitializer {
                 var nominal = annotation == null ? null : sem_resolve(c, c.types, annotation, sem_identifier(c, annotation));
                 if !sem_ok(c) { return; }
                 if nominal != null {
@@ -846,7 +846,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             sem_declaration_scan_push(c, &scan, annotation, true);
             continue;
         }
-        if sem_equal(label, "TowerTypeProperty") || sem_equal(label, "CoreExpressionType") {
+        if rule == Rule.TowerTypeProperty || rule == Rule.CoreExpressionType {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
             // Type operands use the ordinary named-type dependencies. The
@@ -868,7 +868,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
                 var input = sem_declaration_query(c, function);
                 if input != 0 { sem_declaration_input(c, result, input); }
             }
-            var args = sem_collect(c, sem_member(node, "args"), sem_equal(label, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
+            var args = sem_collect(c, sem_member(node, "args"), rule == Rule.CoreType ? Rule.CoreTypeArgument : Rule.CoreCallArgument);
             if !sem_ok(c) { return; }
             var index: usize = 0;
             while index < args.length {
@@ -881,7 +881,7 @@ fn sem_declaration_dependencies(c: SemanticContext*, subject: void*, result: Sem
             }
             continue;
         }
-        if !type && sem_equal(label, "CoreLocation") {
+        if !type && rule == Rule.CoreLocation {
             var base = sem_member(node, "base");
             var module = sem_namespace(c, node);
             var dependency: void* = null;
@@ -953,15 +953,15 @@ fn sem_declaration_input(c: SemanticContext*, result: SemanticDeclaration*, inpu
 fn sem_declaration_place(c: SemanticContext*, node: void*, depth: usize): bool {
     if node == null || depth > 128 { return false; }
     node = sem_surface_unwrap(node);
-    if sem_is(node, "CoreLocation") {
+    if sem_is(node, Rule.CoreLocation) {
         if sem_member(node, "index") != null { return false; }
         var base = sem_member(node, "base");
         return base == null || sem_namespace(c, node) != null || sem_declaration_place(c, base, depth + 1);
     }
-    if sem_is(node, "CoreLoad") || sem_is(node, "CoreAddress") {
+    if sem_is(node, Rule.CoreLoad) || sem_is(node, Rule.CoreAddress) {
         return sem_declaration_place(c, sem_member(node, "name"), depth + 1);
     }
-    if sem_is(node, "TowerExpression") && sem_member(node, "left") == null {
+    if sem_is(node, Rule.TowerExpression) && sem_member(node, "left") == null {
         var operation = sem_surface_operator(c, node, null);
         if operation == "*" || operation == "&" {
             return sem_declaration_place(c, sem_member(node, "right"), depth + 1);
@@ -973,11 +973,11 @@ fn sem_declaration_place(c: SemanticContext*, node: void*, depth: usize): bool {
 // Literal and place queries attach ordinary canonical components under leases.
 fn sem_declaration_leaf(c: SemanticContext*, node: void*): bool {
     node = sem_surface_unwrap(node);
-    if sem_is(node, "TowerStorageFill") { return true; }
+    if sem_is(node, Rule.TowerStorageFill) { return true; }
     if sem_declaration_place(c, node, 0) { return true; }
     var parsed = sem_match(node);
-    var literal_shape = sem_is(node, "Number") || sem_is(node, "String")
-        || sem_is(node, "CoreOperand") || sem_is(node, "TowerExpression");
+    var literal_shape = sem_is(node, Rule.Number) || sem_is(node, Rule.String)
+        || sem_is(node, Rule.CoreOperand) || sem_is(node, Rule.TowerExpression);
     literal_shape ||= parsed != null && parsed.rule == maxof(usize);
     return literal_shape && sem_literal(c, node);
 }
@@ -985,7 +985,7 @@ fn sem_declaration_leaf(c: SemanticContext*, node: void*): bool {
 // Ordinary and prepared generic calls consume published signatures. Preparation
 // publishes the instance and records its dependency before worker readmission.
 fn sem_declaration_function(c: SemanticContext*, node: void*): bool {
-    if sem_is(node, "TowerInvoke") { return true; }
+    if sem_is(node, Rule.TowerInvoke) { return true; }
     var name_node = sem_member(node, "name");
     if name_node == null { return false; }
     var name = sem_identifier(c, name_node);
@@ -1012,24 +1012,24 @@ fn sem_declaration_function(c: SemanticContext*, node: void*): bool {
 fn sem_declaration_projectable(c: SemanticContext*, node: void*, depth: usize): bool {
     if node == null || depth > SemanticProjectionDepthLimit { return false; }
     node = sem_surface_unwrap(node);
-    if sem_is(node, "TowerExpression") && sem_member(node, "condition") != null {
+    if sem_is(node, Rule.TowerExpression) && sem_member(node, "condition") != null {
         return sem_declaration_projectable(c, sem_member(node, "body"), depth + 1)
             && sem_declaration_projectable(c, sem_member(node, "otherwise"), depth + 1);
     }
-    if sem_is(node, "CoreLocation") || sem_is(node, "TowerNullAccess") {
+    if sem_is(node, Rule.CoreLocation) || sem_is(node, Rule.TowerNullAccess) {
         var base = sem_member(node, "base");
         return base == null || sem_namespace(c, node) != null || sem_declaration_projectable(c, base, depth + 1);
     }
-    if sem_is(node, "CoreCall") || sem_is(node, "TowerInvoke") {
+    if sem_is(node, Rule.CoreCall) || sem_is(node, Rule.TowerInvoke) {
         if sem_declaration_function(c, node) { return true; }
         var name = sem_member(node, "name");
         return !sem_call_uses_value(c, name)
             && sem_declaration_builtin_projection(c, node, semantic_builtin_kind(sem_identifier(c, name))) != null;
     }
-    if sem_is(node, "CoreLoad") || sem_is(node, "CoreAddress") {
+    if sem_is(node, Rule.CoreLoad) || sem_is(node, Rule.CoreAddress) {
         return sem_declaration_projectable(c, sem_member(node, "name"), depth + 1);
     }
-    if sem_is(node, "TowerExpression") && sem_member(node, "left") == null {
+    if sem_is(node, Rule.TowerExpression) && sem_member(node, "left") == null {
         var operation = sem_surface_operator(c, node, null);
         if operation == "*" || operation == "&" {
             return sem_declaration_projectable(c, sem_member(node, "right"), depth + 1);
@@ -1047,30 +1047,30 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
     for (var i = 0 .. pending.length) {
         var node = sem_surface_unwrap(pending.data[i]);
         if sem_declaration_leaf(c, node) { continue; }
-        if sem_is(node, "TowerInitializer") {
+        if sem_is(node, Rule.TowerInitializer) {
             var list = sem_member(node, "fields");
             var elements = sem_member(list, "elements");
             if elements != null {
                 if !sem_push_checked(c, pending, elements) { return false; }
                 continue;
             }
-            var fields = sem_collect(c, list, "TowerInitializerField");
+            var fields = sem_collect(c, list, Rule.TowerInitializerField);
             if !sem_ok(c) { return default; }
             foreach(var field in fields) { sem_push_checked(c, pending, sem_member(field, "value")); }
             continue;
         }
-        if sem_is(node, "CoreRequiredValue") {
+        if sem_is(node, Rule.CoreRequiredValue) {
             if !sem_push_checked(c, pending, sem_member(node, "value")) { return default; }
             continue;
         }
-        if sem_is(node, "TowerInvoke") {
+        if sem_is(node, Rule.TowerInvoke) {
             if !sem_push_checked(c, pending, sem_member(node, "callee")) { return default; }
-            var arguments = sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
+            var arguments = sem_collect(c, sem_member(node, "args"), Rule.CoreCallArgument);
             if !sem_ok(c) { return default; }
             foreach(var argument in arguments) { sem_push_checked(c, pending, argument); }
             continue;
         }
-        if sem_is(node, "CoreCall") {
+        if sem_is(node, Rule.CoreCall) {
             var name = sem_member(node, "name");
             var builtin = semantic_builtin_kind(sem_identifier(c, name));
             if !sem_ok(c) { return default; }
@@ -1079,14 +1079,14 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
             if sem_call_uses_value(c, name) { sem_push_checked(c, pending, name); }
             var prepared = sem_prepared_call(c, node);
             var args = prepared != null ? prepared.values
-                : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
+                : sem_collect(c, sem_member(node, "args"), Rule.CoreCallArgument);
             if !sem_ok(c) { return false; }
             for (var argument = 0 .. args.length) {
                 if !semantic_builtin_type_argument(builtin, argument) { sem_push_checked(c, pending, args.data[argument]); }
             }
             continue;
         }
-        if sem_is(node, "CoreLocation") || sem_is(node, "TowerNullAccess") {
+        if sem_is(node, Rule.CoreLocation) || sem_is(node, Rule.TowerNullAccess) {
             var base = sem_member(node, "base");
             if base == null { return false; }
             if sem_member(node, "field") != null && !sem_declaration_projectable(c, base, 0) { return false; }
@@ -1095,12 +1095,12 @@ fn sem_declaration_expression(c: SemanticContext*, root: void*): bool {
             if index != null { sem_push_checked(c, pending, index); }
             continue;
         }
-        if sem_is(node, "CoreLoad") || sem_is(node, "CoreAddress") {
+        if sem_is(node, Rule.CoreLoad) || sem_is(node, Rule.CoreAddress) {
             if !sem_push_checked(c, pending, sem_member(node, "name")) { return default; }
             continue;
         }
-        if !sem_is(node, "TowerExpression") && !sem_is(node, "TowerComma")
-            && !sem_is(node, "CoreBinary") { return false; }
+        if !sem_is(node, Rule.TowerExpression) && !sem_is(node, Rule.TowerComma)
+            && !sem_is(node, Rule.CoreBinary) { return false; }
         var condition = sem_member(node, "condition");
         if condition != null {
             if !sem_push_checked(c, pending, condition) { return default; }
@@ -1132,37 +1132,37 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
         var type = pending.data[i].type;
         if type && (sem_array_type_prepared(c, node) != null || sem_constructor_prepared(c, node) != null) { continue; }
         if type && sem_type_query_syntax(c, node) { return false; }
-        var label = sem_label(node);
-        evaluates ||= sem_equal(label, "CoreRequiredValue");
-        if !type && sem_operator_pending(c, node, label) { return false; }
-        if !type && sem_equal(label, "CoreArrayCount") {
+        var rule = sem_rule(node);
+        evaluates ||= rule == Rule.CoreRequiredValue;
+        if !type && sem_operator_pending(c, node, rule) { return false; }
+        if !type && rule == Rule.CoreArrayCount {
             for (var j = 0 .. sem_child_count(node)) {
                 sem_declaration_scan_push(c, &pending, sem_child(node, j), false);
             }
             continue;
         }
-        if sem_equal(label, "TowerStorageFill") || sem_equal(label, "TowerInitializer") {
-            if sem_equal(label, "TowerInitializer") {
+        if rule == Rule.TowerStorageFill || rule == Rule.TowerInitializer {
+            if rule == Rule.TowerInitializer {
                 staged = true;
                 sem_declaration_scan_push(c, &pending, sem_member(node, "fields"), false);
             }
             sem_declaration_scan_push(c, &pending, sem_member(node, "type"), true);
             continue;
         }
-        if sem_equal(label, "TowerTypeProperty") || sem_equal(label, "CoreExpressionType") {
+        if rule == Rule.TowerTypeProperty || rule == Rule.CoreExpressionType {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
             if !type_input {
                 var waiting: usize = 0;
                 var layout: void* = null;
-                if sem_equal(label, "TowerTypeProperty") { sem_declaration_location(c, operand, &waiting, &layout, 0); }
+                if rule == Rule.TowerTypeProperty { sem_declaration_location(c, operand, &waiting, &layout, 0); }
                 if waiting != 0 || !sem_declaration_expression(c, operand) { return false; }
             }
             sem_declaration_scan_push(c, &pending, operand, type_input);
             staged = true;
             continue;
         }
-        if type && (sem_equal(label, "CoreType") || sem_equal(label, "CoreCall")) && sem_member(node, "args") != null {
+        if type && (rule == Rule.CoreType || rule == Rule.CoreCall) && sem_member(node, "args") != null {
             var name_node = sem_member(node, "name");
             var name = sem_identifier(c, name_node);
             if !sem_ok(c) { return default; }
@@ -1172,7 +1172,7 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
                 // prepared receipt; only publication uses the shared interner.
                 staged = true;
                 var arguments = sem_collect(c, sem_member(node, "args"),
-                    sem_equal(label, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+                    rule == Rule.CoreCall ? Rule.CoreCallArgument : Rule.CoreTypeArgument);
                 if !sem_ok(c) { return false; }
                 foreach(var argument in arguments) {
                     if name != "pointer_type" && !sem_type_value_simple(c, argument)
@@ -1187,21 +1187,21 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
                 // a user constructor with this name still needs preparation.
                 staged = true;
                 var arguments = sem_collect(c, sem_member(node, "args"),
-                    sem_equal(label, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+                    rule == Rule.CoreCall ? Rule.CoreCallArgument : Rule.CoreTypeArgument);
                 if !sem_ok(c) { return false; }
                 foreach(var argument in arguments) { sem_declaration_scan_push(c, &pending, argument, true); }
                 continue;
             }
         }
-        if !type && sem_equal(label, "TowerInvoke") {
+        if !type && rule == Rule.TowerInvoke {
             staged = true;
             sem_declaration_scan_push(c, &pending, sem_member(node, "callee"), false);
-            var arguments = sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
+            var arguments = sem_collect(c, sem_member(node, "args"), Rule.CoreCallArgument);
             if !sem_ok(c) { return default; }
             foreach(var argument in arguments) { sem_declaration_scan_push(c, &pending, argument, false); }
             continue;
         }
-        if !type && sem_equal(label, "CoreCall") {
+        if !type && rule == Rule.CoreCall {
             var name = sem_member(node, "name");
             var builtin = semantic_builtin_kind(sem_identifier(c, name));
             if !sem_ok(c) { return default; }
@@ -1216,14 +1216,14 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
             if sem_call_uses_value(c, name) { sem_declaration_scan_push(c, &pending, name, false); }
             var prepared = sem_prepared_call(c, node);
             var args = prepared != null ? prepared.values
-                : sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
+                : sem_collect(c, sem_member(node, "args"), Rule.CoreCallArgument);
             if !sem_ok(c) { return false; }
             for (var argument = 0 .. args.length) {
                 sem_declaration_scan_push(c, &pending, args.data[argument], semantic_builtin_type_argument(builtin, argument));
             }
             continue;
         }
-        if sem_equal(label, "CoreArrayCount") || sem_member(node, "args") != null
+        if rule == Rule.CoreArrayCount || sem_member(node, "args") != null
             || sem_member(node, "count") != null { return false; }
         if type && sem_member(node, "index") != null { return false; }
         for (var j = 0 .. sem_child_count(node)) {
@@ -1247,9 +1247,9 @@ fn sem_declaration_worker(c: SemanticContext*, result: SemanticDeclaration*): bo
         return result.constructor.phase == SemanticConstructorPhase.Alias
             && sem_declaration_syntax_read(c, result.constructor.syntax, &result.nodes, true, true, &result.needs_evaluation);
     }
-    var record = sem_is(subject, "CoreStruct");
-    var enumeration = sem_is(subject, "CoreEnum");
-    if !result.array_type && !result.expression && !record && !enumeration && !sem_is(subject, "CoreDeclare") && !sem_is(subject, "CoreParameter") && !sem_function_syntax(subject) { return false; }
+    var record = sem_is(subject, Rule.CoreStruct);
+    var enumeration = sem_is(subject, Rule.CoreEnum);
+    if !result.array_type && !result.expression && !record && !enumeration && !sem_is(subject, Rule.CoreDeclare) && !sem_is(subject, Rule.CoreParameter) && !sem_function_syntax(subject) { return false; }
     var previous_scope = c.scope;
     c.scope = result.scope;
     defer { c.scope = previous_scope; }
@@ -1306,7 +1306,7 @@ fn sem_declaration_inference_begin(c: SemanticContext*, result: SemanticDeclarat
     if sem_method_shape(c, call) {
         // The receiver's type selects the method, so inference admits the
         // receiver as well as the written arguments.
-        var written = sem_collect(c, sem_member(call, "args"), "CoreCallArgument");
+        var written = sem_collect(c, sem_member(call, "args"), Rule.CoreCallArgument);
         var values = sem_list(c);
         if !sem_ok(c) || !sem_push_checked(c, values, sem_member(sem_member(call, "name"), "base")) { return default; }
         foreach(var argument in written) { if !sem_push_checked(c, values, argument) { return default; } }
@@ -1322,7 +1322,7 @@ fn sem_declaration_inference_begin(c: SemanticContext*, result: SemanticDeclarat
     var definition = sem_resolve(c, c.templates, name, sem_identifier(c, name));
     if !sem_ok(c) { return default; }
     var count = generic_parameter_count(c.generics, definition);
-    var args = sem_collect(c, sem_member(call, "args"), sem_is(call, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
+    var args = sem_collect(c, sem_member(call, "args"), sem_is(call, Rule.CoreType) ? Rule.CoreTypeArgument : Rule.CoreCallArgument);
     if !sem_ok(c) { return default; }
     if args.length == count { return false; }
     if args.length != generic_value_count(c.generics, definition) { return false; }
@@ -1363,7 +1363,7 @@ fn sem_declaration_infer(c: SemanticContext*, result: SemanticDeclaration*): voi
         // Resolve the method now that its receiver can be checked. A call that
         // is not a method, such as a function-valued field, prepares nothing.
         types = sem_list(c);
-        var written = sem_collect(c, sem_member(call.node, "args"), "CoreCallArgument");
+        var written = sem_collect(c, sem_member(call.node, "args"), Rule.CoreCallArgument);
         var plan: SemanticMethodPlan;
         if sem_ok(c) && sem_method_plan(c, call.node, written, &plan) && sem_ok(c) {
             result.inference_function = plan.function;
@@ -1459,7 +1459,13 @@ fn semantic_declaration_kernel(result: SemanticDeclaration*): void {
             // Scan under the checking context, not a nested discovery caller's
             // temporary unevaluated/depth settings.
             if !result.worker_check { sem_declaration_calls(&context, result); }
-            result.waiting = sem_declaration_waiting(&context, result, &result.layout);
+            // What is ready stays ready. So one look before the check is enough, unless a call is prepared after it.
+            if result.settled { result.settled = false; }
+            else {
+                result.waiting = sem_declaration_waiting(&context, result, &result.layout);
+                result.settled = !result.worker_check && result.calls.length == 0 && result.waiting == 0
+                    && result.layout == null && sem_ok(&context);
+            }
             if result.storage_pending && result.waiting == 0 && result.layout == null && sem_ok(&context) {
                 // The declaration's layout dependencies have published. Its body
                 // write claim and leases now permit exactly one frame allocation.
@@ -1480,9 +1486,9 @@ fn semantic_declaration_kernel(result: SemanticDeclaration*): void {
                                 else {
                                     if sem_function_syntax(result.subject) { sem_header(&context, result.subject, "", null); }
                                     else {
-                                        if sem_is(result.subject, "CoreStruct") { sem_type_fields(&context, result.subject); }
+                                        if sem_is(result.subject, Rule.CoreStruct) { sem_type_fields(&context, result.subject); }
                                         else {
-                                            if sem_is(result.subject, "CoreEnum") { sem_enum_fields(&context, result.subject); }
+                                            if sem_is(result.subject, Rule.CoreEnum) { sem_enum_fields(&context, result.subject); }
                                             else { sem_declaration_type(&context, result.subject); }
                                         }
                                     }
@@ -1497,6 +1503,7 @@ fn semantic_declaration_kernel(result: SemanticDeclaration*): void {
     result.count = context.count;
     if result.current != null { sem_body_save(&context, &result.lexical); }
     result.surface = context.surface_expressions;
+    result.checked_queries = context.checked_queries;
     copy(&result.evaluations, &context.evaluation_jobs, sizeof(vector(void*)));
     copy(&result.error, &program.error, sizeof(vector(u8)));
     result.error_offset = program.error_offset;
@@ -1505,7 +1512,7 @@ fn semantic_declaration_kernel(result: SemanticDeclaration*): void {
     // Transfer that ownership at publication; ordinary jobs reclaim scratch.
     // Enum member lookup retains its derived name table until this context
     // closes. Its private strings/tables must survive the worker publication.
-    if result.current != null || result.checked && sem_is(result.subject, "CoreEnum")
+    if result.current != null || result.checked && sem_is(result.subject, Rule.CoreEnum)
         || context.editor != null && context.editor.found {
         result.scratch = context.scratch;
         context.scratch = default;
@@ -1650,8 +1657,8 @@ fn sem_declaration_dispose(c: SemanticContext*): void {
 }
 
 fn sem_declaration_subject(node: void*): bool {
-    return sem_is(node, "CoreDeclare") || sem_is(node, "CoreParameter") || sem_function_syntax(node)
-        || sem_is(node, "CoreStruct") || sem_is(node, "CoreEnum");
+    return sem_is(node, Rule.CoreDeclare) || sem_is(node, Rule.CoreParameter) || sem_function_syntax(node)
+        || sem_is(node, Rule.CoreStruct) || sem_is(node, Rule.CoreEnum);
 }
 
 fn sem_declaration_call_push(c: SemanticContext*, scan: vector(DeclarationCall)*, node: void*, type: bool, unevaluated: bool, complete: bool, evaluation_depth: usize): void {
@@ -1685,8 +1692,8 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
     while scan.length != 0 && sem_ok(c) {
         var entry = scan.data[--scan.length];
         var node = entry.type ? sem_surface_unwrap(entry.node) : entry.node;
-        if sem_is(node, "TowerStorageFill") || sem_is(node, "TowerInitializer") {
-            if sem_is(node, "TowerInitializer") {
+        if sem_is(node, Rule.TowerStorageFill) || sem_is(node, Rule.TowerInitializer) {
+            if sem_is(node, Rule.TowerInitializer) {
                 sem_declaration_call_push(c, &scan, sem_member(node, "fields"), false, entry.unevaluated, false, entry.evaluation_depth);
             }
             sem_declaration_call_push(c, &scan, sem_member(node, "type"), true, entry.unevaluated, false, entry.evaluation_depth);
@@ -1704,13 +1711,13 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
             sem_declaration_call_push(c, &scan, node, true, entry.unevaluated, true, entry.evaluation_depth);
             continue;
         }
-        if sem_is(node, "TowerTypeProperty") || sem_is(node, "CoreExpressionType") {
+        if sem_is(node, Rule.TowerTypeProperty) || sem_is(node, Rule.CoreExpressionType) {
             var type_input = false;
             var operand = sem_layout_input(c, node, &type_input);
             sem_declaration_call_push(c, &scan, operand, type_input, entry.unevaluated || !type_input, false, entry.evaluation_depth);
             continue;
         }
-        if sem_is(node, "CoreRequiredValue") {
+        if sem_is(node, Rule.CoreRequiredValue) {
             sem_declaration_call_push(c, &scan, sem_member(node, "value"), false,
                 entry.unevaluated, false, entry.evaluation_depth + 1);
             continue;
@@ -1732,7 +1739,7 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
             if definition != null || sem_method_shape(c, node) {
                 sem_declaration_call_push(c, &scan, node, false, entry.unevaluated, true, entry.evaluation_depth);
             }
-            var args = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
+            var args = sem_collect(c, sem_member(node, "args"), sem_is(node, Rule.CoreType) ? Rule.CoreTypeArgument : Rule.CoreCallArgument);
             if !sem_ok(c) { return; }
             for(var i: usize = args.length; i != 0; i--) {
                 var index = i - 1;
@@ -1859,7 +1866,7 @@ fn sem_declaration_prepare(c: SemanticContext*, result: SemanticDeclaration*): u
             // A plain method needs only its signature. The record also marks a
             // call that is not a method, such as a function-valued field, as
             // resolved, so a worker can check it.
-            var written = sem_collect(c, sem_member(call.node, "args"), "CoreCallArgument");
+            var written = sem_collect(c, sem_member(call.node, "args"), Rule.CoreCallArgument);
             if !sem_ok(c) || sem_prepared_record(c, call.node, method_function, written) == null { return 0; }
             if method_function != null {
                 var signature = sem_declaration_query(c, method_function);
@@ -1883,9 +1890,13 @@ fn sem_declaration_prepare(c: SemanticContext*, result: SemanticDeclaration*): u
         result.call_index++;
     }
     if !sem_ok(c) { return 0; }
-    var waiting = sem_declaration_waiting(c, result, &result.layout);
-    if waiting != 0 || result.layout != null { return waiting; }
-    return sem_type_value_arguments(c, result);
+    if !result.settled {
+        var waiting = sem_declaration_waiting(c, result, &result.layout);
+        if waiting != 0 || result.layout != null { return waiting; }
+    }
+    var argument = sem_type_value_arguments(c, result);
+    result.settled = argument == 0 && sem_ok(c);
+    return argument;
 }
 
 // Registration and discovery are shared by source declarations and newly
@@ -1931,7 +1942,7 @@ export fn sem_declaration_add_result(c: SemanticContext*, node: void*): bool {
     }
     // Admit shared scratch before creating a query or publishing a work index.
     // Workers later update this existing entry without growing the shared table.
-    if sem_is(node, "CoreStruct") || sem_is(node, "CoreEnum") {
+    if sem_is(node, Rule.CoreStruct) || sem_is(node, Rule.CoreEnum) {
         if sem_state(c, c.fields_done, node) == null { return false; }
     }
     if c.declaration_subjects != null && !sem_push_checked(c, c.declaration_subjects, node) {
@@ -2001,7 +2012,7 @@ fn sem_prepare_captures(c: SemanticContext*, result: SemanticDeclaration*, roots
     sem_declaration_roots(c, result, roots);
     while roots.length != 0 && sem_ok(c) {
         var site = roots.data[--roots.length].node;
-        if sem_is(site, "CoreSyntaxOperand") {
+        if sem_is(site, Rule.CoreSyntaxOperand) {
             sem_declaration_scan_push(c, roots, sem_check_capture_copy(c, site), false);
             continue;
         }
@@ -2070,7 +2081,7 @@ fn sem_discover_batches(c: SemanticContext*, batch: work_vector(SemanticDeclarat
             foreach(var input in &result.dependencies) {
                 if !sem_work_query(c, result.subject, work_depend(&c.queries, result.query, input)) { return; }
                 var access = WorkAccessMode.Read;
-                if result.constructor == null && sem_function_syntax(result.subject) && sem_is(work_task(&c.queries, input).subject, "CoreParameter") {
+                if result.constructor == null && sem_function_syntax(result.subject) && sem_is(work_task(&c.queries, input).subject, Rule.CoreParameter) {
                     access = WorkAccessMode.Write;
                 }
                 if !sem_work_query(c, result.subject, work_access(&c.queries, result.query,
@@ -2223,8 +2234,8 @@ fn sem_module_initializer_range(c: SemanticContext*, statements: vector(void*)*,
     var end = first;
     while end < statements.length {
         var node = statements.data[end];
-        if !sem_is(node, "CoreDeclare") {
-            if sem_function_syntax(node) || sem_is(node, "CoreStruct") || sem_is(node, "CoreEnum") { end++; continue; }
+        if !sem_is(node, Rule.CoreDeclare) {
+            if sem_function_syntax(node) || sem_is(node, Rule.CoreStruct) || sem_is(node, Rule.CoreEnum) { end++; continue; }
             break;
         }
         end++;
@@ -2266,7 +2277,7 @@ fn sem_module_initializer_finish(c: SemanticContext*, node: void*): void {
 // Checking every new type globally would let an unrelated later body choose
 // an earlier body's failure. Field receipts precede layout admission.
 fn sem_declaration_constructed(c: SemanticContext*, result: SemanticDeclaration*): usize {
-    if result.current != null && sem_is(result.subject, "CoreDeclare") {
+    if result.current != null && sem_is(result.subject, Rule.CoreDeclare) {
         var type = &sem_get(result.subject).type;
         if semantic_aggregate(type) && !sem_has(&result.constructed, type.record) {
             if !sem_push_checked(c, &result.constructed, type.record) { return default; }
@@ -2421,6 +2432,7 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
             }
             c.count += result.count;
             c.surface_expressions ||= result.surface;
+            c.checked_queries ||= result.checked_queries;
             var success = !sem_declaration_error(c, result) && sem_ok(c);
             var readmit = false;
             var saved_reads = c.query_reads;
@@ -2443,17 +2455,18 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
                             result.admission = SemanticDeclarationAdmission.None;
                             if result.worker_check { readmit = true; }
                             else {
+                                result.settled = false;
                                 if result.constructor != null { readmit = sem_constructor_step(c, result); }
                                 else {
                                     if result.array_type { sem_array_type_check(c, result); }
                                     else {
                                         if result.expression { sem_expression_check(c, result); }
                                         else {
-                                            if sem_is(node, "CoreDeclare") || sem_is(node, "CoreParameter") { sem_declaration_type(c, node); }
+                                            if sem_is(node, Rule.CoreDeclare) || sem_is(node, Rule.CoreParameter) { sem_declaration_type(c, node); }
                                             else {
                                                 if sem_function_syntax(node) { sem_header(c, node, "", null); }
                                                 else {
-                                                    if sem_is(node, "CoreStruct") { sem_type_fields(c, node); }
+                                                    if sem_is(node, Rule.CoreStruct) { sem_type_fields(c, node); }
                                                     else { sem_enum_fields(c, node); }
                                                 }
                                             }
@@ -2508,7 +2521,7 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
                 }
             }
             if success && result.checked && result.waiting == 0 && result.layout == null
-                && result.current != null && sem_is(node, "CoreDeclare")
+                && result.current != null && sem_is(node, Rule.CoreDeclare)
                 && sem_get(node).kind == KDeclare && !sem_get(node).global && !result.storage_ready {
                 // Keep storage on this declaration continuation, after all
                 // constructed layouts and before admitting its initializer.
@@ -2646,7 +2659,7 @@ fn sem_declaration_report(c: SemanticContext*, node: void*): void {
         sem_fail(c, node, sem_cat(c, "Cannot resolve type constructor: dependency cycle ", chain));
         return;
     }
-    if sem_is(node, "CoreDeclare") && sem_member(node, "type") == null {
+    if sem_is(node, Rule.CoreDeclare) && sem_member(node, "type") == null {
         sem_fail(c, node, sem_cat(c, "Cannot infer the type of '",
             sem_cat(c, sem_name(sem_get(node)), sem_cat(c, "': initializer dependency cycle ",
                 sem_cat(c, chain, "; add an explicit type annotation")))));

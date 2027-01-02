@@ -124,6 +124,8 @@ fn entity_tests(check: Check*): void {
 
 // Test blocks: the compiler finds them, compiles them and starts them. Those with "counted" have
 // an allocator that refuses at a chosen place. It serves one thread, so their jobs run in the caller.
+// A program has the tests of several files where no two of them define the same function for the library. Many of them
+// define tower_entity_finalize or work_kernel_execute.
 struct CompiledTests {
     file: u8*;      // {scaffolding}/tests/FILE_test.tower, without the tests beside the modules that it imports
     count: u32;
@@ -134,15 +136,16 @@ fn compiled_tests(check: Check*): void {
     set(check, "counted", "core/allocate-counted core/work-serial");
     step(check, {name: "workers/expected processors", makes: "workers/affinity.expected",
         run: "{check} do write {build}/workers/affinity.expected '412\n544\n0\n'", ..default});
-    var rows: CompiledTests[33] = {
-        {"work_order", 1, "", null},
+    joined_tests(check, {name: "workers/tests of one thread", ..default},
+        "tests.work_order_test tests.work_ready_test tests.work_buffer_test tests.work_arena_test tests.entity_stage_result_fixture_test", "--no-optimize", null);
+    joined_tests(check, {name: "workers/tests of refused memory", ..default},
+        "tests.work_buffer_faults_fixture_test tests.work_budget_allocation_fixture_test tests.entity_stage_result_faults_fixture_test", "--no-optimize", "{counted}");
+    var rows: CompiledTests[25] = {
+        {"work_arena_shared_fixture", 3, "workers/threads", null},
+        {"entity_stage_concurrent_fixture", 2, "workers/threads", null},
         {"work_pool_fixture", 3, "workers/threads", null},
-        {"work_ready", 5, "", null},
-        {"work_buffer", 3, "", null},
         {"work_buffer_shared_fixture", 3, "workers/threads", null},
         {"work_budget_shared_fixture", 3, "workers/threads", null},
-        {"work_arena", 2, "", null},
-        {"work_arena_shared_fixture", 3, "workers/threads", null},
         {"work_arena_linkage", 1, "workers/arena-library", null},
         {"work_signal_observe", 2, "workers/threads find:signal_observer_entry", null},
         {"work_kernel_admission_fixture", 1, "workers/barrier workers/threads find:admission_named_entry", null},
@@ -158,20 +161,16 @@ fn compiled_tests(check: Check*): void {
         {"entity_near", 1, "", null},
         {"entity_component_budget_fixture", 2, "workers/threads", "{scaffolding}/tests/entity_result_success.expected"},
         {"entity_create_result_fixture", 1, "workers/entities workers/host-memory", "{scaffolding}/tests/entity_result_success.expected"},
-        {"entity_stage_concurrent_fixture", 2, "workers/threads", null},
         {"entity_stage_reentrant_fixture", 1, "", null},
-        {"entity_stage_result_fixture", 6, "", null},
         {"work_instrumented_fixture", 1, "workers/host-memory {counted}", null},
         {"work_constructor_faults_fixture", 2, "{counted}", null},
-        {"work_buffer_faults_fixture", 1, "{counted}", null},
-        {"work_budget_allocation_fixture", 1, "{counted}", null},
         {"entity_component_faults_fixture", 7, "{counted}", null},
-        {"entity_stage_result_faults_fixture", 4, "{counted}", null},
         {"entity_create_faults", 1, "workers/entities workers/host-memory {counted}", null}};
     foreach (var &row in &rows) {
         set(check, "file", row.file);
         var options: TextBuilder = default; defer options.dispose();
-        if row.wanted != null { options.text("--test-oracle ").text(row.wanted); }
+        options.text("--no-optimize");
+        if row.wanted != null { options.text(" --test-oracle ").text(row.wanted); }
         native_test_rows(check, {name: "workers/tests/{file}", ..default}, "tests/{file}_test.tower", line_text(&options), row.count, row.parts);
     }
 }
@@ -270,43 +269,46 @@ fn compiler_tests(check: Check*): void {
 
 // Test blocks that call the compiler. `reads` are the files that a test gives to it, below
 // {repo}, and the test runs there. Without them it opens none.
-struct CompilerTests { file: u8*; count: u32; parts: u8*; reads: u8*; }
+struct CompilerTests {
+    file: u8*; count: u32; parts: u8*; reads: u8*;
+    computes: bool;     // for longer than the optimizer takes
+}
 fn compiled_compiler_tests(check: Check*): void {
     set(check, "checker", "core/frontend core/evaluation core/clock workers/threads");
     // The semantics with the functions that these tests call. In a list it stands before core/frontend and replaces the ordinary one.
     test_unit(check, "workers/semantics-opened", "tests/semantic_aggregate_admission_services.tower");
-    // The test stands between the pool and the real signals.
-    bound_unit(check, "workers/threads-signals", "compiler/units/work_{os}.tower", "work_signal_open __real_work_signal_open");
+    // The test stands between the pool and the real signals. It gets eight threads on every computer, too.
+    bound_unit(check, "workers/threads-signals", "compiler/units/work_{os}.tower",
+        "work_signal_open __real_work_signal_open work_thread_capacity real_thread_capacity work_thread_pool_capacity real_thread_pool_capacity");
     var language = "scaffolding/tower.tower";
     var wrong = "scaffolding/tests/semantic_invalid/";
-    var rows: CompilerTests[16] = {
-        {"compiler_dependency_permutations", 1, "{language-worlds} {checker}", language},
-        {"alias_type_query_checks", 1, "{language-worlds} {checker}", wrong},
-        {"module_loop_query_checks", 1, "{language-worlds} {checker}", wrong},
-        {"completion_alias_checks", 4, "{checker}", language},
-        {"generic_inspection_types_checks", 4, "{checker}", "scaffolding/tests/known_cycle_a.tower"},
-        {"interpreter_call_query", 4, "core/frontend core/evaluation core/clock core/work-serial", null},
-        {"semantic_flow_checks", 36, "{checker}", null},
-        {"semantic_staging_frontier_checks", 20, "{checker}", null},
-        {"semantic_pool_budget_checks", 4, "{checker}", null},
-        {"semantic_query_failure_checks", 3, "{checker}", null},
-        {"semantic_dispatch_checks", 5, "workers/threads-signals {checker}", null},
-        {"semantic_executable_admission_checks", 17, "workers/semantics-opened {checker}", null},
-        {"semantic_source_proof_admission_checks", 6, "workers/semantics-opened {checker}", null},
-        {"semantic_aggregate_admission_checks", 4, "workers/semantics-opened {checker}", null},
-        {"semantic_capture_admission_checks", 4, "workers/semantics-opened {checker}", null},
-        {"semantic_capture_continuation_checks", 5, "workers/semantics-opened {checker}", null}};
+    // Some of them import the compiler's modules by their full names, so its library is {scaffolding}.
+    var joined = "--no-optimize --bedrock {scaffolding}/bedrock.tower";
+    set(check, "language-read", "TOWER_LANGUAGE_IMAGE={language-image}");        // for those that ask for the language: tests/units_open.tower
+    var refused: TextBuilder = default; defer refused.dispose();
+    refused.text(with_used(check, "workers/tests of the checker", "scaffolding/tests/semantic_invalid/ scaffolding/tests/known_cycle_a.tower")).text(" {language-image}");
+    set(check, "tested", "tests.semantic_flow_checks_test tests.semantic_staging_frontier_checks_test tests.semantic_pool_budget_checks_test");
+    joined_tests(check, {name: "workers/tests of the checker", folder: "{repo}", reads: line_text(&refused), with: "{language-read}", ..default},
+        "{tested} tests.semantic_query_failure_checks_test tests.alias_type_query_checks_test tests.generic_inspection_types_checks_test", joined, "{language-worlds} {checker}");
+    set(check, "tested", "tests.semantic_source_proof_admission_checks_test tests.semantic_executable_admission_checks_test tests.semantic_aggregate_admission_checks_test");
+    joined_tests(check, {name: "workers/tests of refused admissions", ..default},
+        "{tested} tests.semantic_capture_admission_checks_test tests.semantic_capture_continuation_checks_test", joined, "workers/semantics-opened {checker}");
+    var rows: CompilerTests[5] = {
+        {"compiler_dependency_permutations", 1, "{language-worlds} {checker}", language, true},
+        {"module_loop_query_checks", 1, "{language-worlds} {checker}", wrong, true},
+        {"completion_alias_checks", 4, "{checker}", language, true},
+        {"interpreter_call_query", 4, "core/frontend core/evaluation core/clock core/work-serial", null, false},
+        {"semantic_dispatch_checks", 5, "workers/threads-signals workers/threads-eight {checker}", null, false}};
     foreach (var &row in &rows) {
         set(check, "file", row.file);
         var tests: Step = {name: "workers/tests/{file}", ..default};
         var reads: TextBuilder = default; defer reads.dispose();
         if row.reads != null {
-            // The language for those that ask for it: tests/units_open.tower.
             reads.text(with_used(check, tests.name, row.reads)).text(" {language-image}");
-            tests.folder = "{repo}"; tests.reads = line_text(&reads); tests.with = "TOWER_LANGUAGE_IMAGE={language-image}";
+            tests.folder = "{repo}"; tests.reads = line_text(&reads); tests.with = "{language-read}";
         }
-        // Some of them import the compiler's modules by their full names, so its library is {scaffolding}.
-        native_test_rows(check, tests, "tests/{file}_test.tower",
-            "--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", row.count, row.parts);
+        var own = "--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower";
+        var plain = "--no-optimize --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower";
+        native_test_rows(check, tests, "tests/{file}_test.tower", row.computes ? own : plain, row.count, row.parts);
     }
 }

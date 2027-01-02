@@ -1,0 +1,338 @@
+import tower;
+import machine_code_types;
+import machine_types;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .compiler.operation_uses;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// Finds out which rows of a function need no instruction of their own. One walk goes from the last
+// row to the first, so at each row it is known who uses it. machine_code.tower then writes the code.
+
+// An instruction has 4 bytes for the distance from a register, with a sign. One half is for this, the
+// other one for the place in the frame.
+var MachineReach: i64 = 1073741823;
+// A copy or fill of at most so many bytes needs no call.
+var MachineShortCopy: u64 = 64;
+
+fn machine_look_dispose(look: MachineLook*): void { look.uses.dispose(); look.rows.dispose(); }
+
+fn machine_type_number(body: Body*, value: u32): u16 { return (value & OpConstantBit) != 0 ? body.constants[value & ~OpConstantBit].type : body.ops[value].type; }
+fn machine_class(body: Body*, value: u32): OpClass { return operation_class(body.types, machine_type_number(body, value)); }
+fn machine_element(body: Body*, type: u16): u64 { return type < OpTypeFirst ? 1 : body.types[type - OpTypeFirst].bytes; }
+fn machine_between(code: OpCode, first: OpCode, last: OpCode): bool { return convert(u32, code) >= convert(u32, first) && convert(u32, code) <= convert(u32, last); }
+fn machine_compares(code: OpCode): bool { return machine_between(code, OpCode.Eq, OpCode.Ge); }
+
+// What a value stands for.
+fn machine_resolve(look: MachineLook*, value: u32): u32 {
+    while (value & OpConstantBit) == 0 && look.rows.data[value].kind == MachineKind.Same { value = look.rows.data[value].value; }
+    return value;
+}
+// Whether a value is a plain number. Those with a sign have it in all upper bits.
+fn machine_number(look: MachineLook*, value: u32, number: i64*): bool {
+    value = machine_resolve(look, value);
+    if (value & OpConstantBit) == 0 { return false; }
+    var constant = &look.body.constants[value & ~OpConstantBit];
+    if constant.kind != OpConstantKind.Number && constant.kind != OpConstantKind.Size && constant.kind != OpConstantKind.Alignment { return false; }
+    var class = operation_class(look.body.types, constant.type);
+    *number = bits(i64, constant.bits);
+    if operation_signed(class) { var unused = 64 - machine_bytes(class) * 8; *number = bits(i64, constant.bits << unused) >> unused; }
+    return true;
+}
+
+// What a number needs to get another type.
+enum MachineChange: u8 {
+    Nothing,
+    Fits,        // Nothing, if it fits. Otherwise it is a trap.
+    Computed
+}
+fn machine_change(from: OpClass, to: OpClass): MachineChange {
+    if machine_is_float(from) || machine_is_float(to) { return MachineChange.Computed; }
+    if from == OpClass.Bool { return MachineChange.Nothing; }
+    if to == OpClass.Bool { return MachineChange.Computed; }
+    var given = machine_bytes(from); var wanted = machine_bytes(to);
+    if !operation_signed(from) { return given < wanted || (given == wanted && !operation_signed(to)) ? MachineChange.Nothing : MachineChange.Fits; }
+    if !operation_signed(to) { return MachineChange.Fits; }
+    // The upper half of a register is 0 for numbers of up to 32 bits, also for those with a sign.
+    if given == 8 || wanted == 8 { return given == wanted ? MachineChange.Nothing : MachineChange.Computed; }
+    return given <= wanted ? MachineChange.Nothing : MachineChange.Fits;
+}
+// Whether the same bits of a register mean the other type.
+fn machine_same_bits(from: OpClass, to: OpClass): bool {
+    if machine_is_float(from) != machine_is_float(to) { return false; }
+    return machine_bytes(from) >= 4 || operation_signed(from) == operation_signed(to);
+}
+
+// Where the values in a list go at a call, one after the other.
+struct MachineArguments { numbers: u32; floats: u32; stack: u32; }
+// The register for the next one. MachineNowhere if it goes to the stack, so many bytes behind the first one there.
+fn machine_argument(calls: MachineCalls*, next: MachineArguments*, float: bool, place: u32*): u8 {
+    var number = calls.together ? next.numbers + next.floats : float ? next.floats : next.numbers;
+    if float { next.floats++; } else { next.numbers++; }
+    if number < (float ? calls.float_count : calls.number_count) { return float ? calls.floats[number] : calls.numbers[number]; }
+    *place = next.stack;
+    next.stack += 8;
+    return MachineNowhere;
+}
+// One result is in the first register of its kind.
+fn machine_result_register(class: OpClass): u8 { return machine_is_float(class) ? convert(u8, MachineFloats) : 0; }
+
+// Whether a copy or fill is so short that some loads and stores do it.
+fn machine_is_short(look: MachineLook*, op: Op*): bool {
+    var length: i64; var byte: i64;
+    return machine_number(look, op.c, &length) && bits(u64, length) <= MachineShortCopy && (op.code == OpCode.Copy || machine_number(look, op.b, &byte));
+}
+// Whether the row can end the program.
+fn machine_can_fail(look: MachineLook*, i: u32, op: Op*): bool {
+    var code = op.code; var number: i64;
+    // A pass has proved that it doesn't.
+    if op.c != 0 && (code == OpCode.Convert || code == OpCode.Div || code == OpCode.Rem) { return false; }
+    if code == OpCode.Convert {
+        var from = machine_class(look.body, op.a); var to = machine_class(look.body, i);
+        var change = machine_change(from, to);
+        return change == MachineChange.Fits || (change == MachineChange.Computed && to != OpClass.Bool && !machine_is_float(to)
+            && (machine_is_float(from) || machine_bytes(from) > machine_bytes(to)));
+    }
+    if code == OpCode.Index { return op.c != 0 && !machine_fixed(look, op, &number); }
+    if code == OpCode.Div || code == OpCode.Rem {
+        var class = machine_class(look.body, i);
+        return !machine_is_float(class) && (!machine_number(look, op.b, &number) || number == 0 || (number == -1 && operation_signed(class)));
+    }
+    return (look.shapes[convert(u32, code)].effects & OpTraps) != 0;
+}
+// Whether the row calls something, always or if it fails.
+fn machine_calls(look: MachineLook*, i: u32, op: Op*): bool {
+    var code = op.code;
+    if code == OpCode.Copy || code == OpCode.Fill { return !machine_is_short(look, op); }
+    return code == OpCode.Print || machine_between(code, OpCode.Allocate, OpCode.Free) || machine_can_fail(look, i, op);
+}
+
+// Looks at a whole function.
+fn machine_look(look: MachineLook*, body: Body*): bool {
+    look.body = body; look.error = WorkBudgetError.None; look.outgoing = 0;
+    if look.shapes[convert(u32, OpCode.Add)].values == 0 { operation_shapes(&look.shapes[0]); }
+    look.uses.length = 0; look.rows.length = 0;
+    look.error = look.uses.reserve_result(look.budget, body.op_count);
+    if look.error == WorkBudgetError.None { look.error = look.rows.reserve_result(look.budget, body.op_count); }
+    if look.error != WorkBudgetError.None { return false; }
+    look.uses.length = body.op_count; look.rows.length = body.op_count;
+    operation_uses(body.ops, body.op_count, body.list, &look.shapes[0], look.uses.data);
+    look_forward(look);
+    look.forgotten = body.op_count; look.quiet = body.op_count;
+    for (var i = body.op_count; i > 1;) { i--; look_at(look, i, &body.ops[i]); }
+    var rows = look.rows.data; var uses = look.uses.data;
+    for (var i = body.op_count; i > 1;) {
+        i--;
+        if rows[i].kind != MachineKind.Value && rows[i].kind != MachineKind.Frame && !rows[i].own { continue; }
+        if uses[i].last < i { uses[i].last = i; }
+        rows[i].next = rows[uses[i].last].ending;
+        rows[uses[i].last].ending = i;
+    }
+    return true;
+}
+
+// Variables, and how many ways lead to each end.
+fn look_forward(look: MachineLook*): void {
+    var body = look.body; var rows = look.rows.data;
+    for (var i: u32 = 0 .. body.op_count) { rows[i] = {register: MachineNowhere, wanted: MachineNowhere, written: body.op_count, ..default}; }
+    var reached = true;
+    for (var i: u32 = 1 .. body.op_count) {
+        var op = &body.ops[i]; var code = op.code;
+        if code == OpCode.Local {
+            var type = &body.types[op.type - OpTypeFirst];
+            var single = type.pointers > 1 || (type.scalar != OpClass.Struct && type.scalar != OpClass.Array);
+            rows[i].kind = single && op.b == 0 ? MachineKind.Variable : MachineKind.Memory;
+        } else if (code == OpCode.Load || code == OpCode.Store) && (op.a & OpConstantBit) == 0 && rows[op.a].kind == MachineKind.Variable {
+            // Whoever reads or writes it as something else needs it in memory.
+            var type = &body.types[body.ops[op.a].type - OpTypeFirst];
+            var class = machine_class(body, code == OpCode.Load ? i : op.b);
+            if class != (type.pointers > 1 ? OpClass.Pointer : type.scalar) { rows[op.a].kind = MachineKind.Memory; }
+            rows[op.a].bytes = convert(u8, machine_bytes(class));
+        } else if code == OpCode.Call {
+            var next: MachineArguments = default; var place: u32;
+            for (var k: u32 = 0 .. op.c) { machine_argument(look.calls, &next, machine_is_float(machine_class(body, body.list[op.b + k])), &place); }
+            if look.outgoing < look.calls.below + next.stack { look.outgoing = look.calls.below + next.stack; }
+        } else if code == OpCode.Leave { rows[op.c].ways++; }
+        else if code == OpCode.Switch { for (var part = i + 1; body.ops[part].code == OpCode.Case; part = body.ops[part].c) { rows[part].value = i; } }
+        // The part in front of these runs into the end.
+        else if code == OpCode.Else && reached { rows[op.a].ways++; }
+        else if code == OpCode.Case && reached { rows[rows[i].value].ways++; }
+        else if code == OpCode.End && reached { rows[op.a].ways++; }
+        if code == OpCode.End && body.ops[op.a].code == OpCode.If && body.ops[op.a].b == 0 { rows[op.a].ways++; }
+        if machine_calls(look, i, op) && look.outgoing < look.calls.below { look.outgoing = look.calls.below; }
+        if code == OpCode.End { reached = rows[op.a].ways != 0; }
+        else if code == OpCode.Else || code == OpCode.Case || code == OpCode.Label { reached = true; }
+        else if (look.shapes[convert(u32, code)].effects & OpLeaves) != 0 || code == OpCode.Switch { reached = false; }
+    }
+}
+
+// The value is needed until this row, too.
+fn look_keep(look: MachineLook*, value: u32, last: u32): void {
+    if (value & OpConstantBit) == 0 && look.uses.data[value].last < last { look.uses.data[value].last = last; }
+}
+fn look_is_single(look: MachineLook*, value: u32): bool { return (value & OpConstantBit) == 0 && look.uses.data[value].count == 1; }
+// This row could take the value from memory.
+fn look_user(look: MachineLook*, value: u32, user: u32): void { if look_is_single(look, value) { look.rows.data[value].user = user; } }
+// Its only user expects it in this register.
+fn look_want(look: MachineLook*, value: u32, wanted: u8): void { if look_is_single(look, value) { look.rows.data[value].wanted = wanted; } }
+fn look_wide(look: MachineLook*, value: u32): void { if (value & OpConstantBit) == 0 { look.rows.data[value].wide = true; } }
+// A load or store uses this address, or an address that is up to `reach` bytes away from it.
+fn look_access(look: MachineLook*, address: u32, reach: i64, indexed: bool): void {
+    if (address & OpConstantBit) != 0 { return; }
+    var row = &look.rows.data[address];
+    row.accesses++;
+    if row.offset < reach { row.offset = reach; }
+    row.indexed ||= indexed;
+}
+fn look_same(look: MachineLook*, i: u32, value: u32): void {
+    var row = &look.rows.data[i]; var use = look.uses.data[i];
+    row.kind = MachineKind.Same;
+    row.value = value;
+    look_keep(look, value, use.last);
+    // What is known about the users of this row counts for the value, too.
+    if row.wide { look_wide(look, value); }
+    look_want(look, value, row.wanted);
+    if use.count != 0 && row.accesses == use.count { look_access(look, value, row.offset, row.indexed); }
+}
+
+fn look_at(look: MachineLook*, i: u32, op: Op*): void {
+    var body = look.body; var rows = look.rows.data;
+    var row = &rows[i]; var code = op.code; var use = look.uses.data[i];
+    var effects = look.shapes[convert(u32, code)].effects;
+    if row.kind != MachineKind.Value || code == OpCode.None { return; }
+    if (effects & OpTraps) != 0 && !machine_can_fail(look, i, op) { effects &= ~OpTraps; }
+    if use.count == 0 && op.type != 0 && (effects & ~OpReads) == 0 { row.kind = MachineKind.Unused; return; }
+
+    if code == OpCode.Load { look_at_load(look, i, op); }
+    else if code == OpCode.Store {
+        if (op.a & OpConstantBit) == 0 && rows[op.a].kind == MachineKind.Variable { rows[op.a].written = i; } else { look_access(look, op.a, 0, false); }
+    } else if code == OpCode.Call {
+        var next: MachineArguments = default; var place: u32;
+        for (var k: u32 = 0 .. op.c) {
+            var value = body.list[op.b + k];
+            look_want(look, value, machine_argument(look.calls, &next, machine_is_float(machine_class(body, value)), &place));
+        }
+    } else if code == OpCode.If || code == OpCode.Select { look_user(look, op.a, i); }
+    else if (code == OpCode.Return || code == OpCode.Leave) && op.b == 1 {
+        var value = body.list[op.a];
+        look_want(look, value, machine_result_register(machine_class(body, value)));
+        if code == OpCode.Leave && rows[body.ops[op.c].c].wide { look_wide(look, value); }
+    } else if code == OpCode.Bits {
+        if machine_same_bits(machine_class(body, op.a), machine_class(body, i)) { look_same(look, i, op.a); } else { look_user(look, op.a, i); }
+    } else if code == OpCode.Convert { look_at_convert(look, i, op); }
+    else if code == OpCode.Field || code == OpCode.Index || code == OpCode.Back { look_at_address(look, i, op); }
+    else if code == OpCode.Param && i > body.parameter_count || code == OpCode.Result { row.kind = MachineKind.Frame; }
+    else if (code == OpCode.Copy || code == OpCode.Fill) && machine_is_short(look, op) {
+        look_access(look, op.a, convert(i64, MachineShortCopy), false);
+        if code == OpCode.Copy { look_access(look, op.b, convert(i64, MachineShortCopy), false); }
+    } else if code == OpCode.Loop { for (var k: u32 = 1; k <= op.b; k++) { look_keep(look, i + k, op.c); } }
+    // What a jump hands over has its place until nobody jumps any more.
+    else if code == OpCode.Jump { if rows[op.c].value < i { rows[op.c].value = i; } }
+    else if code == OpCode.Label { for (var k: u32 = 1; k <= op.a; k++) { look_keep(look, i + k, row.value); } }
+    else if code == OpCode.Print || code == OpCode.Trap || code == OpCode.Switch { look_wide(look, code == OpCode.Trap ? op.b : op.a); }
+    else if machine_compares(code) && look_decides(look, row.user) {
+        row.kind = MachineKind.Condition;
+        look_keep(look, op.a, use.last); look_keep(look, op.b, use.last);
+        look_user(look, op.a, i); look_user(look, op.b, i);
+    } else if machine_between(code, OpCode.Add, OpCode.Ge) || machine_between(code, OpCode.Abs, OpCode.ReverseBits) {
+        look_user(look, op.a, i);
+        if look.shapes[convert(u32, code)].values > 1 { look_user(look, op.b, i); }
+        if !machine_compares(code) { look_want(look, op.a, code == OpCode.Div || code == OpCode.Rem ? machine_result_register(machine_class(body, i)) : row.wanted); }
+    }
+    row.early = use.last > look.forgotten;
+    if machine_computes(look, i, op) {
+        var at = i;
+        while rows[at].kind == MachineKind.Condition { at = rows[at].user; }
+        rows[at].computes = true;
+    }
+    // From here on for the rows in front of this one.
+    if code == OpCode.Call || code == OpCode.Print || machine_between(code, OpCode.Allocate, OpCode.Free) || code == OpCode.Loop || code == OpCode.Label
+        || ((code == OpCode.Copy || code == OpCode.Fill) && !machine_is_short(look, op)) || (code == OpCode.End && rows[op.a].ways > 1) { look.forgotten = i; }
+    if (effects & ~OpReads) != 0 { look.quiet = i; }
+}
+// Whether the row computes with floats, so that it matters how the processor rounds and what it does with very small numbers.
+fn machine_computes(look: MachineLook*, i: u32, op: Op*): bool {
+    var code = op.code;
+    if code != OpCode.Convert && code != OpCode.TruncSat && !machine_between(code, OpCode.Add, OpCode.Ge) && !machine_between(code, OpCode.Min, OpCode.Nearest) { return false; }
+    return code != OpCode.Abs && (machine_is_float(machine_class(look.body, op.a)) || machine_is_float(machine_class(look.body, i)));
+}
+// Whether this row can do a comparison itself: an `if`, a `select`, or a comparison with true or false that one of them does.
+fn look_decides(look: MachineLook*, user: u32): bool {
+    if user == 0 { return false; }
+    var op = &look.body.ops[user]; var number: i64;
+    if op.code == OpCode.If || op.code == OpCode.Select { return true; }
+    return look.rows.data[user].kind == MachineKind.Condition && machine_class(look.body, op.a) == OpClass.Bool && machine_number(look, op.b, &number);
+}
+fn look_at_convert(look: MachineLook*, i: u32, op: Op*): void {
+    var from = machine_class(look.body, op.a); var to = machine_class(look.body, i);
+    var change = machine_change(from, to);
+    if change == MachineChange.Computed {
+        look_user(look, op.a, i);
+        // A whole number without a sign becomes a float by way of 64 bits.
+        if machine_is_float(to) && !machine_is_float(from) && !operation_signed(from) { look_wide(look, op.a); }
+        return;
+    }
+    look.rows.data[i].checked = change == MachineChange.Fits && op.c == 0;
+    if machine_bytes(to) == 8 && machine_bytes(from) < 8 { look_wide(look, op.a); }
+    look_same(look, i, op.a);
+}
+fn look_at_load(look: MachineLook*, i: u32, op: Op*): void {
+    var rows = look.rows.data; var row = &rows[i]; var use = &look.uses.data[i];
+    if (op.a & OpConstantBit) == 0 && rows[op.a].kind == MachineKind.Variable {
+        if use.last <= rows[op.a].written { row.kind = MachineKind.Place; row.value = op.a; }
+        return;
+    }
+    // Nothing happens between here and the only row that needs it.
+    if row.user != 0 {
+        var user = row.user;
+        while rows[user].kind == MachineKind.Condition { user = rows[user].user; }
+        if user <= look.quiet {
+            row.kind = MachineKind.Operand;
+            use.last = user;
+            look_keep(look, op.a, user);
+        }
+    }
+    look_access(look, op.a, 0, false);
+}
+fn look_at_address(look: MachineLook*, i: u32, op: Op*): void {
+    var row = &look.rows.data[i]; var use = look.uses.data[i];
+    var offset: i64;
+    var only_address = use.count != 0 && row.accesses == use.count;
+    if machine_fixed(look, op, &offset) {
+        if offset == 0 { look_same(look, i, op.a); return; }
+        var reach = row.offset + (offset < 0 ? -offset : offset);
+        if !only_address || reach > MachineReach { return; }
+        row.kind = MachineKind.Address;
+        row.value = op.a; row.offset = offset;
+        look_access(look, op.a, reach, row.indexed);
+        look_keep(look, op.a, use.last);
+        return;
+    }
+    var size = machine_element(look.body, op.type);
+    var class = machine_class(look.body, op.b);
+    var signed = operation_signed(class) && machine_bytes(class) != 8;
+    if !signed { look_wide(look, op.b); }
+    if op.code != OpCode.Index || !only_address || row.indexed { return; }
+    var short = size == 1 || size == 2 || size == 4 || size == 8;
+    row.kind = MachineKind.Address;
+    row.value = op.a; row.index = op.b;
+    row.scale = short ? convert(u8, size) : 1;
+    row.own = !short || signed;
+    look_access(look, op.a, row.offset, true);
+    row.offset = 0;
+    look_keep(look, op.a, use.last);
+    if row.own { look_user(look, op.b, i); } else { look_keep(look, op.b, use.last); }
+}
+// Whether the row is the address in `a` with a number of bytes added to it.
+fn machine_fixed(look: MachineLook*, op: Op*, offset: i64*): bool {
+    if op.code == OpCode.Field { *offset = convert(i64, op.c); return true; }
+    var index: i64;
+    var size = machine_element(look.body, op.type);
+    if !machine_number(look, op.b, &index) || index > MachineReach || index < -MachineReach || size > convert(u64, MachineReach)
+        || (op.code == OpCode.Index && op.c != 0 && (index < 0 || index >= convert(i64, op.c))) { return false; }
+    *offset = index * convert(i64, size);
+    if op.code == OpCode.Back { *offset = -*offset; }
+    return true;
+}

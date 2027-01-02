@@ -3,6 +3,7 @@ import bindings;
 import context;
 import text;
 import codegen_types;
+import .host.result_store_types;
 
 extern fn LLVMGetTargetMachineTarget(machine: void*): void*;
 extern fn LLVMGetTargetMachineTriple(machine: void*): u8*;
@@ -33,6 +34,19 @@ export fn backend_disable_builtins(b: Backend*): bool {
     }
     var key = "no-builtins";
     b.no_builtins_attribute = LLVMCreateStringAttribute(b.context, key, convert(u32, backend_length(key)), "", 0);
+    return true;
+}
+
+// The functions that every program expects, such as tower_allocate, come from Tower modules too.
+// Such a module gives them their names with link_name. Two objects of the runtime may contain the
+// same helpers, so a function without a link name stays inside.
+export fn backend_set_runtime_unit(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    if b.execution_profile != BackendExecutionProfile.Ordinary {
+        backend_fail(b, "A part of the runtime needs ordinary LLVM code generation");
+        return false;
+    }
+    b.runtime_unit = true;
     return true;
 }
 
@@ -75,9 +89,9 @@ export fn backend_set_static_relocation(b: Backend*): bool {
     var cpu = LLVMGetTargetMachineCPU(b.machine);
     var features = LLVMGetTargetMachineFeatureString(b.machine);
     var relocation_static: u32 = 1;
-    var code_model_default: u32 = 0;
+    b.relocation = relocation_static;
     var machine = LLVMCreateTargetMachine(LLVMGetTargetMachineTarget(b.machine), triple, cpu, features,
-        convert(u32, b.codegen), relocation_static, code_model_default);
+        convert(u32, b.codegen), b.relocation, b.code_model);
     LLVMDisposeMessage(triple);
     LLVMDisposeMessage(cpu);
     LLVMDisposeMessage(features);
@@ -154,6 +168,13 @@ export fn backend_disable_slp_vectorization(b: Backend*): bool {
     if !backend_policy_open(b) { return false; }
     var options: u8*[2] = {"tower", "-vectorize-slp=false"};
     LLVMParseCommandLineOptions(2, &options[0], null);
+    return true;
+}
+
+// LLVM's long steps look for their results here first. The store is borrowed.
+export fn backend_use_results(b: Backend*, results: ResultStore*): bool {
+    if !backend_policy_open(b) { return false; }
+    b.results = results;
     return true;
 }
 

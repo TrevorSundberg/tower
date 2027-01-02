@@ -1,0 +1,23 @@
+import tower;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.testing;
+import library.threads;
+
+// A program that is alone in its folder. It starts itself once more and ends, so its file
+// stays in use for a moment.
+fn start_again(): i32 {
+    var word: ByteBuffer = default;
+    if program_argument(0, &word) { thread_sleep_until(clock_now() + 300000000); return 0; }
+    var folder: ByteBuffer = default; var files: FileList = default; var path: ByteBuffer = default;
+    assert(executable_directory(&folder) && directory_list(folder.data, false, &files) == 0 && files.count == 1);
+    assert(path_join(&path, folder.data, file_list_name(&files, 0)));
+    var second: ChildProcess = default; var words: u8*[3] = {path.data, "stay", null};
+    assert(process_start(&second, &words[0], "second"));
+    return 7;
+}
+program_exit(start_again());

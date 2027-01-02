@@ -30,6 +30,8 @@ import .library.entities;
 import .library.entity_types;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { abort(); }
+// The linker says which function its jobs run, so nobody needs the one for all others.
+export fn work_kernel_execute(job: void*): void { abort(); }
 
 fn wasm_test_leb(): void {
     var buffer: ByteBuffer = default;
@@ -832,6 +834,7 @@ export fn main(): i32 {
     wasm_test_shared_memory();
     wasm_test_job_overlap(); wasm_test_job_errors(); wasm_test_tls_profiles();
     wasm_test_export_profiles();
+    wasm_test_only_named_exports();
     puts("Wasm linker reader and world checks passed");
     return 0;
 }

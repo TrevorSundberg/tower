@@ -1,0 +1,40 @@
+import tower;
+import .library.entity_types;
+import .library.graph_components_interface;
+import .library.graph_components_types;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import foundation_types;
+import operation_body;
+import operation_program;
+import operation_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// The functions by the circles in which they call each other. Those that the others need come first.
+fn operation_groups(program: OpProgram*, budget: WorkBudget*, groups: GraphComponents*): WorkBudgetError {
+    var count = program.functions.length;
+    var edges: work_vector(usize) = default; defer edges.dispose();
+    var spans: work_vector(GraphAdjacency) = default; defer spans.dispose();
+    var error = spans.reserve_result(budget, count);
+    for (var i: usize = 0; i < count && error == WorkBudgetError.None; i++) {
+        var body = program.functions.data[i].body;
+        var first = edges.length;
+        for (var k: u32 = 0; body != null && k < body.constant_count && error == WorkBudgetError.None; k++) {
+            if body.constants[k].kind != OpConstantKind.Function { continue; }
+            error = edges.push_result(budget, convert(usize, operation_place(program, body.symbols[body.constants[k].symbol])));
+        }
+        spans.data[i] = {data: null, count: edges.length - first};
+    }
+    if error != WorkBudgetError.None { return error; }
+    // Now the edges stay where they are.
+    var at = edges.data;
+    for (var i: usize = 0 .. count) { if spans.data[i].count != 0 { spans.data[i].data = at; at += spans.data[i].count; } }
+    return graph_components_result(spans.data, count, budget, groups);
+}
+// The place of a function in the program. 0 for the program's own code, and for one that nothing refers to.
+fn operation_place(program: OpProgram*, function: Entity*): u32 {
+    var number = sem_get(bits(void*, function)).index;
+    return number < program.places.length ? program.places.data[number] : 0;
+}

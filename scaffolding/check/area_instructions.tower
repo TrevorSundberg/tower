@@ -5,25 +5,30 @@ import steps;
 
 // The instructions of the processors, which backend/isa.tower reads from rows of text, and the
 // disassembler that uses them. The files in tests/isa have the texts of all forms, and hashes of
-// many more. After a change `check compare/instructions` asks LLVM's disassembler and asmjit's
-// list of instructions whether they are still right. What these say is in tests/isa, too.
+// many more. What a table reads is also written again, and has to be the same then. After a change
+// `check compare/instructions` asks LLVM's disassembler and asmjit's list of instructions whether
+// they are still right. What these say is in tests/isa, too.
 fn area_instructions(check: Check*): void {
     fast_tool(check, "instructions/examples", "tests/isa_examples.tower");
-    native_tests(check, "instructions/listing", "backend/disassembly_test.tower", 6, "llvm");
+    native_tests(check, "instructions/listing", "backend/disassembly_test.tower", 11, "llvm");
     tool(check, "compare/instructions/sources", "tools/isa_sources.tower");
     test_unit(check, "compare/instructions/llvm", "tests/isa_compare.tower");
     program(check, "compare/instructions/llvm", "compare/instructions/llvm core/memory llvm");
     instructions_of(check, "x64", "isa_x86.json");
+    // Here several bytes can mean the same. The other ones are prefixes that change nothing.
+    written_again(check, "instructions/x64: Debian's C library is written again", "{linux-libc}/x64/lib/libc.so.6", "written again: 340496, 133 of them with other bytes and 13923 with fewer");
     asked_llvm(check, "all addresses", "addresses");
     asked_llvm(check, "the first compiler for Windows", "program {repo}/bootstrap/windows-x64/tower.exe");
     asked_llvm(check, "Debian's C library", "program {linux-libc}/x64/lib/libc.so.6");
     sweep_by_llvm(check, "all opcodes", "opcodes");
     numeric_code(check, "x86_64-unknown-linux-gnu", "--cpu x86-64-v3");
     instructions_of(check, "arm64", "isa_aarch64.json");
+    written_again(check, "instructions/arm64: Debian's C library is written again", "{linux-libc}/arm64/lib/libc.so.6", ", 0 of them with other bytes");
     asked_llvm(check, "Debian's C library", "program {linux-libc}/arm64/lib/libc.so.6");
     set(check, "code-triple", "aarch64-apple-darwin");
     code_object(check, "semantics", "compiler/units/semantics", "", 1400);
     asked_llvm(check, "the largest module of the compiler for macOS", "program {objects}/semantics.o");
+    written_again(check, "compare/instructions/arm64: the largest module of the compiler for macOS is written again", "{objects}/semantics.o", ", 0 of them with other bytes");
     numeric_code(check, "aarch64-unknown-linux-gnu", "--cpu neoverse-n1");
     sweep_by_llvm(check, "many words of each form", "forms");
     sweep_by_llvm(check, "words of all kinds", "words");
@@ -40,6 +45,10 @@ fn asked_llvm(check: Check*, what: u8*, words: u8*): void {
     set(check, "what", what);
     step(check, {name: "compare/instructions/{processor}: {what}", run: joined("{build}/compare/instructions/llvm{exe} {processor} ", words),
         shows: ", 0 are different", ..default});
+}
+// Each instruction of a file becomes data and then bytes again. Its text has to stay the same.
+fn written_again(check: Check*, name: u8*, file: u8*, result: u8*): void {
+    step(check, {name: name, run: joined("{build}/instructions/examples{exe} {processor} ", file), shows: result, ..default});
 }
 // Loops over numbers, for a processor with vectors that the other programs don't use.
 fn numeric_code(check: Check*, triple: u8*, cpu: u8*): void {

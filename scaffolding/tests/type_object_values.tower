@@ -63,6 +63,11 @@ fn verify(): i32 {
     numbered.element = second;
     if numbered.number != 42 || numbered.element != second { failures++; }
     { var i32: usize = 7; if i32 != 7 { failures++; } }
+    // No type at all.
+    var none: type_type() = null; var later: type_type() = null;
+    if none != later || none == first || first == null { failures++; }
+    later = u8;
+    if later == none || later != u8 { failures++; }
     return failures;
 }
 print(verify());

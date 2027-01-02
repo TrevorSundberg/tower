@@ -83,7 +83,7 @@ fn release_system(check: Check*, system: ReleaseSystem): void {
     set(check, "other-llvm", value_of(check, llvm));
     set(check, "other-llvm-from", value_of(check, joined(llvm, "-from")));
     build_in(check, {place: "{to}/", triple: system.triple,
-        plain: system.often ? "core/backend-native core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf" : null});
+        plain: system.often ? "core/backend-native core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf core/rows-output core/machine-output core/wasm-output" : null});
     var windows = target_system(check) == CheckSystem.Windows; var linux = target_system(check) == CheckSystem.Linux;
     set(check, "other-exe", windows ? ".exe" : "");
     // LLVM's library, and where the folder has it. Windows looks for it beside the program.

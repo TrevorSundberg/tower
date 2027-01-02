@@ -11,6 +11,7 @@ extern fn LLVMGetTargetMachineCPU(machine: void*): u8*;
 extern fn LLVMGetTargetMachineFeatureString(machine: void*): u8*;
 
 extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMGetVersion(major: u32*, minor: u32*, patch: u32*): void;
 
 // One backend's machines differ only in their code-generation level.
 fn backend_create_machine(b: Backend*, triple: u8*, cpu: u8*, features: u8*, codegen: BackendCodegen): bool {
@@ -21,9 +22,7 @@ fn backend_create_machine(b: Backend*, triple: u8*, cpu: u8*, features: u8*, cod
         LLVMDisposeMessage(error);
         return false;
     }
-    var relocation_pic: u32 = 2;
-    var code_model_default: u32 = 0;
-    var machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, codegen), relocation_pic, code_model_default);
+    var machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, codegen), b.relocation, b.code_model);
     if machine == null {
         backend_fail(b, "Unable to create LLVM target");
         return false;
@@ -33,6 +32,9 @@ fn backend_create_machine(b: Backend*, triple: u8*, cpu: u8*, features: u8*, cod
     b.codegen = codegen;
     return true;
 }
+
+// Major, minor and patch.
+export fn backend_llvm_version(numbers: u32*): void { LLVMGetVersion(numbers, numbers + 1, numbers + 2); }
 
 // Target selection is explicit. Never derive program layout from the compiler host.
 export fn backend_open(triple: u8*): Backend* {
@@ -72,6 +74,8 @@ export fn backend_open_codegen_cpu(triple: u8*, codegen: BackendCodegen, cpu: u8
         return b;
     }
     b.codegen = codegen;
+    var relocation_pic: u32 = 2;
+    b.relocation = relocation_pic;
     backend_initialize_targets();
     b.wasm = backend_prefix(triple, "wasm");
     b.foreign_profile = foreign_profile_for_target(triple);
@@ -307,8 +311,6 @@ export fn backend_set_target_features(b: Backend*, features: u8*): bool {
             LLVMDisposeMessage(error);
             return false;
         }
-        var relocation_pic: u32 = 2;
-        var code_model_default: u32 = 0;
         // Features refine the chosen CPU and its tuning flags in every unit.
         var cpu = LLVMGetTargetMachineCPU(b.machine);
         var initial = LLVMGetTargetMachineFeatureString(b.machine);
@@ -326,7 +328,7 @@ export fn backend_set_target_features(b: Backend*, features: u8*): bool {
             return false;
         }
         features = b.wasm ? last.data : combined.data;
-        var machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, b.codegen), relocation_pic, code_model_default);
+        var machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, b.codegen), b.relocation, b.code_model);
         if machine == null {
             backend_fail(b, "Unable to create LLVM target with the requested features");
             return false;

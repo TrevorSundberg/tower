@@ -25,6 +25,11 @@ compiler world. `frontend_world_clear` releases that state after readers and
 workers join. The explicit-world session/baseline APIs remain independent of the
 IDE transport; no C++ string or vector layouts cross this boundary.
 
+The linker exports only the functions that [exports.txt](exports.txt) names, so that the download has no
+code that nobody can reach. A script that calls another one of Tower's `export fn` needs its name there.
+`check "wasm/exports that scripts use"` finds a missing name, and one that no script has any more.
+Write names as a whole: a name put together from two parts is not found.
+
 Focused fixtures are implemented in `scaffolding/tests/ide.tower`, including
 `ide_completion_checks.tower` and the `ide_hover_*_checks.tower` modules. Configure
 the WASI build with `-DTOWER_IDE_TESTS=ON`, rebuild, then run `npm run test:ide`

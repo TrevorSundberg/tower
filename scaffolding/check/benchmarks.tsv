@@ -1,0 +1,20 @@
+# The instructions that the benchmarks take in Tower's own bytecode, at each level. docs/benchmarks.md has more.
+# Made by `sh .githooks/check --renew`. docs/ci/check.md explains it.
+bots	instructions of bytecode	21153461
+circles	instructions of bytecode	21527161
+collisions	instructions of bytecode	18195864
+deflate	instructions of bytecode	278373560
+entities	instructions of bytecode	24989007
+entity_clones	instructions of bytecode	20762010
+entity_rows	instructions of bytecode	20031548
+entity_slots	instructions of bytecode	18238554
+fixed_columns	instructions of bytecode	22991741
+flocking	instructions of bytecode	10137383
+histogram	instructions of bytecode	21406848
+json	instructions of bytecode	37394164
+layout	instructions of bytecode	23336048
+lzma	instructions of bytecode	118637565
+mesh_indices	instructions of bytecode	20921149
+packets	instructions of bytecode	20541891
+spring_scene	instructions of bytecode	20114770
+springs	instructions of bytecode	24107695

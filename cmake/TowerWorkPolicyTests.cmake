@@ -89,7 +89,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND policy_triple MATCHES "^
   # Separate guests bind the lifecycle callback to their own fixture. Their owners also reach the tests of
   # the libraries that read and write JSON.
   tower_work_fault_selections(entity_component_faults "67 tests" "7 tests")
-  tower_work_fault_selections(entity_stage_result_faults "64 tests" "4 tests")
+  tower_work_fault_selections(entity_stage_result_faults "65 tests" "5 tests")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/TowerMutationResultTests.cmake")

@@ -70,17 +70,19 @@ The rows on the left are for level 0. Every variable stays in memory, at the pla
 26 return         a=0 b=1         list 0: 25
 ```
 
-As text, the right side is this. Row 15 is the value of the whole loop.
+As text, the right side is this. Row 15 is the value of the whole loop. `frame(0)` says that no variable is in memory.
 
 ```tower
-export fn sum(data: u32*, n: usize): u32 {
+export fn sum(data: u32*, n: usize): u32 frame(0) {
     let v15: u32 = loop (total: u32 = 0, i: usize = 0) {
-        let v6 = i >= n;
-        if v6 { break(total); }
-        let v10 = &data[i];
-        let v11 = *v10;
-        let v12 = total + v11;
-        let v13 = i + 1;
+        let v6: bool = i >= n;
+        if v6 {
+            break(total);
+        }
+        let v10: u32* = &data[i];
+        let v11: u32 = *v10;
+        let v12: u32 = total + v11;
+        let v13: usize = i + 1;
         continue(v12, v13);
     }
     return v15;
@@ -145,7 +147,7 @@ The rows of a function belong to its entity. A component, `CompilerRows`, holds 
 
 A reader opens a view of the world before his workers start, and closes it when they have joined. Until then nobody can exchange or free rows. A `Body` has the same address for as long as its entity lives. So a list that has the functions in their order, such as `OpProgram.functions`, keeps that address and never looks for the component. A list can also keep its rows to itself. The tests do that, because they make the rows of one program several times and compare them. So does a shader: its rows have operations that other outputs only know as calls, so it makes them from the checked program itself and never puts them on an entity.
 
-**The first reader is the bytecode of level 0.** For `--interpret-fast` and for packages, `bytecode_program` makes the rows of the whole program, writes the bytecode of the same functions in the same order, and frees the rows, because nobody else reads them. A module that was edited while its program runs goes the same way, one list of functions for each version. `--backend tower --no-optimize` means that the program doesn't go through LLVM before. Once the optimizer makes a build of level 2 in the background, the rows go to their entities and stay, and it starts from them. They take 24 bytes for an operation, and the checked program beside them takes 590.
+**The first reader is the bytecode of level 0.** For `--interpret-fast` and for packages, the engine makes the rows of the whole program, has them [optimized](optimizer.md) above level 0, writes the bytecode of the same functions in the same order, and frees the rows, because nobody else reads them. A module that was edited while its program runs goes the same way, one list of functions for each version. `--backend tower` means that the program doesn't go through LLVM before. So the optimizer works only there. Once the optimizer makes a build of level 2 in the background, the rows go to their entities and stay, and it starts from them. They take 24 bytes for an operation, and the checked program beside them takes 590.
 
 **After an edit**, every compile makes a new checked program today. Its functions are new entities, and the old ones take their rows with them. So rows are never out of date, and nobody has to ask. Once the checker keeps functions that didn't change, the rule is this: rows depend on their own checked function and on everything that their column `symbols` names. Those are the functions that they call or have taken in, types and variables. If one of them gets another entity, size or signature, the coordinator drops the rows. One look at that column of every function finds them all.
 
@@ -164,8 +166,8 @@ What somebody has made from rows can be kept over an edit by their digest. The d
 | `add` | `a + b` | The sum. Integers wrap around. |  |
 | `sub` | `a - b` | The difference. Integers wrap around. |  |
 | `mul` | `a * b` | The product. Integers wrap around. |  |
-| `div` | `a / b` | The quotient. Integers are rounded toward 0. They trap for a divisor of 0, and for the smallest number divided by -1. | traps |
-| `rem` | `a % b` | The rest of the division, with the sign of `a`. It traps where the division does. | traps |
+| `div` | `a / b` | The quotient. Integers are rounded toward 0. They trap for a divisor of 0, and for the smallest number divided by -1. `c` is 1 if a pass has proved that this can't happen here. | traps |
+| `rem` | `a % b` | The rest of the division, with the sign of `a`. It traps where the division does, and `c` says the same as there. | traps |
 | `and` | `a & b` | The bits that both have. |  |
 | `or` | `a \| b` | The bits that one of them has. |  |
 | `xor` | `a ^ b` | The bits in which they differ. |  |
@@ -178,7 +180,7 @@ What somebody has made from rows can be kept over an edit by their digest. The d
 | `shift_left` | `a << b` | `a` moved up by `b` bits. `b` counts modulo the width of `a`. |  |
 | `shift_right` | `a >> b` | `a` moved down by `b` bits. Signed numbers keep their sign. `b` counts modulo the width of `a`. |  |
 | `select` | `select(a, b, c)` | `b` if `a` is true, else `c`. Both have been computed before. |  |
-| `convert` | `convert(T, a)` | The same number in another type. It traps if the number does not fit. As a bool, every number but 0 is true. Floats lose their fraction on the way to an integer, and are rounded on the way to a float. | traps |
+| `convert` | `convert(T, a)` | The same number in another type. It traps if the number does not fit. As a bool, every number but 0 is true. Floats lose their fraction on the way to an integer, and are rounded on the way to a float. `c` is 1 if a pass has proved that the number fits here. | traps |
 | `bits` | `bits(T, a)` | The same bits as another type of the same size. |  |
 | `trunc_sat` | `trunc_sat(T, a)` | The float without its fraction as an integer, or the nearest number that the type has. A NaN gives 0. |  |
 | `make_type` | `pointer_type(...)` | Makes a type from the values in the list. `c` is 0 for an integer, 1 for a float, 2 for a pointer and 3 for an array. Only the compiler can do this. In a running program the row traps. | traps |
@@ -215,6 +217,19 @@ What somebody has made from rows can be kept over an edit by their digest. The d
 | `ceil` | `ceil(a)` | The next whole number upwards. |  |
 | `trunc` | `trunc(a)` | The number without its fraction. |  |
 | `nearest` | `nearest(a)` | The nearest whole number. A half goes to the even one. |  |
+| `rotate_left` | `rotate_left(a, b)` | `a` moved up by `b` bits. What leaves it at the top comes in at the bottom. `b` counts modulo the width of `a`, and a negative one goes the other way. |  |
+| `count_ones` | `count_ones(a)` | How many bits of `a` are 1. |  |
+| `leading_zeros` | `leading_zeros(a)` | How many bits of `a` stand above its highest 1. For 0 it is all of them. |  |
+| `trailing_zeros` | `trailing_zeros(a)` | How many bits of `a` stand below its lowest 1. For 0 it is all of them. |  |
+| `reverse_bytes` | `reverse_bytes(a)` | The bytes of `a` in the opposite order. |  |
+| `reverse_bits` | `reverse_bits(a)` | The bits of `a` in the opposite order. |  |
+| `atomic_load` | `atomic_load(a)` | The number at `a`. | reads, writes, seen outside, traps |
+| `atomic_store` | `atomic_store(a, b)` | Writes `b` into memory at `a`. | reads, writes, seen outside, traps |
+| `atomic_add` | `atomic_add(a, b)` | Adds `b` to the number at `a`, which wraps around. The value is the number from before. | reads, writes, seen outside, traps |
+| `atomic_or` | `atomic_or(a, b)` | Sets the bits of `b` in the number at `a`. The value is the number from before. | reads, writes, seen outside, traps |
+| `atomic_exchange` | `atomic_exchange(a, b)` | Writes `b` into memory at `a`. The value is the number from before. | reads, writes, seen outside, traps |
+| `atomic_compare_exchange` | `atomic_compare_exchange(a, b, c)` | Writes `c` into memory at `a` if the number there is `b`. The value is the number from before. | reads, writes, seen outside, traps |
+| `relax` | `relax()` | Tells the processor that this thread waits for another one. Nothing else happens. | seen outside |
 | `inverse_sqrt` | `inverse_sqrt(a)` | 1 divided by the square root. |  |
 | `sin` | `sin(a)` | The sine of an angle in radians. |  |
 | `cos` | `cos(a)` | The cosine of an angle in radians. |  |
@@ -240,13 +255,15 @@ What somebody has made from rows can be kept over an edit by their digest. The d
 
 "Seen outside" means that somebody else can notice the work of the row, so it keeps its place in the order. "Together" means that all invocations of a group have to reach the row under the same conditions, so it stays in its `{ }`. From `inverse_sqrt` to `pow`, only graphics cards have an instruction, and the last bits differ from card to card. So no pass computes them for constants. Codes from 4096 on belong to one processor or output.
 
-Operations that come later, each group with its tests in one commit: bit counts and byte swaps, rotation, carry and high half of a product, saturation, checked conversion, atomic operations, and vectors with masks. [Rows for graphics cards](shader-rows.md) says who writes the rows for shaders, and what a card does where a processor traps.
+Operations that come later, each group with its tests in one commit: carry and high half of a product, saturation, checked conversion, and vectors with masks. [Rows for graphics cards](shader-rows.md) says who writes the rows for shaders, and what a card does where a processor traps.
 
 ### Details
 
 - **`local`** gives the place of a variable in the frame, as the checker laid it out. So addresses are the same as in the graph interpreter. `b` is 0 if every use is the address of a load or store, and then the variable can become a value. `var p = &x; *p = 1;` keeps it at 0, because `p` gets no row of its own.
 - **`field`** has the number of the struct's type in the upper half of `b` and the number of the field in the lower half. The offset stands in `c`, so no reader looks up a layout.
-- **`index`** is `a + b * size`. The size belongs to the type of the row. `b` is widened by its own sign. Pointer plus number is an `index`, too.
+- **`index`** is `a + b * size`. The size belongs to the type of the row. `b` is widened by its own sign. A constant has only the bits of its type, so -1 as an `i8` is 255 there, and whoever computes with it widens it first, with `scalar_widen`. Pointer plus number is an `index`, too.
+- **Counts:** the count of `alloc` and `realloc` and the length of `copy` and `fill` are of the type `usize`, and the byte of `fill` is a `u8`. The checker converts them, so that no writer has to.
+- **`atomic_load` to `atomic_compare_exchange`** work on a number that several threads use, in one step that no other thread sees half done. What a thread has written before its step can be seen by every thread that finds the number of this step or a later one there. So nothing moves across these rows. The number has 4 or 8 bytes. They trap for null, and for an address that is no multiple of its size. They are the functions of `library/atomics.tower`. The interpreters run those from `host/atomics_portable.tower` and have no bytecode for the rows.
 - **`load`, `store`:** `c` is the entry in `accesses`. The ordinary access promises no alignment, because Tower promises none for a pointer.
 - **`call`:** the constant in `a` is a function of this program, one from outside, or a slot of `import dynamic`, whose function can be exchanged while the program runs. It names the function's entity and not its number, so a new function elsewhere changes no rows. If `a` is a value, the row traps for null, after its arguments have been computed.
 - **A text** is a constant of the row that uses it. So the engine gives it its address when that row runs, and the graph interpreter when it comes to the text. For `f("a", g())`, where `g` uses a text as well, the two lie the other way round. Their addresses may differ [between engines](temporal-opcode.md), and everything else is the same.
@@ -256,7 +273,7 @@ Operations that come later, each group with its tests in one commit: bit counts 
 
 ## How Foundation writes it
 
-Foundation gets these forms. They are ordinary grammar, so Tower programs can use them as well.
+These forms are part of Foundation's grammar, and files in Tower can use them as well.
 
 | Form | Text |
 |---|---|
@@ -268,15 +285,29 @@ Foundation gets these forms. They are ordinary grammar, so Tower programs can us
 | A label with parameters | `label(head, left: u32, total: u32);` and `jump(head, n, 0);` |
 | An `if` or `switch` with a name | `done: if a { ... break done(x); ... }`. `yield` hands its values to the innermost one |
 | A variable alone, for a `local` row | `var total: u32 place(16);` lies at byte 16 of the frame, and nothing writes to it |
-| The size of the frame | `fn sum(data: u32*, n: usize): u32 frame(48) { ... }` |
+| The size of the frame | `fn sum(data: u32*, n: usize): u32 frame(48) { ... }`, and `var frame(48);` for the code outside of all functions. The variables of the module lie in that frame and have a `place`, too. Variables without a `place` lie behind it, and so do those of imported modules |
 | A choice without a jump | `select(a, b, c)` |
 | An `index` row with a limit | `index(p, i, 10)` |
 
-`let`, `yield` and `switch` become reserved words. No file in the repository uses them as names. Ordinary programs leave out `place` and `frame`, and the checker lays out the frame as before. Rows need both: a `let` takes no room in the frame, so without them every variable would get another address, and the stack would be full at another depth.
+`let`, `yield` and `switch` can't be names. `label`, `frame`, `place` and `instruction` can. A file that gives `let` a meaning of its own replaces `CoreDeclare`, as `parse CoreDeclare = 'let' ...` always did. Ordinary programs leave out `place` and `frame`, and the checker lays out the frame as before. Rows need both: a `let` takes no room in the frame, so without them every variable would get another address, and the stack would be full at another depth.
 
-**Printing and reading back is a test.** Rows are printed as Foundation, the ordinary compiler reads that text, and the result has to be the same rows. Every test program goes this way. The walk from the checked program leaves out an empty `else`, and of an `if` with a known condition it takes only the side that runs. So a finished pass leaves neither behind.
+`select`, `index` and, for bools, `and`, `or` and `xor` are functions in [library/instructions.tower](../scaffolding/library/instructions.tower). `instruction` behind the type of a function says that it is the instruction with the same name:
 
-In the checked program, the forms are few additions to what exists: `let` is a declaration that can't be assigned and has no address. Carried values, results and the values of `break`, `continue` and `jump` use lists that a node has already. New kinds of nodes are only needed for `yield`, `switch` and `case`.
+```tower
+fn select(T: type, test: bool, yes: T, no: T): T instruction { return test ? yes : no; }
+```
+
+The rows have that instruction for each call. Who reads no rows calls the function. [library/number_instructions.tower](../scaffolding/library/number_instructions.tower) has `min`, `max`, `abs`, `sqrt`, `floor`, `ceil`, `trunc`, `nearest`, `trunc_sat` and the six operations with bits in the same way. These functions compute with the bits of a float, as the models do, so the result is the same everywhere. `trunc_sat(i32, f32, x)` and `count_ones(i32, u64, x)` name both types, because a call says all types of a function or none. [library/atomic_instructions.tower](../scaffolding/library/atomic_instructions.tower) has the atomic operations for numbers of 4 bytes. An operation that comes later needs one line there and no change of the checker.
+
+**Printing and reading back is a test.** Rows are printed as Foundation, the ordinary compiler reads that text, and the result has to be the same rows. Every test program goes this way. The walk from the checked program leaves out an empty `else`, of an `if` with a known condition it takes only the side that runs, and a `switch` with nothing but `_` becomes a `block`. So a finished pass leaves none of the three behind.
+
+`tower program.tower --emit instructions --no-optimize` writes the rows of a program as such a text, into `program.instructions.tower`. It is a program like any other and does the same. In a function that says its `frame`, each `let` stays one instruction, even if all its operands are known, and `-5` is a number there and not a subtraction. Elsewhere the checker may compute such a value beforehand, as for a `var`. For the Playground, `operation_listing` makes it from a checked program.
+
+Some rows that a pass could leave have no text, and then the printer names the place in the source: an address some bytes behind the start of a text or variable, a pointer to a fixed address, `bits` between an address and a float, several results of a function, a function that can be exchanged, an atomic operation with a number of 8 bytes, and the operations for graphics cards.
+
+In the checked program there is no new kind of node, see [What the old readers see](#what-the-old-readers-see). `let` is a declaration that can't be assigned and has no address.
+
+The first version refuses these, with a message: the new forms in what `defer` does later, a name for a result outside of all functions and blocks, and structs as values that are handed on.
 
 ## From the checked program to rows
 
@@ -286,17 +317,17 @@ One walk over a function, in the order of the program. No worker has to wait for
 - A single variable without a first value gets a `store` of 0. So it reads as 0 at every level. Arrays and structs stay as they are.
 - The checker's text has a variable for each step. Those are values here, not variables. A chain such as `var p = &total; ... *p = v;` ends at the `local` row.
 - A struct result is a hidden pointer already when the walk begins. The checker does that.
-- A `convert` or `bits` that changes neither the class nor the bits of a value, such as from an enum to its number, gets no row. A float that is converted to its own type keeps its row, because that gives every NaN the same bits.
-- Some functions of the library are one operation each, such as `sqrtf`, `llvm.sqrt.f32` and everything with the mark `[llvm_intrinsic(...)]`. `compiler/operation_names.tower` lists them. A call of one becomes the row of its operation, so the optimizer knows what it does. Lines with the mark `cards` count only for shaders, because no other output has these operations yet.
+- A `convert` or `bits` that changes neither the class nor the bits of a value, such as from an enum to its number, gets no row. A float that is converted to its own type keeps its row, because that gives every NaN the same bits. In machine code and WebAssembly `--numeric-semantics` decides about that, and about `+`, `-`, `*` and `/`. But `min`, `max`, `sqrt`, `floor`, `ceil`, `trunc` and `nearest` always give that one NaN.
+- Some functions of the library are one operation each, such as `sqrtf`, `llvm.sqrt.f32` and everything with the mark `[llvm_intrinsic(...)]`. `compiler/operation_names.tower` lists them. A call of one becomes the row of its operation, so the optimizer knows what it does and every output writes its own instruction. A root, a rounded number and the like have one right result, so this holds for every output. A sine has other last bits on each computer: lines with the mark `cards` count only for shaders, and elsewhere the call stays a call.
 - Making a type while the program runs works only in `comptime`. Its `make_type` row traps with today's message, "Type construction requires compile-stage capability", after its operands have been computed. Reading syntax while the program runs is an error of the builder, with its place in the source.
 
-These are the rows of level 0. Bytecode without optimization is written directly from them if `--backend tower --no-optimize` asks for it. Without that, the program still goes through LLVM first.
+These are the rows of level 0. With `--backend tower`, bytecode is written from them, directly at level 0 and after the [optimizer](optimizer.md) at levels 1 and 2, and [machine code](machine-code-rows.md) for x64 at level 0. Without that, the program still goes through LLVM first.
 
 **How this is tested.** `operation_meaning.tower` runs rows, as slowly and simply as `foundation_meaning.tower` runs the checked program. Each program of the execution suites goes through both, with the same input and the same memory at the start. The result, the output, the message of a trap and its place, the heap and the module variables have to be equal, for 4 and 8 byte pointers. The rows are written with 1, 2, 4 and 8 threads and have to be the same bytes, and the checker of rows looks at every function. A program that only stops because its steps run out can't be compared. Neither can one that reads memory which it never wrote.
 
 The staged aggregate and imported storage tests require a completed comparison both on the original program and on the program read back from formatted Foundation. Forming an address may select the end of an array at the final index. A read, a write or an intermediate index must select an element. To model a Tower call before a module initializer runs, the tests start source scalar variables that retain an explicit initializer at zero. Generated temporaries and unwritten slots still need a write. This setup applies only to execution tests.
 
-The suites run every program once more from its bytecode. `tests/execution_random_rows.tower` also runs 1,204 whole programs of random rows, first in the model and then from their bytecode. They have what no source can say yet: results of `if`, `switch`, blocks and loops, values for labels, loops with several entries, and `min`, `max`, `abs`, `sqrt`, `floor`, `ceil`, `trunc` and `nearest`. What the model can't compute, such as a sine, ends its run with an error.
+The suites run every program once more from its bytecode. `tests/execution_random_rows.tower` also runs 1,204 whole programs of random rows, first in the model and then from their bytecode of level 0 and of one more. Most of what they consist of is rare in written programs: results of `if`, `switch`, blocks and loops, values for labels, loops with several entries, and `min`, `max`, `abs`, `sqrt`, `floor`, `ceil`, `trunc` and `nearest`. What the model can't compute, such as a sine, ends its run with an error.
 
 Two more suites look at what goes wrong or changes while a program runs. `guest-threads` runs programs with threads, signals and gates of their own in the graph interpreter and from bytecode. `refused-memory` refuses memory at each single place where somebody asks for some, while the bytecode is written, starts and runs. Then the program has to end with a message, and everything has to come back.
 
@@ -318,11 +349,19 @@ The time grows with n log n. Blocks can become as deep as there are labels that 
 
 ## What the old readers see
 
-About 40 files read the checked program today: checkers, formatters, two interpreters, the old writers. They don't learn the new forms. One step rewrites `let`, results, `switch` and named blocks into variables and loops before they look. It goes away with the last of them.
+About 40 files read the checked program today: checkers, formatters, two interpreters, the old writers. They don't learn the new forms. The checker rewrites results, carried values, `switch` and named blocks into variables and loops as soon as it has checked them (`compiler/semantic_regions.tower`).
+
+- For each result, carried value and value of a label there is a variable that only the exits write. The source's name for it is read from that variable where the name begins to be known. So no name hides another one in between.
+- A `switch` becomes one `if` for each case, inside of a loop that runs once. A block or `if` that something leaves early gets such a loop, too.
+- `break` leaves only one loop. An exit that leaves several sets a flag, and behind each loop on its way the program looks at the flag.
+
+In front of this old form stands a *cut*: an empty block whose `op` says what the program does at this place, and whose `binding` leads to the blocks, cases, carried values and results. All readers skip it, because it is empty. Only the walk below knows it. It writes the row, takes the values from the old form, and leaves out the rest of that block. So both always have the same values, also after a step that replaces a variable by its known value. When the last old reader is gone, the old form goes, too, and only the cuts stay.
+
+An `async` function gets its rows from the old form alone, because it is divided into steps before.
 
 ## Levels
 
-Level 0 writes the rows straight out. Level 1 turns variables into values, simplifies and drops unused work, one walk each. Level 2 adds inlining, loops and vector code. After each pass the function is a finished block again, which can be printed, checked and compiled.
+Level 0 writes the rows straight out. Level 1 turns variables into values, takes short callees in place of their calls, drops unused work and [writes loops anew](optimizer.md). Level 2 also takes longer callees, and adds vector code. After each pass the function is a finished block again, which can be printed, checked and compiled.
 
 Decided on 1 January 2027:
 
@@ -356,18 +395,18 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | The component that holds the rows, [Who owns the rows](#who-owns-the-rows) | `compiler/operation_rows.tower`, and `operation_rows_owner.tower` for the side that knows the world | workers | done |
 | How often and how long a value is used | `compiler/operation_uses.tower` | temporal | done |
 | Checker of rows, and random functions for the tests | `compiler/operation_check.tower`, `tests/operation_random.tower` | proofs | done |
-| Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say today. The new forms follow with the grammar |
+| Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say |
 | A model that runs rows for the tests | `compiler/operation_meaning.tower` | wasm | done |
 | Bytecode of level 0 from rows | `compiler/bytecode_types.tower` has the instructions, `bytecode_write.tower` writes one function, `bytecode_program.tower` a whole program with many threads, `bytecode_run.tower` runs it, and `bytecode_fast.tower` is its loop | temporal | done. It gives the same results as the graph interpreter in all execution suites, and the same as the model for random rows. `--interpret-fast`, packages and edited modules run with it |
 | The optimizer, [the design](optimizer.md) | its table of modules names them | optimizer, later several | designed and tried |
 | Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | done |
 | SPIR-V from rows | `backend/spirv_writer.tower`, and `device_program.tower` for a whole entry | threads | done for level 0. No compiler uses it yet |
-| WebAssembly from rows, [the design](webassembly-rows.md) | `backend/wasm_places.tower`, `wasm_code.tower`, `wasm_rules.tower`, `wasm_object_write.tower` | wasm | designed |
+| WebAssembly from rows, [the design](webassembly-rows.md) | `backend/wasm_places.tower`, `wasm_code.tower`, `wasm_rules.tower`, `wasm_object_write.tower` | wasm | done. `--backend tower` takes them at every level |
 | Labels to blocks | `compiler/operation_blocks.tower` | site | done |
-| The new forms in Foundation | `foundation_syntax.tower` and the checker | wasm | after the tables of the language are saved on disk |
-| Printing and reading back | | proofs | |
-| Machine code from rows, [the design](machine-code-rows.md) | `backend/machine_look.tower`, `machine_code.tower`, `x64_code.tower`, `arm64_code.tower`, `machine_object.tower` | linkers | designed |
-| Instructions of the processors, and the disassembler | `backend/isa.tower`, `isa_x64.tower`, `isa_arm64.tower`, each with its rows | linkers | x64 and arm64 are done, without AVX-512 and without the vectors of arm64. No compiler links it yet |
+| The new forms in Foundation | `foundation_syntax.tower`, `library/instructions.tower`, `compiler/semantic_regions.tower` | proofs | done, without what [How Foundation writes it](#how-foundation-writes-it) says at its end |
+| Printing and reading back | `compiler/format_operations.tower`, `operation_listing.tower`, `tests/operation_foundation.tower` | proofs | done for everything except operations for graphics cards |
+| Machine code from rows, [the design](machine-code-rows.md) | `backend/machine_look.tower`, `machine_code.tower`, `x64_code.tower`, `arm64_code.tower`, `machine_object.tower`, and `machine_rows_object.tower` for the compiler | linkers, examples, engine | done for x64 at level 0, for Windows and Linux, with `--backend tower --no-optimize`. arm64 and the other levels are designed |
+| Instructions of the processors, and the disassembler | `backend/isa.tower`, `isa_x64.tower`, `isa_arm64.tower`, each with its rows, `isa_x64_write.tower`, `isa_find.tower` | linkers | x64 and arm64 are done, without AVX-512, from bytes to text and from a description to bytes. The listing in the editor uses them, and the writer of machine code will |
 
 Each line is one or more small commits. The new files change no output until a writer reads rows.
 
@@ -377,7 +416,7 @@ Each line is one or more small commits. The new files change no output until a w
 |---|---|
 | `scaffolding/check/check.tower` as rows of level 0, 1,055 functions with 98,412 operations | 23.7 bytes for each operation, with all columns. 1.11 rows for each operation. Half of the functions have at most 40 operations, the largest has 2,580 |
 | The same with blocks and constants as rows of their own | 29.0 bytes |
-| Processor time of `print(42)` with the new forms in the grammar | 2.59 to 2.88 s instead of 2.28 s, median of 7 runs, at three different places in the grammar. That is why they wait for saved tables |
+| `print(42)` with the new forms in the grammar, from [the image of the language](modules.md#the-image-of-the-language) | 101.4 million instructions of the processor instead of 99.0. Without the image 864.8 instead of 776.0. That is why the forms waited for the image |
 
 ## Open
 

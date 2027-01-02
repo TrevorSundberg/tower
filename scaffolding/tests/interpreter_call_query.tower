@@ -244,15 +244,13 @@ fn function_query_print(root: void*, width: u32, number: u64): void* {
     call_query_push(&sem_get(body).items, function_query_print(root, width, 8));
     call_query_push(&sem_get(body).items, second_value);
     call_query_push(&sem_get(body).items, function_query_print(root, width, 9));
-    // Charge unrelated memoization before pressure targets function storage.
-    // Derive its extent from this complete graph, without fabricating entries.
+    // The complete graph runs without pressure first.
     function_query_require(interpreter_invocation_init(&probe, entry, convert(usize, width), null, 0, false, CallQueryFuel),
-        "Function-reference memoization extent probe entry");
+        "Function-reference probe entry");
     interpreter_invocation_step(&probe, convert(usize, CallQueryFuel));
     function_query_require(probe.state.done && !probe.state.failed && probe.context.output.data != null
         && strcmp(probe.context.output.data, "7\n8\n9\n") == 0,
-        "Function-reference memoization extent probe execution");
-    var sequencing_extent = probe.state.sequenced.capacity;
+        "Function-reference probe execution");
     interpreter_invocation_dispose(&probe);
     var baseline: WorkBudgetSnapshot = default;
     call_query_require(work_budget_snapshot(&budget, &baseline));
@@ -266,8 +264,6 @@ fn function_query_print(root: void*, width: u32, number: u64): void* {
         function_query_require(interpreter_invocation_init(&invocation, entry, convert(usize, width), null, 0, false, CallQueryFuel),
             "Function-reference runtime entry before pressure");
         invocation.context.type_arguments = true;
-        function_query_require(work_vector_reserve_result(&invocation.state.sequenced, &budget, sequencing_extent)
-            == WorkBudgetError.None, "Function-reference runtime pre-admits measured memoization");
         var preceding_output = growing ? "7\n8\n" : "7\n";
         var output_bytes = strlen(preceding_output);
         for(var step: u64 = 0; step < CallQueryFuel && invocation.context.output.length < output_bytes; step++) {
@@ -353,8 +349,6 @@ fn function_query_print(root: void*, width: u32, number: u64): void* {
         var invocation: IMInvocation = default;
         function_query_require(interpreter_invocation_init(&invocation, entry, convert(usize, width), null, 0, true, CallQueryFuel),
             "Function-reference staged entry before pressure");
-        function_query_require(work_vector_reserve_result(&invocation.state.sequenced, &budget, sequencing_extent)
-            == WorkBudgetError.None, "Function-reference staged pre-admits measured memoization");
         if growing != 0 { interpreter_invocation_step(&invocation, 1); }
         function_query_require(!invocation.state.done && !invocation.state.failed
             && invocation.state.function_values.length == growing,
@@ -416,12 +410,17 @@ var MapQueryBudgetBytes: usize = 33554432;
 var MapQueryOffset: usize = 91;
 var MapQueryStatementPhase: usize = 0;
 var MapQueryFinishAddressPhase: usize = 5;
+var MapQueryRestPhase: usize = 6;
 
 fn map_query_at(invocation: IMInvocation*, selected: MapQueryCase*): bool {
     if invocation.state.frame_count != selected.frames { return false; }
     var tasks = &invocation.state.frames.data[invocation.state.frames.length - 1].tasks;
     if tasks.length == 0 { return false; }
     var pending = &tasks.data[tasks.length - 1];
+    // The rest of a block waits as one task, with the place of its next statement.
+    if pending.phase == MapQueryRestPhase {
+        return selected.phase == MapQueryStatementPhase && sem_get(pending.node).items.data[pending.offset] == selected.subject;
+    }
     return pending.node == selected.subject && pending.phase == selected.phase;
 }
 
@@ -474,19 +473,16 @@ fn map_query_at(invocation: IMInvocation*, selected: MapQueryCase*): bool {
     interpreter_invocation_step(&probe, convert(usize, CallQueryFuel));
     function_query_require(probe.state.done && !probe.state.failed && probe.state.strings.length == 1,
         "Map query successful probe execution");
-    var sequencing_extent = probe.state.sequenced.capacity;
     var allocation_extent = probe.state.allocations.capacity;
     var free_extent = probe.state.free_blocks.capacity;
     var memory_extent = probe.state.memory.capacity;
     interpreter_invocation_dispose(&probe);
-    var cases: MapQueryCase[4] = default;
-    cases[0] = { subject: before, phase: MapQueryStatementPhase, frames: 1,
-        message: "Cannot allocate interpreter sequencing storage", preceding: "" };
-    cases[1] = { subject: local, phase: MapQueryFinishAddressPhase, frames: 1,
+    var cases: MapQueryCase[3] = default;
+    cases[0] = { subject: local, phase: MapQueryFinishAddressPhase, frames: 1,
         message: "Cannot allocate interpreter address storage", preceding: "7\n" };
-    cases[2] = { subject: returned, phase: MapQueryStatementPhase, frames: 2,
+    cases[1] = { subject: returned, phase: MapQueryStatementPhase, frames: 2,
         message: "Cannot allocate interpreter value storage", preceding: "7\n8\n" };
-    cases[3] = { subject: printed, phase: MapQueryStatementPhase, frames: 1,
+    cases[2] = { subject: printed, phase: MapQueryStatementPhase, frames: 1,
         message: "Cannot allocate interpreter string storage", preceding: "7\n8\n" };
     var baseline: WorkBudgetSnapshot = default;
     function_query_require(work_budget_snapshot(&budget, &baseline), "Map query baseline");
@@ -495,10 +491,6 @@ fn map_query_at(invocation: IMInvocation*, selected: MapQueryCase*): bool {
         var invocation: IMInvocation = default;
         function_query_require(interpreter_invocation_init(&invocation, entry, convert(usize, width), null, 0, false, CallQueryFuel),
             "Map query entry before pressure");
-        if selected.subject != before {
-            function_query_require(work_vector_reserve_result(&invocation.state.sequenced, &budget, sequencing_extent)
-                == WorkBudgetError.None, "Map query measured sequencing admission");
-        }
         if selected.subject == printed {
             function_query_require(work_vector_reserve_result(&invocation.state.memory, &budget, memory_extent)
                 == WorkBudgetError.None

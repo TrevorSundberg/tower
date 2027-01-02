@@ -189,6 +189,15 @@ test() {
     assert(scripted_system.status == RaceFound && span_contains(said(), "FREED TWICE"), "but not twice");
 }
 
+// Nothing is before address zero. A chunk is found by 48 bits of the address, so the search for a block
+// must not go on at the other end, where it would take a block of a program on Arm for one at an impossible address.
+test() {
+    var last: u64 = 0xffffffffffff0000;
+    block_mark(last);
+    assert(block_before(0x48000) == null, "no block is there");
+    chunk_at(last).blocks[bit_place(last)] = 0;
+}
+
 // Whoever has used the memory before that must be known to be done.
 test() {
     say_nothing();

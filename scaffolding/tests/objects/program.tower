@@ -1,0 +1,25 @@
+import tower;
+import library.link_name;
+
+// What the object file of a program holds: its own code, functions of three kinds, variables, texts
+// and calls of Tower's runtime. webassembly/program.expected has the list.
+var table: u32[4] = {1, 2, 3, 4};
+var hook: function(u32, u32) = null;
+var greeting: u8* = "hello";
+[link_module("other")] extern fn outside(x: u32): u32;
+[link_name("spelled-otherwise")] extern fn renamed(text: u8*, x: f64): void;
+extern fn plain(x: u64): f32;
+fn twice(x: u32): u32 { return x + x; }
+fn never(): void { print(1); }
+export fn sum(data: u32*, n: u32): u32 {
+    var total: u32 = 0;
+    for (var i: u32 = 0 .. n) { total += data[i]; }
+    return total;
+}
+hook = outside(1) == 2 ? twice : null;
+print(hook(sum(&table[0], 4)) / outside(0));
+renamed(greeting, 0.5);
+print(plain(7));
+var some = alloc(u32, outside(3));
+some = realloc(u32, some, 8);
+free(some);

@@ -1,0 +1,878 @@
+import tower;
+import .library.testing;
+import .library.work_budget_types;
+import {bodies, relates_dispose, relates_keep, relates_right, relations} from .tests.operation_relates;
+import .tests.operation_runs;
+import .tests.operation_walks;
+import foundation_memory;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_callees;
+import operation_loop_copy;
+import operation_loop_steps;
+import operation_loops;
+import operation_relation;
+import operation_types;
+
+// The tests by hand look at one rule each: in how many loops a row has to stay, and what the function
+// looks like afterwards. They and the random programs run in the model, before and after, and every old
+// row must have had the values of the one that was noted for it.
+var walks: Walks;
+var loops: Loops;
+var copier: LoopCopy;
+var kept: Body[RunFunctionsMost]; var noted: OpRelation[RunFunctionsMost];      // What each function was, and what became of its rows.
+var turned: usize; var moved: usize; var unrolled: usize;
+
+fn right(run: function(u8*, Walks*)): void {
+    var t = &walks; defer clear(t);
+    prepare(t);
+    var fault = run(t);
+    assert(fault == null, fault);
+}
+fn prepare(t: Walks*): void {
+    walks_prepare(t);
+    t.target.limits.loop_header = 16; t.target.limits.grow_rows = 1000;
+}
+fn clear(t: Walks*): void {
+    walks_dispose(t); loops_dispose(&loops); loop_copy_dispose(&copier); relates_dispose();
+    foreach (var &body in &kept) { body_dispose(body); }
+    foreach (var &relation in &noted) { relation_dispose(relation); }
+}
+// Writes the loops of all functions again, and looks at every row before and after. Returns what is wrong.
+fn looped(t: Walks*): u8* {
+    var before: Seen = default; defer before.output.dispose();
+    relates_keep(t, true, 2000000, &before);
+    return written(t) ?? relates_right(t, 2000000, &before);
+}
+fn written(t: Walks*): u8* {
+    t.values.ranges = null;
+    t.memory.callees = &t.callees;
+    for (var i: u32 = 0 .. t.random.count) {
+        var place = i + 1 == t.random.count ? 0 : i + 1; var writer = &t.writers[0];
+        relations[place] = &noted[i];
+        if !loops_find(&loops, &t.bodies[i], &t.callees, &t.target) { stayed(&noted[i], writer, &t.bodies[i]); continue; }
+        turned += loops.turned; moved += loops.moved; unrolled += loops.unrolled;
+        copier.relation = &noted[i];
+        loops_write(&copier, &loops, &t.memory);
+        if !walks_right(t, writer, i) { return t.fault; }
+        var result: Body = default;
+        if body_finish(writer, &result) != WorkBudgetError.None { return "The writer refuses the function"; }
+        body_dispose(&kept[i]);
+        kept[i] = t.bodies[i]; bodies[place] = &kept[i];
+        t.bodies[i] = result;
+    }
+    return null;
+}
+// Every row is what it was.
+fn stayed(r: OpRelation*, writer: BodyWriter*, body: Body*): void {
+    relation_clear(r); r.asked.length = 0;
+    relation_copy(r, writer, body, 0, null, null);
+    for (var row: u32 = 0 .. body.op_count) { body_push(writer, &r.asked, row); relation_note(r, writer, row, row, OpWhy.Done, OpWhy.Done); }
+}
+fn same(t: Walks*, before: Seen*, after: Seen*): bool {
+    walks_run(t, true, before.rows * 2 + 1000, after);
+    return seen_same(before, after);
+}
+
+// Random programs.
+fn random_programs(t: Walks*): u8* {
+    var first = WalksSimplify | WalksUnused | WalksSummaries;
+    var before: Seen = default; defer before.output.dispose();
+    var after: Seen = default; defer after.output.dispose();
+    turned = 0; moved = 0; unrolled = 0;
+    var ran: u32 = 0;
+    for (var seed: u64 = 1 .. 1500) {
+        t.random.random.seed(seed, 2);
+        t.target.pointer_bytes = seed % 3 == 0 ? 4 : 8; t.random.pointer_bytes = t.target.pointer_bytes;
+        t.target.limits.unroll_rows = seed % 2 == 0 ? 200 : 0;
+        run_program(&t.random, 1 + t.random.random.below(5), 20 + t.random.random.below(100));
+        walks_run(t, false, 30000, &before);
+        // Some read what was never written. Nobody knows what they do.
+        if before.outcome == MeaningOutcome.Running || before.undefined { continue; }
+        ran++;
+        // The rows as they are, then after the first half of the optimizer.
+        if !walks_all(t, 0) { return t.fault; }
+        var fault = looped(t) ?? looped(t);
+        if fault != null { return fault; }
+        if !walks_all(t, first) { return t.fault; }
+        fault = looped(t);
+        if fault != null { return fault; }
+        if !walks_again(t, first | WalksRanges | WalksSelects) { return t.fault; }
+        if !same(t, &before, &after) { return "A program does something else after the loops and the other walks"; }
+    }
+    print(turned); print(moved); print(unrolled);
+    return ran > 1300 && turned > 1000 && moved > 1000 && unrolled > 500 ? null : "The programs have too few loops";
+}
+test() { right(random_programs); }
+
+// Writes one function by hand.
+var number: u16 = 7; var truth: u16 = 1;    // OpClass.U32 and OpClass.Bool.
+struct Hand { rows: u32[40]; homes: u32[40]; count: u32; secret: u32; }
+struct HandLoop { first: u32; round: u32; }
+var hand: Hand;
+fn row(code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return run_add(&walks.random, {code: code, type: type, a: a, b: b, c: c}); }
+fn plain(code: OpCode, a: u32, b: u32): u32 { return row(code, number, a, b, 0); }
+fn compare(code: OpCode, a: u32, b: u32): u32 { return row(code, truth, a, b, 0); }
+fn load(address: u32): u32 { return row(OpCode.Load, number, address, 0, 0); }
+fn store(address: u32, value: u32): void { row(OpCode.Store, 0, address, value, 0); }
+fn say(value: u32): void { row(OpCode.Print, 0, value, 0, 0); }
+fn count(value: u64): u32 { return run_number(&walks.random, OpClass.U32, value); }
+fn ask(condition: u32): u32 { return row(OpCode.If, 0, condition, 0, 0); }
+fn done(): void { row(OpCode.End, 0, 0, 0, 0); }
+fn leave(to: u32): void { row(OpCode.Leave, 0, 0, 0, to); }
+fn list(values: u32*, count: u32): u32 { return body_list(&walks.random.writer, values, count); }
+// This row has to stay in so many loops.
+fn stays(home: u32, at: u32): u32 { hand.rows[hand.count] = at; hand.homes[hand.count] = home; hand.count++; return at; }
+
+fn hand_begin(t: Walks*): void { hand_clear(t); hand_root(t); }
+fn hand_clear(t: Walks*): void {
+    var r = &t.random;
+    run_clear(r);
+    r.place = 1; r.rows = 100;
+    r.globals = {global: true, ..default};
+    if r.message.name.length == 0 { r.message.name.push(33); }
+    hand.count = 0;
+}
+fn hand_root(t: Walks*): void {
+    run_begin(&t.random, true);
+    // Others may change what is read with this access at any time, so nobody knows it.
+    hand.secret = body_access(&t.random.writer, {order: OpOrder.Relaxed, ..default});
+}
+fn variable(value: u32): u32 {
+    var r = &walks.random;
+    var at = convert(u32, r.writer.frame_bytes);
+    r.writer.frame_bytes += 4;
+    var address = row(OpCode.Local, run_pointer(r, RunShape.Number), at, 1, 0);
+    store(address, value);
+    return address;
+}
+fn secret(value: u64): u32 { return row(OpCode.Load, number, variable(count(value)), 0, hand.secret); }
+// An address of which nobody knows where it leads.
+fn unknown(address: u32): u32 {
+    var r = &walks.random;
+    var at = (convert(u32, r.writer.frame_bytes) + 7) & ~7;
+    r.writer.frame_bytes = convert(u64, at + 8);
+    var type = body_type(&r.writer, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 2, bytes: 8, alignment: 8, ..default});
+    var place = row(OpCode.Local, type, at, 1, 0);
+    store(place, address);
+    return row(OpCode.Load, run_pointer(r, RunShape.Number), place, 0, hand.secret);
+}
+// A loop that counts its rounds.
+fn begin(from: u32, rounds: u32): HandLoop {
+    var it: HandLoop = {first: row(OpCode.Loop, 0, list(&from, 1), 1, 0), ..default};
+    it.round = row(OpCode.Param, number, 0, 0, 0);
+    ask(compare(OpCode.Ge, it.round, rounds)); leave(it.first); done();
+    return it;
+}
+fn next(it: HandLoop): void { var value = plain(OpCode.Add, it.round, count(1)); row(OpCode.Next, 0, list(&value, 1), 1, it.first); }
+fn end(it: HandLoop): void { next(it); done(); }
+
+// Whether the rows stay where they have to, and the program still does the same.
+fn hand_right(t: Walks*): u8* { return hand_same(t, looped); }
+fn hand_same(t: Walks*, writes: function(u8*, Walks*)): u8* {
+    var before: Seen = default; defer before.output.dispose();
+    var after: Seen = default; defer after.output.dispose();
+    hand_done(t);
+    walks_run(t, false, 2000000, &before);
+    if before.outcome == MeaningOutcome.Unsupported || before.outcome == MeaningOutcome.Running || before.undefined { return "The model can't run the function"; }
+    if !hand_found(t) { return t.fault ?? "There is nothing to do"; }
+    for (var i: u32 = 0 .. hand.count) {
+        var home = home_of(&t.bodies[t.random.count - 1], hand.rows[i]);
+        if home != hand.homes[i] { print(i); print(home); return "A row stays in another number of loops"; }
+    }
+    var fault = writes(t);
+    if fault != null { return fault; }
+    return same(t, &before, &after) ? null : "The function does something else";
+}
+fn home_of(body: Body*, at: u32): u32 {
+    var home = loops.homes.data[at];
+    if body.ops[at].code != OpCode.If || (home & LoopsMoves) != 0 { return home & ~LoopsFlags; }
+    // It stays.
+    var depth: u32 = 0;
+    for (var row: u32 = 1 .. at) { if body.ops[row].code == OpCode.Loop && body.ops[row].c > at { depth++; } }
+    return depth;
+}
+fn hand_done(t: Walks*): void {
+    if !t.random.writer.left { row(OpCode.Return, 0, 0, 0, 0); }
+    run_finish(&t.random);
+}
+// Looks at the loops of the last function, after its callees have been through the other walks.
+fn hand_found(t: Walks*): bool {
+    var root = t.random.count - 1;
+    for (var i: u32 = 0 .. t.random.count) { if !walks_function(t, &t.random.functions[i].body, i == root ? WalksSummaries : WalksSummaries | WalksUnused, i) { return false; } }
+    return loops_find(&loops, &t.bodies[root], &t.callees, &t.target);
+}
+// The same, and the operations of its rows afterwards.
+fn hand_shape(t: Walks*, wanted: u8*): u8* {
+    var fault = hand_right(t);
+    if fault != null { return fault; }
+    var body = &t.bodies[t.random.count - 1];
+    var at: usize = 0;
+    for (var row: u32 = 1 .. body.op_count) {
+        var name = operation_facts(body.ops[row].code).name;
+        for (var i: usize = 0; name[i] != 0; i++) { if wanted[at++] != name[i] { print(row); return "The function looks different"; } }
+        if wanted[at] == 32 { at++; }
+    }
+    return wanted[at] == 0 ? null : "The function ends too early";
+}
+
+// Rows without effects stay where their operands are. They also leave an If.
+fn pure_rows(t: Walks*): u8* {
+    hand_begin(t);
+    var a = variable(count(3));
+    var outer = begin(count(0), count(3)); var inner = begin(count(0), count(2));
+    var one = stays(0, plain(OpCode.Mul, count(7), stays(0, load(a))));
+    var two = stays(1, plain(OpCode.Add, one, outer.round));
+    var three = stays(2, plain(OpCode.Add, two, inner.round));
+    ask(compare(OpCode.Lt, three, count(25))); say(stays(1, plain(OpCode.Mul, two, two))); done();
+    say(three);
+    end(inner); end(outer);
+    return hand_right(t);
+}
+test() { right(pure_rows); }
+
+// A load stays in every loop that writes there.
+fn loads(t: Walks*): u8* {
+    hand_begin(t);
+    var a = variable(count(3)); var b = variable(count(5)); var c = variable(count(6));
+    var outer = begin(count(0), count(3));
+    store(b, outer.round);
+    var inner = begin(count(0), count(2));
+    say(stays(0, load(a))); say(stays(1, load(b)));
+    var three = stays(2, load(c));
+    say(three);
+    store(c, plain(OpCode.Add, three, count(1)));
+    end(inner); end(outer);
+    return hand_right(t);
+}
+test() { right(loads); }
+
+// A store to an address that nobody knows can change all but the variables that nobody else knows.
+fn unknown_stores(t: Walks*): u8* {
+    hand_begin(t);
+    var a = variable(count(3)); var b = variable(count(5));
+    var far = unknown(b);
+    var outer = begin(count(0), count(3));
+    say(stays(0, load(a))); say(stays(1, load(b))); say(stays(1, load(far)));
+    store(far, outer.round);
+    end(outer);
+    return hand_right(t);
+}
+test() { right(unknown_stores); }
+
+// With more stores than anybody wants to look at, all of them may change anything.
+fn many_stores(t: Walks*): u8* {
+    hand_begin(t);
+    var a = variable(count(3)); var b = variable(count(5));
+    var outer = begin(count(0), count(3));
+    for (var i: u32 = 0 .. LoopsWrites) { store(b, count(convert(u64, i))); }
+    say(stays(0, load(a)));
+    end(outer);
+    outer = begin(count(0), count(3));
+    for (var i: u32 = 0 .. LoopsWrites + 1) { store(b, count(convert(u64, i))); }
+    say(stays(1, load(a)));
+    end(outer);
+    return hand_right(t);
+}
+test() { right(many_stores); }
+
+// A load with an order between threads stays, and behind one that waits for others nobody knows what
+// stands in memory. That is so for every operation that other threads see as one step, wherever it is done.
+fn ordered_loads(t: Walks*): u8* {
+    hand_begin(t);
+    var a = variable(count(3)); var b = variable(count(5)); var shared = variable(count(7));
+    var far = unknown(b);
+    var acquire = body_access(&t.random.writer, {order: OpOrder.Acquire, ..default});
+    var outer = begin(count(0), count(3));
+    say(stays(0, load(far))); say(stays(1, row(OpCode.Load, number, far, 0, hand.secret)));
+    end(outer);
+    outer = begin(count(0), count(3));
+    say(stays(0, load(a))); say(stays(1, load(far))); say(stays(1, row(OpCode.Load, number, far, 0, acquire)));
+    end(outer);
+    outer = begin(count(0), count(3));
+    say(stays(0, load(a))); say(stays(1, load(far))); say(stays(1, row(OpCode.AtomicAdd, number, shared, outer.round, 0)));
+    end(outer);
+    outer = begin(count(0), count(3));
+    say(stays(0, load(a))); say(stays(0, load(far))); stays(1, row(OpCode.Relax, 0, 0, 0, 0));
+    end(outer);
+    return hand_right(t);
+}
+test() { right(ordered_loads); }
+
+// A load has to run in any case when the loop begins, or nobody would have read these bytes. Who prints
+// or writes elsewhere in front of it doesn't matter, and an If that always goes on doesn't either.
+fn certain_loads(t: Walks*): u8* {
+    hand_begin(t);
+    var a = variable(count(3)); var b = variable(count(5));
+    var far = unknown(a);
+    var outer = begin(count(0), count(3));
+    say(outer.round);
+    store(b, outer.round);
+    ask(compare(OpCode.Lt, outer.round, count(1)));
+    say(stays(1, plain(OpCode.Add, stays(1, load(far)), count(1)))); say(stays(1, plain(OpCode.Add, stays(1, load(a)), count(2))));
+    done();
+    say(stays(0, plain(OpCode.Add, stays(0, load(far)), count(3))));
+    end(outer);
+    return hand_right(t);
+}
+test() { right(certain_loads); }
+
+// Behind a way out nothing is certain, until the block that it leaves has ended.
+fn ways_out(t: Walks*): u8* {
+    hand_begin(t);
+    var far = unknown(variable(count(3)));
+    var outer = begin(count(0), count(3));
+    var block = row(OpCode.Block, 0, 0, 0, 0);
+    ask(compare(OpCode.Lt, count(1), outer.round)); leave(block); done();
+    say(stays(1, plain(OpCode.Add, stays(1, load(far)), count(1))));
+    done();
+    say(stays(0, plain(OpCode.Add, stays(0, load(far)), count(2))));
+    ask(compare(OpCode.Lt, count(1), outer.round)); next(outer); done();
+    say(stays(1, plain(OpCode.Add, stays(1, load(far)), count(3))));
+    end(outer);
+    return hand_right(t);
+}
+test() { right(ways_out); }
+
+// The first round of a loop is only certain if its numbers say so. Behind a loop nothing is certain,
+// because it may never end. One that becomes its rounds does.
+fn inner_loops(t: Walks*): u8* {
+    for (var kind: u32 = 0 .. 4) {
+        t.target.limits.unroll_rows = kind == 3 ? 20 : 0;
+        hand_begin(t);
+        var far = unknown(variable(count(3))); var most = secret(3);
+        var outer = begin(count(0), most);
+        var inner = begin(count(kind == 1 ? 7 : 0), kind == 0 ? most : count(2));
+        say(stays(kind < 2 ? 1 : 0, load(far)));
+        end(inner);
+        var behind: u32 = kind == 3 ? 0 : 1;
+        say(stays(behind, plain(OpCode.Add, stays(behind, load(far)), count(1))));
+        end(outer);
+        var fault = hand_right(t);
+        if fault != null { print(kind); return fault; }
+    }
+    return null;
+}
+test() { right(inner_loops); }
+
+// A row that can end the program has to be the first thing that anybody could notice. A store to a
+// variable that somebody else may know can be noticed.
+fn traps_behind_stores(t: Walks*): u8* {
+    hand_begin(t);
+    var b = variable(count(5));
+    var far = unknown(b);
+    var divisor = load(far); var top = secret(30);
+    var outer = begin(count(0), count(3));
+    store(b, outer.round);
+    say(stays(1, plain(OpCode.Div, top, divisor)));
+    stays(1, check(t, compare(OpCode.Eq, divisor, count(4))));
+    end(outer);
+    return hand_right(t);
+}
+test() { right(traps_behind_stores); }
+// What happens in a { } counts behind it, too.
+fn traps_behind_parts(t: Walks*): u8* {
+    hand_begin(t);
+    var b = variable(count(5));
+    var far = unknown(b);
+    var divisor = load(far); var top = secret(30);
+    var outer = begin(count(0), count(3));
+    row(OpCode.Block, 0, 0, 0, 0); store(b, outer.round); done();
+    say(stays(1, plain(OpCode.Div, top, divisor)));
+    end(outer);
+    outer = begin(count(0), count(3));
+    ask(compare(OpCode.Lt, outer.round, count(9))); say(plain(OpCode.Div, top, plain(OpCode.Add, outer.round, count(1)))); done();
+    say(stays(1, load(far)));
+    end(outer);
+    outer = begin(count(0), count(3));
+    ask(compare(OpCode.Lt, outer.round, count(1))); store(b, count(6)); done();
+    say(stays(1, plain(OpCode.Div, top, divisor)));
+    end(outer);
+    return hand_right(t);
+}
+test() { right(traps_behind_parts); }
+// A pass has proved that these don't trap where they stand. In front of the loop that is as true as at its beginning.
+fn proved(t: Walks*): u8* {
+    hand_begin(t);
+    var b = variable(count(5));
+    var far = unknown(b);
+    var divisor = secret(5); var top = secret(30);
+    var outer = begin(count(0), count(3));
+    store(far, outer.round);
+    say(stays(0, row(OpCode.Div, number, top, divisor, 1)));
+    ask(compare(OpCode.Lt, outer.round, count(1))); say(stays(1, row(OpCode.Div, number, top, divisor, 1))); done();
+    end(outer);
+    return hand_right(t);
+}
+test() { right(proved); }
+// One behind another that moves can move, too. An If that ends the program counts as one row.
+fn traps(t: Walks*): u8* {
+    hand_begin(t);
+    var c = variable(count(1));
+    var divisor = secret(5); var top = secret(30);
+    var outer = begin(count(0), count(3));
+    store(c, outer.round);                                // Nobody else knows this variable.
+    var one = stays(0, plain(OpCode.Div, top, divisor));
+    var two = stays(0, plain(OpCode.Rem, top, divisor));
+    stays(0, check(t, compare(OpCode.Eq, two, count(4))));
+    var three = stays(1, plain(OpCode.Div, top, plain(OpCode.Add, outer.round, count(1))));
+    say(stays(1, plain(OpCode.Div, divisor, top)));       // Behind one that stays.
+    say(load(c)); say(one); say(two); say(three);
+    end(outer);
+    // What the head prints is printed in front of the loop.
+    var from = count(0);
+    outer = {first: row(OpCode.Loop, 0, list(&from, 1), 1, 0), round: row(OpCode.Param, number, 0, 0, 0)};
+    say(outer.round);
+    ask(compare(OpCode.Ge, outer.round, count(3))); leave(outer.first); done();
+    say(stays(0, plain(OpCode.Div, top, divisor)));
+    end(outer);
+    return hand_right(t);
+}
+test() { right(traps); }
+// A row in a { } of the head stays there. The head stands in front of the loop, too, so what comes
+// later can still move there, but not in front of it.
+fn traps_in_the_head(t: Walks*): u8* {
+    hand_begin(t);
+    var zero = secret(0); var top = secret(30); var from = count(0);
+    var outer = begin(count(0), count(3));
+    say(outer.round);
+    var inner: HandLoop = {first: row(OpCode.Loop, 0, list(&from, 1), 1, 0), round: row(OpCode.Param, number, 0, 0, 0)};
+    row(OpCode.Block, 0, 0, 0, 0); stays(2, plain(OpCode.Div, top, zero)); done();
+    ask(compare(OpCode.Ge, inner.round, count(2))); leave(inner.first); done();
+    say(stays(1, plain(OpCode.Rem, top, zero)));
+    end(inner); end(outer);
+    return hand_right(t);
+}
+test() { right(traps_in_the_head); }
+// If somebody counts the steps, a row that can end the program stays behind an If that takes more of them
+// on one way than on the other, and behind a call. And the call can take too many, so it stays, too.
+fn counted_steps(t: Walks*): u8* {
+    for (var kind: u32 = 0 .. 2) {
+        t.target.counts_steps = kind == 1;
+        hand_clear(t);
+        reader(t, 0);
+        hand_root(t);
+        var a = variable(count(3)); var b = variable(count(5));
+        var divisor = secret(5); var top = secret(30);
+        var outer = begin(count(0), count(3));
+        say(stays(0, plain(OpCode.Div, top, divisor)));
+        end(outer);
+        outer = begin(count(0), count(3));
+        ask(compare(OpCode.Lt, outer.round, count(1))); store(b, outer.round); done();
+        say(stays(kind, plain(OpCode.Div, top, divisor)));
+        end(outer);
+        outer = begin(count(0), count(3));
+        var found = stays(kind, call(t, 0, a));
+        say(stays(kind, plain(OpCode.Div, top, divisor))); say(found);
+        end(outer);
+        var fault = hand_right(t);
+        if fault != null { print(kind); return fault; }
+    }
+    return null;
+}
+test() { right(counted_steps); }
+// A check that asks the same as the head never ends the program, so what follows is as certain as in
+// front of it. That is how a loop over an array with checked accesses looks.
+fn known_checks(t: Walks*): u8* {
+    hand_begin(t);
+    var far = unknown(variable(count(3)));
+    var from = count(0);
+    var outer: HandLoop = {first: row(OpCode.Loop, 0, list(&from, 1), 1, 0), round: row(OpCode.Param, number, 0, 0, 0)};
+    var over = compare(OpCode.Ge, outer.round, count(3));
+    ask(over); leave(outer.first); done();
+    check(t, over);
+    say(stays(0, plain(OpCode.Add, stays(0, load(far)), count(1))));
+    var inner = begin(count(0), count(2));
+    check(t, over);
+    say(stays(0, plain(OpCode.Add, stays(0, load(far)), count(2))));
+    check(t, compare(OpCode.Ge, inner.round, count(9)));
+    say(stays(2, plain(OpCode.Add, stays(2, load(far)), count(3))));
+    end(inner); end(outer);
+    return hand_right(t);
+}
+test() { right(known_checks); }
+// The head can't know what it asks later.
+fn early_checks(t: Walks*): u8* {
+    hand_begin(t);
+    var far = unknown(variable(count(3)));
+    var from = count(0); var most = secret(3);
+    var outer: HandLoop = {first: row(OpCode.Loop, 0, list(&from, 1), 1, 0), round: row(OpCode.Param, number, 0, 0, 0)};
+    var over = compare(OpCode.Ge, outer.round, most);
+    say(outer.round);
+    check(t, over);
+    var loaded = stays(1, load(far));
+    ask(over); leave(outer.first); done();
+    say(loaded);
+    end(outer);
+    return hand_right(t);
+}
+test() { right(early_checks); }
+// A call that only reads moves like a load, but never for nothing. One that may never end stays, and so does all behind it.
+fn calls(t: Walks*): u8* {
+    hand_clear(t);
+    for (var kind: u32 = 0 .. 3) { reader(t, kind); }
+    hand_root(t);
+    var a = variable(count(3)); var b = variable(count(5));
+    var outer = begin(count(0), count(3));
+    say(stays(0, call(t, 0, a)));
+    ask(compare(OpCode.Lt, outer.round, count(1))); say(stays(1, call(t, 0, a))); done();
+    say(stays(1, call(t, 2, a)));
+    say(stays(1, call(t, 0, b)));
+    end(outer);
+    outer = begin(count(0), count(3));
+    store(b, outer.round);
+    say(stays(1, call(t, 0, b)));
+    end(outer);
+    outer = begin(count(0), count(3));
+    say(stays(1, call(t, 1, b))); say(stays(1, load(b)));
+    end(outer);
+    return hand_right(t);
+}
+test() { right(calls); }
+// A function that reads a number. 1: it writes there, too. 2: nobody can tell that it ends.
+fn reader(t: Walks*, kind: u32): void {
+    run_begin(&t.random, false);
+    var at = row(OpCode.Param, run_pointer(&t.random, RunShape.Number), 0, 0, 0);
+    if kind == 1 { store(at, plain(OpCode.Add, load(at), count(1))); }
+    if kind == 2 {
+        var from = count(1);
+        var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+        var double = plain(OpCode.Mul, row(OpCode.Param, number, 0, 0, 0), count(2));
+        ask(compare(OpCode.Gt, double, count(9))); leave(first); done();
+        row(OpCode.Next, 0, list(&double, 1), 1, first); done();
+    }
+    var found = load(at);
+    row(OpCode.Return, 0, list(&found, 1), 1, 0);
+    run_finish(&t.random);
+}
+fn call(t: Walks*, callee: u32, address: u32): u32 { return row(OpCode.Call, number, run_callee(&t.random, callee), list(&address, 1), 1); }
+
+fn check(t: Walks*, condition: u32): u32 {
+    var first = ask(condition);
+    row(OpCode.Trap, 0, hand_message(t), run_number(&t.random, OpClass.USize, 9), 0);
+    done();
+    return first;
+}
+fn hand_message(t: Walks*): u32 {
+    var writer = &t.random.writer;
+    return body_constant(writer, {type: run_class_pointer(&t.random, OpClass.U8), kind: OpConstantKind.Text, symbol: body_symbol(writer, run_entity(&t.random.message)), ..default});
+}
+
+// The test goes to the end of the loop.
+fn counting(t: Walks*): u8* {
+    hand_begin(t);
+    var outer = begin(secret(1), secret(4));
+    say(outer.round);
+    end(outer);
+    return hand_shape(t, "local store load local store load le if leave else loop param print add le if leave end next end leave end return");
+}
+test() { right(counting); }
+// A loop with a result.
+fn results(t: Walks*): u8* {
+    hand_begin(t);
+    var starts: u32[2] = {secret(1), secret(7)}; var most = secret(4);
+    var first = row(OpCode.Loop, 0, list(&starts[0], 2), 2, 0);
+    var round = row(OpCode.Param, number, 0, 0, 0); var sum = row(OpCode.Param, number, 1, 0, 0);
+    ask(compare(OpCode.Ge, round, most)); row(OpCode.Leave, 0, list(&sum, 1), 1, first); done();
+    var more: u32[2] = {plain(OpCode.Add, round, count(1)), plain(OpCode.Add, sum, round)};
+    row(OpCode.Next, 0, list(&more[0], 2), 2, first);
+    say(row(OpCode.End, number, 0, 1, 0));
+    return hand_shape(t, "local store load local store load local store load le if leave else loop param param add add le if leave end next end leave end print return");
+}
+test() { right(results); }
+// Several ways lead to the next round, and each of them gets the head.
+fn several_ways(t: Walks*): u8* {
+    hand_begin(t);
+    var outer = begin(secret(1), secret(6));
+    ask(compare(OpCode.Eq, outer.round, count(3))); next(outer); done();
+    say(outer.round);
+    end(outer);
+    return hand_shape(t, "local store load local store load le if leave else loop param eq if add le if leave end next end print add le if leave end next end leave end return");
+}
+test() { right(several_ways); }
+// If the head is too long for that, they meet in front of it. An output that can't leave such a block gets nothing.
+fn ways_that_meet(t: Walks*): u8* {
+    t.target.limits.loop_header = 4;
+    for (var kind: u32 = 0 .. 2) {
+        t.target.leaves_blocks = kind == 1;
+        hand_begin(t);
+        var outer = begin(secret(1), secret(6));
+        for (var i: u32 = 0 .. LoopsHeads) { ask(compare(OpCode.Eq, outer.round, count(convert(u64, i + 2)))); next(outer); done(); }
+        say(outer.round);
+        end(outer);
+        if kind == 0 { var fault = hand_stays(t); if fault != null { return fault; } }
+    }
+    return hand_shape(t, "local store load local store load le if leave else loop param block eq if add leave end eq if add leave end eq if add leave end print add leave end le if leave end next end leave end return");
+}
+test() { right(ways_that_meet); }
+// So does one that begins in another loop, which can become its rounds.
+fn way_from_another_loop(t: Walks*): u8* {
+    t.target.limits.unroll_rows = 200;
+    hand_begin(t);
+    var outer = begin(secret(1), secret(6)); var inner = begin(count(0), count(3));
+    ask(compare(OpCode.Eq, plain(OpCode.Mul, inner.round, outer.round), count(4))); next(outer); done();
+    say(inner.round);
+    end(inner);
+    say(outer.round);
+    end(outer);
+    var fault = hand_right(t);
+    return fault != null ? fault : loops.unrolled == 1 && loops.turned == 1 ? null : "One loop should become its rounds, and the other one end with its test";
+}
+test() { right(way_from_another_loop); }
+// The test leaves the function, so nothing is around the loop, and nothing behind it.
+fn returns(t: Walks*): u8* {
+    hand_begin(t);
+    var from = secret(1); var most = secret(4);
+    var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+    var round = row(OpCode.Param, number, 0, 0, 0);
+    ask(compare(OpCode.Ge, round, most)); row(OpCode.Return, 0, 0, 0, 0); done();
+    say(round);
+    end(init(HandLoop) {first: first, round: round});
+    return hand_shape(t, "local store load local store load le if return end loop param print add le if return end next end");
+}
+test() { right(returns); }
+// What the test has computed already goes to the rest of the round.
+fn carried(t: Walks*): u8* {
+    hand_begin(t);
+    var from = secret(1); var most = secret(20);
+    var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+    var round = row(OpCode.Param, number, 0, 0, 0);
+    var square = plain(OpCode.Mul, round, round);
+    ask(compare(OpCode.Ge, square, most)); leave(first); done();
+    say(square); say(square);
+    end(init(HandLoop) {first: first, round: round});
+    return hand_shape(t, "local store load local store load mul le if leave else loop param param print print add mul le if leave end next end leave end return");
+}
+test() { right(carried); }
+// A condition from outside is false in the loop, and behind it what it was.
+fn conditions_from_outside(t: Walks*): u8* {
+    for (var least: u64 = 2 .. 5) {
+        hand_begin(t);
+        var from = count(0); var stop = compare(OpCode.Lt, secret(least), secret(3));
+        var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+        var round = row(OpCode.Param, number, 0, 0, 0);
+        ask(stop); leave(first); done();
+        say(stop);
+        ask(compare(OpCode.Gt, round, count(2))); leave(first); done();
+        end(init(HandLoop) {first: first, round: round});
+        say(stop);
+        var fault = hand_right(t);
+        if fault != null { return fault; }
+    }
+    return null;
+}
+test() { right(conditions_from_outside); }
+// What moves out of the head is written once. In an If it stays, because nobody behind the If can use it.
+fn rows_of_the_head(t: Walks*): u8* {
+    hand_begin(t);
+    var a = secret(3); var from = secret(0); var most = secret(4);
+    var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+    var round = row(OpCode.Param, number, 0, 0, 0);
+    ask(compare(OpCode.Ge, round, count(1))); say(stays(1, plain(OpCode.Sub, a, count(1)))); done();
+    var twice = stays(0, plain(OpCode.Mul, a, a));
+    ask(compare(OpCode.Ge, round, most)); leave(first); done();
+    say(twice);
+    end(init(HandLoop) {first: first, round: round});
+    return hand_shape(t, "local store load local store load local store load ne if add print end mul le if leave else loop param print add ne if add print end le if leave end next end leave end return");
+}
+test() { right(rows_of_the_head); }
+// The limit stands in memory, and the loop writes elsewhere. So it is read once, and not again at the end of each round.
+fn loads_of_the_head(t: Walks*): u8* {
+    hand_begin(t);
+    var b = variable(count(0)); var far = unknown(variable(count(4)));
+    var from = secret(0);
+    var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+    var round = row(OpCode.Param, number, 0, 0, 0);
+    ask(compare(OpCode.Ge, round, stays(0, load(far)))); leave(first); done();
+    store(b, round);
+    end(init(HandLoop) {first: first, round: round});
+    say(load(b));
+    return hand_shape(t, "local store local store local store load local store load load le if leave else loop param store add le if leave end next end leave end load print return");
+}
+test() { right(loads_of_the_head); }
+// The next round gets all its numbers at once, as a round of a loop and as a copy.
+fn exchanged(t: Walks*): u8* {
+    for (var kind: u32 = 0 .. 2) {
+        t.target.limits.unroll_rows = kind * 200;
+        hand_begin(t);
+        var starts: u32[3] = {secret(1), secret(2), count(0)};
+        var first = row(OpCode.Loop, 0, list(&starts[0], 3), 3, 0);
+        var one = row(OpCode.Param, number, 0, 0, 0); var other = row(OpCode.Param, number, 1, 0, 0); var round = row(OpCode.Param, number, 2, 0, 0);
+        ask(compare(OpCode.Ge, round, count(3))); leave(first); done();
+        say(one); say(other);
+        var more: u32[3] = {other, one, plain(OpCode.Add, round, count(1))};
+        row(OpCode.Next, 0, list(&more[0], 3), 3, first); done();
+        var fault = hand_right(t);
+        if fault != null { return fault; }
+        if loops.unrolled != kind { return "It should become its rounds only if it may"; }
+    }
+    return null;
+}
+test() { right(exchanged); }
+
+// These stay as they are: a loop with its test at the end, and heads with a call, a variable, an If
+// with two parts, or too many rows.
+fn at_the_end_already(t: Walks*): u8* {
+    hand_begin(t);
+    var from = secret(1); var most = secret(4);
+    var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+    var round = row(OpCode.Param, number, 0, 0, 0);
+    say(round);
+    var after = plain(OpCode.Add, round, count(1));
+    ask(compare(OpCode.Ge, after, most)); leave(first); done();
+    row(OpCode.Next, 0, list(&after, 1), 1, first); done();
+    return hand_stays(t);
+}
+test() { right(at_the_end_already); }
+fn other_heads(t: Walks*): u8* {
+    for (var kind: u32 = 0 .. 4) {
+        hand_begin(t);
+        var from = secret(1); var most = secret(4);
+        var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+        var round = row(OpCode.Param, number, 0, 0, 0);
+        if kind == 0 { say(load(variable(round))); }
+        if kind == 1 { for (var i: u32 = 0 .. t.target.limits.loop_header) { say(round); } }
+        if kind == 2 { ask(compare(OpCode.Ge, round, most)); leave(first); row(OpCode.Else, 0, 0, 0, 0); say(round); done(); }
+        if kind == 3 {
+            ask(compare(OpCode.Lt, round, most)); say(round); row(OpCode.Else, 0, 0, 0, 0); leave(first); done();
+        } else { ask(compare(OpCode.Ge, round, most)); leave(first); done(); }
+        say(round);
+        end(init(HandLoop) {first: first, round: round});
+        var fault = hand_stays(t);
+        if fault != null { print(kind); return fault; }
+    }
+    return null;
+}
+test() { right(other_heads); }
+// Nothing changes in this function.
+fn hand_stays(t: Walks*): u8* {
+    hand_done(t);
+    return hand_found(t) ? "It should stay as it is" : t.fault;
+}
+
+// A loop with few rounds becomes its rounds.
+fn copied_rounds(t: Walks*): u8* {
+    t.target.limits.unroll_rows = 200;
+    hand_begin(t);
+    var outer = begin(count(0), count(3));
+    say(outer.round);
+    end(outer);
+    return hand_shape(t, "block print print print leave end return");
+}
+test() { right(copied_rounds); }
+// Three rounds with numbers of every type, also of an address with 4 bytes. They go down, below 0 if the type
+// has such numbers, or up and over its end.
+fn copied_types(t: Walks*): u8* {
+    t.target.limits.unroll_rows = 200;
+    for (var kind: u32 = 0 .. 36) {
+        t.target.pointer_bytes = kind % 2 == 0 ? 4 : 8; t.random.pointer_bytes = t.target.pointer_bytes;
+        hand_begin(t);
+        var class = convert(OpClass, convert(u32, OpClass.I8) + kind / 4); var type = convert(u16, class);
+        var mask = run_mask(&t.random, class); var signed = operation_signed(class); var down = kind / 2 % 2 == 0;
+        var from: u64 = signed ? mask >> 1 : mask;
+        if down { from = signed ? 1 : 3; }
+        var start = run_number(&t.random, class, from);
+        var first = row(OpCode.Loop, 0, list(&start, 1), 1, 0);
+        var round = row(OpCode.Param, type, 0, 0, 0);
+        ask(compare(down ? OpCode.Le : OpCode.Eq, round, run_number(&t.random, class, (down ? from - 3 : from + 3) & mask))); leave(first); done();
+        say(round);
+        var next = row(OpCode.Add, type, round, run_number(&t.random, class, down ? mask : 1), 0);
+        row(OpCode.Next, 0, list(&next, 1), 1, first); done();
+        var fault = hand_shape(t, "block print print print leave end return");
+        if fault != null { print(kind); return fault; }
+    }
+    return null;
+}
+test() { right(copied_types); }
+// The same inside of each other, with a result, and with a test that looks at the next round.
+fn copied_results(t: Walks*): u8* {
+    t.target.limits.unroll_rows = 200;
+    hand_begin(t);
+    var starts: u32[2] = {count(5), secret(7)};
+    var first = row(OpCode.Loop, 0, list(&starts[0], 2), 2, 0);
+    var round = row(OpCode.Param, number, 0, 0, 0); var sum = row(OpCode.Param, number, 1, 0, 0);
+    var inner = begin(count(0), count(2)); say(plain(OpCode.Mul, round, inner.round)); end(inner);
+    ask(compare(OpCode.Eq, sum, count(100))); row(OpCode.Leave, 0, list(&round, 1), 1, first); done();
+    var more: u32[2] = {plain(OpCode.Sub, round, count(2)), plain(OpCode.Add, sum, round)};
+    ask(compare(OpCode.Le, more[0], count(1))); row(OpCode.Leave, 0, list(&more[1], 1), 1, first); done();
+    row(OpCode.Next, 0, list(&more[0], 2), 2, first);
+    say(row(OpCode.End, number, 0, 1, 0));
+    return hand_shape(t, "local store load block block print print leave end eq if leave end add block print print leave end eq if leave end add leave end print return");
+}
+test() { right(copied_results); }
+// These stay loops: too many rows, a variable, a limit or a beginning that nobody knows, and no round at all.
+fn rounds_that_stay(t: Walks*): u8* {
+    for (var kind: u32 = 0 .. 6) {
+        t.target.limits.unroll_rows = kind == 0 ? 30 : 200;
+        t.target.limits.loop_header = 0;
+        hand_begin(t);
+        var outer = begin(kind == 3 ? secret(0) : count(kind == 4 ? 7 : 0), kind == 2 ? secret(3) : count(kind == 5 ? 40 : 3));
+        for (var i: u32 = 0 .. 4) { say(outer.round); }
+        if kind == 1 { say(load(variable(outer.round))); }
+        end(outer);
+        var fault = hand_stays(t);
+        if fault != null { print(kind); return fault; }
+    }
+    return null;
+}
+test() { right(rounds_that_stay); }
+
+// Many loops inside of each other, and many rows in the innermost one.
+fn large(t: Walks*): u8* {
+    hand_begin(t);
+    var deep: u32 = 10000;
+    var open = alloc(HandLoop, deep); defer free(open);
+    var a = variable(count(3)); var b = variable(count(5)); var far = secret(2);
+    for (var i: u32 = 0 .. deep) { open[i] = begin(count(0), count(1)); say(plain(OpCode.Add, far, count(convert(u64, i)))); }
+    for (var i: u32 = 0 .. LoopsWrites) { store(b, count(convert(u64, i))); }
+    for (var i: u32 = 0 .. 100000) { say(load(a)); }
+    say(stays(deep - LoopsOut, load(a)));
+    for (var i = deep; i != 0;) { i--; end(open[i]); }
+    // Nobody compares single rows here, because that takes a step for each loop around each row.
+    var fault = hand_same(t, written);
+    return fault != null ? fault : loops.turned == deep && loops.moved > deep + 100000 ? null : "Too few rows have moved";
+}
+test() { right(large); }
+
+// What is known about a parameter from the rows of its loop.
+fn steps(t: Walks*): u8* {
+    var adds: u64[11] = {1, 1, 4294967294, 1, 1, 1, 0, 1, 1, 3, 1};
+    var goes: OpCode[11] = {OpCode.Lt, OpCode.Lt, OpCode.Ge, OpCode.None, OpCode.None, OpCode.None, OpCode.None, OpCode.Ne, OpCode.Le, OpCode.Gt, OpCode.None};
+    for (var kind: u32 = 0 .. 11) {
+        hand_begin(t);
+        var from = secret(1); var most = secret(9);
+        var first = row(OpCode.Loop, 0, list(&from, 1), 1, 0);
+        var round = row(OpCode.Param, number, 0, 0, 0);
+        if kind == 0 { ask(compare(OpCode.Ge, round, most)); leave(first); done(); }
+        var after = plain(OpCode.Add, round, count(1));
+        match kind {
+            // The test at the end, with its sides exchanged.
+            1 => { ask(compare(OpCode.Le, most, after)); leave(first); done(); }
+            2 => {
+                after = plain(OpCode.Sub, round, count(2));
+                ask(compare(OpCode.Lt, after, most)); row(OpCode.Trap, 0, hand_message(t), run_number(&t.random, OpClass.USize, 9), 0); done();
+            }
+            // Not every round comes here, and not everybody who does leaves the loop.
+            3 => { ask(compare(OpCode.Eq, most, count(3))); ask(compare(OpCode.Ge, round, most)); leave(first); done(); done(); }
+            4 => { var test = ask(compare(OpCode.Ge, round, most)); ask(compare(OpCode.Eq, most, count(3))); leave(test); done(); leave(first); done(); }
+            // The limit changes.
+            5 => { ask(compare(OpCode.Ge, round, plain(OpCode.Mul, round, most))); leave(first); done(); }
+            6 => { ask(compare(OpCode.Ge, round, most)); leave(first); done(); after = plain(OpCode.Mul, round, count(2)); }
+            7 => { ask(compare(OpCode.Eq, round, most)); row(OpCode.Return, 0, 0, 0, 0); done(); }
+            8 => { ask(compare(OpCode.Gt, after, most)); leave(first); done(); }
+            9 => { after = plain(OpCode.Add, round, count(3)); ask(compare(OpCode.Ge, most, round)); leave(first); done(); }
+            // It only prints.
+            10 => { ask(compare(OpCode.Ge, round, most)); say(round); done(); }
+            _ => {}
+        }
+        row(OpCode.Next, 0, list(&after, 1), 1, first); done();
+        hand_done(t);
+        var step: LoopStep;
+        loop_steps(&t.random.functions[0].body, first, t.target.pointer_bytes, &step);
+        var next = kind == 1 || kind == 2 || kind == 8;
+        if step.by != adds[kind] || step.goes != goes[kind] || step.goes != OpCode.None && (step.limit != most || step.next != next || t.random.functions[0].body.ops[step.test].code != OpCode.If) { print(kind); return "Something else is known about the parameter"; }
+    }
+    return null;
+}
+test() { right(steps); }

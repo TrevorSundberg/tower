@@ -104,9 +104,9 @@ fn sem_syntax_named_view(c: SemanticContext*, revision: FrontendRevision*, categ
 }
 
 fn sem_syntax_type(c: SemanticContext*, node: void*): FoundationType* {
-    var arguments = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+    var arguments = sem_collect(c, sem_member(node, "args"), sem_is(node, Rule.CoreCall) ? Rule.CoreCallArgument : Rule.CoreTypeArgument);
     if !sem_ok(c) { return null; }
-    if arguments.length == 2 && sem_is(node, "CoreCall") {
+    if arguments.length == 2 && sem_is(node, Rule.CoreCall) {
         sem_fail(c, node, "Use syntax(Rule, operand) as a complete initializer, argument, field value, return value or right side of '='. For a subexpression, capture into a local first.");
         return null;
     }
@@ -275,7 +275,7 @@ fn sem_capture_entity(c: SemanticContext*, node: void*, tree: void*, revision: F
 }
 
 fn sem_inspection(node: void*): void* {
-    return sem_is(node, "CoreSyntaxOperand") ? sem_member(node, "__checked_operand") : null;
+    return sem_is(node, Rule.CoreSyntaxOperand) ? sem_member(node, "__checked_operand") : null;
 }
 
 // Scratch table keys are entity ID words. A table lives for one check.
@@ -455,7 +455,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
     var location = sem_surface_unwrap(node);
     // An assignment to a syntax slot yields the stored handle. In a = b = ...
     // the outer store must not capture the inner assignment's source text.
-    if declared == null && sem_is(location, "TowerExpression") {
+    if declared == null && sem_is(location, Rule.TowerExpression) {
         var left = sem_member(location, "left");
         if left != null && sem_surface_operator(c, location, left) == "=" {
             declared = sem_declaration_location(c, left, &waiting, &layout, 0);
@@ -540,6 +540,7 @@ fn sem_syntax_build(c: SemanticContext*, node: void*, template: void*, expected_
     if op == null { return null; }
     op.type = *type;
     op.op = SyntaxBuildOperation;
+    c.checked_queries = true;
     op.binding = node;
     for (var i = 0 .. sem_child_count(template)) {
         var expr = sem_member(sem_child(template, i), "expression");
@@ -1344,7 +1345,7 @@ fn sem_syntax_runtime_nodes(c: SemanticContext*, reached: vector(u64)*): bool {
                 }
                 continue;
             }
-            if value.kind == KFunction && !value.exported && !value.external && !sem_is(node, "TowerTest") { continue; }
+            if value.kind == KFunction && !value.exported && !value.external && !sem_is(node, Rule.TowerTest) { continue; }
             if !sem_push_checked(c, pending, node) { return false; }
         }
     }

@@ -16,6 +16,7 @@ var LLVMIntegerAddOpcode: u32 = 8;
 var LLVMIntegerSubtractOpcode: u32 = 10;
 var LLVMShiftLeftOpcode: u32 = 20;
 var LLVMShiftRightOpcode: u32 = 21;
+var LLVMShiftRightSignedOpcode: u32 = 22;
 var LLVMPhiOpcode: u32 = 44;
 
 // 0 for 64, so that bi_pow2(width) - 1 has all bits of every width.
@@ -53,7 +54,7 @@ fn bi_memory_load(c: BackendImport*, address: void*, type: void*): void* {
             var at = bi_offset(c, address, bi_const(c, 8, convert(u64, i)));
             var byte = bi_cast(c, bi_load(c, at, 5), 7, false);
             var shift = i *8;
-            byte = bi_binary(c, 2, byte, bi_const(c, 7, bi_pow2(shift)), 7);
+            byte = bi_move(c, OShiftLeft, byte, shift, SU64);
             result = bi_binary(c, 6, result, byte, 7);
         }
         return bi_mask(c, result, type);
@@ -78,7 +79,7 @@ fn bi_memory_store(c: BackendImport*, address: void*, value: void*, type: void*)
             byte = bi_cast(c, byte, 5, false);
             var at = bi_offset(c, address, bi_const(c, 8, convert(u64, i)));
             bi_store(c, at, byte);
-            value = bi_binary(c, 3, value, bi_const(c, 7, 256), 7);
+            value = bi_move(c, OShiftRight, value, 8, SU64);
             i++;
         }
     }
@@ -315,6 +316,18 @@ fn bi_compare(c: BackendImport*, predicate: u32, a: void*, b: void*, type: void*
     return bi_binary(c, op, a, b, 2);
 }
 
+// Moves a number without a sign by a constant count below its width.
+fn bi_move(c: BackendImport*, op: u32, value: void*, count: u32, scalar: u32): void* {
+    return count == 0 ? value : bi_binary(c, op, value, bi_const(c, scalar, convert(u64, count)), scalar);
+}
+
+// A count in another type. A constant one is only a number in the text, and that has no type of its own.
+fn bi_count(c: BackendImport*, count: void*, scalar: u32, reinterpret: bool): void* {
+    var n = bi_get(c, count);
+    if n == null { return null; }
+    return n.constant ? bi_const(c, scalar, n.bits) : bi_cast(c, count, scalar, reinterpret);
+}
+
 // A count that isn't below the width gives poison in LLVM, which may be any number. Foundation takes
 // the low bits of the count and never traps for it.
 fn bi_shift(c: BackendImport*, op: u32, a: void*, b: void*, type: void*): void* {
@@ -327,9 +340,9 @@ fn bi_shift(c: BackendImport*, op: u32, a: void*, b: void*, type: void*): void* 
     var width = LLVMGetIntTypeWidth(type);
     var signed = type_integer_scalar(convert(u64, width), true);
     if signed != InvalidTypeScalar {
-        return bi_cast(c, bi_binary(c, OShiftRight, bi_cast(c, a, signed, true), bi_cast(c, b, signed, true), signed), scalar, true);
+        return bi_cast(c, bi_binary(c, OShiftRight, bi_cast(c, a, signed, true), bi_count(c, b, signed, true), signed), scalar, true);
     }
     // Foundation has no type of this width. So the number becomes 64 bits wide, and then loses what it got for that.
-    var wide = bi_cast(c, bi_binary(c, OShiftRight, bi_signed(c, a, type), bi_cast(c, b, SI64, false), SI64), SU64, true);
+    var wide = bi_cast(c, bi_binary(c, OShiftRight, bi_signed(c, a, type), bi_count(c, b, SI64, false), SI64), SU64, true);
     return bi_cast(c, bi_binary(c, OAnd, wide, bi_const(c, SU64, bi_pow2(width) - 1), SU64), scalar, false);
 }

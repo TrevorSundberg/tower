@@ -73,9 +73,8 @@ fn resource_probe_execute(payload: void*): void {
         }
     } else {
         probe.observed = state.steps == 0 && state.frames.length == 0 && state.memory.data == null
-            && state.node_cache.data == null && state.node_cache.length == 0
-            && state.node_cache.capacity == 0 && !state.node_cache.reservation.active
-            && (invocation.context.error.length == 0 || sem_equal(invocation.context.error.data, "Cannot allocate interpreter node cache"));
+            && state.memory.capacity == 0 && !state.memory.reservation.active
+            && (invocation.context.error.length == 0 || sem_equal(invocation.context.error.data, "Cannot allocate interpreter memory"));
     }
 }
 
@@ -84,16 +83,14 @@ fn resource_entry_ready(result: SemanticEvaluation*): bool {
     var state = &invocation.state;
     return result.started && !state.failed && state.storage_error == WorkBudgetError.None
         && state.steps == 0 && state.memory.data != null && state.frames.length == 1
-        && state.node_cache.data != null && state.node_cache.length != 0
-        && state.node_cache.reservation.active && state.node_cache.reservation.owner == state.budget
+        && state.memory.reservation.active && state.memory.reservation.owner == state.budget
         && state.frames.data[0].function == result.function
         && state.frames.data[0].tasks.length != 0 && invocation.context.root == result.function
         && invocation.context.error.length == 0 && invocation.context.output.length == 0;
 }
 
-// Execute the ordinary entry continuation until the nested call is next. This
-// admits its sequencing cache through real execution before pressure, without
-// predicting a map capacity or consuming the callee's stack request.
+// Execute the ordinary entry continuation until the nested call is next,
+// without consuming the callee's stack request.
 fn resource_nested_call_ready(result: SemanticEvaluation*): bool {
     var invocation = &result.invocation;
     var state = &invocation.state;
@@ -236,7 +233,7 @@ fn resource_trial(width: u32, workers: usize, inferred: bool, isolated: bool, gr
         second_probe.entry = second.function;
         if growth {
         resource_check(resource_nested_call_ready(first) && resource_nested_call_ready(second),
-            "Nested-growth pressure starts at both real queued calls after entry sequencing", &failures);
+            "Nested-growth pressure starts at both real queued calls", &failures);
         } else {
             // Preparation now has its own real scratch grants. Retire the
             // checked, unexecuted invocations, then call the production startup
@@ -265,7 +262,7 @@ fn resource_trial(width: u32, workers: usize, inferred: bool, isolated: bool, gr
         "Resource denial joins every admitted preparation/evaluation peer", &failures);
     resource_check(first_probe.observed && second_probe.observed,
         growth ? "Missing exact executed nested-memory growth denial in one or both workers"
-            : "Missing exact invocation startup-node-cache denial in one or both workers", &failures);
+            : "Missing exact invocation startup-memory denial in one or both workers", &failures);
     if isolated {
         resource_check(program.error.length == 0 && program.resource.error == WorkBudgetError.None,
             "Isolated resource receipts wait for owning diagnostic selection", &failures);

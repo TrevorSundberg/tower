@@ -1,0 +1,34 @@
+import tower;
+
+// What the object file of a library holds: no code of its own, and variables that have their values
+// from the start, also those that are addresses. library.expected has the list.
+struct Pair { first: u16; second: u8*; }
+struct Kinds { all: type[2]; count: u32; }
+struct Four { all: u32[4]; }
+fn twice(x: u32): u32 { return x * 2; }
+fn thrice(x: u32): u32 { return x * 3; }
+fn squares(): Four { var four: Four; for (var i: u32 = 0 .. 4) { four.all[i] = i * i; } return four; }
+fn make_pairs(): Pair* { var pairs = alloc(Pair, 2); pairs[0] = {1, "one"}; pairs[1] = {2, "two"}; return pairs; }
+fn make_chain(): u32** { var chain = alloc(u32*, 3); chain[1] = alloc(u32, 4); chain[1][3] = 5; chain[2] = chain[1] + 3; return chain; }
+fn make_calls(): function(u32, u32)* { var calls = alloc(function(u32, u32), 2); calls[1] = twice; return calls; }
+fn make_kinds(): Kinds { return {all: {u32, Pair}, count: 2}; }
+
+var number: u16 = 513;
+var nothing: u64 = 0;
+var name: u8* = "name";
+var steps: function(u32, u32) = thrice;
+var ways: function(u32, u32)[2] = {twice, thrice};
+var computed: Four = squares();
+var room: u8[40] = default;
+var kind: type = Four;
+var pairs: Pair* = comptime(make_pairs());
+var chain: u32** = comptime(make_chain());
+var calls: function(u32, u32)* = comptime(make_calls());
+var kinds: Kinds = comptime(make_kinds());
+
+export fn take(i: u32): u8* {
+    room[i] = 1; number++; nothing++;
+    return i < 2 ? pairs[i].second : name;
+}
+export fn apply(i: u32, x: u32): u32 { return ways[i](x) + steps(x) + computed.all[i] + *chain[2] + calls[1](x); }
+export fn same(i: u32): bool { return kinds.all[i] == kind; }

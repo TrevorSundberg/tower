@@ -1,0 +1,31 @@
+import tower;
+import operation_optimize;
+import operation_program;
+import operation_target;
+import .library.work_budget_types;
+import .library.work_buffer;
+import .library.work_buffer_types;
+
+// What optimizer_api.tower says to the other units.
+struct OptimizerOwner { storage: WorkBuffer; optimizer: OpOptimizer; }
+
+export fn optimizer_open(program: OpProgram*, budget: WorkBudget*, target: OpTarget*, level: u32, optimizer: void**): WorkBudgetError {
+    *optimizer = null;
+    if level == 0 { return WorkBudgetError.None; }
+    var storage: WorkBuffer = default;
+    var error = work_buffer_resize(&storage, budget, sizeof(OptimizerOwner), 0);
+    if error != WorkBudgetError.None { return error; }
+    var owner = bits(OptimizerOwner*, storage.data);
+    *owner = {storage: storage, ..default};
+    owner.optimizer.budget = budget; owner.optimizer.target = *target;
+    owner.optimizer.target.limits = optimize_limits(level);
+    *optimizer = bits(void*, owner);
+    return operation_optimize(&owner.optimizer, program);
+}
+export fn optimizer_dispose(optimizer: void*): void {
+    var owner = bits(OptimizerOwner*, optimizer);
+    if owner == null { return; }
+    operation_optimizer_dispose(&owner.optimizer);
+    var storage = owner.storage;
+    work_buffer_dispose(&storage);
+}

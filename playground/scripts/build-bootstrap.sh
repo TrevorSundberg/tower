@@ -6,14 +6,29 @@ if [ "$#" -gt 2 ] || { [ "$#" -gt 0 ] && [ "$1" != --tools ]; }; then
   exit 2
 fi
 # An explicit compiler remains useful for predecessor/successor comparisons.
-# Otherwise verify and run the checked-in compiler/resources directly.
 if [ -n "${TOWER_BOOTSTRAP_COMPILER:-}" ]; then
   test -x "$TOWER_BOOTSTRAP_COMPILER"
   bootstrap="$TOWER_BOOTSTRAP_COMPILER"
 else
-  (cd "$repo/bootstrap/linux-x64" && sha256sum --check --quiet SHA256SUMS >&2)
-  bootstrap="$repo/bootstrap/linux-x64/tower"
-  test -x "$bootstrap"
+  # The published compiler that bootstrap/first.txt names, as in .githooks/check. It looks for LLVM in its folder "lib".
+  read -r _ url sha256 _ < <(grep '^linux-x64 ' "$repo/bootstrap/first.txt")
+  first="$HOME/.cache/tower/first-${sha256:0:8}"
+  if [ ! -x "$first/tower" ]; then
+    mkdir -p "$HOME/.cache/tower"
+    new="$(mktemp -d "$first.XXXXXX")"
+    trap 'rm -rf "$new"' EXIT
+    printf 'Downloading the first compiler, %s\n' "$url" >&2
+    curl --fail --location --proto =https --proto-redir =https --silent --show-error --retry 5 --connect-timeout 30 \
+      --speed-time 60 --output "$new/archive" "$url"
+    printf '%s  %s\n' "$sha256" "$new/archive" | sha256sum --check --quiet >&2
+    tar -xzf "$new/archive" -C "$new"
+    rm "$new/archive"
+    ln -s "$("${LLVM_CONFIG:-llvm-config-19}" --libdir)" "$new/lib"
+    chmod 755 "$new"
+    # Another one may have been faster.
+    mv -T "$new" "$first" 2>/dev/null || test -x "$first/tower"
+  fi
+  bootstrap="$first/tower"
 fi
 if [ "${1:-}" = --tools ]; then
   config="${LLVM_CONFIG:-llvm-config-19}"

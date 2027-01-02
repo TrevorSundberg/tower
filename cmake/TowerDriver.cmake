@@ -97,7 +97,16 @@ function(tower_driver_integrate)
   cmake_language(DEFER CALL tower_execution_tests)
   tower_runtime_object(tower-driver "${input}" "${triple}")
   tower_runtime_object(tower-shader-emission "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/shader_emission.tower" "${triple}")
-  target_sources(tower PRIVATE "${tower-driver_OBJECT}" "${tower-shader-emission_OBJECT}")
+  # What --store keeps, with files, a clock and bytes of its own inside.
+  set(store_unit "${profile}")
+  if(profile STREQUAL "native_windows")
+    set(store_unit windows)
+  elseif(profile STREQUAL "macos")
+    set(store_unit "${stat_profile}")
+  endif()
+  tower_runtime_object(tower-result-store "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/result_store_${store_unit}.tower" "${triple}"
+    --keep result_store_open --keep result_store_close --keep result_store_counts --exports bound)
+  target_sources(tower PRIVATE "${tower-driver_OBJECT}" "${tower-shader-emission_OBJECT}" "${tower-result-store_OBJECT}")
   # import dynamic: the runtime archive a program links for its dynamic imports.
   # A Linux arm64, Windows x64 or macOS arm64 cross build produces only this
   # archive for its target. Each platform links reloaded code with Tower's

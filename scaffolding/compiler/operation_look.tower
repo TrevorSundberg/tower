@@ -1,0 +1,516 @@
+import tower;
+import .library.hash_index;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_callees;
+import operation_relation;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// The first walk over the rows of a function. It finds what the walk that writes the new rows has to
+// know before it gets there: which variables become values, which of them each { } changes, whether it
+// changes other memory, how many ways lead to its end, and which calls are replaced by their callee.
+//
+// A cell is one place in a variable, such as a field or an element. A variable becomes values, one for
+// each cell, if only loads, stores and fills use its address, if their places are known, and if no two
+// cells overlap. Any other variable stays in memory.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Scalar/SROA.cpp AllocaSlices::SliceBuilder, SROA::splitAlloca idea
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/PromoteMemoryToRegister.cpp PromoteMem2Reg::run idea
+//   Differs: a list of changed cells for each { } instead of places for phi, and no part of a cell
+struct Look {
+    budget: WorkBudget*;                            // Set before the first function.
+    inlines: function(bool, Look*, Op*, Callee*);   // Whether the callee replaces this call. null: it never does.
+    error: WorkBudgetError;
+    refused: bool;                                  // There are labels. No pass reads this function.
+    target: OpTarget*;
+    callees: Callees*;
+    functions: work_vector(LookFunction);
+    rows: work_vector(LookRow);                     // One for each old row, also of callees.
+    variables: work_vector(LookVariable);
+    cells: work_vector(LookCell);
+    regions: work_vector(LookRegion);
+    parts: work_vector(LookPart);
+    lists: work_vector(LookEntry);
+    stores: work_vector(LookStore);
+    fills: work_vector(LookFill);
+    index: HashIndex;                               // Cells by variable and offset.
+    // Where the walk is.
+    function: u32; body: Body*; base: u32; depth: u32;
+    region: u32;                                    // The innermost { }, or 0.
+    handed: usize;
+    frame: u64;                                     // So many bytes the variables can need, with those of the callees so far.
+    left: bool;                                     // The row before never goes on.
+    shapes: OpShape[OpCodeCount];
+    asks: bool[OpCodeCount];                        // Rows that can have to do with an address, memory or a { }.
+}
+// A function whose rows are read: first the one that is optimized, then those that replace a call.
+struct LookFunction {
+    body: Body*;
+    base: u32;           // Where its rows begin in `rows`.
+    region: u32;         // The { } that its returns leave. 0 if it only returns with its last row.
+    address: LookRow;    // The address of a variable that it returns.
+    relation: OpRelation*;   // What its rows were before.
+}
+// What is known about a row. All numbers count from 1.
+//   An address:                     its variable, and the bytes from the start of that.
+//   A Load or Store, a Fill:        the cell or the fill, with LookCellBit.
+//   The first row of a { }, an Else or Case:   the { }, and the part that begins here.
+//   A Call that is replaced:        the function, with LookCallBit.
+struct LookRow { number: u32; offset: u32; }
+var LookCellBit: u32 = 2147483648;
+var LookCallBit: u32 = 1073741824;
+var LookAnywhere: u32 = 4294967295;    // The offset of an address somewhere in the variable.
+
+struct LookVariable {
+    first: u32;          // Its latest cell. The others follow in `next`.
+    count: u32;
+    size: u64;           // Its bytes.
+    bytes: u32;          // The size of all its cells, or 0 if they differ.
+    local: bool;         // Else it is what a parameter of the function points to.
+    stays: bool;         // It stays in memory,
+    by: OpCode;          // because of this row. None: because of a limit, or its cells overlap.
+    keeps: bool;         // Somebody can have its address afterwards,
+    kept: bool;          // and not only because it is a result.
+    written: bool;
+}
+struct LookCell {
+    variable: u32; offset: u32;
+    type: u16; class: OpClass; bytes: u8;
+    next: u32;
+    mark: u32;
+    value: u32;          // For the next walk: what stands in there now. 0 for nothing yet.
+}
+struct LookRegion {
+    outer: u32;          // The { } around it, or 0.
+    variables: u32;      // So many were made in front of it. Only their cells can be needed behind it.
+    first: u32;          // The cells that it changes, in `lists`.
+    part: u32;           // Its latest part.
+    ways: u32;           // How many ways lead to its end.
+    writes: bool;        // It changes memory.
+    nexts: u32;          // How many Nexts lead back to its beginning.
+    place: u32;          // For the next walk.
+}
+struct LookPart {
+    ways: u32;           // How many ways lead from here to the end of the { },
+    last: bool;          // and whether the last row of the part is one of them.
+}
+struct LookEntry { cell: u32; next: u32; }
+struct LookStore { cell: u32; region: u32; }
+struct LookFill { variable: u32; offset: u32; bytes: u32; byte: u8; region: u32; }
+
+// Beyond these limits a variable stays in memory.
+var LookCellsMost: u32 = 64;           // In one variable.
+var LookHandedMost: usize = 4;         // So many values for each row are handed over by all { } together,
+var LookHandedFree: usize = 1000;      // and so many more.
+var LookDepth: u32 = 5;                // So many functions are read inside of each other.
+
+fn look_dispose(l: Look*): void {
+    work_vector_dispose(&l.functions); work_vector_dispose(&l.rows); work_vector_dispose(&l.variables); work_vector_dispose(&l.cells);
+    work_vector_dispose(&l.regions); work_vector_dispose(&l.parts); work_vector_dispose(&l.lists); work_vector_dispose(&l.stores);
+    work_vector_dispose(&l.fills);
+    l.index.dispose();
+}
+fn look_prepare(l: Look*): void {
+    operation_shapes(&l.shapes[0]);
+    for (var i: u32 = 0 .. OpCodeCount) {
+        var facts = operation_facts(convert(OpCode, i));
+        var takes = facts.a.takes | facts.b.takes | facts.c.takes;
+        l.asks[i] = (takes & OpTakesPointer) != 0 || l.shapes[i].list || (facts.effects & ~OpTraps) != 0 || convert(OpCode, i) == OpCode.Local;
+    }
+}
+fn look_push(T: type, l: Look*, column: work_vector(T)*, element: T): u32 {
+    if l.error == WorkBudgetError.None && column.length == column.capacity { l.error = work_vector_reserve_result(column, l.budget, column.length + 1); }
+    if l.error != WorkBudgetError.None { return 0; }
+    column.data[column.length] = element;
+    column.length++;
+    return convert(u32, column.length);
+}
+
+// The function can also be a view of a writer. What the walk found holds until the next function.
+fn look(l: Look*, body: Body*, callees: Callees*, target: OpTarget*): void {
+    if l.shapes[convert(u32, OpCode.End)].effects == 0 { look_prepare(l); }
+    l.target = target; l.callees = callees;
+    l.refused = false; l.left = false;
+    l.region = 0; l.depth = 0; l.handed = 0; l.frame = body.frame_bytes;
+    l.functions.length = 0; l.rows.length = 0; l.variables.length = 0; l.cells.length = 0; l.regions.length = 0;
+    l.parts.length = 0; l.lists.length = 0; l.stores.length = 0; l.fills.length = 0;
+    l.error = l.index.reset(l.budget, 16);
+    look_function(l, body);
+    if l.error != WorkBudgetError.None { return; }
+    // What others can see is no variable of this function. But its callers want to know what happens to it.
+    for (var i: u32 = 1 .. body.parameter_count + 1) {
+        if operation_class(body.types, body.ops[i].type) != OpClass.Pointer { continue; }
+        l.rows.data[i].number = look_push(l, &l.variables, init(LookVariable) {stays: true, by: OpCode.Param, ..default});
+    }
+    look_rows(l, 0);
+    if l.error == WorkBudgetError.None && !l.refused { look_finish(l); }
+}
+// What the function does with the addresses that it gets, for its callers.
+fn look_summary(l: Look*, summary: FunctionSummary*): void {
+    var body = l.functions.data[0].body;
+    summary.keeps = 0; summary.gives = 0; summary.writes = 0;
+    for (var i: u32 = 0; i < body.parameter_count && i < 64; i++) {
+        if operation_class(body.types, body.ops[1 + i].type) != OpClass.Pointer { continue; }
+        // All parameters come first, so this is no cell or call.
+        var variable = &l.variables.data[l.rows.data[1 + i].number - 1];
+        var parameter = convert(u64, 1) << convert(u64, i);
+        if variable.keeps { summary.gives |= parameter; }
+        if variable.kept { summary.keeps |= parameter; }
+        if variable.written { summary.writes |= parameter; }
+    }
+}
+// Makes room for its rows. Returns its place.
+fn look_function(l: Look*, body: Body*): u32 {
+    var base = l.rows.length;
+    var number = look_push(l, &l.functions, init(LookFunction) {body: body, base: convert(u32, base), ..default});
+    if l.error == WorkBudgetError.None { l.error = work_vector_reserve_result(&l.rows, l.budget, base + body.op_count); }
+    if l.error != WorkBudgetError.None { return 0; }
+    fill(l.rows.data + base, 0, body.op_count * sizeof(LookRow));
+    l.rows.length = base + body.op_count;
+    return number - 1;
+}
+fn look_rows(l: Look*, function: u32): void {
+    var caller = l.function; var outer = l.body; var base = l.base;
+    l.function = function; l.body = l.functions.data[function].body; l.base = l.functions.data[function].base;
+    for (var row: u32 = 1; row < l.body.op_count && l.error == WorkBudgetError.None; row++) {
+        var op = &l.body.ops[row];
+        if l.asks[convert(u32, op.code)] { look_row(l, row, op); }
+    }
+    l.function = caller; l.body = outer; l.base = base;
+}
+fn look_row(l: Look*, row: u32, op: Op*): void {
+    match op.code {
+        OpCode.Local => {
+            l.rows.data[l.base + row].number = look_push(l, &l.variables, init(LookVariable) {local: true, size: l.body.types[op.type - OpTypeFirst].bytes, ..default});
+        }
+        OpCode.Field => {
+            var place = look_address(l, op.a);
+            if place.number != 0 { look_moves(l, row, place, convert(u64, op.c)); }
+        }
+        OpCode.Index => { look_index(l, row, op); }
+        OpCode.Back => { look_somewhere(l, row, look_address(l, op.a), op.code); }
+        OpCode.Load => {
+            look_access(l, row, op, op.type, false);
+            if callee_acquires(l.body.accesses, op) { look_writes(l); }
+        }
+        OpCode.Store => {
+            look_keeps(l, op.b, op.code);
+            look_access(l, row, op, look_type(l, op.b), true);
+        }
+        OpCode.Fill => { look_fill(l, row, op); }
+        OpCode.Copy => {
+            look_stays(l, look_address(l, op.a), op.code, true);
+            look_stays(l, look_address(l, op.b), op.code, false);
+            look_writes(l);
+        }
+        OpCode.Bits => {
+            // Another type for what stands there. As a number nobody knows where it goes.
+            if operation_class(l.body.types, op.type) == OpClass.Pointer { l.rows.data[l.base + row] = look_address(l, op.a); } else { look_keeps(l, op.a, op.code); }
+        }
+        OpCode.Eq | OpCode.Ne => {
+            var one = look_address(l, op.a); var other = look_address(l, op.b);
+            // The next walk answers whether the address of a variable is null.
+            if !look_null(l, op.b) { look_stays(l, one, op.code, false); }
+            if !look_null(l, op.a) { look_stays(l, other, op.code, false); }
+        }
+        OpCode.Call => { look_call(l, row, op); }
+        OpCode.Block | OpCode.Loop | OpCode.If | OpCode.Switch => {
+            look_all(l, op);
+            l.rows.data[l.base + row] = look_open(l);
+            l.left = op.code == OpCode.Switch;
+        }
+        OpCode.Else | OpCode.Case => { l.rows.data[l.base + row] = look_divide(l); }
+        OpCode.End => {
+            // Without an Else there is a way around an If.
+            var first = op.a;
+            look_close(l, l.body.ops[first].code == OpCode.If && l.body.ops[first].b == 0);
+        }
+        OpCode.Label | OpCode.Jump => { l.refused = true; }
+        OpCode.Leave => {
+            look_all(l, op);
+            look_way(l, l.rows.data[l.base + op.c].number);
+        }
+        OpCode.Next => {
+            look_all(l, op);
+            l.regions.data[l.rows.data[l.base + op.c].number - 1].nexts++;
+            l.left = true;
+        }
+        OpCode.Return => {
+            // An address that comes back from the only return is still one of the same variable.
+            if l.depth != 0 && l.functions.data[l.function].region == 0 { return; }
+            look_all(l, op);
+            if l.depth != 0 { look_way(l, l.functions.data[l.function].region); }
+            l.left = true;
+        }
+        _ => {
+            var effects = l.shapes[convert(u32, op.code)].effects;
+            look_all(l, op);
+            if (effects & (OpWrites | OpAllocates)) != 0 { look_writes(l); }
+            if (effects & OpLeaves) != 0 { l.left = true; }
+        }
+    }
+}
+
+// The variable that an address comes from.
+fn look_address(l: Look*, value: u32): LookRow {
+    if (value & OpConstantBit) != 0 { return default; }
+    var row = l.rows.data[l.base + value];
+    if (row.number & LookCellBit) != 0 { return default; }
+    return (row.number & LookCallBit) != 0 ? l.functions.data[row.number & ~LookCallBit].address : row;
+}
+fn look_type(l: Look*, value: u32): u16 {
+    return (value & OpConstantBit) != 0 ? l.body.constants[value & ~OpConstantBit].type : l.body.ops[value].type;
+}
+fn look_number(l: Look*, value: u32, number: u64*): bool {
+    if (value & OpConstantBit) == 0 { return false; }
+    var constant = &l.body.constants[value & ~OpConstantBit];
+    *number = constant.bits;
+    return constant.kind == OpConstantKind.Number || constant.kind == OpConstantKind.Size || constant.kind == OpConstantKind.Alignment;
+}
+fn look_null(l: Look*, value: u32): bool { var number: u64 = 1; return look_number(l, value, &number) && number == 0; }
+
+// Whether this Case is for the number.
+fn look_has(body: Body*, op: Op*, number: u64): bool {
+    for (var i: u32 = 0 .. op.b) { if body.constants[body.list[op.a + i] & ~OpConstantBit].bits == number { return true; } }
+    return false;
+}
+
+// Uses of an address that keep its variable in memory.
+fn look_stays(l: Look*, place: LookRow, by: OpCode, writes: bool): void {
+    if place.number == 0 { return; }
+    var variable = &l.variables.data[place.number - 1];
+    variable.written ||= writes;
+    look_stay(variable, by);
+}
+fn look_stay(variable: LookVariable*, by: OpCode): void { if !variable.stays { variable.stays = true; variable.by = by; } }
+fn look_keeps(l: Look*, value: u32, by: OpCode): void {
+    var place = look_address(l, value);
+    if place.number == 0 { return; }
+    look_stays(l, place, by, true);
+    l.variables.data[place.number - 1].keeps = true;
+    if by != OpCode.Return { l.variables.data[place.number - 1].kept = true; }
+}
+fn look_all(l: Look*, op: Op*): void {
+    var shape = &l.shapes[convert(u32, op.code)];
+    var count = operation_operands(shape, op);
+    for (var i: u32 = 0; i < count; i++) { look_keeps(l, *operation_operand(shape, op, l.body.list, i), op.code); }
+}
+fn look_writes(l: Look*): void { if l.region != 0 { l.regions.data[l.region - 1].writes = true; } }
+
+// An address that was computed from another one. Whatever it is, it leads to the same variable.
+fn look_moves(l: Look*, row: u32, place: LookRow, bytes: u64): void {
+    if place.offset != LookAnywhere { place.offset = bytes < convert(u64, LookAnywhere - place.offset) ? place.offset + convert(u32, bytes) : LookAnywhere; }
+    l.rows.data[l.base + row] = place;
+}
+fn look_somewhere(l: Look*, row: u32, place: LookRow, by: OpCode): void {
+    look_stays(l, place, by, false);
+    place.offset = LookAnywhere;
+    if place.number != 0 { l.rows.data[l.base + row] = place; }
+}
+fn look_index(l: Look*, row: u32, op: Op*): void {
+    var place = look_address(l, op.a);
+    if place.number == 0 { return; }
+    var number: u64 = 0;
+    var size = op.type < OpTypeFirst ? 0 : l.body.types[op.type - OpTypeFirst].bytes;
+    var known = look_number(l, op.b, &number);
+    // A step back is a very large number then.
+    number = scalar_widen(operation_class(l.body.types, look_type(l, op.b)), number);
+    if known && size != 0 && size < 65536 && number < 65536 && (op.c == 0 || number < convert(u64, op.c)) { look_moves(l, row, place, number * size); }
+    else { look_somewhere(l, row, place, op.code); }
+}
+fn look_access(l: Look*, row: u32, op: Op*, type: u16, writes: bool): void {
+    var place = look_address(l, op.a);
+    if place.number == 0 { if writes { look_writes(l); } return; }
+    var variable = &l.variables.data[place.number - 1];
+    variable.written ||= writes;
+    if place.offset == LookAnywhere || op.c != 0 && l.body.accesses[op.c].order != OpOrder.None { look_stay(variable, op.code); }
+    var cell = variable.stays ? 0 : look_cell(l, place.number - 1, place.offset, type);
+    if cell == 0 { if writes { look_writes(l); } return; }
+    l.rows.data[l.base + row].number = cell | LookCellBit;
+    if !writes || l.region == 0 || l.cells.data[cell - 1].mark == l.region { return; }
+    l.cells.data[cell - 1].mark = l.region;
+    look_push(l, &l.stores, init(LookStore) {cell: cell, region: l.region});
+}
+// 0 if the variable has to stay in memory.
+fn look_cell(l: Look*, variable: u32, offset: u32, type: u16): u32 {
+    var v = &l.variables.data[variable];
+    var class = operation_class(l.body.types, type);
+    var bytes = operation_bytes(class, l.target.pointer_bytes);
+    var search = l.index.find(hash_pair(convert(u64, variable), convert(u64, offset)));
+    loop {
+        var item = l.index.next(&search);
+        if item == 0 { break; }
+        var cell = &l.cells.data[item - 1];
+        if cell.variable != variable || cell.offset != offset { continue; }
+        if cell.class == class { return item; }
+        // The same place as another kind of value.
+        look_stay(v, OpCode.Bits);
+        return 0;
+    }
+    if bytes == 0 || v.count == LookCellsMost { look_stay(v, bytes == 0 ? OpCode.Bits : OpCode.None); return 0; }
+    // Nobody knows what stands behind the variable.
+    if convert(u64, offset) + convert(u64, bytes) > v.size { look_stay(v, OpCode.Index); return 0; }
+    if v.count == 0 { v.bytes = bytes; }
+    if v.bytes != bytes || offset % bytes != 0 { v.bytes = 0; }
+    // A callee has other numbers for the same types.
+    v.first = look_push(l, &l.cells, init(LookCell) {variable: variable, offset: offset, type: l.depth == 0 ? type : convert(u16, class), class: class, bytes: convert(u8, bytes), next: v.first, ..default});
+    v.count++;
+    if l.error == WorkBudgetError.None { l.error = l.index.add(l.budget, search, v.first); }
+    return v.first;
+}
+fn look_fill(l: Look*, row: u32, op: Op*): void {
+    var place = look_address(l, op.a);
+    if place.number == 0 { look_writes(l); return; }
+    var byte: u64 = 0; var bytes: u64 = 0;
+    var variable = &l.variables.data[place.number - 1];
+    var known = place.offset != LookAnywhere && look_number(l, op.b, &byte) && look_number(l, op.c, &bytes) && bytes <= variable.size && convert(u64, place.offset) <= variable.size - bytes;
+    variable.written = true;
+    if !known { look_stay(variable, op.code); }
+    if variable.stays { look_writes(l); return; }
+    var number = look_push(l, &l.fills, init(LookFill) {variable: place.number - 1, offset: place.offset, bytes: convert(u32, bytes), byte: convert(u8, byte & 255), region: l.region});
+    l.rows.data[l.base + row].number = number | LookCellBit;
+}
+
+fn look_open(l: Look*): LookRow {
+    var part = look_push(l, &l.parts, init(LookPart) {..default});
+    l.region = look_push(l, &l.regions, init(LookRegion) {outer: l.region, variables: convert(u32, l.variables.length), part: part, ..default});
+    return {number: l.region, offset: part};
+}
+// A way from the part that is open now to the end of this { }.
+fn look_way(l: Look*, number: u32): void {
+    var region = &l.regions.data[number - 1];
+    var part = &l.parts.data[region.part - 1];
+    region.ways++;
+    part.ways++;
+    // Nothing can stand behind a row that never goes on.
+    part.last ||= number == l.region;
+    l.left = true;
+}
+fn look_divide(l: Look*): LookRow {
+    if !l.left { look_way(l, l.region); }
+    l.left = false;
+    l.regions.data[l.region - 1].part = look_push(l, &l.parts, init(LookPart) {..default});
+    return {number: l.region, offset: convert(u32, l.parts.length)};
+}
+fn look_close(l: Look*, around: bool): void {
+    if l.error != WorkBudgetError.None { return; }
+    if !l.left { look_way(l, l.region); }
+    l.left = l.regions.data[l.region - 1].ways == 0 && !around;
+    l.region = l.regions.data[l.region - 1].outer;
+}
+
+fn look_call(l: Look*, row: u32, op: Op*): void {
+    var callee = callee_of(l.callees, l.body.constants, l.body.symbols, op.a, 0);
+    if callee.body != null && l.inlines != null && l.depth + 1 < LookDepth && l.inlines(l, op, &callee) { look_callee(l, row, op, &callee); return; }
+    callee_of(l.callees, l.body.constants, l.body.symbols, op.a, op.c == 0 ? CalleeEffects : CalleeEffects | CalleeKeeps | CalleeWrites);
+    for (var i: u32 = 0 .. op.c) {
+        var place = look_address(l, l.body.list[op.b + i]);
+        if place.number == 0 { continue; }
+        look_stays(l, place, op.code, callee_writes(&callee, i));
+        if callee_keeps(&callee, i) { l.variables.data[place.number - 1].keeps = true; l.variables.data[place.number - 1].kept = true; }
+    }
+    if callee.summary == null || (callee.summary.effects & (OpWrites | OpAllocates)) != 0 { look_writes(l); }
+}
+// Reads the rows of the callee as if they stood here.
+fn look_callee(l: Look*, row: u32, op: Op*, callee: Callee*): void {
+    var caller = l.base; var body = callee.body;
+    var function = look_function(l, body);
+    if l.error != WorkBudgetError.None { return; }
+    l.functions.data[function].relation = callee.relation;
+    l.frame += body.frame_bytes;
+    var base = l.functions.data[function].base;
+    for (var i: u32 = 0 .. op.c) { l.rows.data[base + 1 + i] = look_address(l, l.body.list[op.b + i]); }
+    var returns: u32 = 0;
+    for (var i: u32 = 1 .. body.op_count) { if body.ops[i].code == OpCode.Return { returns++; } }
+    var last = &body.ops[body.op_count - 1];
+    var whole = returns == 1 && last.code == OpCode.Return;
+    if !whole { l.functions.data[function].region = look_open(l).number; }
+    l.depth++;
+    look_rows(l, function);
+    l.depth--;
+    if l.error != WorkBudgetError.None { return; }
+    l.rows.data[caller + row].number = function | LookCallBit;
+    if !whole { look_close(l, false); return; }
+    for (var i: u32 = 0 .. last.b) {
+        var value = body.list[last.a + i];
+        if (value & OpConstantBit) != 0 { continue; }
+        l.base = base;
+        var place = look_address(l, value);
+        l.base = caller;
+        if op.type != 0 { l.functions.data[function].address = place; } else if row + 1 + i < l.body.op_count && l.body.ops[row + 1 + i].code == OpCode.Result { l.rows.data[caller + row + 1 + i] = place; }
+    }
+}
+
+// When all cells are known.
+fn look_finish(l: Look*): void {
+    foreach (var &variable in &l.variables) { if variable.bytes == 0 && variable.count > 1 && !variable.stays { look_overlaps(l, variable); } }
+    foreach (var &filled in &l.fills) { look_filled(l, filled); }
+    foreach (var &cell in &l.cells) { cell.mark = 0; }
+    foreach (var &store in &l.stores) { look_carry(l, store.region, store.cell); }
+    // The inner ones have the larger numbers. Each hands its cells on to the one around it.
+    for (var number = convert(u32, l.regions.length); number != 0 && l.error == WorkBudgetError.None; number--) { look_list(l, number); }
+    // Only now it is certain which variables stay in memory. Writing them changes it.
+    foreach (var &store in &l.stores) { if l.variables.data[l.cells.data[store.cell - 1].variable].stays { l.regions.data[store.region - 1].writes = true; } }
+    foreach (var &filled in &l.fills) { if filled.region != 0 && l.variables.data[filled.variable].stays { l.regions.data[filled.region - 1].writes = true; } }
+    for (var number = convert(u32, l.regions.length); number != 0; number--) {
+        var region = &l.regions.data[number - 1];
+        if region.writes && region.outer != 0 { l.regions.data[region.outer - 1].writes = true; }
+        look_live(l, region);
+    }
+}
+// Only cells that become values are left in the lists.
+fn look_live(l: Look*, region: LookRegion*): void {
+    var link = &region.first;
+    while *link != 0 {
+        var entry = &l.lists.data[*link - 1];
+        if l.variables.data[l.cells.data[entry.cell - 1].variable].stays { *link = entry.next; } else { link = &entry.next; }
+    }
+}
+fn look_overlaps(l: Look*, variable: LookVariable*): void {
+    for (var at = variable.first; at != 0; at = l.cells.data[at - 1].next) {
+        var one = &l.cells.data[at - 1];
+        for (var other_at = one.next; other_at != 0; other_at = l.cells.data[other_at - 1].next) {
+            var other = &l.cells.data[other_at - 1];
+            if one.offset < other.offset + convert(u32, other.bytes) && other.offset < one.offset + convert(u32, one.bytes) { look_stay(variable, OpCode.None); return; }
+        }
+    }
+}
+// A Fill changes each cell in its bytes.
+fn look_filled(l: Look*, filled: LookFill*): void {
+    var variable = &l.variables.data[filled.variable];
+    for (var at = variable.first; at != 0 && !variable.stays; at = l.cells.data[at - 1].next) {
+        var cell = &l.cells.data[at - 1];
+        var end = cell.offset + convert(u32, cell.bytes);
+        if end <= filled.offset || cell.offset >= filled.offset + filled.bytes { continue; }
+        // Half a cell, or a bool that is neither true nor false.
+        if cell.offset < filled.offset || end > filled.offset + filled.bytes || cell.class == OpClass.Bool && filled.byte > 1 { look_stay(variable, OpCode.Fill); return; }
+        if filled.region != 0 { look_push(l, &l.stores, init(LookStore) {cell: at, region: filled.region}); }
+    }
+}
+fn look_carry(l: Look*, region: u32, cell: u32): void {
+    var to = &l.regions.data[region - 1];
+    var variable = l.cells.data[cell - 1].variable;
+    if variable >= to.variables || l.variables.data[variable].stays { return; }
+    to.first = look_push(l, &l.lists, init(LookEntry) {cell: cell, next: to.first});
+}
+// All cells that a { } changes, each once. Those from the inside have come here before.
+fn look_list(l: Look*, number: u32): void {
+    var region = &l.regions.data[number - 1];
+    var link = &region.first;
+    while *link != 0 {
+        var entry = &l.lists.data[*link - 1];
+        var cell = &l.cells.data[entry.cell - 1];
+        if cell.mark == number { *link = entry.next; continue; }
+        cell.mark = number;
+        link = &entry.next;
+        // Each way into it, back to its beginning and out of it hands the cell over.
+        l.handed += region.ways + region.nexts + 1;
+        if l.handed > l.rows.length * LookHandedMost + LookHandedFree { look_stay(&l.variables.data[cell.variable], OpCode.None); }
+    }
+    if region.outer == 0 { return; }
+    for (var at = region.first; at != 0; at = l.lists.data[at - 1].next) { look_carry(l, region.outer, l.lists.data[at - 1].cell); }
+}

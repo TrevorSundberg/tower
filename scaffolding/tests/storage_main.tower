@@ -29,8 +29,6 @@ import backend_import_bytes_cases;
 import backend_import_overflow;
 import backend_import_overflow_cases;
 import backend_import_overflow_execution_test;
-import declaration_call_checks;
-import language_worlds_none;
 extern fn syntax_reset_resource_checks(): void;
 extern fn syntax_expansion_resource_checks(): void;
 extern fn syntax_expansion_success_checks(): void;
@@ -53,13 +51,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         if strcmp(argv[2], "backend-import-bytes") == 0 { return backend_import_bytes_tests(argv[1], BackendByteOracle.Correct); }
         if strcmp(argv[2], "backend-import-bytes-wrong-byte") == 0 { return backend_import_bytes_tests(argv[1], BackendByteOracle.WrongByte); }
         if strcmp(argv[2], "backend-import-bytes-wrong-guard") == 0 { return backend_import_bytes_tests(argv[1], BackendByteOracle.WrongGuard); }
-        if strcmp(argv[2], "declaration-calls") == 0 {
-            var buffers = tower_test_buffer_count();
-            declaration_call_checks(argv[1], 1);
-            utility_check(tower_test_buffer_count() == buffers, "Declaration discovery releases every owned allocation");
-            puts("Declaration calls: zero retained buffers after failed and fresh compiles.");
-            return 0;
-        }
         if strcmp(argv[2], "known-scan") == 0 { known_scan_storage_tests(); return 0; }
         if strcmp(argv[2], "backend-import") == 0 { backend_import_storage_tests(); return backend_import_overflow_tests(argv[1], OverflowImportSelection.All); }
         if strcmp(argv[2], "diagnostic-faults") == 0 {

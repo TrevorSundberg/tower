@@ -1,4 +1,5 @@
 import tower;
+import guest_growth;
 import work_callbacks_portable;
 import work_ticket_portable;
 // The browser prestarts a bounded set of JS workers. Return each pthread slot
@@ -28,6 +29,27 @@ extern fn __errno_location(): i32*;
 
 // wasi-sdk 34's wasm32 timespec is i64 seconds and i32 nanoseconds.
 struct WorkDeadline { seconds: i64; nanoseconds: i32; }
+
+// What all threads share about their heap. It is zero at the start. host/runtime_bind.tower gives it a place,
+// because the compiler in bootstrap/ refuses a library whose variables change.
+struct WorkHeap {
+    free: u32[4]; // a sem_t: 1 while no thread uses the heap
+    pages: u32;   // how large the memory was when the last thread left the heap
+    failed: u32;  // 1 after a worker has ended with an error
+}
+extern fn work_heap_state(): WorkHeap*;
+
+// The host calls this for a worker that has ended with an error. The others notice it as soon as they use the heap
+// or wait for something.
+export fn work_thread_failed(): void { work_heap_state().failed = 1; }
+
+// Two things need JavaScript: it renews what this thread knows about the size of the memory, and it ends the thread
+// after a worker has failed. Older versions of V8 check an address against the size that the thread knew at its
+// last call into JavaScript. Such a call costs more than a free lock, so it is made only after one of the two has
+// happened. What another thread hands over lies below the size that the last thread found when it left the heap.
+fn work_catch_up(heap: WorkHeap*): void {
+    if heap.pages != guest_wasm_pages() || heap.failed != 0 { work_host_check(); }
+}
 
 // Preserve the browser's timed wait and trapped-worker failure checks for
 // exclusive ownership too. This private signal starts with exactly one permit;
@@ -94,6 +116,7 @@ export fn work_signal_post(signal: void*): void {
 }
 
 export fn work_signal_wait(signal: void*): void {
+    if sem_trywait(signal) == 0 { work_catch_up(work_heap_state()); return; }
     loop {
         // A trapped guest worker cannot post its completion semaphore. Check
         // the shared transport failure record even while coordinator JS cannot
@@ -103,10 +126,7 @@ export fn work_signal_wait(signal: void*): void {
         var time = work_host_time() + 100000000;
         deadline.seconds = time / 1000000000;
         deadline.nanoseconds = convert(i32, time % 1000000000);
-        if sem_timedwait(signal, bits(void*, &deadline)) == 0 {
-            work_host_check();
-            return;
-        }
+        if sem_timedwait(signal, bits(void*, &deadline)) == 0 { work_catch_up(work_heap_state()); return; }
         var error = *__errno_location();
         if error != 27 && error != 73 { trap("Cannot wait for compiler work", 0); }
     }

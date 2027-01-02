@@ -15,7 +15,7 @@ import .library.work_budget_types;
 
 extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
 extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
-extern fn overflow_native_link(target: u8*, clang: u8*, resources: u8*, library: u8*, data: u8*, length: usize, output: u8*): bool;
+extern fn overflow_native_link(target: u8*, resources: u8*, library: u8*, data: u8*, length: usize, output: u8*): bool;
 extern fn overflow_fixture_execute_output(resource: u8*, text: FormatResult*, width: u32, integer: u32, mode: u8*, wanted: u8*): bool;
 extern fn backend_import_fixture_overflow(root: void*, target: u8*, width: u32, mode: u8*): void*;
 extern fn backend_import_fixture_overflow_wrong(root: void*, target: u8*, width: u32, mode: u8*): void*;
@@ -65,7 +65,7 @@ fn overflow_native_trial(run: OverflowNativeRun*, integer: u32, mode: u8*, optim
     puts("Remaining unsigned-overflow calls:"); generic_clone_number(backend_import_fixture_overflow_calls(backend));
     assert(overflow_native_write(&ir, backend_optimized(backend)) && backend_emit(backend)
         && driver_write_file(object.data, backend_bytes(backend), backend_size(backend)), "Overflow exact IR and native object emission");
-    assert(overflow_native_link(run.target, run.clang, run.runtime_root, run.library,
+    assert(overflow_native_link(run.target, run.runtime_root, run.library,
         backend_bytes(backend), backend_size(backend), executable.data), "Overflow native link");
     var launch = overflow_native_path("./", executable.data); defer bytes_dispose(&launch);
     var arguments: u8*[2] = {launch.data, null};
@@ -118,11 +118,10 @@ fn overflow_native_cases(run: OverflowNativeRun*): i32 {
 
 fn overflow_selected_cases(wrong: bool): i32 {
     var target = getenv("TOWER_OVERFLOW_TARGET");
-    var clang = getenv("TOWER_OVERFLOW_CLANG");
     var runtime = getenv("TOWER_OVERFLOW_RUNTIME");
-    assert(target != null && clang != null && runtime != null, "Supply the target, the native Clang and Tower's runtime resource directory");
+    assert(target != null && runtime != null, "Supply the target and Tower's runtime resource directory");
     // Both declarations run in one guest. Retain the two negative artifacts as well.
-    var run: OverflowNativeRun = {resource: runtime, target: target, clang: clang, library: getenv("TOWER_OVERFLOW_LIBRARY"),
+    var run: OverflowNativeRun = {resource: runtime, target: target, library: getenv("TOWER_OVERFLOW_LIBRARY"),
         runtime_root: runtime, wrong: wrong, artifact_prefix: wrong ? "wrong_" : ""};
     return overflow_native_cases(&run);
 }

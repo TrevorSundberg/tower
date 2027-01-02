@@ -1,0 +1,303 @@
+import tower;
+import operation_scratch_watch;
+import proof_program;
+import rows_text;
+import .compiler.foundation_memory;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_meaning;
+import .compiler.operation_optimize;
+import .compiler.operation_program;
+import .compiler.operation_scratch;
+import .compiler.operation_target;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.libc;
+import .library.text_builder;
+import .library.work_budget_types;
+import .library.work_pool;
+
+// What compiler/operation_scratch.tower finds in programs: which of their functions nobody else can notice, and
+// what stands in the way of the others.
+//
+//     scratch_survey ROOT DEPFILE --lines FILE            the lines with //= behind each function are right, and it runs
+//     scratch_survey ROOT DEPFILE [--levels 02] [--rows 100000] [--places 5] FILE...
+//
+// ROOT is the folder with bedrock.tower. DEPFILE gets the list of the files that it has read.
+// --levels says with which levels of the optimizer. With --rows a program also runs, in the model and for so many
+// rows at most, and every access to memory is compared with what was said about it. Without it, all functions that
+// the file exports are looked at. --places shows so many of the variables with their place, for each reason.
+struct Survey {
+    root: ProofRoot;
+    levels: u8*; rows: usize; places: u32;
+    programs: usize; failed: usize;
+}
+
+extern fn frontend_modules_source_location(modules: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
+extern fn sem_get(node: void*): FoundationNode*;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 4 { puts("usage: scratch_survey ROOT DEPFILE [--lines FILE] [--levels 02] [--rows N] [--places N] FILE..."); return 2; }
+    var s: Survey = {root: {path: argv[1], ..default}, levels: "02", ..default};
+    for (var i: i32 = 3; i < argc; i++) {
+        if i + 1 < argc && strcmp(argv[i], "--lines") == 0 { i++; for (var width: u32 = 4; width <= 8; width += 4) { survey_file(&s, argv[i], width, true); } continue; }
+        if i + 1 < argc && strcmp(argv[i], "--levels") == 0 { i++; s.levels = argv[i]; continue; }
+        if i + 1 < argc && strcmp(argv[i], "--rows") == 0 { i++; s.rows = convert(usize, atoi(argv[i])); continue; }
+        if i + 1 < argc && strcmp(argv[i], "--places") == 0 { i++; s.places = convert(u32, atoi(argv[i])); continue; }
+        survey_file(&s, argv[i], 8, false);
+    }
+    survey_file_name(&s, "bedrock.tower"); survey_file_name(&s, "foundation.tower");
+    var listed = proof_depfile(&s.root, "survey", argv[2]);
+    proof_root_close(&s.root);
+    if !listed { puts("The list of files can't be written"); return 1; }
+    var line: TextBuilder = default; defer line.dispose();
+    puts(line.value(s.programs).text(" programs, ").value(s.failed).text(" programs failed").c_text());
+    return s.failed == 0 && s.programs != 0 ? 0 : 1;
+}
+// Remembers a file below the root for the list of files.
+fn survey_file_name(s: Survey*, name: u8*): void {
+    var path: TextBuilder = default; defer path.dispose();
+    proof_file(&s.root, path.text(s.root.path).text("/").text(name).c_text());
+}
+fn survey_fails(s: Survey*, name: u8*, problem: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    puts(line.text(name).text(": ").text(problem).c_text());
+    s.failed++;
+}
+
+// A program while it is looked at. `name` is its path, from ROOT on if it stands below.
+struct SurveyProgram {
+    name: u8*; source: ByteSpan; modules: void*;
+    rows: OpProgram; width: u32; level: u32;
+    watch: Watch;
+}
+fn survey_file(s: Survey*, path: u8*, width: u32, lines: bool): void {
+    var name = text_starts_with(path, s.root.path) ? path + text_length(s.root.path) + 1 : path;
+    proof_file(&s.root, path);
+    s.programs++;
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    if !driver_read_file(path, &source) { survey_fails(s, name, "The file can't be read"); return; }
+    var compiled = proof_compile(&s.root, path, source.data, source.length, width);
+    if compiled == null { survey_fails(s, name, "There is no memory for a compiler world"); return; }
+    defer proof_release(compiled);
+    if compiled.error != null { survey_fails(s, name, compiled.error); return; }
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, 1, rows_execute) { survey_fails(s, name, "There is no pool"); return; }
+    defer work_pool_close(&pool);
+    var rows = lines ? 1000000 : s.rows; var levels: u8* = lines ? "012" : s.levels;
+    for (var i: usize = 0; levels[i] != 0; i++) {
+        var p: SurveyProgram = {name: name, source: {data: source.data, length: source.length}, modules: compiled.modules, width: width, level: convert(u32, levels[i] - b'0'), ..default};
+        p.rows.budget = &compiled.budget; p.rows.pointer_bytes = width;
+        defer operation_program_dispose(&p.rows);
+        if !(rows != 0 ? operation_program(&p.rows, &pool, compiled.program.root) : operation_library(&p.rows, &pool, compiled.program.root)) {
+            survey_fails(s, name, p.rows.problem ?? "There is not enough memory for the rows");
+            return;
+        }
+        var target: OpTarget = {pointer_bytes: width, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, counts_steps: false, limits: optimize_limits(p.level)};
+        var optimizer: OpOptimizer = {budget: p.rows.budget, target: target, ..default}; defer operation_optimizer_dispose(&optimizer);
+        if p.level != 0 && operation_optimize(&optimizer, &p.rows) != WorkBudgetError.None { survey_fails(s, name, "The optimizer has no memory"); return; }
+        if lines && p.level == 0 { survey_lines(s, &p); }
+        survey_level(s, &p, rows);
+    }
+}
+// Looks at all functions, and then at what they do in a run with so many rows.
+fn survey_level(s: Survey*, p: SurveyProgram*, rows: usize): void {
+    var w = &p.watch; defer { watch_dispose(w); *w = default; }
+    watch_program(w, &p.rows);
+    if rows != 0 {
+        var m: Meaning = {foreign: survey_system, ..default}; defer meaning_close(&m);
+        var model: OpModel = {m: &m, program: &p.rows, looks: watch_row, watcher: bits(void*, w), ..default}; defer model.results.dispose();
+        operation_meaning(&model, convert(usize, p.width), rows);
+        watch_end(w, &m);
+        var problem: u8* = m.outcome == MeaningOutcome.Unsupported || m.outcome == MeaningOutcome.Resource ? m.error ?? "It doesn't run" : w.fault;
+        if problem != null {
+            var line: TextBuilder = default; defer line.dispose();
+            survey_fails(s, p.name, problem);
+            if w.fault == null { return; }
+            line.text("  in "); survey_place(p, &line, w.fault_in, w.fault_at);
+            puts(line.text(", row ").value(w.fault_at).text(", byte ").value(w.fault_byte).c_text());
+            rows_print(&p.rows.functions.data[w.fault_in]);
+            return;
+        }
+    }
+    survey_counts(s, p);
+}
+// The functions of the system that the programs in benchmarks/programs call. Their input is a 1: one round.
+fn survey_system(m: Meaning*, callee: FoundationNode*, args: u64*, count: usize, at: usize): u64 {
+    var name: ByteSpan = {data: callee.name.data, length: callee.name.length};
+    if count == 3 && span_equal(name, "platform_write") { return args[2]; }
+    if count == 3 && span_equal(name, "platform_read") {
+        if args[2] == 0 || m.cursor != 0 { return 0; }
+        m.cursor = 1;
+        meaning_write(m, args[1], 1, b'1', at);
+        return 1;
+    }
+    meaning_fail(m, MeaningOutcome.Unsupported, "The program calls another function of the system", at);
+    return 0;
+}
+
+// The numbers, and where the first ones are.
+fn survey_counts(s: Survey*, p: SurveyProgram*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    var c = &p.watch.counts; var rows: usize = 0; var inside: usize = 0; var clean: usize = 0; var others: usize = 0;
+    var outside: usize[ScratchWhyCount] = default; var parameters: usize = 0; var lost: usize = 0;
+    for (var i: usize = 0 .. p.rows.functions.length) {
+        var body = p.rows.functions.data[i].body;
+        if body == null { continue; }
+        var claim = &p.watch.claims.data[i];
+        rows += convert(usize, body.op_count);
+        outside[convert(u32, claim.outside.why)]++;
+        var ready = true;
+        foreach (var &owner in &claim.owners) {
+            if owner.local { if !scratch_private(owner) { ready = false; others++; } continue; }
+            parameters++;
+            if owner.stop.row != 0 { lost++; }
+        }
+        if !scratch_alone(claim) { continue; }
+        inside += convert(usize, body.op_count);
+        if ready { clean++; }
+    }
+    line.text("-- ").text(p.name).text(", ").value(p.width).text(" byte pointers, level ").value(p.level).text("\n");
+    line.value(c.functions).text(" functions with ").value(rows).text(" rows. Nobody else can notice ").value(c.alone).text(" of them, with ").value(inside).text(" rows. ");
+    line.value(clean).text(" of these need nothing for that.\n");
+    line.value(c.private).text(" variables belong to one call alone, and ").value(others).text(" don't, or not for certain:\n");
+    for (var why: u32 = 1 .. ScratchWhyCount) { if c.stops[why] != 0 { line.text("  ").value(c.stops[why]).text(": ").text(scratch_text(convert(ScratchWhy, why))).text("\n"); } }
+    line.text("  ").value(c.leaves).text(": an access may lie outside of it\n  ").value(c.unwritten).text(": a byte may be read that nobody has written\n");
+    line.value(parameters).text(" parameters are addresses, and ").value(lost).text(" of them lead to somebody who may keep them.\n");
+    line.text("What others notice first, by functions:\n");
+    for (var why: u32 = 1 .. ScratchWhyCount) { if outside[why] != 0 { line.text("  ").value(outside[why]).text(": ").text(scratch_text(convert(ScratchWhy, why))).text("\n"); } }
+    if c.rows != 0 {
+        line.text("Of ").value(c.rows).text(" rows that ran, ").value(c.inside).text(" ran inside of ").value(c.calls).text(" calls that nobody else can notice. ");
+        line.value(c.takes).text(" of these read what was there before, and ").value(c.hands).text(" write what the call leaves behind.\n");
+    }
+    for (var why: u32 = 0; why < ScratchWhyCount && s.places != 0; why++) { survey_places(s, p, &line, convert(ScratchWhy, why)); }
+    puts(line.c_text());
+}
+fn survey_places(s: Survey*, p: SurveyProgram*, line: TextBuilder*, why: ScratchWhy): void {
+    var shown: u32 = 0;
+    for (var i: u32 = 0 .. convert(u32, p.rows.functions.length)) {
+        if p.rows.functions.data[i].body == null { continue; }
+        var claim = &p.watch.claims.data[i];
+        foreach (var &owner in &claim.owners) {
+            if !owner.local || scratch_private(owner) || owner.stop.why != why { continue; }
+            if shown == s.places { return; }
+            shown++;
+            line.text("  "); survey_name(claim, line, owner.row); line.text(" in "); survey_place(p, line, i, owner.row); line.text(", ").value(owner.bytes).text(" bytes: ");
+            if why != ScratchWhy.None { line.text(scratch_text(why)).text(" at "); survey_line(p, line, i, owner.stop.row); }
+            else {
+                if owner.leaves != 0 { line.text("an access may lie outside of it at "); survey_line(p, line, i, owner.leaves); }
+                if owner.leaves != 0 && owner.unwritten != 0 { line.text(", and "); }
+                if owner.unwritten != 0 { line.text("byte ").value(owner.byte).text(" may not have been written yet at "); survey_line(p, line, i, owner.unwritten); }
+            }
+            line.text("\n");
+        }
+    }
+}
+// A row by its function and the place in its file.
+fn survey_place(p: SurveyProgram*, line: TextBuilder*, function: u32, row: u32): void {
+    var name = &sem_get(p.rows.functions.data[function].entity).name;
+    line.text(name.length == 0 ? "the program's own code" : {data: name.data, length: name.length}).text(" (");
+    survey_line(p, line, function, row);
+    line.text(")");
+}
+fn survey_line(p: SurveyProgram*, line: TextBuilder*, function: u32, row: u32): void {
+    var body = p.rows.functions.data[function].body; var source = &body.sources[body.origins[row]];
+    // It can have been written in another function.
+    var start = sem_get(source.function != 0 ? body.symbols[source.function] : bits(Entity*, p.rows.functions.data[function].entity)).start;
+    var local: usize; var number: usize; var column: usize;
+    var file = frontend_modules_source_location(p.modules, convert(usize, convert(u64, start + source.start) & 4294967295), &local, &number, &column);
+    line.text(file ?? p.name).text(":").value(number).text(":").value(column);
+}
+// The name of a variable or parameter. One that the compiler has made has none.
+fn survey_name(claim: Scratch*, line: TextBuilder*, row: u32): void {
+    var body = claim.body;
+    for (var i: u32 = 0 .. body.name_count) { if body.names[i].row == row { line.text("`").text(body.text + body.names[i].text).text("`"); return; } }
+    line.text("a value");
+}
+
+// Compares what is said about each function with the lines behind it, which begin with //=.
+fn survey_lines(s: Survey*, p: SurveyProgram*): void {
+    var w: Watch = default; defer watch_dispose(&w);
+    watch_program(&w, &p.rows);
+    var text = p.source; var compared: usize = 0; var different = false;
+    for (var i: usize = 1 .. p.rows.functions.length) {
+        var function = &p.rows.functions.data[i]; var node = sem_get(function.entity);
+        // The program also has functions of the language.
+        var start: usize; var number: usize; var column: usize;
+        frontend_modules_source_location(p.modules, node.start, &start, &number, &column);
+        var name: ByteSpan = {data: node.name.data, length: node.name.length};
+        if function.body == null || start + 3 > text.length || !span_starts_with(span_slice(text, start + 3, text.length), name) { continue; }
+        var report: TextBuilder = default; defer report.dispose();
+        lines_report(&report, &w.claims.data[i], text, start);
+        compared++;
+        if span_equal(report.span(), lines_wanted(text, start)) { continue; }
+        different = true;
+        puts(node.name.data); puts(report.c_text());
+    }
+    // Every function has lines of its own.
+    var blocks: usize = 0; var inside = false; var all = span_lines(text);
+    foreach (var &line in &all) { var expects = span_starts_with(*line, "//="); if expects && !inside { blocks++; } inside = expects; }
+    if different || blocks != compared { survey_fails(s, p.name, "The file says something else about these functions"); }
+}
+// The next lines with //= behind this place.
+fn lines_wanted(text: ByteSpan, from: usize): ByteSpan {
+    var start: usize; var end: usize; var next: usize;
+    if !span_find(text, "\n//=", from, &start) { return default; }
+    start++; end = start;
+    while span_starts_with(span_slice(text, end, text.length), "//=") { end = span_find(text, "\n", end, &next) ? next + 1 : text.length; }
+    return span_slice(text, start, end);
+}
+fn lines_report(line: TextBuilder*, claim: Scratch*, text: ByteSpan, start: usize): void {
+    var leaves = false; var unwritten = false;
+    foreach (var &owner in &claim.owners) {
+        leaves = leaves || owner.leaves != 0; unwritten = unwritten || owner.unwritten != 0;
+        line.text("//= "); lines_name(line, claim, text, start, owner.row); line.text(": ");
+        if owner.stop.row != 0 { lines_stop(line, claim, text, start, &owner.stop); }
+        else if owner.local {
+            line.text(scratch_private(owner) ? "private, from " : "nobody else has its address, from ");
+            lines_source(line, claim, text, start, owner.first); line.text(" to "); lines_source(line, claim, text, start, owner.last);
+            if owner.leaves != 0 { line.text("; an access may lie outside of it at "); lines_source(line, claim, text, start, owner.leaves); }
+            if owner.unwritten != 0 { line.text("; byte ").value(owner.byte).text(" may not have been written yet at "); lines_source(line, claim, text, start, owner.unwritten); }
+        }
+        if !owner.local { lines_bytes(line, claim, "reads", owner.reads); lines_bytes(line, claim, "writes", owner.writes); lines_bytes(line, claim, "has always written", owner.wrote); }
+        line.text("\n");
+    }
+    line.text("//= ");
+    if scratch_alone(claim) {
+        line.text("Nobody else can tell that it ran").text(unwritten ? ", if its variables are cleared first" : "");
+        line.text(leaves ? ", as long as each access stays in its variable." : ".");
+    } else if claim.outside.row != 0 { line.text("Not alone: "); lines_stop(line, claim, text, start, &claim.outside); line.text("."); }
+    else { line.text("Not alone."); }
+    if claim.traps != 0 { line.text(" It may end the program at "); lines_source(line, claim, text, start, claim.traps); }
+    line.text("\n");
+}
+fn lines_stop(line: TextBuilder*, claim: Scratch*, text: ByteSpan, start: usize, stop: ScratchStop*): void {
+    line.text(scratch_text(stop.why)).text(" at "); lines_source(line, claim, text, start, stop.row);
+}
+fn lines_bytes(line: TextBuilder*, claim: Scratch*, what: u8*, list: u32): void {
+    if list == 0 { return; }
+    line.text(span_ends_with(line.span(), ": ") ? "" : "; ").text(what);
+    for (; list != 0; list = claim.pieces.data[list].next) {
+        var piece = claim.pieces.data[list];
+        if piece.end == ScratchAnywhere { line.text(" any byte"); continue; }
+        line.text(" ").value(piece.first);
+        if piece.end > piece.first + 1 { line.text("-").value(piece.end - 1); }
+    }
+}
+// The name of a variable or parameter, or what stands in the source where it comes from.
+fn lines_name(line: TextBuilder*, claim: Scratch*, text: ByteSpan, start: usize, row: u32): void {
+    var body = claim.body;
+    for (var i: u32 = 0 .. body.name_count) { if body.names[i].row == row { line.text(body.text + body.names[i].text); return; } }
+    lines_source(line, claim, text, start, row);
+}
+fn lines_source(line: TextBuilder*, claim: Scratch*, text: ByteSpan, start: usize, row: u32): void {
+    var source = claim.body.sources[claim.body.origins[row]];
+    var first = convert(usize, convert(u64, start + source.start) & 4294967295); var end = first + source.end - source.start;
+    // Most rows only know where they begin.
+    if source.end <= source.start { end = first; while end < text.length && text.data[end] != b';' && text.data[end] != b'\n' { end++; } }
+    line.text("`");
+    for (var at = first; at < end && at < text.length; at++) { if text.data[at] == b'\n' { line.text("..."); break; } line.byte(text.data[at]); }
+    line.text("`");
+}

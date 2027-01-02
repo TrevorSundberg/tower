@@ -1,0 +1,113 @@
+import tower;
+import bindings;
+import context;
+import use_order;
+import .host.result_store_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.sha256;
+import .library.vector;
+
+extern fn LLVMGetTargetMachineTriple(machine: void*): u8*;
+extern fn LLVMGetTargetMachineCPU(machine: void*): u8*;
+extern fn LLVMGetTargetMachineFeatureString(machine: void*): u8*;
+extern fn LLVMCopyStringRepOfTargetData(layout: void*): u8*;
+extern fn LLVMWriteBitcodeToMemoryBuffer(module: void*): void*;
+// The newer form of this ends the process when it can't read the bytes.
+extern fn LLVMParseBitcodeInContext(context: void*, buffer: void*, module: void**, error: u8**): i32;
+extern fn LLVMCreateMemoryBufferWithMemoryRange(data: u8*, length: usize, name: u8*, terminated: i32): void*;
+
+// LLVM's two long steps, its list of passes and its code generation, with a store for what they make.
+//
+// The key of a result holds everything that LLVM reads for it: the module as bitcode, where the layout of data and the
+// attributes of each function are in, the machine and the passes, and as `maker` the version of LLVM with the digest of
+// its library and the options of the whole process. Our own steps before, between and after always run, so they need no
+// place in a key.
+//
+// The result must not depend on whether there is a store. Bitcode doesn't say in which order a value's users stand, so that
+// order is settled before each step and after the passes, also without a store.
+
+fn stored_passes(b: Backend*, passes: u8*, options: void*): void* {
+    // The profiles of the recorder remember instructions of the module over the passes.
+    if b.execution_profile != BackendExecutionProfile.Ordinary { return LLVMRunPasses(b.module, passes, b.machine, options); }
+    settle_use_order(b.module);
+    // Who reads LLVM's text wants the types to have their names. LLVM gives them others when it reads a module into a context that knows them.
+    if b.results == null || !b.discard_ir {
+        var error = LLVMRunPasses(b.module, passes, b.machine, options);
+        if error == null { settle_use_order(b.module); }
+        return error;
+    }
+    var key = stored_key(b, "LLVM's passes", passes);
+    var memory: ByteBuffer = default; defer bytes_dispose(&memory);
+    var made: ByteSpan = default;
+    if !b.results.find(b.results.context, &key, &memory, &made) || !stored_module(b, made) {
+        var error = LLVMRunPasses(b.module, passes, b.machine, options);
+        if error != null { return error; }
+        var bitcode = LLVMWriteBitcodeToMemoryBuffer(b.module);
+        made = {data: LLVMGetBufferStart(bitcode), length: LLVMGetBufferSize(bitcode)};
+        b.results.keep(b.results.context, &key, made);
+        // Bitcode of the same module has its constants in another order after it was read. So the next step begins with
+        // what was read here too. Otherwise the object's key would depend on where this result came from.
+        stored_module(b, made);
+        LLVMDisposeMemoryBuffer(bitcode);
+    }
+    settle_use_order(b.module);
+    return null;
+}
+// The module that these bytes hold, in place of the one before the passes.
+fn stored_module(b: Backend*, made: ByteSpan): bool {
+    var bitcode = LLVMCreateMemoryBufferWithMemoryRange(made.data, made.length, "Tower", 0);
+    var module: void* = null;
+    var message: u8* = null;
+    var failed = LLVMParseBitcodeInContext(b.context, bitcode, &module, &message) != 0;
+    if message != null { LLVMDisposeMessage(message); }
+    LLVMDisposeMemoryBuffer(bitcode);
+    if failed || module == null { return false; }
+    LLVMDisposeModule(b.module);
+    b.module = module;
+    return true;
+}
+
+// As LLVMTargetMachineEmitToMemoryBuffer for an object.
+fn stored_object(b: Backend*, message: u8**): i32 {
+    settle_use_order(b.module);
+    if b.results == null { return LLVMTargetMachineEmitToMemoryBuffer(b.machine, b.module, 1, message, &b.object); }
+    var key = stored_key(b, "LLVM's object", "");
+    var memory: ByteBuffer = default; defer bytes_dispose(&memory);
+    var made: ByteSpan = default;
+    if b.results.find(b.results.context, &key, &memory, &made) {
+        b.object = LLVMCreateMemoryBufferWithMemoryRangeCopy(made.data, made.length, "Tower");
+        return 0;
+    }
+    var status = LLVMTargetMachineEmitToMemoryBuffer(b.machine, b.module, 1, message, &b.object);
+    if status == 0 { b.results.keep(b.results.context, &key, {data: LLVMGetBufferStart(b.object), length: LLVMGetBufferSize(b.object)}); }
+    return status;
+}
+
+fn stored_key(b: Backend*, step: u8*, passes: u8*): Sha256Digest {
+    var state: Sha256;
+    sha256_init(&state);
+    stored_text(&state, step);
+    stored_part(&state, &b.results.maker.bytes[0], Sha256DigestBytes);
+    var triple = LLVMGetTargetMachineTriple(b.machine);
+    var cpu = LLVMGetTargetMachineCPU(b.machine);
+    var features = LLVMGetTargetMachineFeatureString(b.machine);
+    var layout = LLVMCopyStringRepOfTargetData(b.layout);
+    var texts: u8*[5] = {triple, cpu, features, layout, passes};
+    foreach (var text in &texts) { stored_text(&state, text); }
+    LLVMDisposeMessage(triple); LLVMDisposeMessage(cpu); LLVMDisposeMessage(features); LLVMDisposeMessage(layout);
+    var numbers: u32[3] = {convert(u32, b.codegen), b.relocation, b.code_model};
+    foreach (var number in &numbers) { stored_part(&state, bits(u8*, &number), sizeof(u32)); }
+    var bitcode = LLVMWriteBitcodeToMemoryBuffer(b.module);
+    stored_part(&state, LLVMGetBufferStart(bitcode), LLVMGetBufferSize(bitcode));
+    LLVMDisposeMemoryBuffer(bitcode);
+    return sha256_finish(&state);
+}
+fn stored_text(state: Sha256*, text: u8*): void { stored_part(state, text, text_length(text)); }
+// With its length, so that two parts can't be taken for two others.
+fn stored_part(state: Sha256*, data: u8*, length: usize): void {
+    var size = convert(u64, length);
+    sha256_update(state, bits(u8*, &size), sizeof(u64));
+    sha256_update(state, data, length);
+}

@@ -118,9 +118,9 @@ if(driver_tests)
   # Each suite imports its test files. The suffix keeps companion discovery from adding others.
   register_language_tests(library-formats tests/library_suites/formats_suite 71 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-media tests/library_suites/media_suite 17 ${archive_links} --test-suffix _ci_test.tower)
-  register_language_tests(library-values tests/library_suites/values_suite 88 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-values tests/library_suites/values_suite 89 ${archive_links} --test-suffix _ci_test.tower)
   # float_math and c_integers also in the interpreter, which runs the Tower bodies of their intrinsics.
-  register_language_tests(float-math-interpreted library/float_math 6 INTERPRETED --test-suffix _test.tower)
+  register_language_tests(float-math-interpreted library/float_math 7 INTERPRETED --test-suffix _test.tower)
   register_language_tests(c-integers-interpreted library/c_integers 1 INTERPRETED --test-suffix _test.tower)
   register_language_tests(library-jobs tests/library_suites/jobs_suite 2 INTERPRETED --test-suffix _ci_test.tower)
   register_language_tests(library-javascript-package library/javascript_package_test 5 INTERPRETED --test-suffix _ci_test.tower)

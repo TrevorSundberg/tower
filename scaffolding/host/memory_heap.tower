@@ -1,10 +1,16 @@
 import tower;
 import .library.atomics;
+import block_heap;
 import memory_blocks;
 
-// The heap that the compiler's blocks come from, for host/language_image.tower. host/memory_runtime.tower has the
-// same two functions for a compiler without one.
+// The heap that the compiler's blocks come from, for host/language_image.tower and for LLVM's blocks on Windows.
+// host/no_heap.tower has the same functions for a compiler without one.
 
 export fn compiler_heap(): usize { return heap_region(); } // 0 when the C library has all blocks
+// What a block of this heap has room for, and 0 for any other block.
+export fn compiler_heap_size(block: void*): usize {
+    var region = heap_region();
+    return region != 0 && block_heap_has(region, block) ? block_heap_size(region, block) : 0;
+}
 // Every block comes from this heap from now on, and only its blocks can come back.
 export fn compiler_heap_use(region: usize): void { tower_atomic_store_release_u32(block_heap_state(), convert(u32, region >> 16)); }

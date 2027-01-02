@@ -16,12 +16,9 @@ fn opcode_system(check: Check*, system: u8*): void {
     set(check, "opcode-system", system);
     if wasm_guests(check) {
         set(check, "triple", "wasm32-unknown-unknown");
-        set(check, "opcode-library", "opcodes/wasm32/library opcodes/wasm32/runtime");
+        set(check, "opcode-library", "opcodes/wasm32/library file:{{wasm-runtime}");
         if has_part(check, "opcodes/wasm32/library") { return; }
         unit(check, "opcodes/wasm32/library", "tests/native_opcodes/wasm_library.tower");
-        step(check, {name: "opcodes/wasm32/runtime.o", makes: "opcodes/wasm32/runtime.o",
-            run: "{clang} -target {triple} -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all -c {build}/compiler/share/tower/runtime-wasm32.ll -o {build}/opcodes/wasm32/runtime.o", ..default});
-        add_part(check, {name: "opcodes/wasm32/runtime", source: "compiler/units/runtime_browser.tower", ..default});
         return;
     }
     if arm64_guests(check) {
@@ -63,10 +60,8 @@ fn opcode_objects(check: Check*, source: u8*, options: u8*, profile: u8*): void 
     // The usual program gets other names for its start and for what it calls, so that both fit
     // into one program and the comparing one sees what it reads and writes. That one can also
     // find its variables and put back their first values, to run it again.
-    step(check, {name: "{usual}/fresh.ll", makes: "{usual}/fresh.ll",
-        run: "{build}/core/runtime-bind{exe} {build}/{usual}/plain.ll {build}/{usual}/fresh.ll tower_main fresh_root --if-declared platform_read fresh_read --if-declared platform_write fresh_write --if-declared clock_gettime fresh_clock_gettime --if-declared tower_print fresh_print --variables-start fresh_globals_start --variables-end fresh_globals_end --exports bound", ..default});
     step(check, {name: "{usual}/fresh.o", makes: "{usual}/fresh.o",
-        run: "{clang} -target {triple} -Xclang -triple -Xclang {triple} -O2 -c {build}/{usual}/fresh.ll -o {build}/{usual}/fresh.o", ..default});
+        run: "{build}/core/runtime-bind{exe} {build}/{usual}/plain.ll {build}/{usual}/fresh.o --object 2 tower_main fresh_root --if-declared platform_read fresh_read --if-declared platform_write fresh_write --if-declared clock_gettime fresh_clock_gettime --if-declared tower_print fresh_print --variables-start fresh_globals_start --variables-end fresh_globals_end --exports bound", ..default});
 }
 fn guest_compiler(line: TextBuilder*, options: u8*): void {
     line.text("{tower} {scaffolding}/tests/{guest-source} --target {triple} --jobs 1 --emit object --foundation {scaffolding}/foundation.tower --numeric-semantics deterministic ").text(options);
@@ -89,7 +84,7 @@ fn opcode_program(check: Check*, name: u8*, parts: u8*, memory: u8*): void {
         step(check, {name: "{program} (program)", run: line_text(&line), makes: "{program}", ..default});
         return;
     }
-    line.text("{llvm}/bin/wasm-ld{exe} --no-entry --stack-first ").text(memory);
+    line.text("{build}/wasm/link{exe} --freestanding --no-entry --stack-first ").text(memory);
     line.text(" --export=main --export=malloc --allow-undefined");
     linked_files(&linked, &line);
     line.text(" -o {build}/{program}.wasm");

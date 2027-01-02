@@ -238,6 +238,21 @@ fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
     utility_check(pe_dll_read(&behind, image) == PeError.Input, "PE table behind the end of the DLL");
 }
 
+// Windows calls the entry of a DLL when it loads it. A DLL can do without one, a program can't.
+fn pe_check_no_entry(library: WasmBytes): void {
+    for (var dll: u32 = 0 .. 2) {
+        var made: PeLink = default; defer pe_link_close(&made);
+        utility_check(pe_link_open(&made), "PE world without an entry"); made.dll = dll == 1; made.entry = default;
+        utility_check(pe_link_input(&made, wasm_text_bytes("library.lib"), library) && vector_push(&made.exports, wasm_text_bytes("elf_answer")), "PE input without an entry");
+        if !made.dll { utility_check(!pe_link_run(&made) && made.error.kind == PeError.Undefined, "PE program without an entry"); continue; }
+        utility_check(pe_link_run(&made), "PE DLL without an entry");
+        var image: WasmBytes = { data: made.output.data, length: made.output.length };
+        var entry = PeDosBytes + PeSignatureBytes + PeObjectHeaderBytes + convert(u64, PeOptionalAt.Entry);
+        var read: PeArchive = default; defer vector_dispose(&read.exports);
+        utility_check(elf_uint(image, entry, PeWord) == 0 && pe_dll_read(&read, image) == PeError.None && read.exports.length == 1, "PE DLL that only offers a function");
+    }
+}
+
 // A function that its DLL calls otherwise, as Windows' C library has _open for `open`.
 fn pe_check_renamed(inputs: vector(ByteBuffer)*): void {
     var object: ByteBuffer = default; var damaged: ByteBuffer = default; defer bytes_dispose(&object); defer bytes_dispose(&damaged);

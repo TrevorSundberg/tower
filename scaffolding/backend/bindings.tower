@@ -241,6 +241,8 @@ extern fn LLVMBuildNSWMul(builder: void*, left: void*, right: void*, name: u8*):
 
 extern fn LLVMBuildNot(builder: void*, value: void*, name: u8*): void*;
 
+extern fn LLVMSetValueName2(value: void*, name: u8*, length: usize): void;
+extern fn LLVMContextSetDiscardValueNames(context: void*, discard: i32): void;
 extern fn LLVMGetValueName2(value: void*, length: usize*): u8*;
 
 extern fn LLVMSetFunctionCallConv(function: void*, convention: u32): void;

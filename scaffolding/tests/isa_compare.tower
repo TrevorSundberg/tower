@@ -232,7 +232,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     // Everything that the table has. For macOS LLVM writes vectors differently.
     c.llvm = c.arm ? LLVMCreateDisasmCPUFeatures("aarch64-unknown-linux-gnu", "", "+neon,+crc,+lse,+rcpc,+jsconv,+fullfp16,+bti,+ccpp,+pauth,+el3,+ras,+sb,+lor,+rdm,+aes,+sha2,+dotprod,+fp16fml,+i8mm,+bf16", null, 0, null, null)
         : LLVMCreateDisasm("x86_64-pc-windows-msvc", null, 0, null, null);
-    if c.llvm == null || LLVMSetDisasmOptions(c.llvm, c.arm ? 2 : 6) == 0 { puts("LLVM has no disassembler for this processor"); return 1; }
+    // Intel's syntax brings a printer of its own, so the kind of numbers is chosen after it.
+    if c.llvm == null || (!c.arm && LLVMSetDisasmOptions(c.llvm, 4) == 0) || LLVMSetDisasmOptions(c.llvm, 2) == 0 { puts("LLVM has no disassembler for this processor"); return 1; }
     if !(c.arm ? arm64_table(&c.table) : x64_table(&c.table)) { puts("This row has a fault:"); puts(c.table.wrong.data); return 1; }
     var good = true;
     var what = argc < 3 || (!c.arm && !backend_equal(argv[1], "x64")) ? "" : argv[2];

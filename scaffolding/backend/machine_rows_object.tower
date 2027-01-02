@@ -1,0 +1,66 @@
+import tower;
+import .compiler.compiler_kernel;
+import .compiler.foundation_types;
+import .compiler.operation_program;
+import .library.byte_span;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import machine_object;
+import machine_parts;
+import machine_program;
+import machine_types;
+import object_symbols;
+import rows_object_parts;
+import rows_object_types;
+
+// The writer for object files with machine code, see rows_object_parts.tower. So far that is x64 for
+// Windows and Linux.
+
+extern fn rows_object(r: RowsObject*, writer: RowsWriter*): bool;
+extern fn rows_object_lane(lane: OpLane*): void;
+extern fn sem_get(node: void*): FoundationNode*;
+
+struct MachineRows {
+    code: MachineProgram; object: MachineObject;
+    places: work_vector(u32);   // Where each function begins in the source.
+}
+
+export fn machine_rows_object(r: RowsObject*): bool {
+    var writer: RowsWriter = {kernel: machine_rows_kernel, target: {traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default},
+        code: machine_rows_code, make: machine_rows_make, dispose: machine_rows_dispose};
+    return rows_object(r, &writer);
+}
+fn machine_rows_kernel(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    if kernel.kind == CompilerKernelKind.Lower { rows_object_lane(bits(OpLane*, kernel.payload)); }
+    else if kernel.kind == CompilerKernelKind.CompileUnit { machine_program_kernel(bits(MachineLane*, kernel.payload)); }
+    else { machine_object_kernel(bits(MachineObjectLane*, kernel.payload)); }
+}
+fn machine_rows_code(r: RowsObject*, p: RowsParts*): bool {
+    var own = alloc(MachineRows, 1);
+    p.own = bits(void*, own);
+    if own == null { return false; }
+    var system = span_contains(r.target, "windows") ? MachineSystem.Windows : MachineSystem.Linux;
+    *own = {code: {budget: &p.budget, kind: CompilerKernelKind.CompileUnit, system: system, quiet: r.quiet, clean: r.clean, ..default},
+        object: {budget: &p.budget, kind: CompilerKernelKind.Layout, system: system, symbols: &p.symbols, ..default}, ..default};
+    return machine_program(&own.code, &p.pool, &p.rows) || rows_refused(r, own.code.problem, own.code.place, own.code.error);
+}
+fn machine_rows_make(r: RowsObject*, p: RowsParts*): bool {
+    var own = bits(MachineRows*, p.own); var object = &own.object; var functions = &p.rows.functions;
+    object.error = own.places.reserve_result(&p.budget, functions.length);
+    if object.error != WorkBudgetError.None { return rows_refused(r, null, 0, object.error); }
+    foreach (var &function in functions) { own.places.data[own.places.length++] = convert(u32, sem_get(function.entity).start); }
+    object.functions = own.code.functions.data; object.places = own.places.data;
+    if !machine_object(object, &p.pool) {
+        if object.about != 0 { r.subject = object_name(&p.symbols, object.about); }
+        return rows_refused(r, object.problem, 0, object.error);
+    }
+    r.file = object.file.data; r.size = object.file.length;
+    return true;
+}
+fn machine_rows_dispose(p: RowsParts*): void {
+    var own = bits(MachineRows*, p.own);
+    own.places.dispose(); machine_object_dispose(&own.object); machine_program_dispose(&own.code);
+    free(own);
+}

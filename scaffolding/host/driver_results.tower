@@ -1,0 +1,50 @@
+import tower;
+import driver_own_llvm;
+import driver_platform;
+import driver_support;
+import driver_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+// --store FOLDER: the compiler keeps there what takes LLVM long to make, and takes it from there when it
+// needs the same again. The result is the same without that folder, and --timings says what came from it. The
+// compiler only uses a folder that somebody names. Who can't add an option, because other programs start the
+// compiler, names it in TOWER_STORE. See result_store.tower and backend/stored_code.tower.
+
+extern fn getenv(name: u8*): u8*;
+extern fn result_store_open(path: u8*, limit: u64, library: u8*, version: u8*): void*;
+extern fn result_store_close(store: void*): void;
+extern fn result_store_counts(store: void*, used: u32*, made: u32*): void;
+extern fn backend_llvm_version(numbers: u32*): void;
+
+var DriverStoreBytes: u64 = 1 << 30;
+
+fn driver_results_open(options: DriverOptions*): void {
+    options.results = null;
+    if options.store[0] == 0 { options.store = getenv("TOWER_STORE") ?? ""; }
+    if options.store[0] == 0 { return; }
+    var files: DriverArguments; driver_arguments_init(&files); defer driver_arguments_dispose(&files);
+    var version: ByteBuffer = default; defer bytes_dispose(&version);
+    var numbers: u32[3] = default;
+    backend_llvm_version(&numbers[0]);
+    var ok = true;
+    foreach (var number in &numbers) { ok &&= host_json_unsigned(&version, convert(u64, number)) && driver_text(&version, "."); }
+    // LLVM reads this switch once for the whole process: backend_disable_slp_vectorization.
+    if options.no_slp_vectorization { ok &&= driver_text(&version, " without the SLP vectorizer"); }
+    if ok && host_text_terminate(&version) && driver_own_llvm(&files, driver_platform_loaded) {
+        options.results = result_store_open(options.store, DriverStoreBytes, files.values.data[0], version.data);
+    }
+    if options.results == null && options.timings { driver_error("No results are kept in ", options.store); }
+}
+fn driver_results_close(options: DriverOptions*): void {
+    if options.results == null { return; }
+    if options.timings {
+        var used: u32; var made: u32;
+        result_store_counts(options.results, &used, &made);
+        var line: ByteBuffer = default; defer bytes_dispose(&line);
+        if driver_text(&line, "Kept results: ") && host_json_unsigned(&line, convert(u64, used)) && driver_text(&line, " used, ")
+            && host_json_unsigned(&line, convert(u64, made)) && driver_text(&line, " new, in ") && host_text_terminate(&line) { driver_error(line.data, options.store); }
+    }
+    result_store_close(options.results);
+    options.results = null;
+}

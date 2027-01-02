@@ -21,7 +21,6 @@ var InputQueryBudgetBytes: usize = 1048576;
 
 struct InputQueryStartup {
     allowed: usize;
-    cached: bool;
     memory: bool;
     frames: bool;
     initialized: bool;
@@ -41,10 +40,10 @@ fn input_query_owned_bytes(invocation: IMInvocation*): usize {
     var frames = &invocation.state.frames;
     var bytes = invocation.state.memory.reservation.bytes + invocation.context.initialized.reservation.bytes
         + invocation.context.input_storage.reservation.bytes + frames.reservation.bytes
-        + invocation.state.type_values.values.reservation.bytes + invocation.state.node_cache.reservation.bytes
+        + invocation.state.type_values.values.reservation.bytes
         + invocation.state.function_values.reservation.bytes + invocation.state.allocations.reservation.bytes
         + invocation.state.free_blocks.reservation.bytes + invocation.state.strings.reservation.bytes
-        + invocation.state.sequenced.reservation.bytes + invocation.context.error.reservation.bytes
+        + invocation.context.error.reservation.bytes
         + invocation.context.output.reservation.bytes + invocation.context.type_construction.error.reservation.bytes;
     for(var i: usize = 0; i < frames.capacity; i++) {
         bytes += frames.data[i].tasks.reservation.bytes + frames.data[i].values.reservation.bytes
@@ -128,15 +127,12 @@ fn input_query_owned_bytes(invocation: IMInvocation*): usize {
     var b: IMInvocation = default;
     assert(interpreter_invocation_init(&a, entry, convert(usize, width), null, 0, true, CallQueryFuel));
     assert(interpreter_invocation_init(&b, entry, convert(usize, width), null, 0, true, CallQueryFuel));
-    var startup: InputQueryStartup[5] = default;
-    startup[1] = {allowed: a.state.node_cache.reservation.bytes,
-        cached: true, ..default};
-    startup[2] = {allowed: startup[1].allowed + a.state.memory.reservation.bytes,
-        cached: true, memory: true, ..default};
-    startup[3] = {allowed: startup[2].allowed + a.state.frames.reservation.bytes,
-        cached: true, memory: true, frames: true, ..default};
-    startup[4] = {allowed: startup[3].allowed + a.context.initialized.reservation.bytes,
-        cached: true, memory: true, frames: true, initialized: true};
+    var startup: InputQueryStartup[4] = default;
+    startup[1] = {allowed: a.state.memory.reservation.bytes, memory: true, ..default};
+    startup[2] = {allowed: startup[1].allowed + a.state.frames.reservation.bytes,
+        memory: true, frames: true, ..default};
+    startup[3] = {allowed: startup[2].allowed + a.context.initialized.reservation.bytes,
+        memory: true, frames: true, initialized: true};
     check_interleaved_inputs(&a, &b, inputs, width, input_bytes, budgeted ? &budget : null);
 
     // Stopping a live invocation releases its private copy without publishing
@@ -340,7 +336,6 @@ fn check_input_startup_denial(a: IMInvocation*, entry: void*, width: u32, budget
         charged.bytes - charged.used_bytes - allowed, &occupied) == WorkBudgetError.None);
     assert(!interpreter_invocation_init(a, entry, convert(usize, width), null, 0, true, CallQueryFuel)
         && a.state.failed && a.state.storage_error == WorkBudgetError.Capacity
-        && (a.state.node_cache.data != null) == startup.cached
         && (a.state.memory.data != null) == startup.memory
         && (a.state.frames.data != null) == startup.frames
         && (a.context.initialized.data != null) == startup.initialized && a.context.input_storage.data == null
@@ -349,9 +344,6 @@ fn check_input_startup_denial(a: IMInvocation*, entry: void*, width: u32, budget
         "Denied startup retains its typed error and exactly the permitted private owners");
     assert(a.context.error.data == null && a.context.error.length == 0,
         "Exhausted startup retains typed failure without uncharged diagnostic storage");
-    if allowed == 0 {
-        assert(a.state.node_cache.data == null, "Exhausted startup budget cannot retain a hidden node cache");
-    }
     assert(work_budget_release_result(budget, &occupied) == WorkBudgetError.None);
     var steps = a.state.steps;
     interpreter_invocation_step(a, convert(usize, CallQueryFuel));

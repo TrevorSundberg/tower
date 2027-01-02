@@ -7,7 +7,8 @@ import steps;
 // The comments that name the sources of code from other projects. docs/ported-code.md explains
 // them. The program looks at every file, so that nobody has to list new folders with ports.
 fn area_upstream(check: Check*): void {
-    modules_tests(check, "upstream/tests of its modules", "upstream", "source_text projects comments lock notices", "");
+    joined_tests(check, {name: "upstream/tests of its modules", ..default},
+        "upstream.source_text_test upstream.projects_test upstream.comments_test upstream.lock_test upstream.notices_test", "--no-optimize", null);
     tool(check, "upstream/upstream", "tools/upstream.tower");
     step(check, {name: "upstream/sources of this repository", run: "{build}/upstream/upstream{exe} check {repo}", reads: "{repo}",
         shows: "files name a source.", ..default});

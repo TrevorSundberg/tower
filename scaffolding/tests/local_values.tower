@@ -1,0 +1,124 @@
+import tower;
+
+// A variable that gets its value where it is declared, and never again, is that value for LLVM, also without LLVM's
+// optimizer. Every other one needs a place in memory. In LLVM's text the names that begin with `value` have no place,
+// and those that begin with `place` have one. The check looks for that, and runs this program in every form.
+
+struct Pair { left: i32; right: i32; }
+
+fn add(to: i32*, more: i32): void { *to += more; }
+
+fn twice(value_number: i32): i32 {
+    var value_double = value_number * 2;
+    return value_double;
+}
+
+// What a variable held before a change stays in the variables that took it.
+fn changed_parameter(place_start: i32): i32 {
+    var value_before = place_start;
+    place_start += 7;
+    var value_after = place_start;
+    add(&place_start, 1000);
+    return value_before * 100 + value_after + place_start;
+}
+
+fn changed_variables(value_start: i32): i32 {
+    var place_sum = value_start;
+    var place_seen = value_start;
+    var value_seen = &place_seen;
+    place_sum += 5;
+    add(value_seen, place_sum);
+    place_sum *= 2;
+    return place_seen * 100 + place_sum;
+}
+
+fn fields(value_left: i32): i32 {
+    var place_pair: Pair = {left: value_left, right: 20};
+    var value_old = place_pair.left;
+    var value_right = &place_pair.right;
+    place_pair.left = 1;
+    *value_right += value_old;
+    var value_new = place_pair.right;
+    return value_old * 1000 + value_new * 10 + place_pair.left;
+}
+
+// Each round has its own values.
+fn rounds(value_count: i32): i32 {
+    var place_total = 0;
+    for (var place_round = 0; place_round < value_count; place_round++) {
+        var value_square = place_round * place_round;
+        defer add(&place_total, value_square);
+        if value_square % 2 == 1 { continue; }
+        var value_half = value_square / 2;
+        for (var place_inner = 0; place_inner < 2; place_inner++) {
+            var value_part = value_half + place_inner;
+            if value_part > 7 { break; }
+            place_total += value_part * 100;
+        }
+    }
+    return place_total;
+}
+
+// Statements that wait for the end of a function are in the program once for each way out.
+fn exits(value_number: i32): i32 {
+    var value_more = value_number + 1;
+    defer {
+        var value_last = value_more * 3;
+        print(value_last);
+    }
+    if value_number > 3 { return value_more; }
+    var value_other = value_more + 50;
+    return value_other;
+}
+
+// A condition can be a comparison, a parameter, or a byte in memory.
+fn conditions(value_flag: bool, value_number: i32): i32 {
+    var value_small = value_number < 10;
+    var place_flag = value_small;
+    var place_result = 0;
+    if value_flag { place_result += 1; }
+    if value_small { place_result += 10; }
+    if !value_small { place_result += 100; } else { place_result += 1000; }
+    if place_flag { place_result += 10000; }
+    place_flag = value_flag;
+    if place_flag { place_result += 100000; }
+    return place_result;
+}
+
+// A label lets a program jump over a declaration. In a function with one everything has a place. The compiler knows
+// the value of place_known and drops its declaration, and the label behind it moves up.
+fn over(place_skip: bool, place_number: i32): i32 {
+    if place_skip { jump(after); }
+    var place_set = place_number * 2;
+    var place_known = 5;
+    label(after);
+    if place_skip { return place_known; }
+    return place_set;
+}
+
+fn around(place_count: i32): i32 {
+    var place_left = place_count;
+    var place_sum = 0;
+    label(top);
+    var place_now = place_left * 3;
+    place_sum += place_now;
+    place_left--;
+    if place_left > 0 { jump(top); }
+    return place_sum;
+}
+
+var value_call = &twice;
+var value_text = "text";
+print(value_call(21));
+print(changed_parameter(3));
+print(changed_variables(4));
+print(fields(6));
+print(rounds(6));
+print(exits(2));
+print(exits(9));
+print(conditions(true, 5));
+print(conditions(false, 50));
+print(over(true, 4));
+print(over(false, 4));
+print(around(4));
+print(value_text[2] == b'x');

@@ -8,6 +8,7 @@ import semantic_control;
 import semantic_expression_lowering;
 import semantic_expressions;
 import semantic_flow;
+import semantic_regions;
 import semantic_support;
 import semantic_syntax_values;
 import semantic_types;
@@ -645,6 +646,7 @@ export fn sem_async_functions(c: SemanticContext*): void {
         if take == null || sem_get(start).kind != KFunctionReference || sem_get(take).kind != KFunctionReference { sem_fail(c, function, "Invalid async function attribute"); return; }
         c.current = function;
         c.program.async_function ??= function;
+        sem_region_forget(c, value.body);
         sem_async_function(&pass, sem_get(start).binding, sem_get(take).binding);
         if !sem_ok(c) { return; }
     }

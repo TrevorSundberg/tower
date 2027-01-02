@@ -1,0 +1,275 @@
+import tower;
+import .library.entity_types;
+import .library.graph_components_interface;
+import .library.graph_components_types;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_blocks;
+import operation_body;
+import operation_callees;
+import operation_groups;
+import operation_inline;
+import operation_look;
+import operation_loop_copy;
+import operation_loops;
+import operation_memory;
+import operation_program;
+import operation_ranges;
+import operation_relation;
+import operation_rule_list;
+import operation_rules;
+import operation_simplify;
+import operation_target;
+import operation_types;
+import operation_unused;
+import operation_values;
+
+// The limits of a level, for outputs that have no reason for others. Level 1 is for everyday runs: it
+// only takes callees that are hardly longer than their call. Level 2 makes the fastest code.
+fn optimize_limits(level: u32): OpLimits {
+    var limits: OpLimits = {select_rows: 2, select_values: 2, inline_small: 8, loop_header: 16, unroll_rows: 200, grow_times: 4, grow_rows: 1000, ..default};
+    if level >= 2 { limits.inline_rows = 40; limits.inline_single = 400; }
+    return limits;
+}
+
+// What one thread needs to optimize one function after the other.
+struct OptimizeWorker {
+    writers: BodyWriter[2];
+    values: Values; memory: Memory;
+    blocks: OpBlocks; look: Look; simplify: Simplify; unused: Unused;
+    loops: Loops; loop_copy: LoopCopy; ranges: Ranges;
+    // If somebody wants to know what becomes of each row: what the last walk did, what it was before the
+    // first one, and what all of them did.
+    relates: bool;
+    step: OpRelation; begun: OpRelation; half: OpRelation; joined: OpRelation;
+    // The places of the functions whose facts this one has used, and for each place which of them.
+    used: work_vector(OptimizedUse); uses: work_vector(u8);
+}
+fn optimize_worker_dispose(w: OptimizeWorker*): void {
+    foreach (var &writer in &w.writers) { body_writer_dispose(writer); }
+    memory_dispose(&w.memory); value_dispose(&w.values);
+    operation_blocks_dispose(&w.blocks); look_dispose(&w.look); simplify_dispose(&w.simplify); unused_dispose(&w.unused);
+    loops_dispose(&w.loops); loop_copy_dispose(&w.loop_copy); range_dispose(&w.ranges);
+    relation_dispose(&w.step); relation_dispose(&w.begun); relation_dispose(&w.half); relation_dispose(&w.joined);
+    work_vector_dispose(&w.used); work_vector_dispose(&w.uses);
+}
+// All of these outlive the worker, and it changes none of them but the budget.
+fn optimize_worker_begin(w: OptimizeWorker*, budget: WorkBudget*, target: OpTarget*, table: RuleTable*): void {
+    w.writers[0].budget = budget; w.writers[1].budget = budget; w.blocks.writer.budget = budget; w.look.budget = budget; w.loops.budget = budget;
+    w.blocks.pointer_bytes = target.pointer_bytes;
+    w.look.inlines = target.limits.inline_small == 0 && target.limits.inline_rows == 0 ? null : inline_replaces;
+    w.values.writer = &w.writers[0]; w.values.target = target; w.values.table = table;
+    w.memory.values = &w.values;
+    var step = w.relates ? &w.step : null;
+    w.blocks.relation = step; w.simplify.relation = step; w.unused.relation = step; w.loop_copy.relation = step;
+}
+// What the last walk did comes behind what was done before it.
+fn optimize_joins(w: OptimizeWorker*, writer: BodyWriter*, before: OpRelation*, result: OpRelation*): void {
+    if !w.relates || writer.error != WorkBudgetError.None { return; }
+    if before != null { w.step.copies.data[0].before = before; }
+    relation_join(&w.step, writer, result);
+}
+
+// Makes one function small: variables become values, calls are replaced, rules apply, and what nobody
+// needs goes. Its callers read the result. With `whole_frame`, the frame keeps at least its size,
+// because it holds more than the variables of these rows. There must be no labels. `begun` is what
+// has become of its rows already, or null.
+fn optimize_first(w: OptimizeWorker*, body: Body*, begun: OpRelation*, callees: Callees*, whole_frame: bool, result: Body*, summary: FunctionSummary*): WorkBudgetError {
+    var finished = &w.writers[1];
+    w.memory.callees = callees;
+    look(&w.look, body, callees, w.values.target);
+    simplify(&w.simplify, &w.look, &w.memory);
+    optimize_joins(w, &w.writers[0], begun, &w.half);
+    unused_remove(&w.unused, &w.writers[0], finished, w.values.target, callees, summary);
+    optimize_joins(w, finished, &w.half, &w.joined);
+    if finished.error == WorkBudgetError.None { look_summary(&w.look, summary); }
+    if whole_frame && finished.frame_bytes < body.frame_bytes { finished.frame_bytes = body.frame_bytes; }
+    return body_finish(finished, result);
+}
+
+// The second half: writes the loops of a function anew, and makes it small once more, with what is known
+// about its numbers. Of other functions it only asks what they do. `result` stays empty if there is
+// nothing to do. `begun` is what has become of its rows already, or null. It can't have rounds of loops yet.
+fn optimize_second(w: OptimizeWorker*, body: Body*, begun: OpRelation*, callees: Callees*, whole_frame: bool, result: Body*): WorkBudgetError {
+    var writer = &w.writers[0]; var finished = &w.writers[1];
+    if !loops_find(&w.loops, body, callees, w.values.target) { return WorkBudgetError.None; }
+    var looped: Body = default; defer body_dispose(&looped);
+    var summary: FunctionSummary = default; defer summary.bytes.dispose();
+    w.memory.callees = callees;
+    loops_write(&w.loop_copy, &w.loops, &w.memory);
+    optimize_joins(w, writer, begun, &w.joined);
+    var error = body_finish(writer, &looped);
+    if error != WorkBudgetError.None { return error; }
+    var inlines = w.look.inlines;
+    w.look.inlines = null; w.values.ranges = &w.ranges;
+    look(&w.look, &looped, callees, w.values.target);
+    simplify(&w.simplify, &w.look, &w.memory);
+    optimize_joins(w, writer, &w.joined, &w.half);
+    unused_remove(&w.unused, writer, finished, w.values.target, callees, &summary);
+    optimize_joins(w, finished, &w.half, &w.joined);
+    w.look.inlines = inlines; w.values.ranges = null;
+    if whole_frame && finished.frame_bytes < body.frame_bytes { finished.frame_bytes = body.frame_bytes; }
+    return body_finish(finished, result);
+}
+
+// Optimizes all functions of a program. Each one is finished before those that call it, so they can
+// take its rows. Functions that call each other in a circle know nothing of each other.
+//
+//     var o: OpOptimizer = {budget: budget, target: target, ..default}; defer operation_optimizer_dispose(&o);
+//     if operation_optimize(&o, &program) != WorkBudgetError.None { report(o.error); }
+//     write_all(&program);
+struct OpOptimizer {
+    // Set before. With `relates`, it also notes what becomes of each row, and what each function needs to
+    // know about others.
+    budget: WorkBudget*; target: OpTarget; relates: bool;
+    program: OpProgram*;
+    callees: Callees;
+    table: work_vector(RuleTable);               // Only one. It is too large for a stack.
+    worker: OptimizeWorker;
+    functions: work_vector(OptimizedFunction);   // In the order of the program.
+    error: WorkBudgetError;
+    at: u32;                                     // The function where the error was.
+}
+struct OptimizedFunction {
+    body: Body; summary: FunctionSummary;
+    done: bool;         // The functions that call it may know both.
+    before: Body*;      // The rows that it had in the program.
+    relation: OpRelation;              // What became of those. Nothing stands there if they stayed.
+    uses: work_vector(OptimizedUse);   // If one of these facts changes, this function has to be optimized again.
+}
+// The place of a function in the program, and the facts about it, such as CalleeRows.
+struct OptimizedUse { function: u32; uses: u8; }
+
+// The program has its own rows again. It has to be there still.
+fn operation_optimizer_dispose(o: OpOptimizer*): void {
+    for (var i: usize = 0 .. o.functions.length) {
+        var function = &o.functions.data[i];
+        if function.before != null { o.program.functions.data[i].body = function.before; }
+        body_dispose(&function.body); function.summary.bytes.dispose(); relation_dispose(&function.relation); function.uses.dispose();
+    }
+    o.functions.dispose(); o.table.dispose();
+    optimize_worker_dispose(&o.worker);
+}
+// Until the optimizer goes, the program has the new rows. They belong to the optimizer. After an error
+// the program is as it was.
+fn operation_optimize(o: OpOptimizer*, program: OpProgram*): WorkBudgetError {
+    var count = program.functions.length;
+    o.program = program;
+    o.callees = {program: bits(void*, o), find: optimize_callee, uses: o.relates ? optimize_uses : null};
+    o.error = o.table.reserve_result(o.budget, 1);
+    if o.error == WorkBudgetError.None { o.error = o.functions.reserve_result(o.budget, count); }
+    if o.error == WorkBudgetError.None && o.relates { o.error = o.worker.uses.reserve_result(o.budget, count); }
+    if o.error != WorkBudgetError.None { return o.error; }
+    if o.relates { fill(o.worker.uses.data, 0, count); }
+    rules_build(o.table.data);
+    o.worker.relates = o.relates;
+    optimize_worker_begin(&o.worker, o.budget, &o.target, o.table.data);
+    for (var i: usize = 0 .. count) { o.functions.data[i] = default; }
+    o.functions.length = count;
+    var groups: GraphComponents = default; defer graph_components_dispose(&groups);
+    o.error = operation_groups(program, o.budget, &groups);
+    for (var group: usize = 0; group < groups.count && o.error == WorkBudgetError.None; group++) {
+        for (var i = groups.heads[group]; i < count && o.error == WorkBudgetError.None; i = groups.nodes[i].next) { optimize_one(o, i); }
+        for (var i = groups.heads[group]; i < count; i = groups.nodes[i].next) { o.functions.data[i].done = o.functions.data[i].summary.size != OptimizeUnknown; }
+    }
+    // Nobody reads the rows of another function any more.
+    var limits = &o.target.limits;
+    for (var i: usize = 0; i < count && (limits.loop_header | limits.unroll_rows) != 0 && o.error == WorkBudgetError.None; i++) { optimize_loops(o, i); }
+    if o.error != WorkBudgetError.None { return o.error; }
+    for (var i: usize = 0 .. count) {
+        var function = &o.functions.data[i];
+        if function.body.ops == null { continue; }
+        function.before = program.functions.data[i].body;
+        program.functions.data[i].body = &function.body;
+    }
+    return WorkBudgetError.None;
+}
+// The size in the summary of a function that nobody knows anything about.
+var OptimizeUnknown: u32 = maxof(u32);
+fn optimize_one(o: OpOptimizer*, i: usize): void {
+    var body = o.program.functions.data[i].body;
+    var function = &o.functions.data[i]; var w = &o.worker;
+    function.summary.size = OptimizeUnknown;
+    if body == null { return; }
+    o.at = convert(u32, i);
+    var blocks: Body = default; defer body_dispose(&blocks);
+    var begun: OpRelation* = null;
+    if operation_has_labels(body) {
+        if !operation_blocks(&w.blocks, body, &blocks) { o.error = w.blocks.writer.error; return; }
+        optimize_joins(w, &w.blocks.writer, null, &w.begun);
+        body = &blocks; begun = &w.begun;
+    }
+    // The variables of the modules stand at the beginning of the frame of the program's own code.
+    o.error = optimize_first(w, body, begun, &o.callees, i == 0, &function.body, &function.summary);
+    if optimize_full(w) {
+        // That is because of the rows of its callees, so their calls stay.
+        var inlines = w.look.inlines;
+        w.look.inlines = null;
+        o.error = optimize_first(w, body, begun, &o.callees, i == 0, &function.body, &function.summary);
+        w.look.inlines = inlines;
+    }
+    var joined = &w.joined;
+    if optimize_full(w) {
+        // It isn't enough, so the function stays as it is. But nobody has to expect labels.
+        o.error = WorkBudgetError.None;
+        function.summary.size = OptimizeUnknown;
+        function.body = blocks;
+        blocks = default;
+        joined = begun;
+    }
+    if !w.relates || o.error != WorkBudgetError.None { return; }
+    o.error = w.blocks.writer.error;
+    if joined != null { function.relation = *joined; *joined = default; }
+    optimize_asked(w, function);
+}
+// What the function has asked about others goes to it, and comes back before it asks more.
+fn optimize_asked(w: OptimizeWorker*, function: OptimizedFunction*): void {
+    foreach (var &noted in &w.used) { noted.uses = w.uses.data[noted.function]; w.uses.data[noted.function] = 0; }
+    function.uses = w.used;
+    w.used = default;
+}
+fn optimize_asks(w: OptimizeWorker*, function: OptimizedFunction*): void {
+    w.used = function.uses;
+    function.uses = default;
+    foreach (var &noted in &w.used) { w.uses.data[noted.function] = noted.uses; }
+}
+fn optimize_loops(o: OpOptimizer*, i: usize): void {
+    var function = &o.functions.data[i]; var w = &o.worker; var result: Body = default;
+    if function.body.ops == null { return; }
+    o.at = convert(u32, i);
+    optimize_asks(w, function);
+    o.error = optimize_second(w, &function.body, &function.relation, &o.callees, i == 0, &result);
+    optimize_asked(w, function);
+    // It is too much for one body, so the function stays as the first half has left it.
+    if optimize_full(w) { o.error = WorkBudgetError.None; }
+    if result.ops == null { return; }
+    body_dispose(&function.body);
+    function.body = result;
+    if !w.relates { return; }
+    relation_dispose(&function.relation);
+    function.relation = w.joined;
+    w.joined = default;
+}
+// Whether the last function got more types than a body can number. A full budget gives the same error,
+// but then the program must not become another one.
+fn optimize_full(w: OptimizeWorker*): bool {
+    var most = convert(usize, convert(u32, maxof(u16)) + 1 - OpTypeFirst);
+    return w.writers[0].types.length > most || w.writers[1].types.length > most;
+}
+fn optimize_callee(callees: Callees*, function: Entity*): Callee {
+    var o = bits(OpOptimizer*, callees.program);
+    var place = operation_place(o.program, function);
+    // Nobody calls the first one, which is the program's own code.
+    if place == 0 { return default; }
+    var found = &o.functions.data[place];
+    if !found.done { return default; }
+    return {body: &found.body, summary: &found.summary, relation: o.relates ? &found.relation : null, function: function};
+}
+fn optimize_uses(callees: Callees*, function: Entity*, uses: u8): void {
+    var o = bits(OpOptimizer*, callees.program); var w = &o.worker;
+    var place = operation_place(o.program, function);
+    if place == 0 || o.error != WorkBudgetError.None { return; }
+    if w.uses.data[place] == 0 { o.error = w.used.push_result(o.budget, init(OptimizedUse) {function: place, uses: 0}); }
+    w.uses.data[place] |= uses;
+}

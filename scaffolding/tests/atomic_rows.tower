@@ -1,0 +1,30 @@
+import tower;
+import library.atomic_instructions;
+import library.atomics;
+
+// The functions of library/atomics.tower become the same rows as those of library/atomic_instructions.tower.
+var words: i32[3] = {5, 5, -5};
+
+fn by_name(word: u32*): u32 {
+    var sum = tower_atomic_fetch_add_acq_rel_u32(word, 4294967295) + tower_atomic_fetch_or_acq_rel_u32(word, 3);
+    sum += tower_atomic_exchange_acq_rel_u32(word, 9) * tower_atomic_compare_exchange_acq_rel_u32(word, 8, 1);
+    tower_atomic_relax();
+    tower_atomic_store_release_u32(word, tower_atomic_load_acquire_u32(word) + sum);
+    return *word;
+}
+fn by_instruction(word: u32*): u32 {
+    var sum = atomic_add(word, 4294967295) + atomic_or(word, 3);
+    sum += atomic_exchange(word, 9) * atomic_compare_exchange(word, 8, 1);
+    relax();
+    atomic_store(word, atomic_load(word) + sum);
+    return *word;
+}
+// The number of an i32, and a null, need their types in the text.
+fn signed(place: i32*, step: i32): i32 {
+    if place == null { atomic_store(null, 0); }
+    return bits(i32, atomic_add(bits(u32*, place), bits(u32, step)));
+}
+var first = bits(u32*, &words[0]);
+print(by_name(first) == by_instruction(first + 1));
+print(*first);
+print(signed(&words[2], -7));

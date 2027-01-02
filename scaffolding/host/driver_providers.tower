@@ -26,6 +26,7 @@ extern fn frontend_modules_source_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_used_count(modules: void*): usize;
 extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_missing_name(modules: void*, index: usize): u8*;
+extern fn strstr(text: u8*, part: u8*): u8*;
 
 fn driver_provider_target(options: DriverOptions*): u32 {
     var target = options.target;
@@ -157,6 +158,28 @@ fn driver_bind_provider(request: DriverRequest*, width: u32, affected: DriverAff
     }
     if !request.provider_inputs.ok || !request.provider_missing.ok { driver_error("Cannot retain provider dependencies", ""); return false; }
     return true;
+}
+
+// library.program and others import the host that a catalog selects. Without a catalog there is no such
+// module. Says how to choose one, and where the one for programs without a window should be.
+fn driver_provider_hint(request: DriverRequest*, error: u8*): void {
+    if strstr(error, "Cannot read imported module: selected_provider") == null { return; }
+    var options = request.options;
+    var message = options.process ? "This program needs a host. Choose one with --providers instead of --process"
+        : "This program needs a host. Choose one with --providers";
+    var system = driver_provider_target(options);
+    var next = system == ProviderLinuxArm64Gnu || system == ProviderMacX64;
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if (next || system == ProviderLinuxX64Gnu || system == ProviderWindowsX64Msvc || system == ProviderMacArm64)
+        && driver_text(&text, request.root) && driver_text(&text, next ? "/host/tool_targets_next.tower" : "/host/tool_targets.tower")
+        && host_text_terminate(&text) {
+        var missing = !driver_platform_regular(text.data);
+        if !missing || (driver_text(&text, ", which is missing") && host_text_terminate(&text)) {
+            driver_error(message, ""); driver_error("The one for tools without a window is ", text.data);
+            return;
+        }
+    }
+    driver_error(message, "");
 }
 
 fn driver_provider_used(modules: void*, path: u8*): bool {

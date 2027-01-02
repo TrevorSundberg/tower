@@ -1,6 +1,7 @@
 import tower;
 import bindings;
 import import_bindings;
+import ordinary_passes;
 import text;
 
 extern fn LLVMGetLastFunction(module: void*): void*;
@@ -96,7 +97,7 @@ fn share_common_call(context: void*, module: void*, f: void*): bool {
         || !common_word(LLVMGetReturnType(signature)) || LLVMHasPersonalityFn(f) != 0
         || LLVMGetSubprogram(f) != null || backend_length(LLVMGetSection(f)) != 0
         || LLVMGetAttributeCountAtIndex(f,0) != 0
-        || LLVMGetAttributeCountAtIndex(f,BackendFunctionAttributeIndex) != 0 { return false; }
+        || has_function_attributes(f) { return false; }
     for (var i: u32 = 0; i < n; ++i) {
         if !common_word(LLVMTypeOf(LLVMGetParam(f,i))) || !common_attributes(f,i+1,false) { return false; }
     }

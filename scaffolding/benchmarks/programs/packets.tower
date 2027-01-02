@@ -1,0 +1,29 @@
+import tower;
+import ..tests.engines.common;
+import .intgine.packet_codec.packet_codec;
+
+// Writes 1,025 records of 7 bytes, one after the other, and reads them again. The input says how
+// often. ../intgine/packet_codec has the comparison with Burst.
+var Packets: usize = 1025;
+fn work(rounds: u64, sum: Sum*): void {
+    var wire = alloc(u8, Packets * PacketBytes); defer free(wire);
+    fill(wire, 0, Packets * PacketBytes);
+    var start = convert(u32, hidden(2309737967)); var total: u64 = 0;
+    for (var round: u64 = 0 .. rounds) {
+        for (var i: usize = 0 .. Packets) {
+            var number = convert(u32, i) + convert(u32, round);
+            var packet: Packet = {tag: convert(u8, number & 255), sequence: convert(u16, number * 7 & 65535), payload: start + number * 2654435761};
+            if !encode_packet(wire + i * PacketBytes, (Packets - i) * PacketBytes, packet) { trap("No room for a record", 1); }
+        }
+        for (var i: usize = 0 .. Packets) {
+            var packet: Packet;
+            if !decode_packet(wire + i * PacketBytes, (Packets - i) * PacketBytes, &packet) { trap("A record is missing", 1); }
+            total += packet.payload ^ packet.sequence ^ packet.tag;
+        }
+    }
+    sum.add(total);
+    for (var i: usize = 0 .. Packets * PacketBytes) { sum.any(wire[i]); }
+}
+var result: Sum = default;
+work(number(), &result);
+show("packets", result.value);

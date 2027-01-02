@@ -1,0 +1,25 @@
+memory __linear_memory from env
+public exported function start (i32) -> (i32)
+    call tower.fn.next
+    global.get __table_base
+    i32.const relative place of tower.fn.next
+public exported function text () -> (i32)
+    global.get __memory_base
+    i32.const relative address of .
+private function tower.fn.next () -> (i32)
+    global.get __memory_base
+    i32.const relative address of tower.global.count
+    global.get __memory_base
+    i32.const relative address of tower.global.count
+    global.get __memory_base
+    i32.const relative address of tower.global.count
+private data ., 9 bytes, aligned 1, .data
+    "anywhere"
+private data tower.global.count, 4 bytes, aligned 4, .bss
+outside global __memory_base i32 from env
+outside global __table_base i32 from env
+outside needed table __indirect_function_table with 1 places from env
+place 1 is function 2
+exports start as function 0
+exports text as function 1
+needs bulk-memory multivalue mutable-globals reference-types sign-ext

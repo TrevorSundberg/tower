@@ -1,0 +1,65 @@
+import tower;
+import .compiler.execution_session;
+import .compiler.format_types;
+import .compiler.interpreter_types;
+import .compiler.semantic_program_types;
+import .library.work_budget_types;
+import .library.work_vector_types;
+
+// Writes the instructions of a program as Foundation, and compiles that text. The new program has to
+// have the same instructions, whatever number of threads writes them. Then the graph interpreter runs
+// both. The instructions come from what the text says about blocks and the values that they hand on,
+// but the graph interpreter sees variables and loops in their place. So this also shows that both do
+// the same. A program that needs something from the host comes to the same message.
+extern fn operation_listing(root: void*, pointer_bytes: u32, workers: usize, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
+extern fn check_rows_of_text(root: void*, text: void*, width: usize): void;
+extern fn format_dispose(text: FormatResult*): void;
+extern fn compiler_node_world(node: void*): void*;
+extern fn frontend_modules_create(): void*;
+extern fn frontend_modules_sources_copy(from: void*, to: void*): bool;
+extern fn frontend_modules_destroy(modules: void*): void;
+extern fn memcmp(left: u8*, right: u8*, size: usize): i32;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+
+fn text_differs(what: u8*, detail: u8*, text: FormatResult*): void {
+    puts("The instructions of a program as Foundation:"); puts(what); puts(detail ?? "");
+    if text.text.data != null { puts(text.text.data); }
+    exit(1);
+}
+fn texts_alike(a: work_vector(u8)*, b: work_vector(u8)*): bool { return a.length == b.length && (a.length == 0 || memcmp(a.data, b.data, a.length) == 0); }
+
+// `program` has to be compiled. Nothing of it changes, and the modules name its places again afterwards.
+fn execution_as_text(program: ExecutionSession*, modules: void*): void {
+    var text: FormatResult = default; var other: ExecutionSession = default; var plain: ExecutionSession = default;
+    defer { format_dispose(&text); execution_session_close(&other); plain.program.root = null; execution_session_close(&plain); }
+    text_compile(program, &other, &text, modules);
+    execution_session_region_bind(&plain.machine, &program.machine);
+    plain.machine.stack = InterpreterRootBase; plain.machine.heap = InterpreterStackBytes;
+    if !execution_session_start(&plain) { text_differs("The program doesn't start", plain.error.data, &text); }
+    if !execution_session_start(&other) { text_differs("It doesn't start", other.error.data, &text); }
+    for (var turn: usize = 0; turn < TextTurns && !plain.machine.done; turn++) { execution_session_step(&plain, 64); }
+    if !plain.machine.done { return; }
+    // It has more steps, because each value is a variable and each exit sets one.
+    for (var turn: usize = 0; turn < TextTurns * 16 && !other.machine.done; turn++) { execution_session_step(&other, 64); }
+    if !other.machine.done { text_differs("It doesn't end", null, &text); }
+    if plain.machine.failed != other.machine.failed || !texts_alike(&plain.error, &other.error) { text_differs("Another message", other.error.data, &text); }
+    if plain.machine.output_truncated != other.machine.output_truncated || !texts_alike(&plain.output, &other.output) { text_differs("Another output", other.output.data, &text); }
+    if !plain.machine.failed && plain.machine.entry_result != other.machine.entry_result { text_differs("Another result", null, &text); }
+}
+var TextTurns: usize = 2048;
+
+// Compiles the text of the program's instructions, and compares them. Each compilation gives the modules other places.
+fn text_compile(program: ExecutionSession*, other: ExecutionSession*, text: FormatResult*, modules: void*): void {
+    var place: usize = 0;
+    var width = program.program.pointer_bytes; var root = program.program.root; var world = compiler_node_world(root);
+    var problem = operation_listing(root, width, 1, compiler_world_work_budget(world), text, &place);
+    if problem != null { text_differs("There is none", problem, text); }
+    var places = frontend_modules_create();
+    if places == null || !frontend_modules_sources_copy(modules, places) { text_differs("No memory for the program's places", null, text); }
+    var source: FrontendSource = {data: text.text.data, length: text.text.length};
+    if !execution_session_compile_sources_world(other, world, &source, 1, width, modules) { text_differs("It is no program", other.error.data, text); }
+    check_rows_of_text(root, other.program.root, convert(usize, width));
+    if !frontend_modules_sources_copy(places, modules) { text_differs("No memory for the program's places", null, text); }
+    frontend_modules_destroy(places);
+}

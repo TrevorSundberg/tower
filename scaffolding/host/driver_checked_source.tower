@@ -1,6 +1,7 @@
 import tower;
 import driver_request;
 import driver_execution;
+import driver_providers;
 import driver_support;
 import .compiler.execution_session;
 import .library.bytes_types;
@@ -21,6 +22,7 @@ fn driver_execution_report(request: DriverRequest*, execution: ExecutionSession*
     var source = package_source ?? &request.text[DriverSourceText];
     var modules = package_source == null ? request.modules : driver_request_modules(request);
     driver_report(text, offset, source.data, source.length, request.options.source, modules);
+    if request.options.providers == null { driver_provider_hint(request, text); }
 }
 
 fn driver_execution_checked(request: DriverRequest*, execution: ExecutionSession*, text: u8*, length: usize, width: u32): bool {

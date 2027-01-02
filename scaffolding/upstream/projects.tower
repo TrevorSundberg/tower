@@ -10,7 +10,7 @@ struct Project {
     address: u8*;   // its files are at ADDRESS/COMMIT/PATH. Null for a document
     current: u8*;   // the version that Tower's code should be compared with
 }
-var projects: Project[32] = {
+var projects: Project[35] = {
     {"llvm", "https://raw.githubusercontent.com/llvm/llvm-project", "23.1.8"},
     {"spirv-tools", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools", "2026.5"},
     {"spirv-headers", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers", "vulkan-sdk-1.4.370.0"},
@@ -29,6 +29,9 @@ var projects: Project[32] = {
     {"xxhash", "https://raw.githubusercontent.com/Cyan4973/xxHash", "0.8.4"},
     {"roadrunner", "https://raw.githubusercontent.com/stephenfreund/RoadRunner", "0.5"},
     {"asmjit", "https://raw.githubusercontent.com/asmjit/asmjit", "2026-12-30"},
+    {"wasm-spec", "https://raw.githubusercontent.com/WebAssembly/spec", "wg-3.0"},
+    {"wasm-threads", "https://raw.githubusercontent.com/WebAssembly/threads", "2026-07-30"},
+    {"wasm-tool-conventions", "https://raw.githubusercontent.com/WebAssembly/tool-conventions", "2026-12-30"},
     {"yoga", "https://raw.githubusercontent.com/react/yoga", "2026-12-25"},
     {"lean4lean", "https://raw.githubusercontent.com/digama0/lean4lean", "2026-11-21"},
     {"aaelf64", null, "2026Q3"},
@@ -59,7 +62,7 @@ var projects: Project[32] = {
 // A name of a version, and the commit with its files. A document has no commit. A project without
 // releases has dates instead.
 struct Version { project: u8*; name: u8*; commit: u8*; }
-var versions: Version[35] = {
+var versions: Version[38] = {
     {"llvm", "19.1.1", "d401987fe349a87c53fe25829215b080b70c0c1a"},
     {"llvm", "20.1.8", "87f0227cb60147a26a1eeb4fb06e3b505e9c7261"},
     {"llvm", "21.1.0", "3623fe661ae35c6c80ac221f14d85be76aa870f1"},
@@ -81,6 +84,9 @@ var versions: Version[35] = {
     {"xxhash", "0.8.4", "c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0"},
     {"roadrunner", "0.5", "3412d76797c993028866d5344b1faf9ec2d449a9"},
     {"asmjit", "2026-12-30", "278dfe979a2facad7de271ff152af5868dd4d395"},
+    {"wasm-spec", "wg-3.0", "9d36019973201a19f9c9ebb0f10828b2fe2374aa"},
+    {"wasm-threads", "2026-07-30", "cc535ada1aa21cfaa3cabf3ac73b89acef78a0a0"},
+    {"wasm-tool-conventions", "2026-12-30", "50630dbfffd8df59cd6bc46546dfd56af185d9ea"},
     {"yoga", "2026-12-25", "d2023f775376c1e8bf7895983a0f2d34052d22c1"},
     {"lean4lean", "2026-11-21", "dcb10263d4b832f2468c308066301320e437a31b"},
     {"aaelf64", "2026Q3", null},
@@ -106,7 +112,7 @@ struct License {
     text: u8*;      // the file with it there. Null if it only stands in the sources
     notice: u8*;    // the same text in licenses/. `lock` puts it there, but not without such a file
 }
-var licenses: License[20] = {
+var licenses: License[22] = {
     {"llvm", "", "Apache-2.0 WITH LLVM-exception", "LICENSE.TXT", "llvm.txt"},
     {"spirv-tools", "", "Apache-2.0", "LICENSE", "spirv-tools.txt"},
     {"spirv-headers", "", "MIT", "LICENSE", "spirv-headers.txt"},
@@ -126,6 +132,8 @@ var licenses: License[20] = {
     {"xxhash", "", "BSD-2-Clause", "LICENSE", "xxhash.txt"},
     {"roadrunner", "", "BSD-3-Clause", "LICENSE-RoadRunner.txt", "roadrunner.txt"},
     {"asmjit", "db/", "Zlib", "db/LICENSE.md", "asmjit.txt"},
+    {"wasm-spec", "document/", "W3C-20150513", "document/core/LICENSE", "w3c.txt"},
+    {"wasm-threads", "document/", "W3C-20150513", "document/core/LICENSE", "w3c-threads.txt"},
     {"yoga", "", "MIT", "LICENSE", "yoga.txt"},
 };
 

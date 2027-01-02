@@ -1,0 +1,281 @@
+import tower;
+
+// What calls do with memory that nobody else can see. The lines behind each function are what
+// compiler/operation_scratch.tower says about it, for 4 and for 8 byte pointers. scratch_survey.tower
+// compares them, and then it runs the program and looks at every access to memory.
+
+// A list of what was there already. It stops as soon as it knows the answer.
+fn has_repeat(numbers: u8*): bool {
+    var seen: bool[256] = default;
+    for (var i: usize = 0 .. 4) {
+        var n = numbers[i];
+        if seen[n] { return true; }
+        seen[n] = true;
+    }
+    return false;
+}
+//= numbers: reads any byte
+//= seen: private, from `var seen: bool[256] = default` to `for (var i: usize = 0 .. 4) {`
+//= i: private, from `for (var i: usize = 0 .. 4) {...` to `for (var i: usize = 0 .. 4) {`
+//= Nobody else can tell that it ran.
+
+// The index can be any byte, and each of them is in the array.
+fn marked(x: u8): u8 { var a: u8[256] = default; a[x] = 1; return a[7]; }
+//= a: private, from `var a: u8[256] = default` to `return a[7]`
+//= Nobody else can tell that it ran.
+fn widened(x: u8): u8 { var a: u8[256] = default; a[convert(usize, x)] = 1; return a[7]; }
+//= a: private, from `var a: u8[256] = default` to `return a[7]`
+//= Nobody else can tell that it ran.
+fn too_small(x: u8): u8 { var a: u8[255] = default; a[x] = 1; return a[7]; }
+//= a: nobody else has its address, from `var a: u8[255] = default` to `return a[7]`; an access may lie outside of it at `a[x] = 1`
+//= Nobody else can tell that it ran, as long as each access stays in its variable.
+fn masked(x: u32): u8 { var a: u8[16] = default; a[x & 15] = 1; return a[7]; }
+//= a: private, from `var a: u8[16] = default` to `return a[7]`
+//= Nobody else can tell that it ran.
+fn rest_of(x: u32): u8 { var a: u8[10] = default; a[x % 10] = 1; return a[7]; }
+//= a: private, from `var a: u8[10] = default` to `return a[7]`
+//= Nobody else can tell that it ran.
+fn limited(x: u32): u8 { var a: u8[10] = default; a[x < 10 ? x : 9] = 1; return a[7]; }
+//= a: nobody else has its address, from `var a: u8[10] = default` to `return a[7]`; an access may lie outside of it at `a[x < 10 ? x : 9] = 1`
+//= `a[x < 10 ? x : 9] = 1`: private, from `a[x < 10 ? x : 9] = 1` to `a[x < 10 ? x : 9] = 1`
+//= Nobody else can tell that it ran, as long as each access stays in its variable.
+
+fn other_side(x: u8): u8 { var a: u8[16] = default; if x < 16 { a[x] = 1; } else { a[x] = 2; } return a[7]; }
+//= a: nobody else has its address, from `var a: u8[16] = default` to `return a[7]`; an access may lie outside of it at `a[x] = 2`
+//= Nobody else can tell that it ran, as long as each access stays in its variable.
+
+// Bytes that nobody has written.
+fn never_written(x: u8): u8 { var a: u8[256]; a[x] = 1; return a[7]; }
+//= a: nobody else has its address, from `a[x] = 1` to `return a[7]`; byte 7 may not have been written yet at `return a[7]`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn one_way(x: u8): u8 { var a: u8[4]; if x == 0 { a[1] = 5; } return a[1]; }
+//= a: nobody else has its address, from `a[1] = 5` to `return a[1]`; byte 1 may not have been written yet at `return a[1]`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn both_ways(x: u8): u8 { var a: u8[4]; if x == 0 { a[1] = 5; } else { a[1] = x; a[2] = x; } return a[1]; }
+//= a: private, from `a[1] = 5` to `return a[1]`
+//= Nobody else can tell that it ran.
+fn early(x: u8): u8 { var a: u8[4]; if x == 0 { return 0; } a[1] = 5; return a[1]; }
+//= a: private, from `a[1] = 5` to `return a[1]`
+//= Nobody else can tell that it ran.
+fn in_a_loop(x: u8): u8 { var a: u8[4]; for (var i: u8 = 0 .. x) { a[i & 3] = i; } return a[0]; }
+//= a: nobody else has its address, from `a[i & 3] = i` to `return a[0]`; byte 0 may not have been written yet at `return a[0]`
+//= i: private, from `for (var i: u8 = 0 .. x) { a[i & 3] = i; }` to `for (var i: u8 = 0 .. x) { a[i & 3] = i`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn before_a_loop(x: u8): u8 { var a: u8[4] = default; for (var i: u8 = 0 .. x) { a[i & 3] += i; } return a[0]; }
+//= a: private, from `var a: u8[4] = default` to `return a[0]`
+//= i: private, from `for (var i: u8 = 0 .. x) { a[i & 3] += i; }` to `for (var i: u8 = 0 .. x) { a[i & 3] += i`
+//= Nobody else can tell that it ran.
+fn every_round(x: u8): u8 { var sum: u8 = 0; for (var i: u8 = 0 .. x) { var a: u8[2]; a[0] = i; a[1] = i; sum += a[i & 1]; } return sum; }
+//= sum: private, from `var sum: u8 = 0;` to `return sum`
+//= i: private, from `for (var i: u8 = 0 .. x) { var a: u8[2]; a[0] = i; a[1] = i; sum += a[i & 1]; }` to `for (var i: u8 = 0 .. x) { var a: u8[2]`
+//= a: private, from `a[0] = i` to `sum += a[i & 1]`
+//= Nobody else can tell that it ran.
+
+fn in_part(x: u8): u8 { var a: u8[8]; fill(&a[0], 0, convert(usize, x & 3) + 1); return a[3]; }
+//= a: nobody else has its address, from `fill(&a[0], 0, convert(usize, x & 3) + 1)` to `return a[3]`; byte 3 may not have been written yet at `return a[3]`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn two_ends(x: u8): u8 { var a: u8[4]; loop { if x == 0 { break; } a[1] = x; break; } return a[1]; }
+//= a: nobody else has its address, from `a[1] = x` to `return a[1]`; byte 1 may not have been written yet at `return a[1]`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+
+// Places that somebody else could know.
+var place: u8*;
+fn as_number(x: u8): bool { var a: u8[4] = default; a[x & 3] = 1; return bits(usize, &a) == 0; }
+//= a: its address becomes a number at `return bits(usize, &a) == 0`
+//= Not alone.
+fn as_result(x: u8): u8* { var a: u8[4] = default; a[x & 3] = 1; return &a[0]; }
+//= a: its address is a result at `return &a[0];`
+//= Not alone.
+fn stored(x: u8): u8 { var a: u8[4] = default; place = &a[0]; a[x & 3] = 1; return a[0]; }
+//= a: its address is written into memory at `place = &a[0]`
+//= Not alone: this memory is no variable of the call and not behind its addresses at `place = &a[0]`.
+fn compared(x: u8): bool { var a: u8[4] = default; var b: u8[4] = default; a[x & 3] = 1; return &a[0] == &b[0]; }
+//= a: its address is compared with another one at `return &a[0] == &b[0]`
+//= b: its address is compared with another one at `return &a[0] == &b[0]`
+//= Not alone.
+fn not_null(x: u8): bool { var a: u8[4] = default; a[x & 3] = 1; return &a[0] != null; }
+//= a: private, from `var a: u8[4] = default` to `a[x & 3] = 1`
+//= Nobody else can tell that it ran.
+fn to_others(x: u8): u8 { var a: u8[4] = default; a[x & 3] = 1; print(a[1]); return a[0]; }
+//= a: private, from `var a: u8[4] = default` to `return a[0]`
+//= Not alone: others can see this at `print(a[1])`.
+
+// Two names for the same bytes.
+fn second_name(x: u8): u8 { var a: u8[6] = default; var b = &a[2]; b[1] = x; return a[3]; }
+//= a: private, from `var a: u8[6] = default` to `return a[3]`
+//= Nobody else can tell that it ran.
+fn moving_name(x: u8): u8 { var a: u8[6] = default; var b = &a[0]; for (var i: u8 = 0 .. 6) { b[0] = x; b++; } return a[3]; }
+//= a: its address is written into memory at `var b = &a[0];`
+//= b: private, from `var b = &a[0];` to `for (var i: u8 = 0 .. 6) { b[0] = x`
+//= i: private, from `for (var i: u8 = 0 .. 6) { b[0] = x; b++; }` to `for (var i: u8 = 0 .. 6) { b[0] = x`
+//= Not alone: this memory is no variable of the call and not behind its addresses at `b[0] = x`.
+fn moving_far(n: u8, x: u8): u8 { var a: u8[8] = default; var b = &a[0]; for (var i: u8 = 0 .. n) { b[0] = x; b++; } return a[3]; }
+//= a: its address is written into memory at `var b = &a[0];`
+//= b: private, from `var b = &a[0];` to `for (var i: u8 = 0 .. n) { b[0] = x`
+//= i: private, from `for (var i: u8 = 0 .. n) { b[0] = x; b++; }` to `for (var i: u8 = 0 .. n) { b[0] = x`
+//= Not alone: this memory is no variable of the call and not behind its addresses at `b[0] = x`.
+fn either_name(x: u8): u8 { var a: u8[4] = default; var b: u8[4] = default; var c = x == 0 ? &a[0] : &b[0]; c[1] = x; return a[1]; }
+//= a: its address is written into memory at `var c = x == 0 ? &a[0] : &b[0]`
+//= b: its address is written into memory at `var c = x == 0 ? &a[0] : &b[0]`
+//= `var c = x == 0 ? &a[0] : &b[0]`: private, from `var c = x == 0 ? &a[0] : &b[0]` to `var c = x == 0 ? &a[0] : &b[0];`
+//= Not alone: this memory is no variable of the call and not behind its addresses at `c[1] = x`.
+fn either_half(x: u8): u8 { var a: u8[8] = default; var c = x == 0 ? &a[0] : &a[4]; c[1] = x; return a[1]; }
+//= a: its address is written into memory at `var c = x == 0 ? &a[0] : &a[4]`
+//= `var c = x == 0 ? &a[0] : &a[4]`: private, from `var c = x == 0 ? &a[0] : &a[4]` to `var c = x == 0 ? &a[0] : &a[4];`
+//= Not alone: this memory is no variable of the call and not behind its addresses at `c[1] = x`.
+
+// An address goes through two functions. The inner one reads a byte that tells which of two others it has to
+// take, and writes a third one.
+fn choose(p: u8*): void { if p[1] != 0 { p[2] = p[3]; } else { p[2] = p[4]; } }
+//= p: reads 1 3-4; writes 2; has always written 2
+//= Nobody else can tell that it ran.
+fn pass(p: u8*): void { choose(p + 1); }
+//= p: reads 2 4-5; writes 3; has always written 3
+//= Nobody else can tell that it ran.
+fn nested(x: u8, y: u8, z: u8): u8 { var a: u8[6]; a[2] = x; a[4] = y; a[5] = z; pass(&a[0]); return a[3]; }
+//= a: private, from `a[2] = x` to `return a[3]`
+//= Nobody else can tell that it ran.
+fn without_four(x: u8, z: u8): u8 { var a: u8[6]; a[2] = x; a[5] = z; pass(&a[0]); return a[3]; }
+//= a: nobody else has its address, from `a[2] = x` to `return a[3]`; byte 4 may not have been written yet at `pass(&a[0])`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn without_five(x: u8, y: u8): u8 { var a: u8[6]; a[2] = x; a[4] = y; pass(&a[0]); return a[3]; }
+//= a: nobody else has its address, from `a[2] = x` to `return a[3]`; byte 5 may not have been written yet at `pass(&a[0])`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn without_the_choice(y: u8, z: u8): u8 { var a: u8[6]; a[4] = y; a[5] = z; pass(&a[0]); return a[3]; }
+//= a: nobody else has its address, from `a[4] = y` to `return a[3]`; byte 2 may not have been written yet at `pass(&a[0])`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn too_far(x: u8, y: u8, z: u8): u8 { var a: u8[6] = default; a[2] = x; a[4] = y; a[5] = z; pass(&a[1]); return a[3]; }
+//= a: nobody else has its address, from `var a: u8[6] = default` to `return a[3]`; an access may lie outside of it at `pass(&a[1])`
+//= Nobody else can tell that it ran, as long as each access stays in its variable.
+fn choose_once(p: u8*): void { if p[1] != 0 { p[2] = p[3]; } }
+//= p: reads 1 3; writes 2
+//= Nobody else can tell that it ran.
+fn pass_once(p: u8*): void { choose_once(p + 1); }
+//= p: reads 2 4; writes 3
+//= Nobody else can tell that it ran.
+fn nested_once(x: u8, y: u8): u8 { var a: u8[6]; a[2] = x; a[4] = y; pass_once(&a[0]); return a[3]; }
+//= a: nobody else has its address, from `a[2] = x` to `return a[3]`; byte 3 may not have been written yet at `return a[3]`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn choose_more(p: u8*): void { if p[1] != 0 { p[2] += p[3]; } else { p[2] += p[4]; } }
+//= p: reads 1-4; writes 2; has always written 2
+//= Nobody else can tell that it ran.
+fn nested_more(x: u8, y: u8, z: u8): u8 { var a: u8[6]; a[2] = x; a[4] = y; a[5] = z; choose_more(&a[1]); return a[3]; }
+//= a: nobody else has its address, from `a[2] = x` to `return a[3]`; byte 3 may not have been written yet at `choose_more(&a[1])`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+fn choose_number(p: u8*): void { bits(u8*, bits(usize, p) + 2)[0] = p[1]; }
+//= p: its address becomes a number at `bits(u8*, bits(usize, p) + 2)[0] = p[1]`; reads 1
+//= Not alone: this memory is no variable of the call and not behind its addresses at `bits(u8*, bits(usize, p) + 2)[0] = p[1]`.
+fn nested_number(x: u8): u8 { var a: u8[6] = default; a[2] = x; choose_number(&a[1]); return a[3]; }
+//= a: its address goes to a function that may keep it at `choose_number(&a[1])`
+//= Not alone: others can see this at `choose_number(&a[1])`.
+
+// Not every way through the function writes.
+fn sometimes(p: u8*, x: u8): void { if x == 0 { return; } p[0] = x; }
+//= p: writes 0
+//= Nobody else can tell that it ran.
+fn after_sometimes(x: u8): u8 { var a: u8[2]; sometimes(&a[0], x); return a[0]; }
+//= a: nobody else has its address, from `sometimes(&a[0], x)` to `return a[0]`; byte 0 may not have been written yet at `return a[0]`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+// It stays a call because it calls itself. Behind the optimizer, the early return in it is a way out of a { }.
+fn sometimes_more(p: u8*, x: u8, times: u8): void { sometimes(p, x); if times != 0 { sometimes_more(p + 1, x, times - 1); } }
+//= p: its address goes to a function that may keep it at `sometimes_more(p + 1, x, times - 1)`; reads any byte; writes any byte
+//= Not alone: others can see this at `sometimes_more(p + 1, x, times - 1)`. It may end the program at `sometimes_more(p + 1, x, times - 1)`
+
+// An address whose type doesn't say what stands there.
+fn second_of(p: void*): u8 { return bits(u8*, p)[1]; }
+//= p: reads 1
+//= Nobody else can tell that it ran.
+fn cleared(p: void*, bytes: usize): void { fill(p, 0, bytes); }
+//= p: writes any byte
+//= Nobody else can tell that it ran.
+fn without_type(x: u8): u8 { var a: u8[4]; a[1] = x; return second_of(&a); }
+//= a: private, from `a[1] = x` to `return second_of(&a)`
+//= Nobody else can tell that it ran.
+fn without_size(x: u8): u8 { var a: u8[4]; cleared(&a, convert(usize, x) + 4); return a[1]; }
+//= a: nobody else has its address, from `cleared(&a, convert(usize, x) + 4)` to `return a[1]`; an access may lie outside of it at `cleared(&a, convert(usize, x) + 4)`; byte 1 may not have been written yet at `return a[1]`
+//= Nobody else can tell that it ran, if its variables are cleared first, as long as each access stays in its variable.
+
+// Nothing was known about the function when it was looked at first. Since then its own call is known to keep no address.
+fn around(p: u8*, left: u8): u8 { if left == 0 { return p[0]; } var a: u8[2]; a[0] = p[0]; a[1] = left; return around(&a[0], left - 1); }
+//= p: reads 0
+//= a: private, from `a[0] = p[0]` to `return around(&a[0], left - 1)`
+//= Not alone: others can see this at `return around(&a[0], left - 1)`. It may end the program at `return around(&a[0], left - 1)`
+
+// It always ends for the smallest number.
+fn negated(x: i32): i32 { return x / -1; }
+//= Nobody else can tell that it ran. It may end the program at `return x / -1`
+fn negated_small(x: i16): i32 { return convert(i32, x) / -1; }
+//= Nobody else can tell that it ran.
+
+// A number that no optimizer knows, because a function that calls itself stays. With it the ways above are still there
+// behind the optimizer, and what stood in memory is a value.
+fn unknown(n: u8): u8 { if n == 0 { return 0; } return unknown(n - 1) + 1; }
+//= Not alone: others can see this at `return unknown(n - 1) + 1`. It may end the program at `return unknown(n - 1) + 1`
+
+// Values of several bytes. Nobody copies the gaps between them.
+struct Pair { small: u8; large: u32; }
+fn fields(x: u32): u32 { var a: Pair; a.small = 1; a.large = x; return a.large + a.small; }
+//= a: private, from `a.small = 1` to `return a.large + a.small`
+//= Nobody else can tell that it ran.
+fn with_gaps(x: u32): u32 { var a: Pair; a.small = 1; a.large = x; var b = a; return b.large + b.small; }
+//= a: private, from `a.small = 1` to `var b = a`
+//= b: private, from `var b = a` to `return b.large + b.small`
+//= `a`: private, from `var b = a` to `var b = a`
+//= Nobody else can tell that it ran.
+fn whole(x: u32): u32 { var a: Pair = {small: 1, large: x}; var b = a; return b.large + b.small; }
+//= a: private, from `small: 1` to `var b = a`
+//= b: private, from `var b = a` to `return b.large + b.small`
+//= `a`: private, from `var b = a` to `var b = a`
+//= Nobody else can tell that it ran.
+
+// Work in a loop, in memory that is used again in the next round.
+fn digits(value: u32, text: u8*): u32 {
+    var turned: u8[10]; var count: u32 = 0;
+    loop {
+        turned[count % 10] = convert(u8, value % 10) + b'0'; count++;
+        value /= 10;
+        if value == 0 { break; }
+    }
+    for (var i: u32 = 0 .. count) { text[i] = turned[(count - 1 - i) % 10]; }
+    return count;
+}
+//= text: writes any byte
+//= value: private, from `fn digits(value: u32, text: u8*): u32 {` to `break;`
+//= turned: nobody else has its address, from `turned[count % 10] = convert(u8, value % 10) + b'0'` to `for (var i: u32 = 0 .. count) { text[i] = turned[(count - 1 - i) % 10]`; byte 0 may not have been written yet at `text[i] = turned[(count - 1 - i) % 10]`
+//= count: private, from `var count: u32 = 0;` to `return count`
+//= i: private, from `for (var i: u32 = 0 .. count) { text[i] = turned[(count - 1 - i) % 10]; }` to `for (var i: u32 = 0 .. count) { text[i] = turned[(count - 1 - i) % 10]`
+//= Nobody else can tell that it ran, if its variables are cleared first.
+
+// Two ways lead to the next round. One of them stops at 10 and the other one from 20 on, so only both together get further.
+fn two_tests(p: u8*): u8 {
+    var a: u8[32] = default; var i: u8 = 0;
+    loop {
+        a[i] = 1;
+        if p[i] == 1 { if i != 10 { i++; continue; } } else if i < 20 { i++; continue; }
+        break;
+    }
+    return a[29];
+}
+//= p: reads 0-255
+//= a: nobody else has its address, from `var a: u8[32] = default` to `return a[29]`; an access may lie outside of it at `a[i] = 1`
+//= i: private, from `var i: u8 = 0;` to `break;`
+//= Nobody else can tell that it ran, as long as each access stays in its variable.
+
+var once: u8[4] = {1, 2, 3, 4}; var twice: u8[4] = {5, 6, 6, 7};
+print(has_repeat(&once[0])); print(has_repeat(&twice[0]));
+print(marked(7)); print(widened(7)); print(too_small(9)); print(masked(23)); print(rest_of(17)); print(limited(700));
+print(both_ways(0)); print(both_ways(3)); print(early(0)); print(early(1)); print(before_a_loop(9)); print(every_round(5)); print(in_a_loop(5));
+print(as_number(2)); print(as_result(1) != null); print(stored(0)); print(compared(1)); print(not_null(2)); print(to_others(0));
+print(second_name(9)); print(moving_name(4)); print(either_name(0)); print(either_half(0));
+print(nested(0, 5, 6)); print(nested(1, 5, 6)); print(without_four(0, 6)); print(without_five(1, 5)); print(too_far(0, 5, 6)); print(nested_once(1, 5)); print(nested_number(4));
+print(without_type(8)); print(without_size(0));
+print(fields(41)); print(whole(41)); print(around(&once[2], 3));
+print(other_side(unknown(3))); print(in_part(unknown(3))); print(two_ends(unknown(5))); print(after_sometimes(unknown(1)));
+print(moving_far(unknown(6), 4)); print(either_name(unknown(1))); print(either_half(unknown(1))); print(negated(7)); print(negated_small(7));
+var ways: u8[32]; fill(&ways[0], 1, 32); ways[10] = 0; ways[30] = 0; print(two_tests(&ways[0]));
+var text: u8[12] = default; sometimes_more(&text[0], unknown(0), 1); sometimes_more(&text[0], unknown(1), 1);
+print(digits(70456, &text[0])); print(text[0]); print(text[4]);
+// These would read bytes that nobody has written, or do so if the walk didn't see it. They never run.
+if text[0] == 0 {
+    print(never_written(1)); print(one_way(1)); print(without_the_choice(1, 2)); print(nested_more(1, 2, 3)); print(with_gaps(1));
+}

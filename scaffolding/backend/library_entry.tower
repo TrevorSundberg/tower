@@ -1,0 +1,27 @@
+import tower;
+
+// A library of Windows calls the functions of other libraries through a table of addresses in its own image. This
+// finds the place of one of them. Offsets and sizes are those of a 64 bit image.
+var HeaderPlace: usize = 60;       // here stands where the header begins
+var ImportTable: usize = 24 + 120; // in the header: where the list of the other libraries begins
+var LibraryBytes: usize = 20;      // one of them: its names at 0, the end of the list at 12, its addresses at 16
+var HintBytes: usize = 2;          // before each name
+
+fn offset_at(place: usize): usize { return convert(usize, *bits(u32*, place)); }
+
+// Null when the library doesn't use a function of this name.
+fn library_entry(image: usize, name: u8*): usize* {
+    var list = offset_at(image + offset_at(image + HeaderPlace) + ImportTable);
+    if list == 0 { return null; }
+    for (var library = image + list; offset_at(library + 12) != 0; library += LibraryBytes) {
+        if offset_at(library) == 0 { continue; } // An old linker left no names behind.
+        var names = bits(usize*, image + offset_at(library));
+        for (var i: usize = 0; names[i] != 0; i++) {
+            // The highest bit says that it has a number and no name.
+            if names[i] >> 63 == 0 && text_equal(bits(u8*, image + names[i] + HintBytes), name) {
+                return bits(usize*, image + offset_at(library + 16)) + i;
+            }
+        }
+    }
+    return null;
+}

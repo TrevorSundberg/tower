@@ -1,0 +1,515 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_callees;
+import operation_look;
+import operation_loop_steps;
+import operation_memory;
+import operation_target;
+import operation_types;
+import operation_values;
+import scalar_arithmetic;
+
+// Looks at the loops of a finished function and finds what can be done better. It writes nothing:
+// operation_loop_copy does that. There are three things.
+//
+// The test at the end. Most loops ask at the beginning of each round whether there is another one. The
+// rows up to this question are the head of the loop. They are written once in front of it and once at
+// the end of each round. So a round has one jump less, and the loop runs at least once when it begins.
+// If several ways lead to the next round, each of them gets the head, as long as that is short and none
+// of them begins in another loop. Otherwise they meet in front of it.
+//
+// Moving out. A row that gives the same in every round moves in front of the loop, and out of as many
+// loops as possible. Loops are counted from the outside: the depth of a row is the number of loops
+// around it. The home of a row is the depth of the innermost loop in which it has to stay, or 0.
+//   Any row stays where its operands are.
+//   A row without effects needs nothing else. It may also leave an If, so it can run for nothing.
+//   A load or a call that only reads stays in each loop that may write there. Behind an operation that
+//   waits for other threads, anything may have been written. It also has to run in any case when the loop
+//   begins. Otherwise its address may be wrong, and a recorded run would depend on bytes that the program
+//   never read.
+//   A row that can end the program has to be the first thing in the loop that anybody could notice.
+//
+// Copying the rounds. A loop with few rounds, whose number is known, becomes its rounds, one behind the
+// other. The walks after this one compute what depends on the number of the round.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/LoopRotationUtils.cpp LoopRotate::rotateLoop idea
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Scalar/LICM.cpp llvm::hoistRegion, llvm::canSinkOrHoistInst, isSafeToExecuteUnconditionally idea
+//   Differs: one walk in the order of the rows, and a row moves out of all its loops at once
+struct Loops {
+    budget: WorkBudget*;                // Set before the first function.
+    error: WorkBudgetError;
+    target: OpTarget*;
+    rows: MemoryRows;                   // The function.
+    loops: work_vector(LoopFound);      // In the order of their rows. Entry 0 is none.
+    homes: work_vector(u32);            // For each row its home, with the flags below. For a loop its number, for any other { } its place in `open`.
+    links: work_vector(u32);            // From a row in one of the lists of a loop to the next one.
+    writes: work_vector(u32);           // The rows that change memory.
+    // Where the walk is.
+    nest: work_vector(u32);             // The open loops. The one with depth n is entry n.
+    open: work_vector(LoopsOpen);       // The open { }, from the outermost loop on. Entry 0 is all around it.
+    depth: u32;
+    sure: u32;                          // The smallest depth of a loop that always comes here in its first round.
+    calm: u32;                          // The same, and nobody could notice anything on the way.
+    look: Look; looked: bool;           // For the variables that nobody else knows.
+    hidden: work_vector(u32);
+    steps: work_vector(LoopStep);       // Of the parameters of one loop.
+    shapes: OpShape[OpCodeCount];
+    added: u32;                         // Rows that come from copied rounds.
+    // Counts.
+    turned: u32; moved: u32; unrolled: u32;
+}
+struct LoopFound {
+    first: u32; end: u32;               // Its first and its last row.
+    start: u32;                         // The row behind its parameters.
+    depth: u32;
+    nexts: u32; far: bool;              // How many ways lead to the next round, and whether one of them begins in another loop.
+    test: u32; head: u32;               // The If that leaves the loop, and the end of it, which is the last row of the head. 0 if the head isn't written twice.
+    split: bool;                        // Several ways to the next round meet in front of the head.
+    writes: u32; writes_end: u32;       // Its rows in `writes`.
+    place: u32;                         // In `open`.
+    rounds: u32; exit: u32;             // How many rounds come before the one that ends with this If. 0 rounds if the loop stays one.
+    begins: u32;                        // This If leaves the loop, but never in its first round.
+    grown: u32;                         // The rows that the loops in it add.
+    fixed: bool;                        // A row in it can't be there twice.
+    moved: LoopRows;                    // Rows from behind the head that move in front of this loop.
+    carried: LoopRows;                  // Values of the head that the rows behind it use. Each becomes a parameter.
+    around: u32; rest: u32; answer: u32; round: u32; number: u32;    // For the next walk.
+}
+struct LoopRows { first: u32; last: u32; count: u32; }
+struct LoopsOpen {
+    first: u32;
+    sure: u32; calm: u32;               // In front of it.
+    lost: u32;                          // One more than the home of a row in it that may end the program.
+    low: u32;                           // The outermost { } to which something in it leaves.
+    noisy: bool;                        // Somebody could notice something in it.
+}
+var LoopsMoves: u32 = 2147483648;       // The row moves out.
+var LoopsCarries: u32 = 1073741824;     // It is in `carried`.
+var LoopsFlags: u32 = 3221225472;
+var LoopsHeads: u32 = 3;                // All heads at the ends of the rounds have at most so many times the rows of the longest one.
+// So the time never grows faster than the function.
+var LoopsWrites: u32 = 32;              // A loop with more rows that change memory can change all of it.
+var LoopsOut: u32 = 8;                  // A load moves out of this many loops at most.
+
+fn loops_dispose(l: Loops*): void {
+    work_vector_dispose(&l.loops); work_vector_dispose(&l.homes); work_vector_dispose(&l.links); work_vector_dispose(&l.writes);
+    work_vector_dispose(&l.nest); work_vector_dispose(&l.open); work_vector_dispose(&l.hidden); work_vector_dispose(&l.steps);
+    look_dispose(&l.look);
+}
+fn loops_push(T: type, l: Loops*, column: work_vector(T)*, element: T): u32 {
+    if l.error == WorkBudgetError.None && column.length == column.capacity { l.error = work_vector_reserve_result(column, l.budget, column.length + 1); }
+    if l.error != WorkBudgetError.None { return 0; }
+    column.data[column.length] = element;
+    column.length++;
+    return convert(u32, column.length - 1);
+}
+fn loops_empty(l: Loops*, column: work_vector(u32)*, count: u32): void {
+    if l.error == WorkBudgetError.None { l.error = work_vector_reserve_result(column, l.budget, count); }
+    if l.error != WorkBudgetError.None { return; }
+    column.length = count;
+    fill(column.data, 0, count * sizeof(u32));
+}
+
+// Whether the function gets better if it is written again. Also after an error, which the next walk hands on.
+fn loops_find(l: Loops*, body: Body*, callees: Callees*, target: OpTarget*): bool {
+    l.error = WorkBudgetError.None;
+    l.turned = 0; l.moved = 0; l.unrolled = 0; l.added = 0;
+    l.loops.length = 0; l.writes.length = 0; l.nest.length = 0; l.open.length = 0;
+    var first: u32 = 1;
+    while first < body.op_count && body.ops[first].code != OpCode.Loop { first++; }
+    if first == body.op_count { return false; }
+    if l.shapes[convert(u32, OpCode.End)].effects == 0 { operation_shapes(&l.shapes[0]); }
+    l.target = target; l.look.budget = l.budget;
+    l.rows = {body: *body, callees: callees, hidden: null, pointer_bytes: target.pointer_bytes};
+    l.looked = false;
+    loops_empty(l, &l.homes, body.op_count);
+    loops_empty(l, &l.links, body.op_count);
+    loops_push(l, &l.loops, init(LoopFound) {..default});
+    loops_push(l, &l.nest, 0);
+    loops_push(l, &l.open, init(LoopsOpen) {..default});
+    if !loops_collect(l, first) { return false; }
+    l.depth = 0;
+    for (var number: u32 = 1; number < l.loops.length && l.error == WorkBudgetError.None; number++) {
+        var found = l.loops.data[number];
+        if found.depth != 1 { continue; }
+        l.sure = 1; l.calm = 1;
+        for (var row = found.first; row <= found.end && l.error == WorkBudgetError.None;) { row = loops_row(l, row, &body.ops[row]); }
+    }
+    return l.error != WorkBudgetError.None || l.turned != 0 || l.moved != 0 || l.unrolled != 0;
+}
+
+// The first walk: which loops there are, and what changes memory in them. False if there are labels.
+fn loops_collect(l: Loops*, first: u32): bool {
+    var body = &l.rows.body;
+    for (var row = first; row < body.op_count && l.error == WorkBudgetError.None; row++) {
+        var op = &body.ops[row];
+        match op.code {
+            OpCode.Loop => {
+                var depth = convert(u32, l.nest.length);
+                var number = loops_push(l, &l.loops, init(LoopFound) {first: row, start: row + 1 + op.b, depth: depth, writes: convert(u32, l.writes.length), ..default});
+                loops_push(l, &l.nest, number);
+                if l.error == WorkBudgetError.None { l.homes.data[row] = number; }
+            }
+            OpCode.End => {
+                if body.ops[op.a].code != OpCode.Loop { continue; }
+                var found = &l.loops.data[l.homes.data[op.a]];
+                found.end = row;
+                found.writes_end = convert(u32, l.writes.length);
+                l.nest.length--;
+                loops_rounds(l, found);
+            }
+            OpCode.Next => {
+                var found = &l.loops.data[l.homes.data[op.c]];
+                found.nexts++;
+                if l.homes.data[op.c] != l.nest.data[l.nest.length - 1] { found.far = true; }
+            }
+            OpCode.Label | OpCode.Jump => { return false; }
+            _ => {
+                if l.nest.length == 1 { continue; }
+                if loops_changes(l, op) { loops_push(l, &l.writes, row); }
+                // Two variables in one place would look like two places.
+                if op.code == OpCode.Local || (l.shapes[convert(u32, op.code)].effects & OpTogether) != 0 { l.loops.data[l.nest.data[l.nest.length - 1]].fixed = true; }
+            }
+        }
+    }
+    return true;
+}
+// What is known about the rounds of a loop that counts from one constant to another: whether the first one
+// comes to its end, and whether all of them are so short that they can stand there one behind the other.
+fn loops_rounds(l: Loops*, found: LoopFound*): void {
+    var around = &l.loops.data[l.nest.data[l.nest.length - 1]];
+    if found.fixed { around.fixed = true; }
+    var body = &l.rows.body;
+    var rows = found.end - found.start + found.grown; var all = rows;
+    var most = found.fixed ? 0 : l.target.limits.unroll_rows / rows;
+    if loops_steps(l, found) {
+        for (var param = found.first + 1 .. found.start) {
+            var step = &l.steps.data[param - found.first - 1]; var type = body.ops[param].type;
+            var from = body.list[body.ops[found.first].a + param - found.first - 1];
+            if step.goes == OpCode.None || !loops_number(body, from) || !loops_number(body, step.limit) { continue; }
+            var mask = scalar_mask(loop_step_width(body, type, l.target.pointer_bytes) / 8);
+            var rounds = loop_step_rounds(step, mask, operation_signed(operation_class(body.types, type)), body.constants[from & ~OpConstantBit].bits, body.constants[step.limit & ~OpConstantBit].bits, most);
+            // A loop that ends at once isn't worth a case of its own.
+            if rounds == 0 { continue; }
+            if found.begins == 0 || step.test < found.begins { found.begins = step.test; }
+            if rounds > most { continue; }
+            var last = body.ops[step.test].c - found.start + found.grown;
+            if rounds * rows + last <= l.target.limits.unroll_rows && l.added + (rounds - 1) * rows + last <= body.op_count + l.target.limits.grow_rows {
+                all = rounds * rows + last;
+                found.rounds = rounds; found.exit = step.test;
+                l.unrolled++; l.added += all - rows;
+            }
+            break;
+        }
+    }
+    around.grown += all - (found.end - found.start);
+}
+fn loops_number(body: Body*, value: u32): bool { return (value & OpConstantBit) != 0 && body.constants[value & ~OpConstantBit].kind == OpConstantKind.Number; }
+// What is known about the parameters of a loop. False if there are several ways to the next round.
+fn loops_steps(l: Loops*, found: LoopFound*): bool {
+    var last = &l.rows.body.ops[found.end - 1];
+    if found.nexts != 1 || last.code != OpCode.Next || last.c != found.first { return false; }
+    if l.error == WorkBudgetError.None { l.error = work_vector_reserve_result(&l.steps, l.budget, found.start - found.first - 1); }
+    if l.error != WorkBudgetError.None { return false; }
+    loop_steps(&l.rows.body, found.first, l.target.pointer_bytes, l.steps.data);
+    return true;
+}
+// Whether the row can change something that was in memory before. What another thread has written can
+// be seen after a load with an order.
+fn loops_changes(l: Loops*, op: Op*): bool {
+    if op.code == OpCode.Call {
+        var callee = loops_callee(l, op);
+        return callee.summary == null || (callee.summary.effects & OpWrites) != 0;
+    }
+    if op.code == OpCode.Load { return callee_acquires(l.rows.body.accesses, op); }
+    return (l.shapes[convert(u32, op.code)].effects & OpWrites) != 0;
+}
+fn loops_callee(l: Loops*, op: Op*): Callee { return callee_of(l.rows.callees, l.rows.body.constants, l.rows.body.symbols, op.a, CalleeEffects); }
+
+// The second walk. Returns the next row to look at.
+fn loops_row(l: Loops*, row: u32, op: Op*): u32 {
+    match op.code {
+        OpCode.Loop => { return loops_begin(l, row, op); }
+        OpCode.Block => { loops_open(l, row); return row + 1; }
+        OpCode.If | OpCode.Switch => {
+            if op.code == OpCode.If && loops_check(l, row, op) { return op.c + 1; }
+            loops_home(l, row, op.a);
+            loops_open(l, row);
+            loops_unsure(l);
+            var found = &l.loops.data[l.nest.data[l.depth]];
+            // Nobody leaves to the end of this If, so nobody asks for its place.
+            if found.exit == row { l.homes.data[row] = l.nest.data[l.depth] | LoopsCarries; }
+            // Who counts the steps notices which way it took.
+            else if l.target.counts_steps { l.open.data[l.open.length - 1].noisy = true; }
+            return row + 1;
+        }
+        OpCode.Else | OpCode.Case => { return row + 1; }
+        OpCode.End => { loops_close(l, row, op); return row + 1; }
+        OpCode.Result => { l.homes.data[row] = l.homes.data[row - 1 - op.a] & ~LoopsFlags; return row + 1; }
+        OpCode.Local | OpCode.None => { l.homes.data[row] = l.depth; return row + 1; }
+        _ => {}
+    }
+    var home = loops_needs(l, row, op);
+    var effects = l.shapes[convert(u32, op.code)].effects;
+    if effects == 0 { loops_put(l, row, row, home); return row + 1; }
+    match op.code {
+        OpCode.Div | OpCode.Rem | OpCode.Convert | OpCode.Index => { loops_put(l, row, row, loops_trapping(l, op, home)); }
+        OpCode.Load => { loops_put(l, row, row, loops_load(l, op, home)); }
+        OpCode.Call => { loops_call(l, row, op, home); }
+        OpCode.Leave | OpCode.Next => {
+            var to = l.rows.body.ops[op.c].code == OpCode.Loop ? l.loops.data[l.homes.data[op.c]].place : l.homes.data[op.c];
+            var part = &l.open.data[l.open.length - 1];
+            if to < part.low { part.low = to; }
+        }
+        _ => {
+            l.homes.data[row] = l.depth;
+            if (effects & (OpLeaves | OpTraps)) != 0 { loops_lost(l, l.depth); }
+            else if (effects & (OpWrites | OpAllocates | OpOutside)) != 0 && !loops_secret(l, op) { loops_noise(l); }
+        }
+    }
+    return row + 1;
+}
+
+// The home of a value. If it stands in the head of its loop and this row doesn't, the loop has to carry it.
+fn loops_home(l: Loops*, row: u32, value: u32): u32 {
+    if (value & OpConstantBit) != 0 || l.error != WorkBudgetError.None { return 0; }
+    var known = l.homes.data[value];
+    var home = known & ~LoopsFlags;
+    if home == 0 { return 0; }
+    var found = &l.loops.data[l.nest.data[home]];
+    if row <= found.head || value > found.head || value < found.start || (known & LoopsFlags) != 0 { return home; }
+    // Behind the head everybody knows that the answer was no.
+    if value != l.rows.body.ops[found.test].a {
+        l.homes.data[value] = known | LoopsCarries;
+        loops_list(l, &found.carried, value);
+    }
+    return home;
+}
+fn loops_needs(l: Loops*, row: u32, op: Op*): u32 {
+    var shape = &l.shapes[convert(u32, op.code)];
+    var count = operation_operands(shape, op);
+    var home: u32 = 0;
+    for (var i: u32 = 0 .. count) {
+        var other = loops_home(l, row, *operation_operand(shape, op, l.rows.body.list, i));
+        if other > home { home = other; }
+    }
+    return home;
+}
+fn loops_list(l: Loops*, rows: LoopRows*, row: u32): void {
+    if rows.first == 0 { rows.first = row; } else { l.links.data[rows.last] = row; }
+    rows.last = row;
+    rows.count++;
+}
+// Rows up to `last`, which belong together, get this home. False if they stay where they are.
+fn loops_put(l: Loops*, row: u32, last: u32, home: u32): bool {
+    if l.error != WorkBudgetError.None { return false; }
+    l.homes.data[row] = l.depth;
+    if home >= l.depth { return false; }
+    var found = &l.loops.data[l.nest.data[home + 1]];
+    if row > found.head { loops_list(l, &found.moved, row); }
+    // The first copy of its own head stands in front of the loop already. But nobody can use what is made in an If there.
+    else if l.open.data[l.open.length - 1].first != found.first { return false; }
+    l.homes.data[row] = home | LoopsMoves;
+    l.moved += last - row + 1;
+    return true;
+}
+
+// Nothing behind this place is certain any more, until the { } ends.
+fn loops_unsure(l: Loops*): void { l.sure = l.depth + 1; l.calm = l.depth + 1; }
+fn loops_noise(l: Loops*): void { l.calm = l.depth + 1; l.open.data[l.open.length - 1].noisy = true; }
+// A row with this home may end the program, or never end.
+fn loops_lost(l: Loops*, home: u32): void {
+    var part = &l.open.data[l.open.length - 1];
+    if home + 1 > l.sure { l.sure = home + 1; }
+    if home + 1 > l.calm { l.calm = home + 1; }
+    if home + 1 > part.lost { part.lost = home + 1; }
+}
+fn loops_open(l: Loops*, row: u32): u32 {
+    var place = loops_push(l, &l.open, init(LoopsOpen) {first: row, sure: l.sure, calm: l.calm, lost: 0, low: maxof(u32), noisy: false});
+    if l.error == WorkBudgetError.None { l.homes.data[row] = place; }
+    return place;
+}
+fn loops_close(l: Loops*, row: u32, op: Op*): void {
+    var place = convert(u32, l.open.length - 1);
+    var part = l.open.data[place];
+    l.open.length = place;
+    var around = &l.open.data[place - 1];
+    if part.low < around.low { around.low = part.low; }
+    if part.noisy { around.noisy = true; }
+    var found = &l.loops.data[l.nest.data[l.depth]];
+    var ends = true;
+    if found.end == row {
+        ends = l.depth == 1 || found.nexts == 0 || found.rounds != 0;
+        l.depth--;
+        l.nest.length--;
+    }
+    if !ends {
+        // What comes behind it may never come.
+        loops_unsure(l); loops_lost(l, l.depth); loops_noise(l);
+    } else {
+        if part.lost > around.lost { around.lost = part.lost; }
+        if op.a == found.begins {
+            // In the first round nothing of it happens.
+            l.sure = part.sure; l.calm = part.calm;
+        } else {
+            l.sure = part.sure > part.lost ? part.sure : part.lost;
+            l.calm = part.calm > part.lost ? part.calm : part.lost;
+            if part.low < place { loops_unsure(l); } else if part.noisy { l.calm = l.depth + 1; }
+        }
+        // The head was in front of the loop once. What follows is its first row.
+        if row == found.head && l.sure > l.depth { l.sure = l.depth; }
+        if row == found.head && l.calm > l.depth { l.calm = l.depth; }
+    }
+    l.homes.data[row] = l.depth;
+}
+fn loops_begin(l: Loops*, row: u32, op: Op*): u32 {
+    var number = l.homes.data[row];
+    loops_needs(l, row, op);
+    l.depth++;
+    if l.nest.length == l.depth { loops_push(l, &l.nest, number); }
+    if l.error != WorkBudgetError.None { return row + 1; }
+    var found = &l.loops.data[number];
+    found.place = loops_open(l, row);
+    l.homes.data[row] = number;
+    for (var param = row + 1; param < found.start; param++) { l.homes.data[param] = l.depth; }
+    loops_head(l, found);
+    return found.start;
+}
+
+// Finds the first way out of a loop, and whether the rows up to there can be written twice.
+fn loops_head(l: Loops*, found: LoopFound*): void {
+    var ops = l.rows.body.ops; var body_rows = l.rows.body.op_count;
+    var last = &ops[found.end - 1];
+    var split = found.nexts != 1 || last.code != OpCode.Next || last.c != found.first;
+    if found.nexts == 0 || found.rounds != 0 { return; }
+    var inner: u32 = 0; var test: u32 = 0;
+    for (var row = found.start; row < found.end && row < found.start + l.target.limits.loop_header; row++) {
+        var op = &ops[row];
+        match op.code {
+            OpCode.Block | OpCode.Switch | OpCode.If => { if inner == 0 { test = op.code == OpCode.If && op.b == 0 ? row : 0; } inner++; }
+            OpCode.End => { inner--; }
+            // A call takes so long that one jump more doesn't matter. A variable would be there twice.
+            OpCode.Loop | OpCode.Next | OpCode.Call | OpCode.Local => { return; }
+            OpCode.Leave | OpCode.Return => {
+                if op.code == OpCode.Leave && op.c > found.first { continue; }
+                if inner != 1 || test == 0 { return; }
+                var behind = &ops[row + 2];
+                if behind.code == OpCode.Next && behind.c == found.first { return; }
+                var rows = row + 2 - found.start;
+                if split {
+                    split = found.far || found.nexts * rows > l.target.limits.loop_header * LoopsHeads || l.added + found.nexts * rows > body_rows + l.target.limits.grow_rows;
+                    if split && !l.target.leaves_blocks { return; }
+                    if !split { l.added += found.nexts * rows; }
+                }
+                found.test = test; found.head = row + 1;
+                found.split = split;
+                l.turned++;
+                return;
+            }
+            _ => { if (l.shapes[convert(u32, op.code)].effects & OpTogether) != 0 { return; } }
+        }
+    }
+}
+
+// An If that only ends the program is one thing that can trap.
+fn loops_check(l: Loops*, row: u32, op: Op*): bool {
+    var trap = &l.rows.body.ops[row + 1];
+    if op.b != 0 || trap.code != OpCode.Trap || (trap.a & trap.b & OpConstantBit) == 0 { return false; }
+    var home = loops_home(l, row, op.a);
+    // The head has asked the same, so this one never ends the program.
+    var found = &l.loops.data[l.nest.data[home]];
+    if row > found.head && l.rows.body.ops[found.test].a == op.a { l.homes.data[row] = l.depth; return true; }
+    if l.calm > home + 1 { home = l.calm - 1; }
+    if !loops_put(l, row, op.c, home) { return false; }
+    loops_lost(l, home);
+    return true;
+}
+fn loops_trapping(l: Loops*, op: Op*, home: u32): u32 {
+    if !l.target.traps || loops_never_traps(l, op) { return home; }
+    // Known not to trap where it stands. Then it doesn't where the program is certain to come from, either.
+    var proved = op.code != OpCode.Index && op.c != 0;
+    var least = (proved ? l.sure : l.calm) - 1;
+    if least > home { home = least; }
+    // If it stays in the head, its first copy stands in front of the loop, too, and before all that moves there.
+    if !proved { loops_lost(l, home); }
+    return home;
+}
+fn loops_never_traps(l: Loops*, op: Op*): bool {
+    var body = &l.rows.body;
+    return op.code == OpCode.Index ? op.c == 0 : value_never_traps(body.types, body.constants, op, loops_type(l, op.a), l.target.pointer_bytes);
+}
+fn loops_type(l: Loops*, value: u32): u16 {
+    return (value & OpConstantBit) != 0 ? l.rows.body.constants[value & ~OpConstantBit].type : l.rows.body.ops[value].type;
+}
+
+fn loops_load(l: Loops*, op: Op*, home: u32): u32 {
+    if home >= l.depth || op.c != 0 && l.rows.body.accesses[op.c].order != OpOrder.None { return l.depth; }
+    var bytes = memory_bytes(&l.rows, op.type);
+    if l.sure > home + 1 { home = l.sure - 1; }
+    if l.depth > home + LoopsOut { home = l.depth - LoopsOut; }
+    var at = l.depth;
+    var low = l.loops.data[l.nest.data[at]].writes; var high = low;
+    while at > home {
+        // The loop around another one has its rows, too, and some more.
+        var found = &l.loops.data[l.nest.data[at]];
+        if found.writes_end - found.writes > LoopsWrites || loops_touch(l, op, bytes, found.writes, low) || loops_touch(l, op, bytes, high, found.writes_end) { return at; }
+        low = found.writes; high = found.writes_end;
+        at--;
+    }
+    return at;
+}
+// Whether some of the rows that change memory may change what this one loads.
+fn loops_touch(l: Loops*, op: Op*, bytes: u64, from: u32, to: u32): bool {
+    if from < to { loops_look(l); }
+    for (var i = from; i < to && l.error == WorkBudgetError.None; i++) { if !memory_apart(&l.rows, op.a, bytes, l.rows.body.accesses[op.c].group, l.writes.data[i]) { return true; } }
+    return false;
+}
+// Finds the variables whose address nobody else has, once somebody asks.
+fn loops_look(l: Loops*): void {
+    if l.looked || l.error != WorkBudgetError.None { return; }
+    l.looked = true;
+    look(&l.look, &l.rows.body, l.rows.callees, l.target);
+    l.error = l.look.error;
+    loops_empty(l, &l.hidden, l.rows.body.op_count);
+    if l.error != WorkBudgetError.None { return; }
+    l.rows.hidden = l.hidden.data;
+    for (var row: u32 = 1 .. l.rows.body.op_count) {
+        if l.rows.body.ops[row].code == OpCode.Local && !l.look.variables.data[l.look.rows.data[row].number - 1].keeps { l.hidden.data[row] = 1; }
+    }
+}
+// Whether the row only changes a variable that nobody else knows.
+fn loops_secret(l: Loops*, op: Op*): bool {
+    if op.code != OpCode.Store && op.code != OpCode.Fill && op.code != OpCode.Copy { return false; }
+    // It doesn't matter any more.
+    if l.calm > l.depth && l.open.data[l.open.length - 1].noisy { return false; }
+    loops_look(l);
+    return l.error == WorkBudgetError.None && memory_is_hidden(&l.rows, memory_place(&l.rows.body, op.a).base);
+}
+
+// A call that only reads can move like a load. It can take long, so it never runs for nothing. If somebody
+// counts the steps, it stays, because it can take too many of them, or too much of the stack.
+fn loops_call(l: Loops*, row: u32, op: Op*, home: u32): void {
+    var callee = loops_callee(l, op);
+    var effects = callee.summary == null ? OpTraps : callee.summary.effects;
+    if callee.summary == null || !callee.summary.returns || (effects & OpTraps) != 0 || l.target.counts_steps { l.homes.data[row] = l.depth; loops_lost(l, l.depth); return; }
+    if (effects & ~OpReads) != 0 { l.homes.data[row] = l.depth; loops_noise(l); return; }
+    if l.sure > home + 1 { home = l.sure - 1; }
+    if l.depth > home + LoopsOut { home = l.depth - LoopsOut; }
+    if effects != 0 {
+        var at = l.depth;
+        while at > home && l.loops.data[l.nest.data[at]].writes == l.loops.data[l.nest.data[at]].writes_end { at--; }
+        home = at;
+    }
+    loops_put(l, row, loops_behind(&l.rows.body, row) - 1, home);
+}
+// The first row behind this one that doesn't belong to it.
+fn loops_behind(body: Body*, row: u32): u32 {
+    var op = &body.ops[row];
+    if op.code == OpCode.If { return op.c + 1; }
+    row++;
+    if op.code == OpCode.Call && op.type == 0 { while row < body.op_count && body.ops[row].code == OpCode.Result { row++; } }
+    return row;
+}

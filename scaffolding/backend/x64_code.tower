@@ -1,0 +1,1097 @@
+import tower;
+import isa;
+import isa_find;
+import isa_x64;
+import isa_x64_write;
+import machine_code;
+import machine_look;
+import machine_code_types;
+import machine_types;
+import .compiler.foundation_tags;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.float_bits;
+import .library.integer_bits;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// What x64 adds to machine_code.tower: the instructions of each row.
+
+// Up to four forms of an instruction. The first one that fits is taken.
+struct X64Choice { forms: IsaForm*[4]; }
+struct X64Forms {
+    // By operation, three for each: whole numbers, f32, f64.
+    rows: X64Choice[OpCodeCount * 3];
+    // By class.
+    loads: X64Choice[OpClassCount]; stores: X64Choice[OpClassCount];
+    move: X64Choice; wide: X64Choice; address: X64Choice; store_number: X64Choice; store_byte: X64Choice;
+    number: X64Choice; number_signed: X64Choice; number_long: X64Choice;
+    compare: X64Choice; compare_byte: X64Choice; test: X64Choice; set: X64Choice; choose: X64Choice;
+    // Shifts to the left, to the right and to the right with the sign, and turns: by a number, and by cl.
+    shift: X64Choice[4]; shift_by: X64Choice[4]; turn_byte: X64Choice[2];
+    highest: X64Choice; lowest: X64Choice; swap: X64Choice;
+    // Those that no other thread sees half done. All but `exchange` need the word lock in front.
+    exchange: X64Choice; add_old: X64Choice; set_bits: X64Choice; exchange_same: X64Choice; test_byte: X64Choice; wait: X64Choice;
+    divide: X64Choice; divide_signed: X64Choice; sign: X64Choice; sign_wide: X64Choice;
+    jump: X64Choice; jump_near: X64Choice; jump_if: X64Choice; jump_if_near: X64Choice;
+    call: X64Choice; call_value: X64Choice; give_back: X64Choice; stop: X64Choice;
+    float_move: X64Choice; float_out: X64Choice; float_out_wide: X64Choice; float_in: X64Choice; float_in_wide: X64Choice;
+    float_zero: X64Choice; float_compare: X64Choice[2];
+    from_whole: X64Choice[2]; to_whole: X64Choice[2]; to_nearest: X64Choice[2]; to_other: X64Choice[2];
+    ones: X64Choice; without: X64Choice; shift_float: X64Choice[2];
+    block_in: X64Choice; block_out: X64Choice; twice: X64Choice;
+    setting_in: X64Choice; setting_out: X64Choice;
+}
+// Conditions of x64.
+enum X64If: u8 { Overflow, NoOverflow, Below, AboveEqual, Equal, NotEqual, BelowEqual, Above, Sign, NoSign, Parity, NoParity, Less, GreaterEqual, LessEqual, Greater }
+
+fn x64_choice(names: IsaNames*, good: bool*, text: u8*): X64Choice {
+    var choice: X64Choice = default;
+    var count: usize = 0;
+    var parts = span_split(text, "; ");
+    foreach (var &part in &parts) {
+        choice.forms[count] = isa_find(names, *part);
+        if choice.forms[count++] == null { *good = false; }
+    }
+    return choice;
+}
+// Finds all forms in the table. False if it hasn't got one of them, or if there is no memory.
+fn x64_forms(f: X64Forms*, table: IsaTable*): bool {
+    var names: IsaNames = default; defer isa_names_dispose(&names);
+    if !isa_names(&names, table) { return false; }
+    var good = true;
+    var codes: OpCode[10] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.And, OpCode.Or, OpCode.Xor, OpCode.Div, OpCode.Sqrt, OpCode.Min, OpCode.Max};
+    var whole: u8*[6] = {
+        "add Ev,Ib; add Ev,Iz; add Gv,Ev", "sub Ev,Ib; sub Ev,Iz; sub Gv,Ev", "imul Gv,Ev,Ib; imul Gv,Ev,Iz; imul Gv,Ev",
+        "and Ev,Ib; and Ev,Iz; and Gv,Ev", "or Ev,Ib; or Ev,Iz; or Gv,Ev", "xor Ev,Ib; xor Ev,Iz; xor Gv,Ev"
+    };
+    var single: u8*[10] = {"addss Vo,Ho,Wd", "subss Vo,Ho,Wd", "mulss Vo,Ho,Wd", "andps Vx,Hx,Wx", "orps Vx,Hx,Wx", "xorps Vx,Hx,Wx", "divss Vo,Ho,Wd", "sqrtss Vo,Ho,Wd", "minss Vo,Ho,Wd", "maxss Vo,Ho,Wd"};
+    var double: u8*[10] = {"addsd Vo,Ho,Wq", "subsd Vo,Ho,Wq", "mulsd Vo,Ho,Wq", "andps Vx,Hx,Wx", "orps Vx,Hx,Wx", "xorps Vx,Hx,Wx", "divsd Vo,Ho,Wq", "sqrtsd Vo,Ho,Wq", "minsd Vo,Ho,Wq", "maxsd Vo,Ho,Wq"};
+    for (var i: u32 = 0 .. 10) {
+        var at = convert(u32, codes[i]) * 3;
+        if i < 6 { f.rows[at] = x64_choice(&names, &good, whole[i]); }
+        f.rows[at + 1] = x64_choice(&names, &good, single[i]); f.rows[at + 2] = x64_choice(&names, &good, double[i]);
+    }
+    for (var i = convert(u32, OpClass.Bool); i <= convert(u32, OpClass.Checked); i++) {
+        var class = convert(OpClass, i); var bytes = machine_bytes(class); var signed = operation_signed(class);
+        f.loads[i] = x64_choice(&names, &good, class == OpClass.F32 ? "movss Vo,Md" : class == OpClass.F64 ? "movsd Vo,Mq"
+            : bytes == 1 ? (signed ? "movsx Gv,Eb" : "movzx Gv,Eb") : bytes == 2 ? (signed ? "movsx Gv,Ew" : "movzx Gv,Ew") : "mov Gv,Ev");
+        f.stores[i] = x64_choice(&names, &good, class == OpClass.F32 ? "movss Md,Vo" : class == OpClass.F64 ? "movsd Mq,Vo" : bytes == 1 ? "mov Eb,Gb" : "mov Ev,Gv");
+    }
+    f.move = x64_choice(&names, &good, "mov Gv,Ev"); f.wide = x64_choice(&names, &good, "movsxd Gv,Ed"); f.address = x64_choice(&names, &good, "lea Gv,M");
+    f.store_number = x64_choice(&names, &good, "mov Ev,Iz"); f.store_byte = x64_choice(&names, &good, "mov Eb,Ib");
+    f.number = x64_choice(&names, &good, "mov Zv,Iz"); f.number_signed = x64_choice(&names, &good, "mov Ev,Iz"); f.number_long = x64_choice(&names, &good, "movabs Zq,Iq");
+    f.compare = x64_choice(&names, &good, "cmp Ev,Ib; cmp Ev,Iz; cmp Gv,Ev; cmp Ev,Gv"); f.compare_byte = x64_choice(&names, &good, "cmp Eb,Ib");
+    f.test = x64_choice(&names, &good, "test Ev,Gv"); f.set = x64_choice(&names, &good, "set% Eb"); f.choose = x64_choice(&names, &good, "cmov% Gv,Ev");
+    f.shift[0] = x64_choice(&names, &good, "shl Ev,Nb"); f.shift[1] = x64_choice(&names, &good, "shr Ev,Nb"); f.shift[2] = x64_choice(&names, &good, "sar Ev,Nb");
+    f.shift_by[0] = x64_choice(&names, &good, "shl Ev,CL"); f.shift_by[1] = x64_choice(&names, &good, "shr Ev,CL"); f.shift_by[2] = x64_choice(&names, &good, "sar Ev,CL");
+    f.shift[3] = x64_choice(&names, &good, "rol Ev,Nb"); f.shift_by[3] = x64_choice(&names, &good, "rol Ev,CL");
+    f.turn_byte[0] = x64_choice(&names, &good, "rol Eb,Nb"); f.turn_byte[1] = x64_choice(&names, &good, "rol Eb,CL");
+    f.highest = x64_choice(&names, &good, "bsr Gv,Ev"); f.lowest = x64_choice(&names, &good, "bsf Gv,Ev"); f.swap = x64_choice(&names, &good, "bswap Zv");
+    f.exchange = x64_choice(&names, &good, "xchg Mv,Gv"); f.add_old = x64_choice(&names, &good, "xadd Ev,Gv"); f.exchange_same = x64_choice(&names, &good, "cmpxchg Ev,Gv");
+    f.set_bits = x64_choice(&names, &good, "or Ev,Ib; or Ev,Iz; or Ev,Gv"); f.test_byte = x64_choice(&names, &good, "test Eb,Ib"); f.wait = x64_choice(&names, &good, "pause ");
+    f.divide = x64_choice(&names, &good, "div Ev"); f.divide_signed = x64_choice(&names, &good, "idiv Ev");
+    f.sign = x64_choice(&names, &good, "cdq "); f.sign_wide = x64_choice(&names, &good, "cqo ");
+    f.jump = x64_choice(&names, &good, "jmp Jz"); f.jump_near = x64_choice(&names, &good, "jmp Jb");
+    f.jump_if = x64_choice(&names, &good, "j% Jz"); f.jump_if_near = x64_choice(&names, &good, "j% Jb");
+    f.call = x64_choice(&names, &good, "call Jd"); f.call_value = x64_choice(&names, &good, "call Eq");
+    f.give_back = x64_choice(&names, &good, "ret "); f.stop = x64_choice(&names, &good, "ud2 ");
+    f.float_move = x64_choice(&names, &good, "movaps Vx,Wx"); f.float_zero = x64_choice(&names, &good, "xorps Vx,Hx,Wx");
+    f.float_out = x64_choice(&names, &good, "movd Ed,Vo"); f.float_out_wide = x64_choice(&names, &good, "movq Eq,Vo");
+    f.float_in = x64_choice(&names, &good, "movd Vo,Ed"); f.float_in_wide = x64_choice(&names, &good, "movq Vo,Eq");
+    f.float_compare[0] = x64_choice(&names, &good, "ucomiss Vo,Wd"); f.float_compare[1] = x64_choice(&names, &good, "ucomisd Vo,Wq");
+    f.from_whole[0] = x64_choice(&names, &good, "cvtsi2ss Vo,Ho,Ey"); f.from_whole[1] = x64_choice(&names, &good, "cvtsi2sd Vo,Ho,Ey");
+    f.to_whole[0] = x64_choice(&names, &good, "cvttss2si Gy,Wd"); f.to_whole[1] = x64_choice(&names, &good, "cvttsd2si Gy,Wq");
+    f.to_nearest[0] = x64_choice(&names, &good, "cvtss2si Gy,Wd"); f.to_nearest[1] = x64_choice(&names, &good, "cvtsd2si Gy,Wq");
+    f.ones = x64_choice(&names, &good, "pcmpeqd Vx,Hx,Wx"); f.without = x64_choice(&names, &good, "andnps Vx,Hx,Wx"); f.shift_float[0] = x64_choice(&names, &good, "psrld Hx,Ux,Nb"); f.shift_float[1] = x64_choice(&names, &good, "psrlq Hx,Ux,Nb");
+    f.to_other[0] = x64_choice(&names, &good, "cvtss2sd Vo,Ho,Wd"); f.to_other[1] = x64_choice(&names, &good, "cvtsd2ss Vo,Ho,Wq");
+    f.block_in = x64_choice(&names, &good, "movups Vx,Wx"); f.block_out = x64_choice(&names, &good, "movups Wx,Vx"); f.twice = x64_choice(&names, &good, "punpcklqdq Vx,Hx,Wx");
+    f.setting_in = x64_choice(&names, &good, "ldmxcsr Md"); f.setting_out = x64_choice(&names, &good, "stmxcsr Md");
+    return good;
+}
+
+// Writing one instruction.
+
+fn code_forms(m: MachineCode*): X64Forms* { return bits(X64Forms*, m.forms); }
+fn code_r(register: u32): IsaValue { return isa_register(convert(u8, register & 31)); }
+// False if an operand doesn't fit this form.
+fn code_write(m: MachineCode*, form: IsaForm*, code: IsaCode*, size: u32): bool {
+    code.form = form; code.size = form.sizes == 0 ? 0 : convert(u8, size);
+    if !machine_failed(m) { m.look.error = m.code.reserve_result(m.look.budget, m.code.length + X64Room); }
+    if machine_failed(m) { return true; }
+    var start = m.code.length;
+    var length = x64_write(code, m.code.data + start);
+    m.code.length += length;
+    for (var k: usize = 0; k != IsaOperandCount && length != 0; k++) {
+        // What the function doesn't know yet.
+        var value = &code.values[k];
+        if form.operands[k].kind == 0 || !value.later { continue; }
+        var at = start + value.at;
+        if value.kind == IsaValueKind.Address && value.base != X64Rip { machine_push(m, &m.outer, convert(u32, at)); continue; }
+        if value.number < 0 { continue; }
+        var note = m.open.data[convert(usize, value.number)];
+        note.at = convert(u32, at); note.after = convert(u8, m.code.length - at - value.bytes);
+        fill(m.code.data + at, 0, value.bytes);
+        machine_push(m, &m.notes, note);
+    }
+    return length != 0;
+}
+// The first form that fits. Some instructions have a condition in their name.
+fn code_put_if(m: MachineCode*, choice: X64Choice*, size: u32, condition: X64If, first: IsaValue, second: IsaValue): void {
+    code_put_as(m, choice, size, {condition: condition, ..default}, first, second);
+}
+fn code_put_locked(m: MachineCode*, choice: X64Choice*, size: u32, first: IsaValue, second: IsaValue): void { code_put_as(m, choice, size, {lock: true, ..default}, first, second); }
+fn code_put_as(m: MachineCode*, choice: X64Choice*, size: u32, given: IsaCode, first: IsaValue, second: IsaValue): void {
+    var code = given;
+    code.values[0] = first; code.values[1] = second;
+    for (var i: usize = 0; i != 4 && choice.forms[i] != null; i++) { if code_write(m, choice.forms[i], &code, size) { return; } }
+    machine_refuse(m);
+}
+fn code_put(m: MachineCode*, choice: X64Choice*, size: u32, first: IsaValue, second: IsaValue): void { code_put_if(m, choice, size, X64If.Overflow, first, second); }
+// An instruction that computes with a register and writes over it. Some forms name it twice.
+fn code_change(m: MachineCode*, choice: X64Choice*, size: u32, register: u32, second: IsaValue): void {
+    var code: IsaCode = default;
+    code.values[0] = code_r(register);
+    for (var i: usize = 0; i != 4 && choice.forms[i] != null; i++) {
+        var twice = choice.forms[i].operands[2].kind != 0;
+        code.values[1] = twice ? code_r(register) : second;
+        code.values[2] = second;
+        if code_write(m, choice.forms[i], &code, size) { return; }
+    }
+    if second.kind != IsaValueKind.Number { machine_refuse(m); return; }
+    // The number is too large for an instruction.
+    var other = machine_take(m, false, MachineNowhere);
+    code_number(m, other, bits(u64, second.number), OpClass.U64);
+    code_change(m, choice, size, register, code_r(other));
+}
+fn code_arithmetic(m: MachineCode*, code: OpCode, size: u32, register: u32, second: IsaValue): void { code_change(m, &code_forms(m).rows[convert(u32, code) * 3], size, register, second); }
+
+// Instructions compute with 4 or 8 bytes. Smaller numbers have their sign or zeros in front.
+fn code_width(class: OpClass): u32 { return machine_bytes(class) == 8 ? 8 : 4; }
+fn code_pair(class: OpClass): u32 { return class == OpClass.F64 ? 1 : 0; }
+fn code_is_small(number: i64): bool { return number == convert(i64, bits(i32, convert(u32, bits(u64, number) & 4294967295))); }
+// A number with the sign that it has in so many bytes.
+fn code_signed(number: i64, bytes: u32): i64 { var unused = 64 - bytes * 8; return bits(i64, bits(u64, number) << unused) >> unused; }
+// The second operand of an instruction with so many bytes.
+fn code_operand(m: MachineCode*, value: u32, size: u32): IsaValue {
+    var at = machine_operand(m, value, size);
+    if at.kind == IsaValueKind.Number { at.number = code_signed(at.number, size); }
+    at.base &= 31;
+    return at;
+}
+// The same as a register or a place.
+fn code_operand_at(m: MachineCode*, value: u32, size: u32): IsaValue {
+    var at = code_operand(m, value, size);
+    return at.kind == IsaValueKind.Number ? code_r(machine_register(m, value)) : at;
+}
+
+// What the walk asks for.
+
+fn code_move(m: MachineCode*, to: u32, from: u32, class: OpClass): void {
+    var f = code_forms(m); var wide = machine_bytes(class) == 8;
+    var choice = to >= MachineFloats ? (from >= MachineFloats ? &f.float_move : wide ? &f.float_in_wide : &f.float_in)
+        : from >= MachineFloats ? (wide ? &f.float_out_wide : &f.float_out) : &f.move;
+    code_put(m, choice, to >= MachineFloats && from >= MachineFloats ? 16 : wide ? 8 : 4, code_r(to), code_r(from));
+}
+fn code_load(m: MachineCode*, register: u32, at: IsaValue*, class: OpClass): void { code_put(m, &code_forms(m).loads[convert(u32, class)], code_width(class), code_r(register), *at); }
+fn code_store(m: MachineCode*, at: IsaValue*, register: u32, class: OpClass): void { code_put(m, &code_forms(m).stores[convert(u32, class)], machine_bytes(class), *at, code_r(register)); }
+fn code_store_number(m: MachineCode*, at: IsaValue*, number: i64, class: OpClass): bool {
+    var bytes = machine_bytes(class); var value = code_signed(number, bytes);
+    if !code_is_small(value) { return false; }
+    code_put(m, bytes == 1 ? &code_forms(m).store_byte : &code_forms(m).store_number, bytes, *at, isa_constant(value));
+    return true;
+}
+// `number` has the bits of a float, too.
+fn code_number(m: MachineCode*, register: u32, number: u64, class: OpClass): void {
+    var f = code_forms(m);
+    if register >= MachineFloats {
+        if number == 0 { code_change(m, &f.float_zero, 16, register, code_r(register)); return; }
+        var through = machine_take(m, false, MachineNowhere);
+        code_number(m, through, number, class == OpClass.F32 ? OpClass.U32 : OpClass.U64);
+        code_move(m, register, through, class);
+        return;
+    }
+    if machine_bytes(class) < 8 { number &= 4294967295; }
+    // The short way changes the flags.
+    if number == 0 && !m.flags { code_arithmetic(m, OpCode.Xor, 4, register, code_r(register)); return; }
+    var choice = number <= 4294967295 ? &f.number : code_is_small(bits(i64, number)) ? &f.number_signed : &f.number_long;
+    code_put(m, choice, number <= 4294967295 ? 4 : 8, code_r(register), isa_constant(bits(i64, number)));
+}
+fn code_number_outside(m: MachineCode*, register: u32, at: IsaValue*): void {
+    code_put(m, &code_forms(m).number, 4, code_r(register), {number: at.number, kind: IsaValueKind.Number, later: true, ..default});
+}
+fn code_address(m: MachineCode*, register: u32, at: IsaValue*): void {
+    if at.base < X64None && at.index == X64None && at.number == 0 && !at.later {
+        if at.base != register { code_put(m, &code_forms(m).move, 8, code_r(register), code_r(at.base)); }
+        return;
+    }
+    code_put(m, &code_forms(m).address, 8, code_r(register), *at);
+}
+fn code_outside(m: MachineCode*, what: MachineOutside, number: u32, offset: i64, table: bool): IsaValue {
+    var link = table ? MachineLink.Table : what == MachineOutside.Type || what == MachineOutside.Place ? MachineLink.Number : MachineLink.Distance;
+    machine_push(m, &m.open, {what: what, link: link, number: number, offset: offset, ..default});
+    return {kind: IsaValueKind.Address, base: X64Rip, index: X64None, scale: 1, number: convert(i64, m.open.length) - 1, later: true, ..default};
+}
+fn code_tidy(m: MachineCode*, register: u32, class: OpClass): void { code_put(m, &code_forms(m).loads[convert(u32, class)], 4, code_r(register), code_r(register)); }
+
+// Jumps. One to a place behind it has 4 bytes for the distance, because nobody knows it yet.
+fn code_jump_to(m: MachineCode*, near: X64Choice*, far: X64Choice*, condition: X64If, goal: MachineGoal*): void {
+    var distance = convert(i64, goal.at) - 1 - convert(i64, m.code.length);
+    if goal.at == 0 {
+        code_put_if(m, far, 4, condition, {number: -1, kind: IsaValueKind.Number, later: true, ..default}, default);
+        machine_wait(m, goal, machine_here(m) - 4);
+    } else if distance - 2 >= -128 { code_put_if(m, near, 4, condition, isa_constant(distance - 2), default); }
+    else {
+        // The distance counts from the end of the instruction.
+        code_put_if(m, far, 4, condition, isa_constant(0), default);
+        code_patch(m, machine_here(m) - 4, convert(u32, goal.at - 1));
+    }
+}
+fn code_patch(m: MachineCode*, at: u32, to: u32): void { if !machine_failed(m) { x64_put(m.code.data + at, convert(i64, to) - convert(i64, at) - 4, 4); } }
+fn code_jump(m: MachineCode*, goal: MachineGoal*): void { code_jump_to(m, &code_forms(m).jump_near, &code_forms(m).jump, X64If.Overflow, goal); }
+fn code_jump_when(m: MachineCode*, condition: u32, goal: MachineGoal*): void { code_jump_to(m, &code_forms(m).jump_if_near, &code_forms(m).jump_if, convert(X64If, condition), goal); }
+// Jumps if the test comes out like `holds`.
+fn code_jump_if(m: MachineCode*, given: MachineTest, holds: bool, goal: MachineGoal*): void {
+    var test = holds ? given : code_opposite(given);
+    if test.known { if test.holds { code_jump(m, goal); } return; }
+    if test.nan == MachineNan.Counts { code_jump_when(m, X64If.Parity, goal); }
+    var over = test.nan == MachineNan.Differs ? code_skip(m, X64If.Parity) : 0;
+    code_jump_when(m, test.condition, goal);
+    if over != 0 { code_land(m, over); }
+}
+// A jump over the next few instructions, if this condition holds. It waits for code_land. Every register that
+// these need is taken before it.
+fn code_skip(m: MachineCode*, condition: u32): u32 {
+    code_put_if(m, &code_forms(m).jump_if_near, 4, convert(X64If, condition), isa_constant(0), default);
+    m.between++;
+    return machine_here(m);
+}
+fn code_skip_always(m: MachineCode*): u32 {
+    code_put(m, &code_forms(m).jump_near, 4, isa_constant(0), default);
+    m.between++;
+    return machine_here(m);
+}
+fn code_land(m: MachineCode*, at: u32): void {
+    m.between--;
+    var distance = machine_here(m) - at;
+    if distance > 127 { machine_refuse(m); }
+    if !machine_failed(m) { m.code.data[at - 1] = convert(u8, distance); }
+}
+
+fn code_call(m: MachineCode*, note: MachineNote*): void {
+    var f = code_forms(m);
+    if note == null {
+        var callee = code_r(m.look.calls.callee);
+        code_put(m, &f.test, 8, callee, callee);
+        code_jump_if(m, code_when(X64If.Equal), true, machine_trap(m, MachineMessage.Null));
+        code_put(m, &f.call_value, 8, callee, default);
+        return;
+    }
+    machine_push(m, &m.open, *note);
+    code_put(m, &f.call, 4, {number: convert(i64, m.open.length) - 1, kind: IsaValueKind.Number, later: true, ..default}, default);
+}
+fn code_stop(m: MachineCode*): void { code_put(m, &code_forms(m).stop, 4, default, default); }
+fn code_outer(m: MachineCode*, at: u32): void {
+    if machine_failed(m) { return; }
+    var number: u32 = 0;
+    for (var i: u32 = 0 .. 4) { number |= convert(u32, m.code.data[at + i]) << (i * 8); }
+    x64_put(m.code.data + at, convert(i64, number + m.frame), 4);
+}
+fn code_leave(m: MachineCode*): void {
+    if m.frame != 0 { code_arithmetic(m, OpCode.Add, 8, m.processor.stack, isa_constant(convert(i64, m.frame))); machine_frame_step(m, m.code.length, MachineFrameKind.Gone, 0, 0); }
+    code_put(m, &code_forms(m).give_back, 4, default, default);
+    if m.frame != 0 && m.traps.length != 0 { machine_frame_step(m, m.code.length, MachineFrameKind.Again, 0, 0); }
+}
+// How the processor rounds stands in a register that only memory leads to: nearest even, small numbers
+// keep their bits, and no fault stops the program. It also counts the faults, and the caller's stay as they were.
+var X64Setting: i64 = 8064;
+fn code_setting(m: MachineCode*, ours: bool): void {
+    var f = code_forms(m); var caller = machine_frame_at(m, m.setting - 1); var own = machine_frame_at(m, m.setting + 3);
+    if ours { code_put(m, &f.setting_out, 0, caller, default); }
+    code_put(m, &f.setting_in, 0, ours ? own : caller, default);
+}
+var X64Page: u32 = 4096;
+// Registers that have nothing when a function begins.
+var X64Free: u32 = 11; var X64Walks: u32 = 10;
+fn code_enter(m: MachineCode*, room: usize): usize {
+    if m.frame == 0 || machine_failed(m) { return room; }
+    var before = m.code.length; var first = m.steps.length; var stack: u32 = m.processor.stack;
+    var pages = m.frame & ~(X64Page - 1); var rest = m.frame;
+    if pages != 0 {
+        // From a table for Windows nobody finds the caller while rsp moves. Linux before version 5.0
+        // refuses an access far below it.
+        var still = m.system == MachineSystem.Windows; var walks = still ? X64Walks : stack;
+        var end = x64_at(m.processor.stack, -convert(i64, pages)); var lowest = x64_at(convert(u8, walks), 0);
+        code_address(m, X64Free, &end);
+        if still { code_move(m, walks, stack, OpClass.U64); } else { machine_frame_step(m, m.code.length, MachineFrameKind.Base, X64Free, pages + m.processor.beside); }
+        var again = machine_here(m);
+        code_arithmetic(m, OpCode.Sub, 8, walks, isa_constant(convert(i64, X64Page)));
+        code_store_number(m, &lowest, 0, OpClass.U32);
+        code_put(m, &code_forms(m).compare, 8, code_r(walks), code_r(X64Free));
+        var goal: MachineGoal = {at: again + 1, ..default};
+        code_jump_when(m, X64If.NotEqual, &goal);
+        if !still { rest -= pages; machine_frame_step(m, m.code.length, MachineFrameKind.Base, stack, pages + m.processor.beside); }
+    }
+    if rest != 0 { code_arithmetic(m, OpCode.Sub, 8, stack, isa_constant(convert(i64, rest))); machine_frame_step(m, m.code.length, MachineFrameKind.Base, stack, m.frame + m.processor.beside); }
+    if m.setting != 0 { var own = machine_frame_at(m, m.setting + 3); code_store_number(m, &own, X64Setting, OpClass.U32); }
+    var length = m.code.length - before;
+    if length > room { machine_refuse(m); }
+    if machine_failed(m) { return room; }
+    copy(m.code.data + room - length, m.code.data + before, length);
+    for (var i = first .. m.steps.length) { m.steps.data[i].at -= convert(u32, before + length - room); }
+    m.code.length = before;
+    return room - length;
+}
+fn code_print_tag(class: OpClass): u64 {
+    var tags: u32[OpClassCount] = {SVoid, SBool, SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize, SF32, SF64, SVoid, SVoid, SType, SSyntax, SChecked, SStruct, SArray};
+    return tags[convert(u32, class)];
+}
+
+// Conditions.
+
+fn code_when(condition: X64If): MachineTest { return {condition: condition, ..default}; }
+// The opposite of each condition of x64 is the number beside it.
+fn code_opposite(test: MachineTest): MachineTest {
+    return {condition: convert(u8, test.condition ^ 1), known: test.known, holds: !test.holds,
+        nan: test.nan == MachineNan.Right ? MachineNan.Right : test.nan == MachineNan.Differs ? MachineNan.Counts : MachineNan.Differs};
+}
+fn code_compare_number(m: MachineCode*, at: IsaValue, number: i64, size: u32): void {
+    var zero = number == 0 && at.kind == IsaValueKind.Register;
+    code_put(m, zero ? &code_forms(m).test : &code_forms(m).compare, size, at, zero ? at : isa_constant(number));
+}
+fn code_equal(m: MachineCode*, register: u32, number: i64, class: OpClass, spare: u32): MachineTest {
+    var width = code_width(class); var value = code_signed(number, width);
+    if code_is_small(value) { code_compare_number(m, code_r(register), value, width); }
+    else {
+        code_number(m, spare, bits(u64, number), OpClass.U64);
+        code_put(m, &code_forms(m).compare, 8, code_r(register), code_r(spare));
+    }
+    return code_when(X64If.Equal);
+}
+fn code_less(class: OpClass): MachineTest { return code_when(operation_signed(class) ? X64If.Less : X64If.Below); }
+fn code_test(m: MachineCode*, value: u32): MachineTest {
+    value = machine_resolve(&m.look, value);
+    var number: i64; var row = &m.look.rows.data[value & ~OpConstantBit];
+    if machine_number(&m.look, value, &number) { return {known: true, holds: number != 0, ..default}; }
+    if row.kind == MachineKind.Condition { return code_decide(m, &m.body.ops[value]); }
+    var in_memory = machine_where(m, value) == MachineNowhere && (row.kind == MachineKind.Place || row.kind == MachineKind.Operand);
+    if in_memory { code_put(m, &code_forms(m).compare_byte, 4, machine_operand(m, value, 1), isa_constant(0)); }
+    else { code_compare_number(m, code_operand(m, value, 4), 0, 4); }
+    return code_when(X64If.NotEqual);
+}
+fn code_decide(m: MachineCode*, op: Op*): MachineTest {
+    var number: i64;
+    if machine_class(m.body, op.a) != OpClass.Bool || !machine_number(&m.look, op.b, &number) { return code_compare(m, op); }
+    // Whether something is true, or is false.
+    var test = code_test(m, op.a);
+    return (number != 0) == (op.code == OpCode.Eq) ? test : code_opposite(test);
+}
+fn code_compare(m: MachineCode*, op: Op*): MachineTest {
+    var class = machine_class(m.body, op.a); var code = op.code; var f = code_forms(m);
+    var a = machine_resolve(&m.look, op.a); var b = machine_resolve(&m.look, op.b);
+    if machine_is_float(class) {
+        // For a NaN, the processor says "below" and "equal". So "less" is asked the other way round.
+        var less = code == OpCode.Lt || code == OpCode.Le;
+        var second = code_operand_at(m, less ? a : b, machine_bytes(class));
+        code_put(m, &f.float_compare[code_pair(class)], 0, code_r(machine_register(m, less ? b : a)), second);
+        if code == OpCode.Eq { return {condition: X64If.Equal, nan: MachineNan.Differs, ..default}; }
+        if code == OpCode.Ne { return {condition: X64If.NotEqual, nan: MachineNan.Counts, ..default}; }
+        return code_when(code == OpCode.Lt || code == OpCode.Gt ? X64If.Above : X64If.AboveEqual);
+    }
+    var size = code_width(class);
+    var turned = (a & OpConstantBit) != 0;
+    if turned { var other = a; a = b; b = other; }
+    var second = code_operand(m, b, size);
+    if second.kind == IsaValueKind.Number && !code_is_small(second.number) { second = code_r(machine_register(m, b)); }
+    var first = second.kind == IsaValueKind.Address ? code_r(machine_register(m, a)) : code_operand_at(m, a, size);
+    if second.kind == IsaValueKind.Number { code_compare_number(m, first, second.number, size); } else { code_put(m, &f.compare, size, first, second); }
+    if code == OpCode.Eq { return code_when(X64If.Equal); }
+    if code == OpCode.Ne { return code_when(X64If.NotEqual); }
+    var less = (code == OpCode.Lt || code == OpCode.Le) != turned; var equal = code == OpCode.Le || code == OpCode.Ge;
+    if operation_signed(class) { return code_when(less ? (equal ? X64If.LessEqual : X64If.Less) : equal ? X64If.GreaterEqual : X64If.Greater); }
+    return code_when(less ? (equal ? X64If.BelowEqual : X64If.Below) : equal ? X64If.AboveEqual : X64If.Above);
+}
+// The condition as a bool in a register.
+fn code_truth(m: MachineCode*, test: MachineTest, register: u32): void {
+    var f = code_forms(m);
+    if test.known { code_number(m, register, test.holds ? 1 : 0, OpClass.Bool); return; }
+    code_put_if(m, &f.set, 4, convert(X64If, test.condition), code_r(register), default);
+    if test.nan != MachineNan.Right {
+        var counts = test.nan == MachineNan.Counts;
+        var other = machine_take(m, false, MachineNowhere);
+        code_put_if(m, &f.set, 4, counts ? X64If.Parity : X64If.NoParity, code_r(other), default);
+        code_arithmetic(m, counts ? OpCode.Or : OpCode.And, 4, register, code_r(other));
+    }
+    code_tidy(m, register, OpClass.Bool);
+}
+
+// Rows that only compute.
+fn code_row(m: MachineCode*, i: u32): void {
+    var body = m.body; var op = &body.ops[i]; var code = op.code; var class = machine_class(body, i);
+    if code == OpCode.Convert { if m.look.rows.data[i].kind == MachineKind.Same { code_fits(m, op, class); } else { code_convert(m, i, op); } }
+    else if code == OpCode.Bits { code_bits(m, i, op); }
+    else if code == OpCode.TruncSat { code_saturate(m, i, op, class); }
+    else if code == OpCode.Field || code == OpCode.Index || code == OpCode.Back { code_point(m, i, op); }
+    else if machine_compares(code) {
+        var test = code_decide(m, op);
+        var register = machine_result(m, i);
+        code_truth(m, test, register);
+        machine_gives(m, i, register);
+    } else if code == OpCode.Select { code_select(m, i, op); }
+    else if code == OpCode.ShiftLeft || code == OpCode.ShiftRight || code == OpCode.RotateLeft { code_shift(m, i, op); }
+    else if (code == OpCode.Div || code == OpCode.Rem) && !machine_is_float(class) { code_divide(m, i, op); }
+    else if machine_between(code, OpCode.Add, OpCode.Xor) || code == OpCode.Sqrt { code_compute(m, i, op, class); }
+    else if code == OpCode.Min || code == OpCode.Max { code_choose(m, i, op, class); }
+    else if machine_between(code, OpCode.Abs, OpCode.Nearest) { code_round(m, i, op, class); }
+    else if code == OpCode.CountOnes { code_count(m, i, op); }
+    else if code == OpCode.LeadingZeros || code == OpCode.TrailingZeros { code_zeros(m, i, op); }
+    else if code == OpCode.ReverseBytes || code == OpCode.ReverseBits { code_reverse(m, i, op, class); }
+    else if machine_between(code, OpCode.AtomicLoad, OpCode.AtomicCompareExchange) { code_atomic(m, i, op); }
+    else if code == OpCode.Relax { code_put(m, &code_forms(m).wait, 4, default, default); }
+    else { machine_refuse(m); }
+}
+fn code_compute(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var code = op.code; var number = !machine_is_float(class); var size = number ? code_width(class) : machine_bytes(class);
+    var a = machine_resolve(&m.look, op.a); var b = machine_resolve(&m.look, code == OpCode.Sqrt ? op.a : op.b);
+    // It saves a move if the first one ends here. Two NaNs may not change places.
+    if number && code != OpCode.Sub && ((a & OpConstantBit) != 0 || (!code_ends(m, a) && code_ends(m, b))) { var other = a; a = b; b = other; }
+    var second = number ? code_operand(m, b, size) : code_operand_at(m, b, size);
+    var register = code == OpCode.Sqrt ? machine_result(m, i) : machine_begin(m, i, a);
+    code_change(m, &code_forms(m).rows[convert(u32, code) * 3 + (number ? 0 : code_pair(class) + 1)], size, register, second);
+    if number && machine_bytes(class) < 4 && machine_between(code, OpCode.Add, OpCode.Mul) { code_tidy(m, register, class); }
+    // Each NaN of these is Tower's own, in both modes. Those of sums and products are it if the program asks for that.
+    if !number && (m.clean || code == OpCode.Sqrt) { code_one_nan(m, register, class); }
+    machine_gives(m, i, register);
+}
+// Whether a value is in a register that nobody needs behind this row.
+fn code_ends(m: MachineCode*, value: u32): bool { var where = machine_where(m, value); return where != MachineNowhere && machine_is_last(m, where); }
+// Gives every NaN the same bits.
+fn code_one_nan(m: MachineCode*, register: u32, class: OpClass): void { code_one_nan_by(m, register, class, machine_take(m, false, MachineNowhere)); }
+fn code_one_nan_by(m: MachineCode*, register: u32, class: OpClass, through: u32): void {
+    code_put(m, &code_forms(m).float_compare[code_pair(class)], 0, code_r(register), code_r(register));
+    var over = code_skip(m, X64If.NoParity);
+    code_number(m, through, float_nan(float_layout(machine_bytes(class) * 8)), class == OpClass.F64 ? OpClass.U64 : OpClass.U32);
+    code_move(m, register, through, class);
+    code_land(m, over);
+}
+
+var X64Count: u32 = 1;   // rcx: the only register that says by how much to shift.
+fn code_shift(m: MachineCode*, i: u32, op: Op*): void {
+    var class = machine_class(m.body, i); var size = code_width(class); var width = machine_bytes(class) * 8;
+    var f = code_forms(m); var turns = op.code == OpCode.RotateLeft; var kind: u32 = turns ? 3 : op.code == OpCode.ShiftLeft ? 0 : operation_signed(class) ? 2 : 1;
+    var by_number = &f.shift[kind]; var by_count = &f.shift_by[kind];
+    // Bits that come in again have to come out of the same small number. 32 is as good as 0 there.
+    if turns { size = machine_bytes(class); if size == 1 { by_number = &f.turn_byte[0]; by_count = &f.turn_byte[1]; } }
+    var cut = width < 32 && !turns;
+    var number: i64; var register: u32;
+    if machine_number(&m.look, op.b, &number) {
+        var count = number & convert(i64, width - 1);
+        if count == 0 { machine_gives_same(m, i, op.a); return; }
+        register = machine_begin(m, i, op.a);
+        code_put(m, by_number, size, code_r(register), isa_constant(count));
+    } else {
+        // The processor itself looks at the lowest 5 or 6 bits.
+        var count = machine_resolve(&m.look, op.b);
+        var there = machine_where(m, count) == X64Count;
+        if there && (!cut || (machine_is_last(m, X64Count) && count != machine_resolve(&m.look, op.a))) { m.locked |= machine_bit(X64Count); }
+        else { machine_vacate(m, X64Count); machine_bring(m, count, X64Count); }
+        // A variable can have the same content, and somebody may still read that there.
+        if cut { machine_forget(m, X64Count); code_arithmetic(m, OpCode.And, 4, X64Count, isa_constant(convert(i64, width - 1))); }
+        register = machine_begin(m, i, op.a);
+        code_put(m, by_count, size, code_r(register), default);
+    }
+    if (kind == 0 || turns) && width < 32 { code_tidy(m, register, class); }
+    machine_gives(m, i, register);
+}
+
+// Divisions give both results at once: the quotient in rax and the rest in rdx.
+var X64Quotient: u32 = 0; var X64Rest: u32 = 2;
+fn code_divide(m: MachineCode*, i: u32, op: Op*): void {
+    var class = machine_class(m.body, i); var size = code_width(class); var signed = operation_signed(class); var f = code_forms(m);
+    var number: i64; var known = machine_number(&m.look, op.b, &number); var rest = op.code == OpCode.Rem;
+    if known && !signed && number != 0 && (number & (number - 1)) == 0 {
+        // A power of two.
+        if number == 1 && !rest { machine_gives_same(m, i, op.a); return; }
+        var register = machine_begin(m, i, op.a);
+        if rest { code_arithmetic(m, OpCode.And, size, register, isa_constant(code_signed(number - 1, size))); }
+        else { code_put(m, &f.shift[1], size, code_r(register), isa_constant(trailing_zeros(bits(u64, number)))); }
+        machine_gives(m, i, register);
+        return;
+    }
+    machine_vacate(m, X64Rest);
+    if machine_where(m, machine_resolve(&m.look, op.a)) == X64Quotient && machine_is_last(m, X64Quotient) { m.locked |= machine_bit(X64Quotient); }
+    else { machine_vacate(m, X64Quotient); machine_bring(m, op.a, X64Quotient); }
+    var divisor = code_operand_at(m, op.b, size);
+    if op.c == 0 && (!known || number == 0) {
+        if !known { code_compare_number(m, divisor, 0, size); }
+        var test = code_when(X64If.Equal);
+        test.known = known; test.holds = known;
+        code_jump_if(m, test, true, machine_trap(m, MachineMessage.Zero));
+    }
+    if op.c == 0 && signed && (!known || number == -1) {
+        // The smallest number has no opposite.
+        var over: u32 = 0;
+        if !known { code_compare_number(m, divisor, -1, size); over = code_skip(m, X64If.NotEqual); }
+        var bytes = machine_bytes(class);
+        code_compare_number(m, code_r(X64Quotient), bytes < 4 ? -(convert(i64, 1) << (bytes * 8 - 1)) : 1, size);
+        code_jump_if(m, code_when(bytes < 4 ? X64If.Equal : X64If.Overflow), true, machine_trap(m, MachineMessage.Overflow));
+        if over != 0 { code_land(m, over); }
+    }
+    if signed { code_put(m, size == 8 ? &f.sign_wide : &f.sign, 4, default, default); } else { code_arithmetic(m, OpCode.Xor, 4, X64Rest, code_r(X64Rest)); }
+    code_put(m, signed ? &f.divide_signed : &f.divide, size, divisor, default);
+    machine_forget(m, X64Quotient); machine_forget(m, X64Rest);
+    machine_gives(m, i, rest ? X64Rest : X64Quotient);
+}
+
+// Bits.
+
+// The same without a sign. A small number with one has it in front, and that isn't part of it.
+fn code_unsigned(class: OpClass): OpClass { return class == OpClass.I8 ? OpClass.U8 : class == OpClass.I16 ? OpClass.U16 : class; }
+// Keeps the bits of a pattern, which repeats every 8 bits.
+fn code_keep(m: MachineCode*, register: u32, size: u32, pattern: u64, through: u32): void {
+    if size == 4 { code_arithmetic(m, OpCode.And, 4, register, isa_constant(code_signed(bits(i64, pattern * 16843009), 4))); return; }
+    code_number(m, through, pattern * (maxof(u64) / 255), OpClass.U64);
+    code_arithmetic(m, OpCode.And, 8, register, code_r(through));
+}
+// How many bits are 1: first in each 2 of them, then in each 4 and in each 8. A product adds up all bytes in
+// the highest one. Only newer processors have an instruction for this.
+//
+// Upstream: hackers-delight@2013 section 5-1, pop idea
+fn code_count(m: MachineCode*, i: u32, op: Op*): void {
+    var class = machine_class(m.body, op.a); var size = code_width(class); var f = code_forms(m);
+    var register = machine_begin(m, i, op.a); var half = machine_take(m, false, MachineNowhere); var through = machine_take(m, false, MachineNowhere);
+    if class != code_unsigned(class) { code_tidy(m, register, code_unsigned(class)); }
+    code_move(m, half, register, OpClass.U64);
+    code_put(m, &f.shift[1], size, code_r(half), isa_constant(1));
+    code_keep(m, half, size, 85, through);
+    code_arithmetic(m, OpCode.Sub, size, register, code_r(half));
+    code_move(m, half, register, OpClass.U64);
+    code_put(m, &f.shift[1], size, code_r(half), isa_constant(2));
+    code_keep(m, half, size, 51, through);
+    code_keep(m, register, size, 51, through);
+    code_arithmetic(m, OpCode.Add, size, register, code_r(half));
+    code_move(m, half, register, OpClass.U64);
+    code_put(m, &f.shift[1], size, code_r(half), isa_constant(4));
+    code_arithmetic(m, OpCode.Add, size, register, code_r(half));
+    code_keep(m, register, size, 15, through);
+    if size == 4 { code_arithmetic(m, OpCode.Mul, 4, register, isa_constant(16843009)); }
+    else { code_number(m, through, maxof(u64) / 255, OpClass.U64); code_arithmetic(m, OpCode.Mul, 8, register, code_r(through)); }
+    code_put(m, &f.shift[1], size, code_r(register), isa_constant(size * 8 - 8));
+    machine_gives(m, i, register);
+}
+// The processor says where the highest or the lowest 1 is. Without any, it says nothing about the register.
+fn code_zeros(m: MachineCode*, i: u32, op: Op*): void {
+    var class = machine_class(m.body, op.a); var size = code_width(class); var width = machine_bytes(class) * 8; var f = code_forms(m);
+    var above = op.code == OpCode.LeadingZeros;
+    var source = code_r(machine_register(m, op.a)); var none = machine_take(m, false, MachineNowhere);
+    var register = machine_take(m, false, m.look.rows.data[i].wanted);
+    if above && class != code_unsigned(class) { code_put(m, &f.loads[convert(u32, code_unsigned(class))], 4, code_r(register), source); source = code_r(register); }
+    // Counted from above, the place n of a 1 is width - 1 - n, and with these widths that is the same as an exclusive or.
+    code_number(m, none, convert(u64, above ? width * 2 - 1 : width), OpClass.U32);
+    code_put(m, above ? &f.highest : &f.lowest, size, code_r(register), source);
+    code_put_if(m, &f.choose, 4, X64If.Equal, code_r(register), code_r(none));
+    if above { code_arithmetic(m, OpCode.Xor, 4, register, isa_constant(width - 1)); }
+    machine_gives(m, i, register);
+}
+// Upstream: hackers-delight@2013 section 7-1, rev idea
+fn code_reverse(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var size = code_width(class); var bytes = machine_bytes(class); var f = code_forms(m);
+    var register = machine_begin(m, i, op.a);
+    if op.code == OpCode.ReverseBytes {
+        if bytes == 2 { code_put(m, &f.shift[3], 2, code_r(register), isa_constant(8)); } else if bytes != 1 { code_put(m, &f.swap, size, code_r(register), default); }
+    } else {
+        // First the bytes, then the halves of each byte, and so on. What stood above a small number is below it then.
+        var half = machine_take(m, false, MachineNowhere); var through = machine_take(m, false, MachineNowhere);
+        var patterns: u64[3] = {15, 51, 85};
+        code_put(m, &f.swap, size, code_r(register), default);
+        for (var k: u32 = 0 .. 3) {
+            var count = isa_constant(4 >> k);
+            code_move(m, half, register, OpClass.U64);
+            code_put(m, &f.shift[1], size, code_r(half), count);
+            code_keep(m, half, size, patterns[k], through);
+            code_keep(m, register, size, patterns[k], through);
+            code_put(m, &f.shift[0], size, code_r(register), count);
+            code_arithmetic(m, OpCode.Or, size, register, code_r(half));
+        }
+        if bytes < 4 { code_put(m, &f.shift[1], 4, code_r(register), isa_constant(32 - bytes * 8)); }
+    }
+    if bytes < 4 { code_tidy(m, register, class); }
+    machine_gives(m, i, register);
+}
+
+// Numbers that several threads use. On x64 every load and store is seen in its order, but a store can still wait
+// while later loads are done. `xchg` and everything with `lock` waits for it.
+fn code_atomic(m: MachineCode*, i: u32, op: Op*): void {
+    var code = op.code; var value = code == OpCode.AtomicLoad ? i : op.b; var class = machine_class(m.body, value); var size = machine_bytes(class); var f = code_forms(m);
+    var used = op.type != 0 && machine_last(m, i) != i;
+    var compares = code == OpCode.AtomicCompareExchange || code == OpCode.AtomicOr && used;
+    if compares {
+        // What has to stand in memory is in rax, and so is the answer.
+        if code == OpCode.AtomicCompareExchange && machine_where(m, machine_resolve(&m.look, op.b)) == X64Quotient && machine_is_last(m, X64Quotient) { m.locked |= machine_bit(X64Quotient); }
+        else { machine_vacate(m, X64Quotient); if code == OpCode.AtomicCompareExchange { machine_bring(m, op.b, X64Quotient); } }
+    }
+    var address = machine_register(m, op.a); var at = x64_at(convert(u8, address), 0);
+    code_compare_number(m, code_r(address), 0, 8);
+    code_jump_if(m, code_when(X64If.Equal), true, machine_trap(m, MachineMessage.Atomic));
+    code_put(m, &f.test_byte, 4, code_r(address), isa_constant(size - 1));
+    code_jump_if(m, code_when(X64If.NotEqual), true, machine_trap(m, MachineMessage.Atomic));
+    if code == OpCode.AtomicLoad {
+        var register = machine_result(m, i);
+        code_load(m, register, &at, class);
+        machine_gives(m, i, register);
+    } else if code == OpCode.AtomicCompareExchange {
+        code_put_locked(m, &f.exchange_same, size, at, code_r(machine_register(m, op.c)));
+        machine_forget(m, X64Quotient);
+        if size < 8 { m.dirty |= machine_bit(X64Quotient); }
+        machine_gives(m, i, X64Quotient);
+    } else if code == OpCode.AtomicOr && !used {
+        var second = code_operand(m, op.b, size);
+        if second.kind == IsaValueKind.Address || second.kind == IsaValueKind.Number && !code_is_small(second.number) { second = code_r(machine_register(m, op.b)); }
+        code_put_locked(m, &f.set_bits, size, at, second);
+    } else if code == OpCode.AtomicOr {
+        var second = code_operand(m, op.b, size); var next = machine_take(m, false, MachineNowhere);
+        if second.kind == IsaValueKind.Number && !code_is_small(second.number) { second = code_r(machine_register(m, op.b)); }
+        code_load(m, X64Quotient, &at, class);
+        var again: MachineGoal = {at: machine_here(m) + 1, ..default};
+        code_move(m, next, X64Quotient, class);
+        code_arithmetic(m, OpCode.Or, size, next, second);
+        code_put_locked(m, &f.exchange_same, size, at, code_r(next));
+        code_jump_when(m, X64If.NotEqual, &again);
+        machine_gives(m, i, X64Quotient);
+    } else {
+        var register = machine_begin(m, i, op.b);
+        if code == OpCode.AtomicAdd { code_put_locked(m, &f.add_old, size, at, code_r(register)); } else { code_put(m, &f.exchange, size, at, code_r(register)); }
+        if used { machine_gives(m, i, register); }
+    }
+}
+
+fn code_select(m: MachineCode*, i: u32, op: Op*): void {
+    var class = machine_class(m.body, i); var float = machine_is_float(class); var size = float ? machine_bytes(class) : code_width(class);
+    var f = code_forms(m);
+    var test = code_test(m, op.a); var yes = op.b; var no = op.c;
+    if test.known { machine_gives_same(m, i, test.holds ? yes : no); return; }
+    // With "no NaN and ..." both answers would need a look at the first value.
+    if test.nan == MachineNan.Differs { test = code_opposite(test); yes = op.c; no = op.b; }
+    var counts = test.nan == MachineNan.Counts;
+    m.flags = true;
+    var second = code_operand_at(m, yes, size);
+    var register = machine_begin(m, i, no);
+    if !float {
+        code_put_if(m, &f.choose, size, convert(X64If, test.condition), code_r(register), second);
+        if counts { code_put_if(m, &f.choose, size, X64If.Parity, code_r(register), second); }
+    } else {
+        var take = counts ? code_skip(m, X64If.Parity) : 0;
+        var over = code_skip(m, test.condition ^ 1);
+        if counts { code_land(m, take); }
+        if second.kind == IsaValueKind.Address { code_load(m, register, &second, class); } else { code_move(m, register, second.base + MachineFloats, class); }
+        code_land(m, over);
+    }
+    m.flags = false;
+    machine_gives(m, i, register);
+}
+
+// Numbers and their types.
+
+// The value stays as it is, but it's a trap if the other type hasn't got it.
+fn code_fits(m: MachineCode*, op: Op*, to: OpClass): void {
+    var from = machine_class(m.body, op.a); var given = machine_bytes(from); var wanted = machine_bytes(to); var size = code_width(from);
+    var f = code_forms(m);
+    var failed = X64If.Above;
+    if operation_signed(from) && operation_signed(to) {
+        var source = machine_register(m, op.a); var other = machine_take(m, false, MachineNowhere);
+        code_put(m, &f.loads[convert(u32, to)], 4, code_r(other), code_r(source));
+        code_put(m, &f.compare, 4, code_r(other), code_r(source));
+        failed = X64If.NotEqual;
+    } else if (operation_signed(from) && wanted >= given) || (wanted == given && given >= 4) {
+        code_compare_number(m, code_r(machine_register(m, op.a)), 0, size);
+        failed = X64If.Sign;
+    } else {
+        var limit = (convert(i64, 1) << (wanted * 8 - (operation_signed(to) ? 1 : 0))) - 1;
+        var source = machine_register(m, op.a);
+        if size == 8 && !code_is_small(limit) {
+            var other = machine_take(m, false, MachineNowhere);
+            code_move(m, other, source, OpClass.U64);
+            code_put(m, &f.shift[1], 8, code_r(other), isa_constant(32));
+            failed = X64If.NotEqual;
+        } else { code_compare_number(m, code_r(source), limit, size); }
+    }
+    code_jump_if(m, code_when(failed), true, machine_trap(m, MachineMessage.Conversion));
+}
+// A number of 8 bytes as one of 1, 2 or 4, all with a sign.
+fn code_narrow(m: MachineCode*, register: u32, source: u32, to: OpClass): void {
+    var f = code_forms(m);
+    code_put(m, to == OpClass.I32 ? &f.wide : &f.loads[convert(u32, to)], 8, code_r(register), code_r(source));
+    code_put(m, &f.compare, 8, code_r(register), code_r(source));
+    code_jump_if(m, code_when(X64If.NotEqual), true, machine_trap(m, MachineMessage.Conversion));
+    code_tidy(m, register, OpClass.U32);
+}
+fn code_convert(m: MachineCode*, i: u32, op: Op*): void {
+    var from = machine_class(m.body, op.a); var to = machine_class(m.body, i); var f = code_forms(m); var register: u32;
+    if to == OpClass.Bool {
+        var test = code_when(X64If.NotEqual);
+        if machine_is_float(from) {
+            var source = machine_register(m, op.a); var zero = machine_take(m, true, MachineNowhere);
+            code_number(m, zero, 0, from);
+            code_put(m, &f.float_compare[code_pair(from)], 0, code_r(source), code_r(zero));
+            test.nan = MachineNan.Counts;
+        } else { code_compare_number(m, code_operand_at(m, op.a, code_width(from)), 0, code_width(from)); }
+        register = machine_result(m, i);
+        code_truth(m, test, register);
+    } else if machine_is_float(to) && machine_is_float(from) {
+        if from == to { register = machine_begin(m, i, op.a); }
+        else {
+            var second = code_operand_at(m, op.a, machine_bytes(from));
+            register = machine_result(m, i);
+            code_change(m, &f.to_other[code_pair(from)], 0, register, second);
+        }
+        if m.clean { code_one_nan(m, register, to); }
+    } else if machine_is_float(to) { register = code_from_whole(m, i, op, from, to); }
+    else if machine_is_float(from) { register = code_to_whole(m, i, op, from, to); }
+    else if machine_bytes(from) < 8 {
+        var source = code_operand_at(m, op.a, 4);
+        register = machine_result(m, i);
+        code_put(m, &f.wide, 8, code_r(register), source);
+    } else {
+        var source = machine_register(m, op.a);
+        register = machine_take(m, false, m.look.rows.data[i].wanted);
+        if op.c != 0 { code_move(m, register, source, OpClass.U32); } else { code_narrow(m, register, source, to); }
+    }
+    machine_gives(m, i, register);
+}
+fn code_from_whole(m: MachineCode*, i: u32, op: Op*, from: OpClass, to: OpClass): u32 {
+    var f = code_forms(m); var choice = &f.from_whole[code_pair(to)];
+    var large = machine_bytes(from) == 8 && !operation_signed(from);
+    // The processor takes numbers with a sign. One of 32 bits without a sign is a positive one of 64.
+    var size: u32 = from == OpClass.U32 || machine_bytes(from) == 8 ? 8 : 4;
+    var source = large || from == OpClass.U32 ? code_r(machine_register(m, op.a)) : code_operand_at(m, op.a, size);
+    var register = machine_take(m, true, m.look.rows.data[i].wanted);
+    var half = large ? machine_take(m, false, MachineNowhere) : 0; var lowest = large ? machine_take(m, false, MachineNowhere) : 0;
+    // Otherwise the processor waits for what was in the register before.
+    code_number(m, register, 0, to);
+    if !large { code_change(m, choice, size, register, source); return register; }
+    // From 2^63 on: half of it, and the lowest bit stays so that it is rounded in the same way.
+    code_move(m, half, source.base, OpClass.U64);
+    code_compare_number(m, source, 0, 8);
+    var small = code_skip(m, X64If.NoSign);
+    code_move(m, lowest, source.base, OpClass.U64);
+    code_put(m, &f.shift[1], 8, code_r(half), isa_constant(1));
+    code_arithmetic(m, OpCode.And, 4, lowest, isa_constant(1));
+    code_arithmetic(m, OpCode.Or, 8, half, code_r(lowest));
+    code_land(m, small);
+    code_change(m, choice, 8, register, code_r(half));
+    code_compare_number(m, source, 0, 8);
+    var over = code_skip(m, X64If.NoSign);
+    code_change(m, &f.rows[convert(u32, OpCode.Add) * 3 + code_pair(to) + 1], 0, register, code_r(register));
+    code_land(m, over);
+    return register;
+}
+// Rounds toward 0. For what it can't give, the processor gives the smallest number of 64 bits.
+fn code_to_whole(m: MachineCode*, i: u32, op: Op*, from: OpClass, to: OpClass): u32 {
+    var f = code_forms(m); var choice = &f.to_whole[code_pair(from)]; var size = machine_bytes(from);
+    var source = machine_register(m, op.a);
+    var register = machine_take(m, false, m.look.rows.data[i].wanted); var fits = op.c != 0;
+    code_put(m, choice, fits && machine_bytes(to) < 8 && to != OpClass.U32 ? 4 : 8, code_r(register), code_r(source));
+    if fits && (machine_bytes(to) < 8 || operation_signed(to)) { return register; }
+    if machine_bytes(to) < 8 {
+        var other = machine_take(m, false, MachineNowhere);
+        if operation_signed(to) { code_move(m, other, register, OpClass.U64); code_narrow(m, register, other, to); return register; }
+        // Without a sign, also negative numbers are above the largest one.
+        if machine_bytes(to) == 4 { code_move(m, other, register, OpClass.U64); code_put(m, &f.shift[1], 8, code_r(other), isa_constant(32)); }
+        else { code_compare_number(m, code_r(register), (convert(i64, 1) << (machine_bytes(to) * 8)) - 1, 8); }
+        code_jump_if(m, code_when(machine_bytes(to) == 4 ? X64If.NotEqual : X64If.Above), true, machine_trap(m, MachineMessage.Conversion));
+        return register;
+    }
+    // 2^63, with the sign of the smallest number for a type that has one.
+    var border = machine_take(m, true, MachineNowhere); var bias = float_layout(size * 8).bias; var fraction = float_layout(size * 8).fraction;
+    var power = convert(u64, convert(u32, bias) + 63) << fraction; var signed = operation_signed(to);
+    var through = machine_take(m, false, MachineNowhere); var lower = signed ? 0 : machine_take(m, true, MachineNowhere);
+    code_compare_number(m, code_r(register), signed ? 1 : 0, 8);
+    var over = code_skip(m, signed ? X64If.NoOverflow : X64If.NoSign);
+    code_number(m, through, signed ? power | float_layout(size * 8).sign : power, size == 8 ? OpClass.U64 : OpClass.U32);
+    code_move(m, border, through, from);
+    if signed {
+        code_put(m, &f.float_compare[code_pair(from)], 0, code_r(source), code_r(border));
+        code_jump_if(m, {condition: X64If.NotEqual, nan: MachineNan.Counts, ..default}, true, machine_trap(m, MachineMessage.Conversion));
+    } else {
+        // The upper half of the numbers comes down by 2^63 and back.
+        code_move(m, lower, source, from);
+        code_change(m, &f.rows[convert(u32, OpCode.Sub) * 3 + code_pair(from) + 1], 0, lower, code_r(border));
+        code_put(m, choice, 8, code_r(register), code_r(lower));
+        if !fits {
+            code_compare_number(m, code_r(register), 0, 8);
+            code_jump_if(m, code_when(X64If.Sign), true, machine_trap(m, MachineMessage.Conversion));
+        }
+        code_number(m, through, convert(u64, 1) << 63, OpClass.U64);
+        code_arithmetic(m, OpCode.Xor, 8, register, code_r(through));
+    }
+    code_land(m, over);
+    return register;
+}
+// A power of 2 as a float, by way of another register.
+fn code_power(m: MachineCode*, register: u32, power: u32, class: OpClass, through: u32): void {
+    var layout = float_layout(machine_bytes(class) * 8);
+    code_number(m, through, (convert(u64, layout.bias) + power) << layout.fraction, class == OpClass.F64 ? OpClass.U64 : OpClass.U32);
+    code_move(m, register, through, class);
+}
+// The register gets the other number if this comes out of a comparison.
+fn code_take_if(m: MachineCode*, choice: X64Choice*, size: u32, one: u32, second: u32, condition: X64If, register: u32, other: u32): void {
+    code_put(m, choice, size, code_r(one), code_r(second));
+    code_put_if(m, &code_forms(m).choose, 8, condition, code_r(register), code_r(other));
+}
+// The nearest number that the type has, and 0 for a NaN. Comparisons of floats say "below" for a NaN.
+fn code_saturate(m: MachineCode*, i: u32, op: Op*, to: OpClass): void {
+    var f = code_forms(m); var from = machine_class(m.body, op.a); var compare = &f.float_compare[code_pair(from)]; var whole = &f.to_whole[code_pair(from)];
+    var bytes = machine_bytes(to); var signed = operation_signed(to);
+    var source = machine_register(m, op.a); var register = machine_take(m, false, m.look.rows.data[i].wanted);
+    var other = machine_take(m, false, MachineNowhere); var border = machine_take(m, true, MachineNowhere);
+    if bytes < 8 {
+        // 2^32 is above all of these types. What is too low for 64 bits becomes the lowest number there, also a NaN.
+        code_power(m, border, 32, from, other);
+        code_change(m, &f.rows[convert(u32, OpCode.Min) * 3 + code_pair(from) + 1], 0, border, code_r(source));
+        code_put(m, whole, 8, code_r(register), code_r(border));
+        var high = (convert(i64, 1) << (bytes * 8 - (signed ? 1 : 0))) - 1;
+        code_number(m, other, bits(u64, signed ? -high - 1 : 0), OpClass.U64);
+        code_take_if(m, &f.compare, 8, register, other, X64If.Less, register, other);
+        code_number(m, other, bits(u64, high), OpClass.U64);
+        code_take_if(m, &f.compare, 8, register, other, X64If.Greater, register, other);
+    } else {
+        code_put(m, whole, 8, code_r(register), code_r(source));
+        code_power(m, border, 63, from, other);
+        if signed {
+            code_number(m, other, maxof(u64) >> 1, OpClass.U64);
+            code_take_if(m, compare, 0, source, border, X64If.AboveEqual, register, other);
+        } else {
+            // From 2^63 on, the first number is the lowest one, and the rest comes from what is above 2^63.
+            var lower = machine_take(m, true, MachineNowhere); var half = machine_take(m, false, MachineNowhere);
+            code_move(m, lower, source, from);
+            code_change(m, &f.rows[convert(u32, OpCode.Sub) * 3 + code_pair(from) + 1], 0, lower, code_r(border));
+            code_put(m, whole, 8, code_r(other), code_r(lower));
+            code_move(m, half, register, OpClass.U64);
+            code_put(m, &f.shift[2], 8, code_r(half), isa_constant(63));
+            code_arithmetic(m, OpCode.And, 8, half, code_r(other));
+            code_arithmetic(m, OpCode.Or, 8, register, code_r(half));
+            code_number(m, border, 0, from); code_number(m, other, 0, OpClass.U64);
+            code_take_if(m, compare, 0, source, border, X64If.Below, register, other);
+            code_power(m, border, 64, from, other);
+            code_number(m, other, maxof(u64), OpClass.U64);
+            code_take_if(m, compare, 0, source, border, X64If.AboveEqual, register, other);
+        }
+    }
+    if signed {
+        code_number(m, other, 0, OpClass.U64);
+        code_take_if(m, compare, 0, source, source, X64If.Parity, register, other);
+    }
+    if bytes < 8 { code_tidy(m, register, OpClass.U32); }
+    machine_gives(m, i, register);
+}
+fn code_bits(m: MachineCode*, i: u32, op: Op*): void {
+    var from = machine_class(m.body, op.a); var to = machine_class(m.body, i); var bytes = machine_bytes(to);
+    var source = code_operand_at(m, op.a, bytes);
+    var number = machine_is_float(from) ? MachineFloats : 0;
+    var register = machine_result(m, i);
+    if source.kind == IsaValueKind.Address { code_load(m, register, &source, to); }
+    else if bytes < 4 { code_put(m, &code_forms(m).loads[convert(u32, to)], 4, code_r(register), source); }
+    else { code_move(m, register, source.base + number, to); }
+    machine_gives(m, i, register);
+}
+
+// Addresses. An instruction adds up two registers, one of them times 1, 2, 4 or 8, and a number.
+fn code_point(m: MachineCode*, i: u32, op: Op*): void {
+    var row = &m.look.rows.data[i]; var size = machine_element(m.body, op.type); var f = code_forms(m);
+    var offset: i64; var number: i64;
+    if machine_fixed(&m.look, op, &offset) {
+        var register: u32;
+        if offset <= MachineReach && offset >= -MachineReach {
+            var at = machine_address(m, op.a, offset);
+            register = machine_result(m, i);
+            code_address(m, register, &at);
+        } else {
+            register = machine_begin(m, i, op.a);
+            code_arithmetic(m, OpCode.Add, 8, register, isa_constant(offset));
+        }
+        machine_gives(m, i, register);
+        return;
+    }
+    var class = machine_class(m.body, op.b); var width = code_width(class); var known = machine_number(&m.look, op.b, &number);
+    if op.code == OpCode.Index && op.c != 0 {
+        // A negative index is a very large one, too.
+        var limit = convert(i64, op.c);
+        var at = known || (width == 8 && !code_is_small(limit)) ? code_r(machine_register(m, op.b)) : code_operand_at(m, op.b, width);
+        if width == 8 && !code_is_small(limit) {
+            var other = machine_take(m, false, MachineNowhere);
+            code_number(m, other, op.c, OpClass.U64);
+            code_put(m, &f.compare, 8, at, code_r(other));
+        } else { code_compare_number(m, at, code_signed(limit, width), width); }
+        code_jump_if(m, code_when(X64If.AboveEqual), true, machine_trap(m, MachineMessage.Index));
+    }
+    if row.kind == MachineKind.Address && !row.own { return; }
+    // The index as a number of 64 bits. If it isn't a register of its own yet, it gets one before it is multiplied.
+    var short = op.code != OpCode.Back && (size == 1 || size == 2 || size == 4 || size == 8);
+    var index: u32; var own = true;
+    if known { index = machine_take(m, false, MachineNowhere); code_number(m, index, bits(u64, number), OpClass.U64); }
+    else if operation_signed(class) && width == 4 {
+        var at = code_operand_at(m, op.b, 4);
+        index = machine_take(m, false, row.own ? row.wanted : MachineNowhere);
+        code_put(m, &f.wide, 8, code_r(index), at);
+    } else { index = machine_register(m, op.b); own = false; }
+    if !short && size != 1 {
+        if !own { var other = machine_take(m, false, MachineNowhere); code_move(m, other, index, OpClass.U64); index = other; }
+        code_arithmetic(m, OpCode.Mul, 8, index, isa_constant(bits(i64, size)));
+    }
+    if row.own { machine_gives(m, i, index); return; }
+    if op.code == OpCode.Back {
+        var register = machine_begin(m, i, op.a);
+        code_arithmetic(m, OpCode.Sub, 8, register, code_r(index));
+        machine_gives(m, i, register);
+        return;
+    }
+    var at = machine_address(m, op.a, 0);
+    if at.index != X64None || at.base == X64Rip {
+        var base = machine_take(m, false, MachineNowhere);
+        code_address(m, base, &at);
+        at = x64_at(convert(u8, base), 0);
+    }
+    at.index = convert(u8, index); at.scale = short ? convert(u8, size) : 1;
+    var register = machine_result(m, i);
+    code_address(m, register, &at);
+    machine_gives(m, i, register);
+}
+
+// Functions of one or two numbers.
+
+fn code_choose(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var f = code_forms(m); var least = op.code == OpCode.Min; var signed = operation_signed(class);
+    if !machine_is_float(class) {
+        var size = code_width(class);
+        var second = code_operand_at(m, op.b, size);
+        var register = machine_begin(m, i, op.a);
+        code_put(m, &f.compare, size, code_r(register), second);
+        code_put_if(m, &f.choose, size, signed ? (least ? X64If.Greater : X64If.Less) : least ? X64If.Above : X64If.Below, code_r(register), second);
+        machine_gives(m, i, register);
+        return;
+    }
+    // The processor's own instruction gives the second one if both are equal or one is a NaN. None of
+    // those that compute with floats changes the flags.
+    var compare = &f.float_compare[code_pair(class)];
+    var second = code_r(machine_register(m, op.b));
+    var register = machine_begin(m, i, op.a); var through = machine_take(m, false, MachineNowhere);
+    code_put(m, compare, 0, code_r(register), second);
+    var nan = code_skip(m, X64If.Parity); var differ = code_skip(m, X64If.NotEqual);
+    // 0 and -0 are equal, and only the sign tells them apart.
+    code_change(m, &f.rows[convert(u32, least ? OpCode.Or : OpCode.And) * 3 + 1], 16, register, second);
+    var equal = code_skip(m, X64If.Equal);
+    code_land(m, nan);
+    code_put(m, compare, 0, code_r(register), code_r(register));
+    var number = code_skip(m, X64If.NoParity);
+    code_move(m, register, second.base + MachineFloats, class);
+    code_one_nan_by(m, register, class, through);
+    var other = code_skip_always(m);
+    code_land(m, differ);
+    code_change(m, &f.rows[convert(u32, op.code) * 3 + code_pair(class) + 1], 0, register, second);
+    code_land(m, equal); code_land(m, number); code_land(m, other);
+    machine_gives(m, i, register);
+}
+fn code_round(m: MachineCode*, i: u32, op: Op*, class: OpClass): void {
+    var f = code_forms(m); var pair = code_pair(class); var code = op.code;
+    if code == OpCode.Abs {
+        var register = machine_begin(m, i, op.a); var mask = machine_take(m, true, MachineNowhere);
+        code_change(m, &f.ones, 16, mask, code_r(mask));
+        code_change(m, &f.shift_float[pair], 16, mask, isa_constant(1));
+        code_change(m, &f.rows[convert(u32, OpCode.And) * 3 + 1], 16, register, code_r(mask));
+        machine_gives(m, i, register);
+        return;
+    }
+    // By way of a whole number. What is too large for that is one already, and a NaN stays one.
+    var source = machine_register(m, op.a); var register = machine_take(m, true, m.look.rows.data[i].wanted);
+    var whole = machine_take(m, false, MachineNowhere); var sign = machine_take(m, true, MachineNowhere); var one = machine_take(m, true, MachineNowhere);
+    var through = machine_take(m, false, MachineNowhere);
+    code_move(m, register, source, class);
+    code_put(m, code == OpCode.Nearest ? &f.to_nearest[pair] : &f.to_whole[pair], 8, code_r(whole), code_r(source));
+    code_compare_number(m, code_r(whole), 1, 8);
+    var over = code_skip(m, X64If.Overflow);
+    code_change(m, &f.from_whole[pair], 8, register, code_r(whole));
+    if code == OpCode.Floor || code == OpCode.Ceil {
+        var floor = code == OpCode.Floor;
+        var layout = float_layout(machine_bytes(class) * 8);
+        code_put(m, &f.float_compare[pair], 0, floor ? code_r(source) : code_r(register), floor ? code_r(register) : code_r(source));
+        var fine = code_skip(m, X64If.AboveEqual);
+        code_number(m, through, convert(u64, layout.bias) << layout.fraction | (floor ? layout.sign : 0), pair != 0 ? OpClass.U64 : OpClass.U32);
+        code_move(m, one, through, class);
+        code_change(m, &f.rows[convert(u32, OpCode.Add) * 3 + pair + 1], 0, register, code_r(one));
+        code_land(m, fine);
+    }
+    // -0.5 becomes -0.
+    code_change(m, &f.ones, 16, sign, code_r(sign));
+    code_change(m, &f.shift_float[pair], 16, sign, isa_constant(1));
+    code_change(m, &f.without, 16, sign, code_r(source));
+    code_change(m, &f.rows[convert(u32, OpCode.Or) * 3 + 1], 16, register, code_r(sign));
+    code_land(m, over);
+    code_one_nan_by(m, register, class, through);
+    machine_gives(m, i, register);
+}
+
+// Short copies and fills. First everything is read, because the two places may overlap. What is left over
+// behind pieces of 16 bytes is part of one more, which begins a little earlier.
+struct X64Pieces { size: u32; count: u32; at: u32[4]; }
+fn code_pieces(length: u32): X64Pieces {
+    var size: u32 = length >= 16 ? 16 : length >= 8 ? 8 : length >= 4 ? 4 : length >= 2 ? 2 : 1;
+    var pieces: X64Pieces = {size: size, ..default};
+    for (var at: u32 = 0; at < length; at += size) { pieces.at[pieces.count++] = at + size > length ? length - size : at; }
+    return pieces;
+}
+fn code_copy(m: MachineCode*, op: Op*): void {
+    var f = code_forms(m); var length: i64; var byte: i64;
+    machine_number(&m.look, op.c, &length);
+    if length == 0 { return; }
+    var pieces = code_pieces(convert(u32, length)); var block = pieces.size == 16;
+    var class = pieces.size == 8 ? OpClass.U64 : pieces.size == 4 ? OpClass.U32 : pieces.size == 2 ? OpClass.U16 : OpClass.U8;
+    var to = machine_address(m, op.a, 0); var held: u32[4] = default;
+    if op.code == OpCode.Copy {
+        var from = machine_address(m, op.b, 0);
+        for (var k: u32 = 0 .. pieces.count) {
+            var at = code_behind(m, &from, pieces.at[k]);
+            held[k] = machine_take(m, block, MachineNowhere);
+            if block { code_put(m, &f.block_in, 16, code_r(held[k]), at); } else { code_load(m, held[k], &at, class); }
+        }
+    } else {
+        machine_number(&m.look, op.b, &byte);
+        var pattern = (bits(u64, byte) & 255) * (maxof(u64) / 255);
+        held[0] = machine_take(m, block, MachineNowhere);
+        code_number(m, held[0], pattern, block ? OpClass.F64 : class);
+        if block && pattern != 0 { code_change(m, &f.twice, 16, held[0], code_r(held[0])); }
+    }
+    for (var k: u32 = 0 .. pieces.count) {
+        var at = code_behind(m, &to, pieces.at[k]); var register = held[op.code == OpCode.Copy ? k : 0];
+        if block { code_put(m, &f.block_out, 16, at, code_r(register)); } else { code_store(m, &at, register, class); }
+    }
+}
+// So many bytes behind an address.
+fn code_behind(m: MachineCode*, at: IsaValue*, distance: u32): IsaValue {
+    var next = *at;
+    if at.base != X64Rip { next.number += distance; return next; }
+    var note = m.open.data[convert(usize, at.number)];
+    return code_outside(m, note.what, note.number, note.offset + distance, false);
+}
+
+// What docs/machine-code-rows.md says about calls.
+fn x64_calls(system: MachineSystem): MachineCalls {
+    var windows = system == MachineSystem.Windows;
+    var calls: MachineCalls = {number_count: 6, float_count: 8, callee: X64Free, ..default};
+    var numbers: u8[6] = {7, 6, 2, 1, 8, 9}; var given: u8[4] = {1, 2, 8, 9};
+    if windows { calls.number_count = 4; calls.float_count = 4; calls.together = true; calls.below = 32; }
+    for (var i: u32 = 0 .. 6) { calls.numbers[i] = windows ? (i < 4 ? given[i] : 0) : numbers[i]; }
+    for (var i: u32 = 0 .. 8) { calls.floats[i] = convert(u8, MachineFloats + i); }
+    // Those that a called function may change. Nothing has to be saved that way.
+    var floats: u32 = windows ? 6 : 16;
+    calls.values = (windows ? 3847 : 4039) | ((convert(u64, 1) << floats) - 1) << MachineFloats;
+    calls.spare[0] = 0; calls.spare[1] = convert(u8, MachineFloats + floats - 1);
+    return calls;
+}
+fn x64_processor(): MachineProcessor {
+    return {stack: 4, none: X64None, beside: 8, move: code_move, load: code_load, store: code_store, store_number: code_store_number, number: code_number,
+        number_outside: code_number_outside, address: code_address, outside: code_outside, tidy: code_tidy, row: code_row, test: code_test, equal: code_equal, less: code_less,
+        jump: code_jump, jump_if: code_jump_if, patch: code_patch, call: code_call, copy: code_copy, print_tag: code_print_tag, stop: code_stop, setting: code_setting, outer: code_outer,
+        leave: code_leave, enter: code_enter};
+}

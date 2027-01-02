@@ -328,7 +328,7 @@ fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
     strict.files.tools = judged.files.tools;
     strict.listing = {data: judged.files.listing.data, length: judged.files.listing.length};
     var engine = &strict.engine; var judge = &engine.judge;
-    *engine = {threads: first.threads, stop: first.stop, began: clock_now(), spoke: clock_now(), told: clock_now(),
+    *engine = {threads: first.threads, stop: first.stop, until: first.until, began: clock_now(), spoke: clock_now(), told: clock_now(),
         computer: first.computer, look: first.look, pace: first.pace, silence: first.silence, ..default};
     *judge = {check: &strict.check, files: &strict.files, results: &strict.results, state: state, path: judged.path,
         environment: judged.environment, before: open_view, after: close_view, context: strict, ..default};
@@ -379,5 +379,6 @@ fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
     } else { line.text(". "); seconds(&line, clock_now() - engine.began).text("."); }
     say_left(first, &line);
     say_text(line.c_text());
+    say_late(engine);
     return status;
 }

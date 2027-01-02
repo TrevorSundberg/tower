@@ -212,6 +212,7 @@ fn launches(command: u8*): void {
     prints(joined(command, "hello.tower").data, "");
     var before = text_of("hello{exe}");
     prints(joined(command, "--run example/hello.tower").data, "42\n");
+    if own.exe[0] != 0 { prints(joined(command, "--run checks/stays.tower").data, "42\n"); }
     unchanged("hello{exe}", before);
     prints("'./hello{exe}'", "55\n");
     assert(file_remove(filled("hello{exe}").data) == 0, "removes the program before the next launch");

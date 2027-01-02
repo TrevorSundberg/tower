@@ -18,7 +18,9 @@ fn macho_section(link: MachoLink*, name: WasmBytes, segment: WasmBytes, flags: u
     for (var index: usize = 0; index < link.sections.length; index++) {
         var section = &link.sections.data[index];
         if wasm_bytes_equal(section.name, name) && wasm_bytes_equal(section.segment, segment) {
-            if section.flags != flags { macho_fail(&link.error, MachoError.Unsupported, name, 0); return link.sections.length; }
+            // The empty __text of a module without functions does not say that it has instructions.
+            if ((section.flags ^ flags) & ~MachoSomeInstructions) != 0 { macho_fail(&link.error, MachoError.Unsupported, name, 0); return link.sections.length; }
+            section.flags |= flags;
             if alignment > section.alignment { section.alignment = alignment; } return index;
         }
     }

@@ -1,6 +1,7 @@
 import tower;
 import bindings;
 import import_bindings;
+import ordinary_passes;
 
 extern fn LLVMIsAConstantInt(value: void*): void*;
 extern fn LLVMIsAPHINode(v: void*): void*;
@@ -82,7 +83,7 @@ fn hint_dispatch_callee(callee: void*): bool {
     var entry = LLVMGetFirstBasicBlock(callee);
     var linkage = LLVMGetLinkage(callee);
     if entry == null || (linkage != 8 && linkage != 9)
-        || LLVMGetAttributeCountAtIndex(callee,BackendFunctionAttributeIndex) != 0 { return false; }
+        || has_function_attributes(callee) { return false; }
     var branch = LLVMGetBasicBlockTerminator(entry);
     if LLVMGetInstructionOpcode(branch) != convert(u32, DispatchOpcode.Switch) { return false; }
     var edges = LLVMGetNumSuccessors(branch);
@@ -107,6 +108,7 @@ fn hint_constant_dispatch(context: void*, module: void*): bool {
     var kind = LLVMGetEnumAttributeKindForName("inlinehint",10);
     for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
         if hint_dispatch_callee(f) {
+            inline_without_limit(f);
             LLVMAddAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMCreateEnumAttribute(context,kind,0));
             changed = true;
         }

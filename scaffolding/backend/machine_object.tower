@@ -1,0 +1,223 @@
+import tower;
+import .compiler.compiler_kernel;
+import .compiler.function_lanes;
+import .library.integer_bits;
+import .library.work_budget_types;
+import .library.work_pool;
+import .library.work_vector;
+import .library.work_vector_types;
+import coff_object_write;
+import elf_object_write;
+import machine_unwind;
+import machine_parts;
+import machine_types;
+import macho_object_write;
+import object_symbols;
+
+// Makes an object file of the code of all functions and the data of a program. First everything gets
+// its place, one after the other. Then several threads write at the same time, each into places of its
+// own, so the file is the same with every number of threads.
+fn machine_object(o: MachineObject*, pool: WorkPool*): bool {
+    foreach (var &part in &o.parts) { *part = {alignment: 1, ..default}; }
+    o.file.length = 0; o.spots.length = 0; o.names.length = 0; o.runtime = default; o.messages = default;
+    o.error = WorkBudgetError.None; o.problem = null; o.about = 0;
+    machine_needs(o);
+    if machine_object_fine(o) { machine_place(o); }
+    if machine_object_fine(o) { machine_form(o); }
+    return machine_object_fine(o) && machine_fill(o, pool);
+}
+// What differs from system to system: the file itself, and how it names a place for the linker.
+fn machine_form(o: MachineObject*): void {
+    match o.system {
+        MachineSystem.Linux => { elf_object_layout(o); }
+        MachineSystem.Windows => { coff_object_layout(o); }
+        _ => { macho_object_layout(o); }
+    }
+}
+fn machine_note(o: MachineObject*, entry: u32, at: u64, note: MachineNote*, target: MachineTarget): void {
+    match o.system {
+        MachineSystem.Linux => { elf_object_note(o, entry, at, note, target); }
+        MachineSystem.Windows => { coff_object_note(o, entry, at, note, target); }
+        _ => { macho_object_note(o, entry, at, note, target); }
+    }
+}
+fn machine_address(o: MachineObject*, entry: u32, at: u64, target: MachineTarget): void {
+    match o.system {
+        MachineSystem.Linux => { elf_object_address(o, entry, at, target); }
+        MachineSystem.Windows => { coff_object_address(o, entry, at, target); }
+        _ => { macho_object_address(o, entry, at, target); }
+    }
+}
+fn machine_frame(o: MachineObject*, f: MachineFunction*, spot: MachineSpot*): void {
+    match o.system {
+        MachineSystem.Linux => { elf_object_frame(o, f, spot); }
+        MachineSystem.Windows => { coff_object_frame(o, f, spot); }
+        _ => { macho_object_frame(o, f, spot); }
+    }
+}
+
+fn machine_function_count(o: MachineObject*): usize { return o.symbols.starts.length; }
+// The symbol that a note of this function means. 0 for a number.
+fn machine_note_symbol(o: MachineObject*, place: usize, note: MachineNote*): u32 {
+    match note.what {
+        MachineOutside.Constant => { return o.symbols.constants.data[o.symbols.starts.data[place] + note.number]; }
+        MachineOutside.Runtime => { return o.runtime[note.number]; }
+        MachineOutside.Message => { return o.messages[note.number]; }
+        _ => { return 0; }
+    }
+}
+// The functions of the runtime and the texts of traps become symbols behind all others, always in the same order.
+fn machine_needs(o: MachineObject*): void {
+    for (var i: usize = 0 .. machine_function_count(o)) {
+        var f = &o.functions[i];
+        for (var k: u32 = 0 .. f.note_count) {
+            var note = &f.notes[k];
+            if note.what == MachineOutside.Runtime { o.runtime[note.number] = 1; }
+            if note.what == MachineOutside.Message { o.messages[note.number] = 1; }
+        }
+    }
+    for (var i: u32 = 0 .. MachineRuntimeCount) { if o.runtime[i] != 0 { o.runtime[i] = object_outside(o.symbols, machine_runtime_name(convert(MachineRuntime, i)), ""); } }
+    for (var i: u32 = 0 .. MachineMessageCount) { if o.messages[i] != 0 { o.messages[i] = object_message(o.symbols, machine_message(convert(MachineMessage, i))); } }
+}
+
+// Gives everything its place. The data comes first, because on macOS the number of relocations of a
+// function depends on where its data lies.
+fn machine_place(o: MachineObject*): void {
+    var count = o.symbols.symbols.length; var functions = machine_function_count(o);
+    o.error = o.spots.reserve_result(o.budget, count);
+    if o.error != WorkBudgetError.None { return; }
+    o.spots.length = count;
+    fill(o.spots.data, 0, count * sizeof(MachineSpot));
+    // Only programs for a page have these.
+    for (var i: u32 = 0 .. convert(u32, count)) { if (o.symbols.symbols.data[i].flags & ObjectWeak) != 0 { machine_refuse(o, "Nobody can replace this in a native program", i); } }
+    for (var i: usize = functions + 1 .. count) { machine_place_data(o, &o.symbols.symbols.data[i], &o.spots.data[i]); }
+    for (var i: usize = 0 .. functions) { if o.functions[i].code != null { o.spots.data[i + 1].part = 1; } }
+    var last: MachineSpot* = null;
+    for (var i: usize = 0 .. functions) {
+        if o.functions[i].code == null { continue; }
+        last = &o.spots.data[i + 1];
+        machine_place_function(o, i, last);
+    }
+    // Whoever reads this table takes 4 zeros between two files for its end.
+    var frames = machine_part(o, MachinePartKind.Frames);
+    if last != null && o.system == MachineSystem.Linux && frames.size % 8 != 0 { last.frame_bytes += 4; frames.size += 4; }
+    for (var i: u32 = 0 .. MachinePartCount) { if o.parts[i].size >= 2147483648 { machine_refuse(o, "The program has more than 2 GB of code or data", 0); } }
+}
+fn machine_place_data(o: MachineObject*, symbol: ObjectSymbol*, spot: MachineSpot*): void {
+    if (symbol.flags & (ObjectFunction | ObjectOutside)) != 0 { return; }
+    // The system writes an address when it loads the program. So data with addresses isn't constant.
+    var kind = (symbol.flags & ObjectZeros) != 0 ? MachinePartKind.Zeros : (symbol.flags & ObjectConstant) != 0 && symbol.count == 0 ? MachinePartKind.Constants : MachinePartKind.Data;
+    var part = machine_part(o, kind);
+    *spot = {part: convert(u32, kind) + 1, at: machine_room(part, symbol.size, symbol.alignment == 0 ? 1 : symbol.alignment), size: symbol.size, relocation: part.relocations, ..default};
+    part.relocations += symbol.count;
+}
+// So many bytes the processor can read at once. A function begins there.
+fn machine_function_alignment(o: MachineObject*): u32 { return 16; }
+fn machine_place_function(o: MachineObject*, place: usize, spot: MachineSpot*): void {
+    var f = &o.functions[place]; var part = machine_part(o, MachinePartKind.Code);
+    *spot = {part: 1, at: machine_room(part, f.bytes, machine_function_alignment(o)), size: f.bytes, relocation: part.relocations, ..default};
+    for (var i: u32 = 0 .. f.note_count) { part.relocations += machine_note_entries(o, &f.notes[i], machine_note_symbol(o, place, &f.notes[i])); }
+    if !machine_place_frame(o, f, spot) { machine_refuse(o, "No table can say how the frame of this function looks", convert(u32, place) + 1); }
+}
+// So many relocations a note needs.
+fn machine_note_entries(o: MachineObject*, note: MachineNote*, symbol: u32): u32 {
+    if symbol == 0 || machine_is_near(o, note.link, symbol) { return 0; }
+    return o.system == MachineSystem.MacOS && macho_needs_add(o, note, machine_target(o, symbol, note.offset)) ? 2 : 1;
+}
+// Makes room for what the tables say of a function. False if they can't say it.
+fn machine_place_frame(o: MachineObject*, f: MachineFunction*, spot: MachineSpot*): bool {
+    var b: FrameBytes = default; var part = machine_part(o, MachinePartKind.Frames); var callers = machine_part(o, MachinePartKind.Callers);
+    if o.system == MachineSystem.Windows {
+        // Without an entry Windows knows that nothing is on the stack but the address to return to.
+        if f.step_count == 0 { return true; }
+        if !coff_entry(&b, f, o.arm64) { return false; }
+        spot.caller = convert(u32, machine_room(callers, coff_caller_bytes(o.arm64), 4) / coff_caller_bytes(o.arm64));
+        callers.relocations += coff_caller_fields(o.arm64);
+    } else {
+        var mac = o.system == MachineSystem.MacOS;
+        if mac {
+            spot.caller = convert(u32, machine_room(callers, CompactBytes, 8) / CompactBytes);
+            callers.relocations++;
+            if compact_frame(f, o.arm64) != compact_more(o.arm64) { return true; }
+        } else { spot.caller = part.relocations++; }
+        // What all functions have in common comes first.
+        if part.size == 0 { machine_room(part, DwarfCommonBytes, 8); }
+        dwarf_entry(&b, f, o.arm64, mac ? MachoFrameWidth : ElfFrameWidth, 0, 0, 0);
+        if mac { b.length = align_up_power_of_two(b.length, 8); }
+    }
+    spot.frame = convert(u32, machine_room(part, b.length, 4)); spot.frame_bytes = b.length;
+    return true;
+}
+
+// One thread that writes. It takes some symbols at a time.
+struct MachineObjectLane { lane: FunctionLane; object: MachineObject*; }
+var SymbolsAtOnce: usize = 64;
+fn machine_fill(o: MachineObject*, pool: WorkPool*): bool {
+    var lanes: work_vector(MachineObjectLane) = default; defer lanes.dispose();
+    var pieces = (o.spots.length + SymbolsAtOnce - 1) / SymbolsAtOnce;
+    var wanted = function_lanes_wanted(pieces, pool);
+    o.error = lanes.reserve_result(o.budget, wanted);
+    if o.error != WorkBudgetError.None { return false; }
+    lanes.length = wanted;
+    for (var i: usize = 0 .. wanted) { lanes.data[i] = {object: o, ..default}; }
+    var frames = machine_part(o, MachinePartKind.Frames);
+    if o.system != MachineSystem.Windows && frames.size != 0 {
+        var b: FrameBytes = {at: o.file.data + frames.at, ..default};
+        dwarf_common(&b, o.arm64, o.system == MachineSystem.MacOS ? MachoFrameWidth : ElfFrameWidth);
+    }
+    var failed: MachineObjectLane* = null;
+    o.error = function_lanes(pool, o.budget, o.kind, lanes.data, wanted, pieces, &failed);
+    return machine_object_fine(o);
+}
+fn machine_object_kernel(lane: MachineObjectLane*): void {
+    var o = lane.object;
+    loop {
+        var piece = function_lane_next(&lane.lane);
+        if piece == lane.lane.count { return; }
+        for (var i = piece * SymbolsAtOnce; i < (piece + 1) * SymbolsAtOnce && i < o.spots.length; i++) {
+            if o.spots.data[i].part == 0 { continue; }
+            if i <= machine_function_count(o) { machine_fill_function(o, i - 1, &o.spots.data[i]); } else { machine_fill_data(o, &o.symbols.symbols.data[i], &o.spots.data[i]); }
+        }
+    }
+}
+fn machine_fill_data(o: MachineObject*, symbol: ObjectSymbol*, spot: MachineSpot*): void {
+    if (symbol.flags & ObjectZeros) != 0 { return; }
+    copy(o.file.data + o.parts[spot.part - 1].at + spot.at, o.symbols.data.data + symbol.start, convert(usize, symbol.size));
+    for (var i: u32 = 0 .. symbol.count) {
+        var reference = &o.symbols.references.data[symbol.first + i];
+        machine_address(o, spot.relocation + i, spot.at + reference.at, machine_target(o, reference.symbol, bits(i64, reference.add)));
+    }
+}
+// Between two functions the processor stops.
+fn machine_gap(o: MachineObject*, at: u8*, count: u64): void { for (var i: u64 = 0 .. count) { at[i] = o.arm64 ? 0 : 204; } }
+fn machine_fill_function(o: MachineObject*, place: usize, spot: MachineSpot*): void {
+    var f = &o.functions[place]; var part = machine_part(o, MachinePartKind.Code);
+    var code = o.file.data + part.at + spot.at; var end = spot.at + spot.size; var next = align_up_power_of_two(end, convert(u64, machine_function_alignment(o)));
+    copy(code, f.code, f.bytes);
+    machine_gap(o, code + spot.size, (next < part.size ? next : part.size) - end);
+    var entry = spot.relocation;
+    for (var i: u32 = 0 .. f.note_count) {
+        var note = &f.notes[i]; var symbol = machine_note_symbol(o, place, note);
+        if symbol == 0 || machine_is_near(o, note.link, symbol) { machine_write_number(o, place, spot, note, code + note.at); continue; }
+        machine_note(o, entry, spot.at + note.at, note, machine_target(o, symbol, note.offset));
+        entry += machine_note_entries(o, note, symbol);
+    }
+    machine_frame(o, f, spot);
+}
+// What needs no linker: the number of a type, a place in the source, and how far a function is away.
+fn machine_write_number(o: MachineObject*, place: usize, spot: MachineSpot*, note: MachineNote*, at: u8*): void {
+    var value = bits(u64, note.offset);
+    match note.what {
+        MachineOutside.Type => { value += o.symbols.constants.data[o.symbols.starts.data[place] + note.number]; }
+        MachineOutside.Place => { value += o.places[place]; }
+        _ => {
+            value += o.spots.data[machine_note_symbol(o, place, note)].at - (spot.at + note.at);
+            if !o.arm64 { value -= 4 + convert(u64, note.after); }
+        }
+    }
+    if !o.arm64 { machine_store(at, value, 4); return; }
+    var instruction = machine_load(at, 4);
+    if note.link == MachineLink.Call { instruction |= value >> 2 & 67108863; }
+    else { instruction |= (note.link == MachineLink.NumberHigh ? value >> 16 & 65535 : value & 65535) << 5; }
+    machine_store(at, instruction, 4);
+}

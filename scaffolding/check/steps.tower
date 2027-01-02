@@ -62,7 +62,8 @@ struct Step {
     network: bool;  // it downloads something, and compares that with a SHA-256 or the like. So it
                     // gets your settings for a proxy and certificates, which don't count
     always: bool;   // runs in every check, because it looks at the computer itself, such as at its
-                    // graphics cards. Its users run again when what it makes has changed
+                    // graphics cards. Its users run again when what it makes has changed. If it runs
+                    // only when asked, the check shows what it prints
     threads: u32;   // threads that it keeps busy. 0 is one
     memory: u32;    // megabytes that it needs at most. 0 is 400. Earlier runs correct it
     limit: u32;     // seconds of processor time after which it hangs for sure, measured on a
@@ -77,8 +78,13 @@ struct Step {
 // the same area. The last line of every check names what it left out. No step of another area may
 // need one of them, and none stands for an old test.
 //     release/   builds and starts what only people get who download Tower
-//     compare/   a second opinion of a tool of others, about something that our own steps test
+//     compare/   a second opinion of a tool of others, about something that our own steps test, and
+//                tables of times
 fn runs_when_asked(name: u8*): bool { return text_starts_with(name, "release/") || text_starts_with(name, "compare/"); }
+
+// Compilers keep what LLVM takes long to make for the next run, as host/driver_results.tower explains. The steps that
+// compare the code of two compilers, and those that only run when asked, have to see what this one makes.
+fn makes_all_code(name: u8*): bool { return text_starts_with(name, "generations/") || text_starts_with(name, "core/backend") || runs_when_asked(name); }
 
 struct CheckValue { name: ByteSpan; value: u8*; }
 
@@ -101,7 +107,7 @@ struct BuildPart {
     source: u8*;    // a module: its whole path
     names: u8*;     // the words after the two files of host/runtime_bind.tower, or null
     main: bool;     // its statements outside of functions run when the program starts
-    runtime: bool;  // it defines memcpy and the like, so Clang must not put calls to them in
+    runtime: bool;  // it defines memcpy and the like, so LLVM must not put calls to them in
     text: bool;     // a checker reads its text, so the compiler writes that beside the object
     plain: bool;    // it is not optimized, because only tests need it
     newest: bool;   // it says something that the first compiler does not understand
@@ -214,6 +220,9 @@ fn absolute_path(path: u8*): bool {
 
 // Splits at spaces and line ends, then fills in the values. prefix goes before a word that
 // is no absolute path.
+//
+// So a value is always one word. An empty one leaves an empty word, and several options in one value
+// stay together. No program means that, so both are faults unless the word has quotes around it.
 fn filled_words(check: Check*, step: u8*, text: u8*, prefix: u8*, out: vector(u8*)*): void {
     if text == null { return; }
     var word: ByteBuffer = default; defer bytes_dispose(&word);
@@ -223,21 +232,32 @@ fn filled_words(check: Check*, step: u8*, text: u8*, prefix: u8*, out: vector(u8
         if text[at] == 0 { return; }
         word.length = 0;
         if !bytes_append(&word, prefix, text_length(prefix)) { no_memory(); }
-        var start = word.length;
-        var quoted = false;
+        var start = word.length; var begin = at;
+        var quoted = false; var quotes = false;
         while text[at] != 0 && (quoted || (text[at] != b' ' && text[at] != b'\n')) {
             if quoted && text[at] == b'\'' && text[at + 1] == b'\'' {
                 if !bytes_push(&word, b'\'') { no_memory(); }
                 at += 2; continue;
             }
-            if text[at] == b'\'' { quoted = !quoted; at++; continue; }
+            if text[at] == b'\'' { quoted = !quoted; quotes = true; at++; continue; }
             append_piece(check, step, text, &at, &word);
         }
         if quoted { check_fault(check, step, "a quote is open in", text); return; }
+        if !quotes { check_word(check, step, {data: text + begin, length: at - begin}, {data: word.data + start, length: word.length - start}); }
         if !bytes_push(&word, 0) { no_memory(); }
         var from: usize = absolute_path(word.data + start) ? start : 0;
         if !vector_push(out, check_copy({data: word.data + from, length: word.length - 1 - from})) { no_memory(); }
     }
+}
+
+// A word without quotes: how the row writes it, and what its values make of it.
+fn check_word(check: Check*, step: u8*, written: ByteSpan, word: ByteSpan): void {
+    // One value and nothing else, so the first "}" is the last byte.
+    var alone = written.data[0] == b'{' && !span_contains(span_slice(written, 0, written.length - 1), "}");
+    var problem = word.length == 0 ? "a word is empty:" : alone && word.data[0] == b'-' && span_contains(word, " ") ? "several options are one word:" : null;
+    if problem == null { return; }
+    var copy = check_copy(written); defer free(copy);
+    check_fault(check, step, problem, copy);
 }
 
 // What a step makes is removed before the step starts. So it has to lie in a folder of the check:

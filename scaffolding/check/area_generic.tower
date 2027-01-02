@@ -350,8 +350,10 @@ fn generic_guest(check: Check*, name: u8*, source: u8*, options: u8*, with: u8*)
     line.text("generic/{opcode-system}/check generic/{opcode-system}/no-probe {place}/recorded {usual}/fresh ").text(with).text(" {generic-library}");
     generic_program(check, "{place}/program", line_text(&line));
 }
+var GenericMemory: u8* = "-z stack-size=1048576 --initial-memory=67108864 --max-memory=1073741824";
 fn generic_program(check: Check*, name: u8*, parts: u8*): void {
-    opcode_program(check, name, parts, "-z stack-size=1048576 --initial-memory=67108864 --max-memory=1073741824 --export=flush_check_report");
+    var line: TextBuilder = default; defer line.dispose();
+    opcode_program(check, name, parts, line_text(line.text(GenericMemory).text(" --export=flush_check_report")));
 }
 // Runs {place}/program. `shows` is what it must print beside its last word.
 fn generic_run(check: Check*, name: u8*, words: u8*, shows: u8*): void {
@@ -530,7 +532,7 @@ fn generic_callee_unoptimized(check: Check*): void {
     set(check, "usual", "opcodes/{opcode-system}/{guest}");
     set(check, "place", "generic/{opcode-system}/{guest}");
     step(check, {name: "{place}/resumed/recorded.o", makes: "{place}/resumed/recorded.o",
-        run: "{clang} -target {triple} -Xclang -triple -Xclang {triple} -O0 -c {build}/{place}/recorded.ll -o {build}/{place}/resumed/recorded.o", ..default});
+        run: "{build}/core/runtime-bind{exe} {build}/{place}/recorded.ll {build}/{place}/resumed/recorded.o --object 0", ..default});
     add_part(check, {name: "{place}/resumed/recorded", source: "whole_program_generic_callee_fixture.tower", ..default});
     set(check, "place", "generic/{opcode-system}/{guest}/resumed");
     generic_program(check, "{place}/program", "generic/{opcode-system}/check generic/{opcode-system}/no-probe {place}/recorded {usual}/fresh {generic-library}");
@@ -550,7 +552,8 @@ fn generic_intervals(check: Check*): void {
 fn interval_run(check: Check*, guest: u8*): void {
     set(check, "guest", guest);
     set(check, "place", "generic/{opcode-system}/{guest}");
-    generic_program(check, "{place}/intervals", "generic/{opcode-system}/intervals {place}/recorded {generic-library}");
+    // It has no report of its own to export.
+    opcode_program(check, "{place}/intervals", "generic/{opcode-system}/intervals {place}/recorded {generic-library}", GenericMemory);
     var line: TextBuilder = default; defer line.dispose();
     opcode_command(check, &line, "{place}/intervals");
     step(check, {name: "{place}, intervals", run: line_text(line.text(guest)), silent: true, ..default});

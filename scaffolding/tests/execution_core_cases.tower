@@ -36,7 +36,7 @@ fn execution_core_source(index: usize): u8* {
         return "import tower; fn call(value: i32): i32 { return value; } var call: i32 = call(4); print(call);";
     }
     if index == 11 {
-        return "import foundation; fn next(p: i32*): i32 { var old: i32 = *p; *p = old + 1; return old; } parse CoreCall |= $target:CoreLocation '++' => replace { next(&$target) }; var a: i32 = 1; a++; print(a++); print(a);";
+        return "import foundation; fn next(p: i32*): i32 { var old: i32 = *p; *p = old + 1; return old; } parse CoreCall |= $target:CoreLocation '++' => replace { next(&$target) }; var a: i32 = 1; a++; print(a++); print(a); var values: i32[4]; values[next(&a)] = 7; print(values[3]); print(a);";
     }
     if index == 12 {
         return "import tower; fn field(): i32 { return state.value; } fn index(): i32 { return values[1]; } var state: Later; state.value = 42; var values: i32[2]; values[1] = 73; var a: i32 = field(); var b: i32 = index(); print(a); print(b); struct Later { value: i32; }";

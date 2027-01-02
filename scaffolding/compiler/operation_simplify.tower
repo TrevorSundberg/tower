@@ -1,0 +1,608 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_look;
+import operation_memory;
+import operation_relation;
+import operation_target;
+import operation_types;
+import operation_values;
+
+// The second walk. It reads the old rows once, in their order, and writes new ones. On the way
+// variables become values, the rows of a callee replace its call, and only the decided part of an If
+// is read. Every new row goes through the door, which applies the rules and finds equal work.
+//
+// A variable that becomes a value is carried by the { }. It goes into a loop as a parameter, and it
+// comes out of any { } as a result, unless all ways agree about it. The look has found which { }
+// changes which of them.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/PromoteMemoryToRegister.cpp PromoteMem2Reg::RenamePass idea
+//   Differs: results and parameters of { } in place of phi, in the order of the rows
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/SimplifyCFG.cpp foldTwoEntryPHINode, SimplifyCFGOpt::speculativelyExecuteBB idea
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/InlineFunction.cpp llvm::InlineFunction idea
+struct Simplify {
+    look: Look*;
+    memory: Memory*; values: Values*; writer: BodyWriter*;
+    frames: SimplifyFrame[LookDepth];   // The function, and callees inside of each other.
+    depth: u32; now: SimplifyFrame*;
+    place: u32;                         // Where the next variable of a callee can stand in the frame.
+    open: work_vector(SimplifyOpen);
+    saved: work_vector(u32);            // Values that are needed again, the latest last.
+    ways: work_vector(SimplifyWay);
+    moved: work_vector(Op); origins: work_vector(u32); asked: work_vector(u32);   // For simplify_select.
+    relation: OpRelation*;              // null if nobody asks what becomes of the rows.
+    // Counts.
+    decided: u32; selects: u32; replaced: u32;
+}
+struct SimplifyFrame {
+    copy: BodyCopy;
+    base: u32;          // Where its rows begin in the look.
+    call: u32;          // The call in the caller that it replaces.
+    entry: u32;         // The { } that its returns leave, as a place in `open`.
+    whole: bool;        // It only returns with its last row.
+}
+// A { } of the old function that is open.
+struct SimplifyOpen {
+    old: u32;           // Its first row in the old function,
+    row: u32;           // and in the new one. 0 if its rows stand in the { } around it.
+    code: OpCode;       // What it is in the new one.
+    region: u32;        // Its number in the look.
+    target: u32;        // The old row that gets its result. Several results stand behind that row.
+    frame: u32;         // To which function that row belongs.
+    only: bool;         // Of its parts only this one is read.
+    turned: bool;       // The second part stands first.
+    divided: bool;      // It has an Else.
+    saved: u32;         // Where the values stand that its cells had in front of it.
+    way: u32;           // The latest Leave to its end, in `ways`. Counts from 1.
+    copies: u32;        // How many copies the relation had.
+}
+struct SimplifyWay { row: u32; before: u32; }
+
+fn simplify_dispose(s: Simplify*): void {
+    foreach (var &frame in &s.frames) { body_copy_dispose(&frame.copy); }
+    work_vector_dispose(&s.open); work_vector_dispose(&s.saved); work_vector_dispose(&s.ways); work_vector_dispose(&s.moved); work_vector_dispose(&s.origins); work_vector_dispose(&s.asked);
+}
+
+// Writes the function that the look has read through `to`. All errors are in the writer there.
+fn simplify(s: Simplify*, l: Look*, to: Memory*): void {
+    s.look = l; s.memory = to; s.values = to.values; s.writer = to.values.writer;
+    // There was no memory even to begin.
+    if l.functions.length == 0 { body_begin(s.writer, 0); s.writer.error = l.error; return; }
+    var body = l.functions.data[0].body;
+    s.open.length = 0; s.saved.length = 0; s.ways.length = 0;
+    s.depth = 0; s.now = &s.frames[0];
+    s.now.base = 0; s.place = convert(u32, body.frame_bytes);
+    s.writer.asked = s.relation == null ? null : &s.relation.asked;
+    memory_begin(to, body.op_count);
+    if s.writer.error == WorkBudgetError.None { s.writer.error = l.refused ? WorkBudgetError.Invalid : l.error; }
+    body_copy_begin(&s.now.copy, s.writer, body);
+    if s.relation != null { relation_clear(s.relation); relation_copy(s.relation, s.writer, body, 0, null, null); }
+    simplify_rows(s, 1);
+    if s.writer.error == WorkBudgetError.None { body_copy_end(&s.now.copy); }
+}
+// The look and this walk share the place where they are.
+fn simplify_rows(s: Simplify*, row: u32): void {
+    var body = s.now.copy.body;
+    s.look.body = body; s.look.base = s.now.base;
+    while row < body.op_count && s.writer.error == WorkBudgetError.None {
+        var at = row; var left = s.writer.left; var written = convert(u32, s.writer.ops.length);
+        s.writer.asks = s.now.copy.first + at;
+        row = simplify_row(s, at, &body.ops[at]);
+        if s.relation != null { simplify_relate(s, at, row, left, written); }
+    }
+}
+// Notes what has become of the row that the walk has just read. The rows from `written` on are new.
+fn simplify_relate(s: Simplify*, at: u32, next: u32, left: bool, written: u32): void {
+    var body = s.now.copy.body; var writer = s.writer; var asked = s.relation.asked.data;
+    if left && body.ops[at].code != OpCode.Else && body.ops[at].code != OpCode.Case && body.ops[at].code != OpCode.End { return; }
+    // Parameters and results are done with the row in front of them.
+    for (var row = at; row == at || row < next && (body.ops[row].code == OpCode.Param || body.ops[row].code == OpCode.Result); row++) {
+        if writer.error != WorkBudgetError.None { return; }
+        var op = &body.ops[row];
+        var number = s.now.copy.first + row;
+        var value = s.now.copy.rows.data[row];
+        var leads = relation_leads(writer, op.code);
+        if leads && value == 0 {
+            // The walk comes to the end of an If twice if its second part stands first.
+            if s.relation.fates.data[number].now != 0 { continue; }
+            for (var now = written .. convert(u32, writer.ops.length)) { if asked[now] == number { value = now; } }
+        }
+        // A variable that is no longer there. The store tells which value it has.
+        var hands = op.code == OpCode.Local || op.code == OpCode.Field || op.code == OpCode.Index || op.code == OpCode.Back || op.code == OpCode.Bits
+            || (op.code == OpCode.Load || op.code == OpCode.Store || op.code == OpCode.Fill) && simplify_carried(s, row);
+        if value == 0 && op.code == OpCode.Store && hands { value = simplify_value(s, op.b); }
+        var none = leads || op.code == OpCode.Call ? OpWhy.Straight : hands ? OpWhy.Carried : OpWhy.Unneeded;
+        var passes = op.code == OpCode.Load && hands || op.code == OpCode.Store || op.code == OpCode.Param || op.code == OpCode.Result || op.code == OpCode.End || op.code == OpCode.Call;
+        relation_note(s.relation, writer, number, value, none, passes ? OpWhy.Carried : OpWhy.Shared);
+    }
+    // The walk never sees the end of an If that nobody enters.
+    if body.ops[at].code == OpCode.If && next > body.ops[at].c { relation_note(s.relation, writer, s.now.copy.first + body.ops[at].c, 0, OpWhy.Straight, OpWhy.Straight); }
+}
+// Whether this Load, Store or Fill belongs to a variable that has become values.
+fn simplify_carried(s: Simplify*, row: u32): bool {
+    var l = s.look; var number = l.rows.data[s.now.base + row].number;
+    if (number & LookCellBit) == 0 { return false; }
+    number = (number & ~LookCellBit) - 1;
+    var fills = s.now.copy.body.ops[row].code == OpCode.Fill;
+    return !l.variables.data[fills ? l.fills.data[number].variable : l.cells.data[number].variable].stays;
+}
+// An If has become a Select, so the rows from `first` to `end` have other numbers: those in `saved` from `map` on.
+fn simplify_related(s: Simplify*, open: SimplifyOpen*, map: u32, end: u32): void {
+    var r = s.relation; var copies = r.copies.data;
+    var from = s.now.copy.first + open.old; var to = s.now.copy.first + s.now.copy.body.ops[open.old].c;
+    loop {
+        for (var number = from .. to) {
+            var fate = &r.fates.data[number];
+            if fate.now < open.row || fate.now >= end { continue; }
+            relation_note(r, s.writer, number, simplify_mapped(s, map, open.row, end, fate.now), OpWhy.Straight, fate.why == OpWhy.Done ? OpWhy.Shared : fate.why);
+        }
+        // Then the copies that were made since it began.
+        if to == convert(u32, r.fates.length) || open.copies >= convert(u32, r.copies.length) { return; }
+        from = copies[open.copies].first; to = convert(u32, r.fates.length);
+    }
+}
+// Returns the next row to read.
+fn simplify_row(s: Simplify*, row: u32, op: Op*): u32 {
+    if s.writer.left && op.code != OpCode.Else && op.code != OpCode.Case && op.code != OpCode.End {
+        // Nothing gets here any more.
+        var begins = op.code == OpCode.If || op.code == OpCode.Loop || op.code == OpCode.Block || op.code == OpCode.Switch;
+        return begins ? op.c + 1 : row + 1;
+    }
+    match op.code {
+        OpCode.Load | OpCode.Store | OpCode.Fill => { if simplify_cell(s, row, op) { return row + 1; } }
+        OpCode.Local => { simplify_local(s, row, op); return row + 1; }
+        // An address of a variable that is no longer there.
+        OpCode.Field | OpCode.Index | OpCode.Back | OpCode.Bits => { if simplify_gone(s, row) { return row + 1; } }
+        OpCode.Eq | OpCode.Ne => {
+            if simplify_gone(s, op.a) || simplify_gone(s, op.b) { simplify_set(s, row, value_number(s.values, convert(u16, OpClass.Bool), convert(u64, op.code == OpCode.Ne))); return row + 1; }
+        }
+        OpCode.Block => { simplify_straight(s, simplify_new(s, row), simplify_part(s, row), simplify_origin(s, row)); return row + 1; }
+        OpCode.Loop => { return simplify_loop(s, row, op); }
+        OpCode.If => { return simplify_if(s, row, op); }
+        OpCode.Else => { return simplify_else(s, row, op); }
+        OpCode.Switch => { return simplify_switch(s, row, op); }
+        OpCode.Case => { return simplify_case(s, row, op); }
+        OpCode.End => { return simplify_end(s, row, op); }
+        OpCode.Leave | OpCode.Next => {
+            simplify_go(s, s.look.regions.data[s.look.rows.data[s.now.base + op.c].number - 1].place, op, op.code, simplify_origin(s, row));
+            return row + 1;
+        }
+        OpCode.Return => { if s.depth != 0 { simplify_return(s, row, op); return row + 1; } }
+        OpCode.Call => {
+            var number = s.look.rows.data[s.now.base + row].number;
+            if (number & LookCallBit) != 0 { return simplify_callee(s, row, op, number & ~LookCallBit); }
+        }
+        _ => {}
+    }
+    var copy = &s.now.copy;
+    var traits = body_code_traits(s.writer, op.code);
+    var next: Op = {code: op.code, type: body_copy_type(copy, op.type), a: body_copy_field(copy, traits.a, op.a, op.b), b: body_copy_field(copy, traits.b, op.b, op.c), c: body_copy_field(copy, traits.c, op.c, 0)};
+    simplify_set(s, row, memory_add(s.memory, next, simplify_origin(s, row)));
+    return row + 1;
+}
+fn simplify_set(s: Simplify*, row: u32, value: u32): void { if s.writer.error == WorkBudgetError.None { s.now.copy.rows.data[row] = value; } }
+fn simplify_value(s: Simplify*, value: u32): u32 { return body_copy_value(&s.now.copy, value); }
+fn simplify_origin(s: Simplify*, row: u32): u32 { return body_copy_source(&s.now.copy, s.now.copy.body.origins[row]); }
+fn simplify_push(T: type, s: Simplify*, column: work_vector(T)*, element: T): u32 { return body_push(s.writer, column, element) + 1; }
+
+// Whether this value is an address of a variable that has become values.
+fn simplify_gone(s: Simplify*, value: u32): bool {
+    var place = look_address(s.look, value);
+    return place.number != 0 && !s.look.variables.data[place.number - 1].stays;
+}
+fn simplify_type(s: Simplify*, cell: LookCell*): u16 { return body_copy_type(&s.frames[0].copy, cell.type); }
+fn simplify_now(s: Simplify*, cell: LookCell*): u32 {
+    // What was never written could be anything. Here it is 0.
+    if cell.value == 0 { cell.value = value_number(s.values, simplify_type(s, cell), 0); }
+    return cell.value;
+}
+// A load, store or fill of a variable that has become values. Or nothing, if it stays in memory.
+fn simplify_cell(s: Simplify*, row: u32, op: Op*): bool {
+    var l = s.look;
+    var number = l.rows.data[s.now.base + row].number;
+    if (number & LookCellBit) == 0 { return false; }
+    number = (number & ~LookCellBit) - 1;
+    if op.code == OpCode.Fill {
+        var filled = &l.fills.data[number];
+        var variable = &l.variables.data[filled.variable];
+        if variable.stays { return false; }
+        for (var at = variable.first; at != 0; at = l.cells.data[at - 1].next) {
+            var cell = &l.cells.data[at - 1];
+            if cell.offset < filled.offset || cell.offset >= filled.offset + filled.bytes { continue; }
+            var bytes = convert(u64, filled.byte) * (maxof(u64) / 255);
+            cell.value = value_number(s.values, simplify_type(s, cell), bytes >> convert(u64, 64 - 8 * convert(u32, cell.bytes)));
+        }
+        return true;
+    }
+    var cell = &l.cells.data[number];
+    if l.variables.data[cell.variable].stays { return false; }
+    if op.code == OpCode.Store { cell.value = simplify_value(s, op.b); return true; }
+    var value = simplify_now(s, cell);
+    // Who calls a value needs its signature.
+    var type = body_copy_type(&s.now.copy, op.type);
+    if cell.class == OpClass.Function && value_type(s.values, value) != type { value = memory_add(s.memory, {code: OpCode.Bits, type: type, a: value, ..default}, simplify_origin(s, row)); }
+    simplify_set(s, row, value);
+    return true;
+}
+fn simplify_local(s: Simplify*, row: u32, op: Op*): void {
+    var l = s.look; var copy = &s.now.copy;
+    var variable = &l.variables.data[l.rows.data[s.now.base + row].number - 1];
+    if !variable.stays {
+        // In each round of a loop it begins with nothing in it.
+        for (var at = variable.first; at != 0; at = l.cells.data[at - 1].next) { l.cells.data[at - 1].value = 0; }
+        return;
+    }
+    var type = &copy.body.types[op.type - OpTypeFirst]; var place = op.a;
+    if s.depth != 0 {
+        // All variables of callees have places of their own, even if the same callee stands here twice. So
+        // no byte belongs to two of them, and no pass has to ask which one is there at the moment.
+        place = (s.place + type.alignment - 1) & ~(type.alignment - 1);
+        s.place = place + convert(u32, type.bytes);
+    }
+    var end = convert(u64, place) + type.bytes;
+    if end > s.writer.frame_bytes { s.writer.frame_bytes = end; }
+    var now = memory_add(s.memory, {code: op.code, type: body_copy_type(copy, op.type), a: place, b: op.b, c: 0}, simplify_origin(s, row));
+    if !variable.keeps { memory_hidden(s.memory, now); }
+    simplify_set(s, row, now);
+}
+
+// The rows of the callee in place of its call. Returns the next row to read.
+fn simplify_callee(s: Simplify*, row: u32, op: Op*, function: u32): u32 {
+    var l = s.look; var writer = s.writer;
+    var caller = s.now; var callee = &s.frames[s.depth + 1];
+    var old = caller.copy.body; var body = l.functions.data[function].body;
+    var origin = simplify_origin(s, row);
+    var count: u32 = op.type == 0 ? 0 : 1;
+    if op.type == 0 { while row + 1 + count < old.op_count && old.ops[row + 1 + count].code == OpCode.Result { count++; } }
+    var next = op.type == 0 ? row + 1 + count : row + 1;
+    body_copy_begin(&callee.copy, writer, body);
+    if writer.error != WorkBudgetError.None { return next; }
+    if s.relation != null {
+        var known = &l.functions.data[function];
+        callee.copy.first = relation_copy(s.relation, writer, body, caller.copy.first + row, old.symbols[old.constants[op.a & ~OpConstantBit].symbol], known.relation);
+    }
+    callee.copy.call = origin;
+    callee.copy.function = body_copy_symbol(&caller.copy, old.constants[op.a & ~OpConstantBit].symbol);
+    callee.base = l.functions.data[function].base;
+    callee.call = row;
+    callee.whole = l.functions.data[function].region == 0;
+    for (var i: u32 = 0 .. op.c) {
+        var value = simplify_handed(s, old.list[op.b + i]);
+        callee.copy.rows.data[1 + i] = value;
+        if s.relation != null { relation_note(s.relation, writer, callee.copy.first + 1 + i, value, OpWhy.Carried, OpWhy.Carried); }
+    }
+    if !callee.whole {
+        var region = l.functions.data[function].region;
+        callee.entry = convert(u32, s.open.length);
+        simplify_straight(s, {old: 0, region: region, target: row, frame: s.depth, saved: convert(u32, s.saved.length), ..default}, &l.parts.data[l.regions.data[region - 1].part - 1], origin);
+    }
+    s.depth++; s.now = callee;
+    simplify_rows(s, 1 + body.parameter_count);
+    s.depth--; s.now = caller;
+    l.body = old; l.base = caller.base;
+    writer.asks = caller.copy.first + row;
+    if !callee.whole && writer.error == WorkBudgetError.None { simplify_close(s, count, origin); }
+    return next;
+}
+// Its results stand in place of the call.
+fn simplify_return(s: Simplify*, row: u32, op: Op*): void {
+    var callee = s.now;
+    if !callee.whole { simplify_go(s, callee.entry, op, OpCode.Leave, simplify_origin(s, row)); return; }
+    var caller = &s.frames[s.depth - 1];
+    var single = caller.copy.body.ops[callee.call].type != 0;
+    for (var i: u32 = 0 .. op.b) {
+        var value = simplify_handed(s, callee.copy.body.list[op.a + i]);
+        if s.writer.error == WorkBudgetError.None { caller.copy.rows.data[single ? callee.call : callee.call + 1 + i] = value; }
+    }
+}
+
+// The cells that a { } changes.
+fn simplify_first(s: Simplify*, open: SimplifyOpen*): u32 { return s.look.regions.data[open.region - 1].first; }
+fn simplify_part(s: Simplify*, row: u32): LookPart* { return &s.look.parts.data[s.look.rows.data[s.now.base + row].offset - 1]; }
+fn simplify_new(s: Simplify*, row: u32): SimplifyOpen {
+    return {old: row, region: s.look.rows.data[s.now.base + row].number, target: s.now.copy.body.ops[row].c, frame: s.depth, saved: convert(u32, s.saved.length), ..default};
+}
+fn simplify_begin(s: Simplify*, open: SimplifyOpen, op: Op, origin: u32): void {
+    open.row = memory_add(s.memory, op, origin);
+    open.code = op.code;
+    if s.relation != null { open.copies = convert(u32, s.relation.copies.length); }
+    s.look.regions.data[open.region - 1].place = simplify_push(s, &s.open, open) - 1;
+}
+// Only this part is read. If just its last row leads to the end, it needs no { } of its own.
+fn simplify_straight(s: Simplify*, open: SimplifyOpen, part: LookPart*, origin: u32): void {
+    open.only = true;
+    if part.ways > 1 || part.ways == 1 && !part.last { simplify_begin(s, open, {code: OpCode.Block, ..default}, origin); return; }
+    s.look.regions.data[open.region - 1].place = simplify_push(s, &s.open, open) - 1;
+}
+// Before a { } with several parts: each of them starts with the same values.
+fn simplify_save(s: Simplify*, open: SimplifyOpen*): void {
+    var l = s.look;
+    for (var at = simplify_first(s, open); at != 0; at = l.lists.data[at - 1].next) { simplify_push(s, &s.saved, simplify_now(s, &l.cells.data[l.lists.data[at - 1].cell - 1])); }
+}
+fn simplify_restore(s: Simplify*, open: SimplifyOpen*): void {
+    var l = s.look; var from = open.saved;
+    if s.writer.error != WorkBudgetError.None { return; }
+    for (var at = simplify_first(s, open); at != 0; at = l.lists.data[at - 1].next) { l.cells.data[l.lists.data[at - 1].cell - 1].value = s.saved.data[from++]; }
+}
+
+fn simplify_loop(s: Simplify*, row: u32, op: Op*): u32 {
+    var l = s.look; var writer = s.writer; var copy = &s.now.copy;
+    var open = simplify_new(s, row);
+    var region = &l.regions.data[open.region - 1];
+    var origin = simplify_origin(s, row);
+    if region.nexts == 0 {
+        // Nothing leads back, so there is only one round.
+        for (var i: u32 = 0 .. op.b) { simplify_set(s, row + 1 + i, simplify_value(s, copy.body.list[op.a + i])); }
+        simplify_straight(s, open, simplify_part(s, row), origin);
+        return row + 1 + op.b;
+    }
+    var first = convert(u32, writer.list.length);
+    for (var i: u32 = 0 .. op.b) { body_push(writer, &writer.list, simplify_value(s, copy.body.list[op.a + i])); }
+    for (var at = region.first; at != 0; at = l.lists.data[at - 1].next) { body_push(writer, &writer.list, simplify_now(s, &l.cells.data[l.lists.data[at - 1].cell - 1])); }
+    var count = convert(u32, writer.list.length) - first;
+    simplify_begin(s, open, {code: OpCode.Loop, a: count == 0 ? 0 : first, b: count, ..default}, origin);
+    for (var i: u32 = 0 .. op.b) {
+        writer.asks = copy.first + row + 1 + i;
+        simplify_set(s, row + 1 + i, memory_add(s.memory, {code: OpCode.Param, type: body_copy_type(copy, copy.body.ops[row + 1 + i].type), a: i, ..default}, origin));
+    }
+    var number = op.b;
+    writer.asks = 0;
+    for (var at = region.first; at != 0; at = l.lists.data[at - 1].next) {
+        var cell = &l.cells.data[l.lists.data[at - 1].cell - 1];
+        cell.value = memory_add(s.memory, {code: OpCode.Param, type: simplify_type(s, cell), a: number++, ..default}, origin);
+    }
+    if region.writes { memory_loop_writes(s.memory); }
+    return row + 1 + op.b;
+}
+fn simplify_if(s: Simplify*, row: u32, op: Op*): u32 {
+    var l = s.look; var writer = s.writer;
+    var condition = simplify_value(s, op.a);
+    if writer.error != WorkBudgetError.None { return row; }
+    var open = simplify_new(s, row);
+    var origin = simplify_origin(s, row);
+    condition = value_known(s.values, condition);
+    var number: u64 = 0;
+    if simplify_number(s, condition, &number) {
+        s.decided++;
+        if number == 0 && op.b == 0 { return op.c + 1; }
+        var begin = number != 0 ? row : op.b;
+        simplify_straight(s, open, simplify_part(s, begin), origin);
+        return begin + 1;
+    }
+    simplify_save(s, &open);
+    // If only the first part goes on, the other one comes first. Then the first needs no { }.
+    open.turned = op.b != 0 && simplify_part(s, op.b).ways == 0 && simplify_part(s, row).ways != 0;
+    if open.turned { condition = memory_add(s.memory, {code: OpCode.Eq, type: convert(u16, OpClass.Bool), a: condition, b: value_number(s.values, convert(u16, OpClass.Bool), 0), c: 0}, origin); }
+    simplify_begin(s, open, {code: OpCode.If, a: condition, ..default}, origin);
+    return open.turned ? op.b + 1 : row + 1;
+}
+fn simplify_number(s: Simplify*, value: u32, number: u64*): bool {
+    if (value & OpConstantBit) == 0 || s.writer.error != WorkBudgetError.None { return false; }
+    var constant = &s.writer.constants.data[value & ~OpConstantBit];
+    *number = constant.bits;
+    return constant.kind == OpConstantKind.Number;
+}
+fn simplify_else(s: Simplify*, row: u32, op: Op*): u32 {
+    var open = &s.open.data[s.open.length - 1];
+    if open.only { return op.c; }
+    var origin = simplify_origin(s, row);
+    if s.writer.left && open.way == 0 {
+        // Nothing comes out of the first part, so the second one needs no { }.
+        simplify_alone(s, origin);
+        simplify_straight(s, simplify_new(s, op.a), simplify_part(s, row), origin);
+        return row + 1;
+    }
+    simplify_falls(s, origin);
+    memory_add(s.memory, {code: OpCode.Else, ..default}, origin);
+    open = &s.open.data[s.open.length - 1];
+    open.divided = true;
+    simplify_restore(s, open);
+    return row + 1;
+}
+// Ends an If whose only part never gets here.
+fn simplify_alone(s: Simplify*, origin: u32): void {
+    var open = s.open.data[s.open.length - 1];
+    memory_add(s.memory, {code: OpCode.End, ..default}, origin);
+    simplify_restore(s, &open);
+    s.saved.length = open.saved;
+    s.open.length--;
+}
+fn simplify_switch(s: Simplify*, row: u32, op: Op*): u32 {
+    var body = s.now.copy.body;
+    var value = value_known(s.values, simplify_value(s, op.a));
+    var open = simplify_new(s, row);
+    var origin = simplify_origin(s, row);
+    var number: u64 = 0;
+    if simplify_number(s, value, &number) {
+        s.decided++;
+        var part = row + 1;
+        while body.ops[part].b != 0 && !look_has(body, &body.ops[part], number) { part = body.ops[part].c; }
+        simplify_straight(s, open, simplify_part(s, part), origin);
+        return part + 1;
+    }
+    simplify_save(s, &open);
+    simplify_begin(s, open, {code: OpCode.Switch, a: value, ..default}, origin);
+    return row + 1;
+}
+fn simplify_case(s: Simplify*, row: u32, op: Op*): u32 {
+    var open = &s.open.data[s.open.length - 1];
+    if open.only { return s.now.copy.body.ops[open.old].c; }
+    var origin = simplify_origin(s, row);
+    simplify_falls(s, origin);
+    memory_add(s.memory, {code: OpCode.Case, type: 0, a: body_copy_field(&s.now.copy, OpHolds.List, op.a, op.b), b: op.b, c: 0}, origin);
+    simplify_restore(s, &s.open.data[s.open.length - 1]);
+    return row + 1;
+}
+
+// Goes to the end of an open { }, or to the next round of a loop. The cells of the { } go along.
+fn simplify_go(s: Simplify*, place: u32, op: Op*, code: OpCode, origin: u32): void {
+    var l = s.look; var writer = s.writer; var copy = &s.now.copy;
+    if writer.error != WorkBudgetError.None { return; }
+    var open = &s.open.data[place];
+    var old = op == null ? 0 : op.b;
+    if open.row == 0 {
+        // It is the last row, and what follows stands in the same { }.
+        for (var i: u32 = 0 .. old) { simplify_give(s, open, i, old, simplify_handed(s, copy.body.list[op.a + i])); }
+        return;
+    }
+    var first = convert(u32, writer.list.length);
+    for (var i: u32 = 0 .. old) { body_push(writer, &writer.list, simplify_value(s, copy.body.list[op.a + i])); }
+    for (var at = simplify_first(s, open); at != 0; at = l.lists.data[at - 1].next) { body_push(writer, &writer.list, simplify_now(s, &l.cells.data[l.lists.data[at - 1].cell - 1])); }
+    var count = convert(u32, writer.list.length) - first;
+    var row = memory_add(s.memory, {code: code, type: 0, a: count == 0 ? 0 : first, b: count, c: open.row}, origin);
+    if code == OpCode.Leave { open.way = simplify_push(s, &s.ways, init(SimplifyWay) {row: row, before: open.way}); }
+}
+// The address of a variable that is gone has no value. Nobody asks for it behind a call, either.
+fn simplify_handed(s: Simplify*, value: u32): u32 { return simplify_gone(s, value) ? 0 : simplify_value(s, value); }
+// The result of a { } for the rows behind it.
+fn simplify_give(s: Simplify*, open: SimplifyOpen*, i: u32, count: u32, value: u32): void {
+    if s.writer.error == WorkBudgetError.None { s.frames[open.frame].copy.rows.data[count == 1 ? open.target : open.target + 1 + i] = value; }
+}
+// A part runs into its end. If the { } changes cells, they have to be handed over there.
+fn simplify_falls(s: Simplify*, origin: u32): void {
+    var place = convert(u32, s.open.length - 1); var asks = s.writer.asks;
+    s.writer.asks = 0;
+    if !s.writer.left && simplify_first(s, &s.open.data[place]) != 0 { simplify_go(s, place, null, OpCode.Leave, origin); }
+    s.writer.asks = asks;
+}
+fn simplify_end(s: Simplify*, row: u32, op: Op*): u32 {
+    var next = row + 1 + (op.b > 1 ? op.b : 0);
+    var origin = simplify_origin(s, row);
+    var open = s.open.data[s.open.length - 1];
+    if open.turned {
+        simplify_alone(s, origin);
+        simplify_straight(s, simplify_new(s, op.a), simplify_part(s, op.a), origin);
+        return op.a + 1;
+    }
+    simplify_close(s, op.b, origin);
+    return next;
+}
+// Ends the innermost { }, which has this many results in the old function.
+fn simplify_close(s: Simplify*, old: u32, origin: u32): void {
+    var place = s.open.length - 1;
+    if s.open.data[place].row != 0 {
+        simplify_falls(s, origin);
+        var open = s.open.data[place];
+        if open.code == OpCode.If && !open.divided {
+            // Around it everything is as before. It takes an Else to say so.
+            var carried = open.way != 0; var asks = s.writer.asks;
+            s.writer.asks = 0;
+            if carried { memory_add(s.memory, {code: OpCode.Else, ..default}, origin); s.open.data[place].divided = true; }
+            s.writer.asks = asks;
+            simplify_restore(s, &open);
+            if carried { simplify_falls(s, origin); }
+            open = s.open.data[place];
+        }
+        if s.writer.error != WorkBudgetError.None { return; }
+        if !simplify_select(s, &open, old, origin) { simplify_results(s, &open, old, origin); }
+    }
+    s.saved.length = s.open.data[place].saved;
+    s.open.length = place;
+}
+
+// What comes out of a { }: its old results first, then its cells. What is the same on all ways, and
+// stands in front of it, needs no result.
+fn simplify_results(s: Simplify*, open: SimplifyOpen*, old: u32, origin: u32): void {
+    var l = s.look; var writer = s.writer;
+    if open.way == 0 { memory_add(s.memory, {code: OpCode.End, ..default}, origin); return; }
+    var ops = writer.ops.data; var list = writer.list.data; var ways = s.ways.data;
+    var count = ops[ways[open.way - 1].row].b;
+    var kept: u32 = 0; var type: u16 = 0;
+    var first = s.saved.length;
+    var at = simplify_first(s, open);
+    for (var i: u32 = 0 .. count) {
+        var cell: LookCell* = null;
+        if i >= old { cell = &l.cells.data[l.lists.data[at - 1].cell - 1]; at = l.lists.data[at - 1].next; }
+        var same = list[ops[ways[open.way - 1].row].a + i];
+        for (var way = ways[open.way - 1].before; way != 0; way = ways[way - 1].before) { if list[ops[ways[way - 1].row].a + i] != same { same = 0; } }
+        if same != 0 && value_lasts(s.values, same) {
+            if cell != null { cell.value = same; } else { simplify_give(s, open, i, old, same); }
+            continue;
+        }
+        for (var way = open.way; way != 0; way = ways[way - 1].before) { var from = ops[ways[way - 1].row].a; list[from + kept] = list[from + i]; }
+        kept++;
+        type = cell != null ? simplify_type(s, cell) : simplify_result_type(s, open, i, old);
+        // For the second loop: where it goes, and its type.
+        simplify_push(s, &s.saved, i);
+        simplify_push(s, &s.saved, convert(u32, type));
+    }
+    for (var way = open.way; way != 0; way = ways[way - 1].before) { var leave = &ops[ways[way - 1].row]; leave.b = kept; if kept == 0 { leave.a = 0; } }
+    var end = memory_add(s.memory, {code: OpCode.End, type: kept == 1 ? type : 0, a: 0, b: kept, c: 0}, origin);
+    if writer.error != WorkBudgetError.None { return; }
+    at = simplify_first(s, open);
+    var passed = old;
+    for (var i: u32 = 0 .. kept) {
+        var from = s.saved.data[first + 2 * i];
+        writer.asks = from < old ? simplify_target(s, open, from, old) : 0;
+        var value = kept == 1 ? end : memory_add(s.memory, {code: OpCode.Result, type: convert(u16, s.saved.data[first + 2 * i + 1]), a: i, ..default}, origin);
+        if from < old { simplify_give(s, open, from, old, value); continue; }
+        while passed < from { at = l.lists.data[at - 1].next; passed++; }
+        l.cells.data[l.lists.data[at - 1].cell - 1].value = value;
+    }
+}
+fn simplify_result_type(s: Simplify*, open: SimplifyOpen*, i: u32, count: u32): u16 {
+    var copy = &s.frames[open.frame].copy;
+    return body_copy_type(copy, copy.body.ops[count == 1 ? open.target : open.target + 1 + i].type);
+}
+// The number of the old row that has this result.
+fn simplify_target(s: Simplify*, open: SimplifyOpen*, i: u32, count: u32): u32 {
+    return s.frames[open.frame].copy.first + (count == 1 ? open.target : open.target + 1 + i);
+}
+
+// An If becomes one Select for each value, if its parts only hand them over or do little work that
+// nobody can notice. That work then happens in any case.
+fn simplify_select(s: Simplify*, open: SimplifyOpen*, old: u32, origin: u32): bool {
+    var l = s.look; var writer = s.writer; var limits = &s.values.target.limits;
+    if open.code != OpCode.If || !open.divided || open.way == 0 { return false; }
+    var ops = writer.ops.data;
+    var second = s.ways.data[open.way - 1];
+    if second.before == 0 { return false; }
+    var first = s.ways.data[second.before - 1];
+    var otherwise = ops[open.row].b; var rows = convert(u32, writer.ops.length); var count = ops[first.row].b;
+    // One way from each part, and both are the last rows.
+    if first.before != 0 || first.row + 1 != otherwise || second.row + 1 != rows || count > limits.select_values || rows - open.row - 4 > limits.select_rows { return false; }
+    for (var at = open.row + 1 .. rows) { if at != first.row && at != otherwise && at != second.row && !value_harmless(s.values, &ops[at]) { return false; } }
+    for (var i: u32 = 0; i < count && !s.values.target.joins_addresses; i++) {
+        if operation_class(writer.types.data, value_type(s.values, writer.list.data[ops[first.row].a + i])) == OpClass.Pointer { return false; }
+    }
+    // Where each of these rows is afterwards, then the values.
+    var map = convert(u32, s.saved.length);
+    s.moved.length = 0; s.origins.length = 0; s.asked.length = 0;
+    for (var at = open.row .. rows) {
+        simplify_push(s, &s.moved, ops[at]); simplify_push(s, &s.origins, writer.origins.data[at]); simplify_push(s, &s.saved, 0);
+        if writer.asked != null { simplify_push(s, &s.asked, writer.asked.data[at]); }
+    }
+    for (var i: u32 = 0 .. count) { simplify_push(s, &s.saved, writer.list.data[ops[first.row].a + i]); simplify_push(s, &s.saved, writer.list.data[ops[second.row].a + i]); }
+    if writer.error != WorkBudgetError.None { return true; }
+    memory_back(s.memory, open.row);
+    for (var i: u32 = 1 .. rows - open.row) {
+        var op = s.moved.data[i];
+        if op.code == OpCode.Leave || op.code == OpCode.Else { continue; }
+        var fields = &op.a;
+        for (var k: u32 = 0 .. l.shapes[convert(u32, op.code)].values) { fields[k] = simplify_mapped(s, map, open.row, rows, fields[k]); }
+        // What was known in its part isn't known here.
+        if op.code == OpCode.Div || op.code == OpCode.Rem || op.code == OpCode.Convert { op.c = 0; }
+        if writer.asked != null { writer.asks = s.asked.data[i]; }
+        var now = memory_add(s.memory, op, s.origins.data[i]);
+        if writer.error != WorkBudgetError.None { return true; }
+        s.saved.data[map + i] = now;
+    }
+    if s.relation != null { simplify_related(s, open, map, rows); }
+    var at = simplify_first(s, open);
+    for (var i: u32 = 0 .. count) {
+        writer.asks = i < old ? simplify_target(s, open, i, old) : 0;
+        var one = simplify_mapped(s, map, open.row, rows, s.saved.data[map + rows - open.row + 2 * i]);
+        var other = simplify_mapped(s, map, open.row, rows, s.saved.data[map + rows - open.row + 2 * i + 1]);
+        var value = one == other ? one : memory_add(s.memory, {code: OpCode.Select, type: value_type(s.values, one), a: s.moved.data[0].a, b: one, c: other}, origin);
+        if i < old { simplify_give(s, open, i, old, value); continue; }
+        l.cells.data[l.lists.data[at - 1].cell - 1].value = value;
+        at = l.lists.data[at - 1].next;
+    }
+    s.selects++;
+    return true;
+}
+fn simplify_mapped(s: Simplify*, map: u32, first: u32, end: u32, value: u32): u32 {
+    return (value & OpConstantBit) != 0 || value < first || value >= end ? value : s.saved.data[map + value - first];
+}

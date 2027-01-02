@@ -8,9 +8,9 @@ test() {
     assert(round_even(0.0) == 0 && round_even(16777215.0) == 16777215, "whole numbers stay");
 }
 
-// Compiled code calls the intrinsics, the interpreter runs their Tower bodies;
-// both give these results. Below 4194304 the arithmetic form
-// agrees with the intrinsic.
+// Compiled code and bytecode have one instruction for each of these functions, and the
+// graph interpreter runs their Tower bodies. All give these results. Below 4194304 the
+// arithmetic form agrees with the instruction.
 test() {
     assert(f32_sqrt(9.0) == 3.0 && f32_sqrt(0.25) == 0.5 && f32_sqrt(0.0) == 0.0, "exact roots");
     assert(f32_sqrt(2.0) == 11863283.0 / 8388608.0, "a correctly rounded root");
@@ -49,6 +49,16 @@ test() {
     assert(float_math_same64(f64_floor(-1.5), -2.0) && float_math_same64(f64_ceil(-1.5), -1.0), "f64 floor and ceil");
     assert(float_math_same64(f64_trunc(-1.5), -1.0) && float_math_same64(f64_nearest(-2.5), -2.0), "f64 trunc and nearest");
     assert(float_math_same64(f64_floor(4503599627370497.0), 4503599627370497.0), "a large integral f64 stays");
+}
+
+// What the compiler computes ahead comes from the Tower bodies. They give a NaN the bits that the instruction gives it.
+test() { assert(comptime(float_math_one_nan()), "every NaN becomes the same one"); }
+fn float_math_one_nan(): bool {
+    var x = float_math_f32(0xFFC00001); var y = float_math_f64(0xFFF8000000000001);
+    var narrow: f32[5] = {f32_sqrt(x), f32_floor(x), f32_ceil(x), f32_trunc(x), f32_nearest(x)};
+    var wide: f64[5] = {f64_sqrt(y), f64_floor(y), f64_ceil(y), f64_trunc(y), f64_nearest(y)};
+    for (var i: usize = 0 .. 5) { if bits(u32, narrow[i]) != 0x7FC00000 || bits(u64, wide[i]) != 0x7FF8000000000000 { return false; } }
+    return true;
 }
 
 // Every quarter from -10.25 to 10.25 against whole numbers. A result has the sign of the value, zero too.

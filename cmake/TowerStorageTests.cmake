@@ -102,7 +102,7 @@ function(tower_storage_tests)
     foreach(mode IN ITEMS correct wrong)
       file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/overflow-native-${mode}")
       add_test(NAME tower-overflow-native-${mode} COMMAND tower-overflow-native-tests
-        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" "${TOWER_BACKEND_HOST_CC}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" "${triple}"
         "${CMAKE_CURRENT_BINARY_DIR}/share/tower" "${mode}")
       set_tests_properties(tower-overflow-native-${mode} PROPERTIES TIMEOUT 120 LABELS "native;backend;focused"
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/overflow-native-${mode}")
@@ -121,7 +121,7 @@ function(tower_storage_tests)
           file(MAKE_DIRECTORY "${dir}")
           set_tests_properties(tower-overflow-native-${selection}-jobs-${jobs} PROPERTIES
             WORKING_DIRECTORY "${dir}" LABELS "native;backend;focused" TIMEOUT 120
-            ENVIRONMENT "TOWER_OVERFLOW_CLANG=${TOWER_BACKEND_HOST_CC};TOWER_OVERFLOW_RUNTIME=${CMAKE_CURRENT_BINARY_DIR}/share/tower")
+            ENVIRONMENT "TOWER_OVERFLOW_TARGET=${triple};TOWER_OVERFLOW_RUNTIME=${CMAKE_CURRENT_BINARY_DIR}/share/tower")
         endforeach()
       endforeach()
     endif()

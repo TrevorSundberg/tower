@@ -63,6 +63,8 @@ export fn guest_runtime_reallocate(pointer: void*, count: usize, size: usize): v
         return null;
     }
     var bytes = count *size;
+    // macOS gives a small block in place of null here.
+    if bytes == 0 && pointer != null { guest_host_free(pointer); return null; }
     return guest_host_reallocate(pointer, bytes);
 }
 

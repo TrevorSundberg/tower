@@ -1,0 +1,14 @@
+memory __linear_memory from env
+public exported function divide (i32, i32) -> (i32)
+public exported function larger (i32) -> (i32)
+    call tower.fn.implicit_u32_usize
+    call tower_allocate
+public exported function grow (i32) -> (i32)
+private function tower.fn.implicit_u32_usize (i32) -> (i32)
+public weak function tower_print (i32, i64, i32) -> ()
+public weak function tower_trap (i32, i32) -> ()
+outside function tower_allocate (i32, i32) -> (i32) from env.tower_allocate
+exports divide as function 1
+exports larger as function 2
+exports grow as function 3
+needs bulk-memory multivalue mutable-globals reference-types sign-ext

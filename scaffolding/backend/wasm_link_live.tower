@@ -135,11 +135,15 @@ fn wasm_link_roots(link: WasmLink*): bool {
         }
         for (var row: usize = 0; row < object.symbols.length; row++) {
             var source = &object.symbols.data[row];
-            var rooted = (source.flags & (convert(u32, WasmSymbolFlag.Exported) | convert(u32, WasmSymbolFlag.NoStrip))) != 0;
-            if rooted || !link.garbage_collect {
+            var exported = (source.flags & convert(u32, WasmSymbolFlag.Exported)) != 0;
+            if exported && link.only_named_exports {
+                if !wasm_link_push(link, &link.marked_exports, source.name) { return false; }
+                exported = false;
+            }
+            if exported || (source.flags & convert(u32, WasmSymbolFlag.NoStrip)) != 0 || !link.garbage_collect {
                 if !wasm_link_mark(link, layout.symbols.data[row]) { return false; }
             }
-            if (source.flags & convert(u32, WasmSymbolFlag.Exported)) != 0 {
+            if exported {
                 var request: WasmExportRequest = { name: source.name, required: true };
                 if !wasm_link_push(link, &link.exports, request) { return false; }
             }

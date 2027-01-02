@@ -11,15 +11,18 @@ fn sem_key_equal(a: u8*, b: u8*): bool {
     return false;
 }
 
+var HashStart: usize = 2166136261;
+var HashFactor: usize = 16777619;
 fn sem_hash(key: u8*): usize {
-    var h: usize = 2166136261;
-    for(var i: usize = 0; key[i] != 0; i++) {
-        var step3 = convert(usize, key[i]);
-        h = h ^ step3;
-        h = h * 16777619;
-    }
+    var h: usize = HashStart;
+    for (var i: usize = 0; key[i] != 0; i++) { h = (h ^ convert(usize, key[i])) * HashFactor; }
     return h;
 }
+
+// The number of places is a power of two.
+fn sem_place(t: SemanticTable*, number: usize): usize { return number & (t.capacity - 1); }
+// The lowest bits of an address are nearly always the same. A product moves the other ones there.
+fn sem_entity_hash(entity: void*): usize { return convert(usize, convert(u64, bits(usize, entity)) * 11400714819323198485 >> 32); }
 
 // A zero first probe completes an absent lookup. A nonzero probe identifies
 // the first occupied slot in this table and is consumed before it can grow.
@@ -27,15 +30,10 @@ fn sem_first_probe(t: SemanticTable*, text: u8*, entity: void*): usize {
     if t == null || t.capacity == 0 {
         return 0;
     }
-    var h: usize = bits(usize, entity);
-    if text != null {
-        // A spelling has the same bucket in successive semantic worlds.
-        // Entries with this spelling still require the exact owner below.
-        h = sem_hash(text);
-    } else {
-        h = h / 8;
-    }
-    var slot = h % t.capacity;
+    // A spelling has the same bucket in successive semantic worlds.
+    // Entries with this spelling still require the exact owner below.
+    var h = text != null ? sem_hash(text) : sem_entity_hash(entity);
+    var slot = sem_place(t, h);
     return (slot + 1) * convert(usize, t.entries[slot] != null);
 }
 
@@ -53,24 +51,34 @@ fn sem_find_occupied(t: SemanticTable*, text: u8*, entity: void*, first: usize):
         } else if entry.text == null && entry.entity == entity {
             return entry;
         }
-        i =(i + 1) % t.capacity;
+        i = sem_place(t, i + 1);
     }
     return null;
 }
 
-fn sem_insert(t: SemanticTable*, entry: SemanticEntry*): void {
-    var h: usize = bits(usize, entry.entity);
-    if entry.text != null {
-        h = sem_hash(entry.text);
-    } else {
-        h = h / 8;
+// Does the table have this spelling, without an entity? The bytes need no zero behind them.
+fn sem_has_spelling(t: SemanticTable*, text: u8*, length: usize): bool {
+    if t == null || t.capacity == 0 { return false; }
+    var h: usize = HashStart;
+    for (var i = 0 .. length) { h = (h ^ convert(usize, text[i])) * HashFactor; }
+    for (var at = sem_place(t, h); t.entries[at] != null; at = sem_place(t, at + 1)) {
+        var entry = t.entries[at];
+        if entry.entity != null || entry.text == null || entry.value == null { continue; }
+        var same: usize = 0;
+        while same < length && entry.text[same] == text[same] { same++; } // ends at the zero of a shorter one
+        if same == length && entry.text[same] == 0 { return true; }
     }
-    var i: usize = h % t.capacity;
+    return false;
+}
+
+fn sem_insert(t: SemanticTable*, entry: SemanticEntry*): void {
+    var h = entry.text != null ? sem_hash(entry.text) : sem_entity_hash(entry.entity);
+    var i = sem_place(t, h);
     loop {
         if t.entries[i] == null {
             break;
         }
-        i =(i + 1) % t.capacity;
+        i = sem_place(t, i + 1);
     }
     t.entries[i] = entry;
 }

@@ -1,0 +1,38 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAConstant(value: void*): void*;
+extern fn LLVMIsAGlobalValue(value: void*): void*;
+extern fn LLVMSetOperand(user: void*, index: u32, value: void*): void;
+
+// Gives the list of everybody who uses a value an order that follows from the module's text.
+//
+// LLVM keeps such a list for each value, and some of its passes and the code generation look at it from the front. Its
+// order comes from the history of the module, and bitcode doesn't hold it. So the same module could become other code after it was
+// written and read again. Setting an operand moves its use to the front, also if the value stays the same. After this walk
+// over all operands, the last use comes first in every list.
+fn settle_use_order(module: void*): void {
+    for (var global = LLVMGetFirstGlobal(module); global != null; global = LLVMGetNextGlobal(global)) {
+        var value = LLVMGetInitializer(global);
+        if value != null { settle_constant(value); }
+    }
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) { settle_operands(i); }
+        }
+    }
+}
+fn settle_operands(user: void*): void {
+    var count = LLVMGetNumOperands(user);
+    for (var i: i32 = 0; i < count; i++) {
+        var value = LLVMGetOperand(user, convert(u32, i));
+        if value == null { continue; }
+        if LLVMIsAConstant(value) != null { settle_constant(value); }
+        LLVMSetOperand(user, convert(u32, i), value);
+    }
+}
+// A constant that is made of others uses them too, such as an address within a global variable.
+fn settle_constant(value: void*): void {
+    if LLVMGetNumOperands(value) > 0 && LLVMIsAGlobalValue(value) == null { settle_operands(value); }
+}

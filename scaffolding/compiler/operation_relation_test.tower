@@ -1,0 +1,313 @@
+import tower;
+import .library.graph_components;
+import .library.testing;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .tests.operation_relates;
+import .tests.operation_runs;
+import .tests.operation_walks;
+import foundation_memory;
+import operation_body;
+import operation_callees;
+import operation_meaning;
+import operation_optimize;
+import operation_program;
+import operation_relation;
+import operation_types;
+
+// What the passes have noted is compared with what happens.
+var walks: Walks;
+var optimizer: OpOptimizer;
+var replaced: u32; var taken: u64;     // So many calls of the root have the rows of their callees in their place, and the frames that they took.
+
+fn related(t: Walks*, level: u32, fuel: usize): u8* {
+    var seen: Seen = default; defer seen.output.dispose();
+    relates_keep(t, false, fuel, &seen);
+    if seen.outcome == MeaningOutcome.Running { return null; }
+    if seen.undefined { return "The program reads what nobody has written"; }
+    t.target.limits = optimize_limits(level);
+    optimizer = {target: t.target, relates: true, ..default}; defer operation_optimizer_dispose(&optimizer);
+    if operation_optimize(&optimizer, &t.program) != WorkBudgetError.None { return "The optimizer has failed"; }
+    replaced = 0; taken = 0;
+    foreach (var &copy in &optimizer.functions.data[0].relation.copies) { if copy.function != null { replaced++; taken += copy.frame; } }
+    for (var i: usize = 0 .. optimizer.functions.length) {
+        relations[i] = &optimizer.functions.data[i].relation;
+        var body = optimizer.program.functions.data[i].body;
+        for (var row: u32 = 1 .. body.op_count) { if body.ops[row].code == OpCode.Label || body.ops[row].code == OpCode.Jump { return "A label is left"; } }
+    }
+    return relates_right(t, fuel, &seen);
+}
+
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer relates_dispose();
+    walks_prepare(t);
+    compared = default;
+    for (var seed: u64 = 1 .. 300) {
+        t.random.random.seed(seed, 4);
+        run_program(&t.random, 1 + t.random.random.below(7), 20 + t.random.random.below(100));
+        for (var level: u32 = 1 .. 3) {
+            var fault = related(t, level, 30000);
+            assert(fault == null, fault);
+        }
+    }
+    for (var why: u32 = 1 .. convert(u32, countof(compared))) { assert(compared[why] > 1000, "Every fate comes up often"); }
+}
+
+fn add(r: RunRandom*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return run_add(r, {code: code, type: type, a: a, b: b, c: c}); }
+fn number(r: RunRandom*, value: u32): u32 { return run_number(r, OpClass.U32, convert(u64, value)); }
+fn one(r: RunRandom*, value: u32): u32 { return body_list(&r.writer, &value, 1); }
+var Word: u16 = convert(u16, OpClass.U32); var Truth: u16 = convert(u16, OpClass.Bool);
+// A loop with this many rounds. Returns the number of the round.
+fn begin_loop(r: RunRandom*, rounds: u32): u32 {
+    var loops = add(r, OpCode.Loop, 0, one(r, number(r, 0)), 1, 0);
+    var round = add(r, OpCode.Param, Word, 0, 0, 0);
+    add(r, OpCode.If, 0, add(r, OpCode.Ge, Truth, round, rounds, 0), 0, 0);
+    add(r, OpCode.Leave, 0, 0, 0, loops);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    return round;
+}
+fn end_loop(r: RunRandom*, round: u32): void {
+    add(r, OpCode.Next, 0, one(r, add(r, OpCode.Add, Word, round, number(r, 1), 0)), 1, round - 1);
+    add(r, OpCode.End, 0, 0, 0, 0);
+}
+
+// Two labels that jump to each other, until the number that goes along is large enough. With `twice`,
+// each of them can be the first one.
+fn write_labels(r: RunRandom*, twice: bool): void {
+    run_begin(r, false);
+    r.writer.frame_bytes = 4;
+    var from = add(r, OpCode.Param, Word, 0, 0, 0);
+    var sum = add(r, OpCode.Local, run_class_pointer(r, OpClass.U32), 0, 0, 0);
+    add(r, OpCode.Store, 0, sum, from, 0);
+    var skips: u32 = 0;
+    if twice {
+        add(r, OpCode.If, 0, add(r, OpCode.Ne, Truth, add(r, OpCode.And, Word, from, number(r, 1), 0), number(r, 0), 0), 0, 0);
+        skips = add(r, OpCode.Jump, 0, one(r, from), 1, 0);
+        add(r, OpCode.End, 0, 0, 0, 0);
+    }
+    var enters = add(r, OpCode.Jump, 0, one(r, from), 1, 0);
+    var first = add(r, OpCode.Label, 0, 1, 0, 0); var x = add(r, OpCode.Param, Word, 0, 0, 0);
+    add(r, OpCode.Store, 0, sum, add(r, OpCode.Add, Word, add(r, OpCode.Load, Word, sum, 0, 0), x, 0), 0);
+    var goes = add(r, OpCode.Jump, 0, one(r, add(r, OpCode.Add, Word, x, number(r, 3), 0)), 1, 0);
+    var second = add(r, OpCode.Label, 0, 1, 0, 0); var y = add(r, OpCode.Param, Word, 0, 0, 0);
+    add(r, OpCode.Print, 0, y, 0, 0);
+    add(r, OpCode.If, 0, add(r, OpCode.Lt, Truth, y, number(r, 100), 0), 0, 0);
+    var back = add(r, OpCode.Jump, 0, one(r, add(r, OpCode.Mul, Word, y, number(r, 2), 0)), 1, 0);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    add(r, OpCode.Return, 0, one(r, add(r, OpCode.Load, Word, sum, 0, 0)), 1, 0);
+    if twice { body_target(&r.writer, skips, second); }
+    body_target(&r.writer, enters, first); body_target(&r.writer, goes, second); body_target(&r.writer, back, first);
+    run_finish(r);
+}
+// The program's own code prints what the function with this number gives for two numbers.
+fn write_calls(r: RunRandom*, callee: u32): void {
+    run_begin(r, true);
+    for (var i: u32 = 5 .. 7) { var from = number(r, i); add(r, OpCode.Print, 0, add(r, OpCode.Call, Word, run_callee(r, callee), one(r, from), 1), 0, 0); }
+    add(r, OpCode.Return, 0, one(r, number(r, 0)), 1, 0);
+    run_finish(r);
+}
+// The pass that takes the labels away comes first, and what it does is part of the notes, too.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer relates_dispose();
+    walks_prepare(t);
+    var r = &t.random;
+    for (var twice: u32 = 0 .. 2) {
+        r.rows = 64;
+        run_clear(r);
+        write_labels(r, twice == 1);
+        write_calls(r, 0);
+        for (var level: u32 = 1 .. 3) {
+            compared = default;
+            var fault = related(t, level, 30000);
+            assert(fault == null, fault);
+            assert(old.length > 100, "Both calls have run");
+        }
+    }
+}
+
+// Four words in the frame, and the address of one of them.
+fn write_words(r: RunRandom*): u32 {
+    var type = run_pointer(r, RunShape.Words);
+    var words = add(r, OpCode.Local, type, 0, 1, 0);
+    add(r, OpCode.Fill, 0, words, run_number(r, OpClass.U8, 0), run_number(r, OpClass.USize, 16));
+    return words;
+}
+fn word_at(r: RunRandom*, words: u32, i: u32): u32 { return add(r, OpCode.Index, run_class_pointer(r, OpClass.U32), words, i, 0); }
+fn read_word(r: RunRandom*, words: u32, i: u32): u32 { return add(r, OpCode.Load, Word, word_at(r, words, i), 0, 0); }
+// In each round it adds a part of 60 to one of its own words. Nobody knows to which one, so they stay in memory.
+// It also counts the rounds, in a word that becomes a value.
+fn write_helper(r: RunRandom*): void {
+    run_begin(r, false);
+    r.writer.frame_bytes = 20;
+    var last = add(r, OpCode.Param, Word, 0, 0, 0);
+    var own = write_words(r);
+    var rounds = add(r, OpCode.Local, run_class_pointer(r, OpClass.U32), 16, 0, 0);
+    add(r, OpCode.Store, 0, rounds, number(r, 0), 0);
+    var round = begin_loop(r, last);
+    var part = add(r, OpCode.Div, Word, number(r, 60), add(r, OpCode.Sub, Word, number(r, 5), round, 0), 0);
+    var at = word_at(r, own, add(r, OpCode.And, Word, round, number(r, 3), 0));
+    add(r, OpCode.Store, 0, at, add(r, OpCode.Add, Word, add(r, OpCode.Load, Word, at, 0, 0), part, 0), 0);
+    add(r, OpCode.Store, 0, rounds, add(r, OpCode.Add, Word, add(r, OpCode.Load, Word, rounds, 0, 0), number(r, 1), 0), 0);
+    end_loop(r, round);
+    add(r, OpCode.Return, 0, one(r, add(r, OpCode.Add, Word, read_word(r, own, number(r, 0)), add(r, OpCode.Load, Word, rounds, 0, 0), 0)), 1, 0);
+    run_finish(r);
+}
+// One caller gets the rows of its helper twice. One of its own words stands at the same place in the frame as the
+// helper's, and lives across both calls. The first one always ends after three rounds. Nobody knows that of the second,
+// which goes on and can end in the middle, because round 5 divides by 0.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer relates_dispose();
+    walks_prepare(t);
+    var r = &t.random;
+    for (var last: u32 = 5; last < 10; last += 4) {
+        r.rows = 64;
+        run_clear(r);
+        write_helper(r);
+        run_begin(r, true);
+        r.writer.frame_bytes = 16;
+        var words = write_words(r);
+        var some = add(r, OpCode.And, Word, read_word(r, words, number(r, 1)), number(r, 3), 0);
+        add(r, OpCode.Store, 0, word_at(r, words, some), number(r, 7), 0);
+        var first = add(r, OpCode.Call, Word, run_callee(r, 0), one(r, number(r, 3)), 1);
+        var second = add(r, OpCode.Call, Word, run_callee(r, 0), one(r, add(r, OpCode.Add, Word, some, number(r, last), 0)), 1);
+        var sum = add(r, OpCode.Add, Word, first, second, 0);
+        add(r, OpCode.Print, 0, add(r, OpCode.Add, Word, read_word(r, words, some), sum, 0), 0, 0);
+        add(r, OpCode.Return, 0, one(r, number(r, 0)), 1, 0);
+        run_finish(r);
+        for (var level: u32 = 1 .. 3) {
+            var fault = related(t, level, 30000);
+            assert(fault == null, fault);
+            // A call took 32 bytes, although the helper needs only 16 now.
+            assert(replaced == 2 * (level - 1) && taken == convert(u64, 32 * replaced), "Level 2 takes both callees");
+        }
+    }
+}
+
+// Reads a word of its own. Nothing else tells the functions apart, not even their places in the source.
+var words: FoundationNode[2];
+fn word_address(r: RunRandom*, word: u32): u32 { return body_constant(&r.writer, {type: run_class_pointer(r, OpClass.U32), kind: OpConstantKind.Variable, symbol: body_symbol(&r.writer, run_entity(&words[word])), ..default}); }
+fn write_reads(r: RunRandom*, word: u32): void {
+    words[word] = {global: true, byte_offset: convert(usize, word * 4), ..default};
+    run_begin(r, false);
+    r.place = 1;
+    add(r, OpCode.Param, Word, 0, 0, 0);
+    add(r, OpCode.Return, 0, one(r, add(r, OpCode.Load, Word, word_address(r, word), 0, 0)), 1, 0);
+    run_finish(r);
+}
+// Two such functions, and the beginning of the program's own code.
+fn write_readers(r: RunRandom*): void {
+    run_clear(r);
+    r.rows = 32;
+    for (var word: u32 = 0 .. 2) { write_reads(r, word); }
+    run_begin(r, true);
+    r.writer.frame_bytes = 8;
+}
+fn write_reader(r: RunRandom*, callee: u32): void { add(r, OpCode.Print, 0, add(r, OpCode.Call, Word, callee, one(r, number(r, 0)), 1), 0, 0); }
+fn write_last(r: RunRandom*): void {
+    add(r, OpCode.Return, 0, one(r, number(r, 0)), 1, 0);
+    run_finish(r);
+}
+// A call goes to another function with the same bits, which reads another word. No digest shows it,
+// because it knows no symbols. But the caller says which function it has read.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer relates_dispose();
+    walks_prepare(t);
+    for (var level: u32 = 0 .. 3) {
+        var digests: u64[2] = default;
+        for (var called: u32 = 0 .. 2) {
+            write_readers(&t.random); write_reader(&t.random, run_callee(&t.random, called)); write_last(&t.random);
+            walks_program(t, false);
+            t.target.limits = optimize_limits(level);
+            if level == 0 { t.target.limits.inline_small = 0; }
+            optimizer = {target: t.target, relates: true, ..default}; defer operation_optimizer_dispose(&optimizer);
+            assert(operation_optimize(&optimizer, &t.program) == WorkBudgetError.None, "the optimizer");
+            var root = &optimizer.functions.data[0];
+            digests[called] = root.body.digest[0];
+            assert(root.uses.length == 1 && root.uses.data[0].function == called + 1, "It calls one of them");
+            var uses = root.uses.data[0].uses;
+            assert(((uses & CalleeRows) != 0) == (level != 0) && ((uses & CalleeEffects) != 0) == (level == 0), "It reads the rows if they replace the call");
+            assert(optimizer.functions.data[1].body.digest[0] == optimizer.functions.data[2].body.digest[0], "the same bits");
+        }
+        assert(digests[0] == digests[1], "The callers have the same bits, too");
+    }
+}
+// Which function a round calls is known once the loop has become its rounds. So the second half asks about functions
+// of which the first one knew nothing.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer relates_dispose();
+    walks_prepare(t);
+    var r = &t.random;
+    write_readers(r);
+    for (var word: u32 = 0 .. 2) { add(r, OpCode.Store, 0, word_address(r, word), number(r, 20 + word), 0); }
+    var round = begin_loop(r, number(r, 2));
+    var first = run_callee(r, 0); var second = run_callee(r, 1);
+    write_reader(r, add(r, OpCode.Select, r.writer.constants.data[first & ~OpConstantBit].type, add(r, OpCode.Eq, Truth, round, number(r, 0), 0), first, second));
+    end_loop(r, round);
+    write_last(r);
+    var fault = related(t, 2, 30000);
+    assert(fault == null, fault);
+    walks_program(t, false);
+    optimizer = {target: t.target, relates: true, ..default}; defer operation_optimizer_dispose(&optimizer);
+    assert(operation_optimize(&optimizer, &t.program) == WorkBudgetError.None, "the optimizer");
+    var uses = &optimizer.functions.data[0].uses;
+    assert(uses.length == 2 && (uses.data[0].uses & uses.data[1].uses & CalleeEffects) != 0, "It calls both of them");
+}
+// Two ways lead to the next round by turns, and each has the rows up to the test at its end. So a number also says by
+// which of them its round was reached.
+fn by_turns(t: Walks*): u8* {
+    var r = &t.random;
+    run_clear(r);
+    r.rows = 64;
+    run_begin(r, true);
+    var loops = add(r, OpCode.Loop, 0, one(r, number(r, 0)), 1, 0);
+    var round = add(r, OpCode.Param, Word, 0, 0, 0);
+    var value = add(r, OpCode.Mul, Word, round, number(r, 7), 0);
+    add(r, OpCode.If, 0, add(r, OpCode.Ge, Truth, value, number(r, 100), 0), 0, 0);
+    add(r, OpCode.Leave, 0, 0, 0, loops);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    add(r, OpCode.Print, 0, value, 0, 0);
+    add(r, OpCode.If, 0, add(r, OpCode.Eq, Truth, add(r, OpCode.And, Word, round, number(r, 1), 0), number(r, 0), 0), 0, 0);
+    add(r, OpCode.Next, 0, one(r, add(r, OpCode.Add, Word, round, number(r, 1), 0)), 1, loops);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    add(r, OpCode.Next, 0, one(r, add(r, OpCode.Add, Word, round, number(r, 3), 0)), 1, loops);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    write_last(r);
+    for (var level: u32 = 1 .. 3) { var fault = related(t, level, 30000); if fault != null { return fault; } }
+    return null;
+}
+test() {
+    var t = &walks; defer walks_dispose(t);
+    defer relates_dispose();
+    walks_prepare(t);
+    var fault = by_turns(t);
+    assert(fault == null, fault);
+}
+// How many rounds the inner loop has is known once the outer one has become its rounds. If somebody wrote the loops anew
+// once more, a round would get rounds, and those have no numbers.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var r = &t.random;
+    run_clear(r);
+    r.rows = 64;
+    run_begin(r, true);
+    var outer = begin_loop(r, number(r, 2));
+    var inner = begin_loop(r, add(r, OpCode.Add, Word, outer, number(r, 1), 0));
+    add(r, OpCode.Print, 0, inner, 0, 0);
+    end_loop(r, inner); end_loop(r, outer);
+    write_last(r);
+    for (var relates: u32 = 0 .. 2) {
+        walks_program(t, false);
+        t.target.limits = optimize_limits(2);
+        optimizer = {target: t.target, relates: relates == 1, ..default}; defer operation_optimizer_dispose(&optimizer);
+        assert(operation_optimize(&optimizer, &t.program) == WorkBudgetError.None, "once");
+        optimize_loops(&optimizer, 0);
+        assert(optimizer.error == (relates == 1 ? WorkBudgetError.Invalid : WorkBudgetError.None), "Only the numbers are missing");
+    }
+}

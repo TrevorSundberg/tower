@@ -1,0 +1,50 @@
+import tower;
+import compiler_kernel;
+import .library.work_budget_types;
+import .library.work_pool;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// Lets several threads work on the functions of a program. Each takes the next one until none is
+// left. What a thread needs for that stands in a struct T of its own, whose field `lane` is this one.
+struct FunctionLane {
+    kernel: CompilerKernel;
+    count: usize;                // So many functions there are.
+    ticket: u32*;
+    turn: usize; lanes: usize;   // For hosts without a shared counter.
+    failed: usize;               // The function that did not work out, plus 1. The thread stops there.
+}
+// A thread is worth its start from about this many functions on.
+var FunctionsPerLane: usize = 16;
+
+fn function_lanes_wanted(functions: usize, pool: WorkPool*): usize {
+    var wanted = (functions + FunctionsPerLane - 1) / FunctionsPerLane;
+    return wanted > pool.count ? pool.count : wanted;
+}
+// Runs `count` lanes for so many functions. The pool has to call the code for T under `kind`, and
+// gets the T as its payload. If functions have failed, `failed` is the lane with the first of them.
+// All functions before it are done, so it is the same with every number of threads.
+fn function_lanes(T: type, pool: WorkPool*, budget: WorkBudget*, kind: CompilerKernelKind, lanes: T*, count: usize, functions: usize, failed: T**): WorkBudgetError {
+    var jobs: work_vector(FunctionLane*) = default; defer jobs.dispose();
+    *failed = null;
+    var error = jobs.reserve_result(budget, count);
+    if error != WorkBudgetError.None { return error; }
+    var ticket: u32 = 0;
+    for (var i: usize = 0 .. count) {
+        var lane = &lanes[i].lane;
+        *lane = {kernel: {kind: kind, payload: bits(void*, &lanes[i])}, count: functions, ticket: &ticket, turn: i, lanes: count, ..default};
+        jobs.data[i] = lane;
+    }
+    jobs.length = count;
+    error = compiler_kernel_dispatch_result(pool, jobs.data, count);
+    for (var i: usize = 0 .. count) {
+        if lanes[i].lane.failed != 0 && (*failed == null || lanes[i].lane.failed < (*failed).lane.failed) { *failed = &lanes[i]; }
+    }
+    return error;
+}
+// The next function for this lane, or `count` if none is left.
+fn function_lane_next(lane: FunctionLane*): usize {
+    var place = convert(usize, work_signal_ticket(lane.ticket));
+    if place == convert(usize, ~convert(u32, 0)) { place = lane.turn; lane.turn += lane.lanes; }
+    return place < lane.count ? place : lane.count;
+}

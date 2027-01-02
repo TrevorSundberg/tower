@@ -1,0 +1,62 @@
+import tower;
+import .compiler.compiler_kernel;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_program;
+import .compiler.operation_rows;
+import .compiler.operation_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.decimal_text;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn puts(message: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn strlen(value: u8*): usize;
+
+// The rows of a function as text, for tests that fail, and what else all tests of rows need.
+fn rows_execute(payload: void*): void { operation_rows_kernel(bits(OpLane*, bits(CompilerKernel*, payload).payload)); }
+fn rows_equal(x: u8*, a: usize, y: u8*, b: usize): bool { return a == b && (a == 0 || memcmp(x, y, a) == 0); }
+
+fn rows_text(line: ByteBuffer*, text: u8*): void { bytes_append(line, text, strlen(text)); }
+fn rows_number(line: ByteBuffer*, value: u64): void {
+    var digits: u8[24];
+    bytes_append(line, &digits[0], decimal_unsigned(&digits[0], value));
+}
+fn rows_value(line: ByteBuffer*, body: Body*, value: u32): void {
+    if (value & OpConstantBit) == 0 { rows_text(line, "%"); rows_number(line, value); return; }
+    var constant = body.constants[value & ~OpConstantBit];
+    var kinds: u8*[9] = {"", "size ", "alignment ", "text ", "variable ", "function ", "host ", "slot ", "type "};
+    rows_text(line, kinds[convert(u32, constant.kind)]);
+    rows_number(line, constant.bits);
+    if constant.symbol != 0 && constant.symbol < body.symbol_count && constant.kind != OpConstantKind.Type {
+        var n = sem_get(bits(void*, body.symbols[constant.symbol]));
+        rows_text(line, " "); bytes_append(line, n.name.data, n.name.length);
+    }
+}
+fn rows_print(function: OpFunction*): void {
+    var body = function.body;
+    if body == null { return; }
+    puts(sem_get(function.entity).name.data ?? "the program's own code");
+    var classes: u8*[OpClassCount] = {"", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "usize", "f32", "f64", "pointer", "function", "type", "syntax", "checked", "struct", "array"};
+    for (var i: u32 = 1; i < body.op_count; i++) {
+        var line: ByteBuffer = default; defer bytes_dispose(&line);
+        var op = body.ops[i];
+        var facts = operation_facts(op.code);
+        rows_text(&line, "  "); rows_number(&line, i); rows_text(&line, ": "); rows_text(&line, facts.name ?? "?");
+        if op.type != 0 { rows_text(&line, " "); rows_text(&line, classes[convert(u32, operation_class(body.types, op.type))]); }
+        var fields = &op.a; var kinds = &facts.a;
+        for (var k: u32 = 0 .. 3) {
+            if kinds[k].holds == OpHolds.None { continue; }
+            rows_text(&line, k == 0 ? "  " : ", ");
+            if kinds[k].takes != 0 { rows_value(&line, body, fields[k]); }
+            else if kinds[k].holds == OpHolds.List {
+                rows_text(&line, "(");
+                for (var j: u32 = 0 .. fields[k + 1]) { if j != 0 { rows_text(&line, " "); } rows_value(&line, body, body.list[fields[k] + j]); }
+                rows_text(&line, ")");
+            } else { rows_number(&line, fields[k]); }
+        }
+        bytes_append(&line, "", 1);
+        puts(line.data);
+    }
+}

@@ -210,6 +210,7 @@ fn no_machine(options: EmulatorOptions*): void {
     if trial.result.fault == null || span_equal(trial.result.fault, "The emulator failed") || (options.user == null && trial.emulator.helped) {
         fail("a machine without a kernel", "ran, or nobody said why it did not");
     }
+    if options.user == null && !span_ends_with(trial.result.fault, "\nQEMU ended with status 1\n") { fail("a machine without a kernel", trial.result.fault); }
 }
 
 fn emulator_checks(): i32 {

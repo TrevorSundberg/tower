@@ -1,5 +1,7 @@
-// What both LLVM reactors of the page share, with the runtime of the programs that they
-// make. The build writes that runtime as tower_runtime.tower and puts a copy of this beside it.
+// What all compilers with LLVM share as WebAssembly, with the runtime of the programs that they make. Only the
+// one of the download has a command line. The linker leaves host.llvm_worker_cli out of the others, because
+// nobody calls it there. The build writes the runtime as tower_runtime.tower and puts a copy of this beside it.
 import tower;
 import compiler.units.backend_wasi;
 import tower_runtime;
+import host.llvm_worker_cli;

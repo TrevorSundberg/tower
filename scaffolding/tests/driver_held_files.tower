@@ -5,17 +5,18 @@ import library.bytes_types;
 import library.child_process;
 import library.file_system;
 import library.file_tree;
+import library.libc;
 import library.program;
 import library.testing;
 import library.text_builder;
 import library.threads;
 import tests.held_file;
 
-// driver_held_files COMPILER SCAFFOLDING, in an empty folder. The second is that folder of the repository.
+// driver_held_files COMPILER SCAFFOLDING PROVIDERS, in an empty folder. The second is that folder of the repository.
 //
 // While another program has a file open, Windows lets nobody replace it. The library and the
 // compiler try again for about two seconds and then say what is wrong. Other systems replace such
-// a file at once.
+// a file at once. The same holds for the removal of a program that has just ended.
 var windows: bool;
 var compile: u8*[15];
 
@@ -70,9 +71,22 @@ fn compiler_checks(): void {
     assert(number > path + text_length(why), "in words");
 }
 
+// Windows on Arm still uses the file of a program for a moment when it has ended.
+fn run_checks(compiler: u8*, scaffolding: u8*, providers: u8*): void {
+    var temporary = getenv_or("TEMP", getenv_or("TMPDIR", "/tmp")); var before = files_of(temporary);
+    var source: TextBuilder = default; var foundation: TextBuilder = default; var process: ChildProcess = default;
+    var words: u8*[9] = {compiler, "--run", source.text(scaffolding).text("/tests/driver_inputs/starts_itself.tower").c_text(), "--no-optimize",
+        "--foundation", foundation.text(scaffolding).text("/foundation.tower").c_text(), "--providers", providers, null};
+    assert(process_start(&process, &words[0], "output") && process_wait(&process));
+    if process.status != 7 { program_print(written("output").data); }
+    assert(process.status == 7 && files_of(temporary) == before, "Nothing stays behind of a program that ran");
+}
+
 fn held_checks(): i32 {
-    var compiler: ByteBuffer = default; var scaffolding: ByteBuffer = default;
-    if !program_argument(0, &compiler) || !program_argument(1, &scaffolding) { program_print("Usage: driver_held_files COMPILER SCAFFOLDING"); return 2; }
+    var compiler: ByteBuffer = default; var scaffolding: ByteBuffer = default; var providers: ByteBuffer = default;
+    if !program_argument(0, &compiler) || !program_argument(1, &scaffolding) || !program_argument(2, &providers) {
+        program_print("Usage: driver_held_files COMPILER SCAFFOLDING PROVIDERS"); return 2;
+    }
     windows = path_ends_with(compiler.data, ".exe");
     var bedrock: TextBuilder = default; var foundation: TextBuilder = default;
     compile = {compiler.data, "shader.tower", "--target", "webgpu-wgsl", "--entry", "double",
@@ -83,7 +97,8 @@ fn held_checks(): i32 {
     assert(file_write_atomic("shader.tower", source, text_length(source)) == 0);
     library_checks();
     compiler_checks();
-    program_print("Files that another program has open for a moment are replaced.");
+    run_checks(compiler.data, scaffolding.data, providers.data);
+    program_print("Files that another program has open for a moment are replaced and removed.");
     return 0;
 }
 program_exit(held_checks());

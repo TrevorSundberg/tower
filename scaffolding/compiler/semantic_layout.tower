@@ -26,8 +26,8 @@ var SemanticLayoutParallelFields: usize = 8192;
 // known yet. Its layout would be the one of an empty struct, and nothing would
 // compute it again.
 fn sem_layout_unfinished(c: SemanticContext*, subject: void*): bool {
-    var record = sem_is(subject, "CoreStruct");
-    if !record && !sem_is(subject, "CoreEnum") { return false; }
+    var record = sem_is(subject, Rule.CoreStruct);
+    if !record && !sem_is(subject, Rule.CoreEnum) { return false; }
     var state = sem_find(c.fields_done, null, subject);
     return state == null || state.number == 0 || record && state.number != StructFieldsReady;
 }

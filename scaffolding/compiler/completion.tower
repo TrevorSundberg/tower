@@ -112,7 +112,7 @@ fn completion_session_failed(q: CompletionQuery*, session: void*): bool {
 
 fn completion_attach(q: CompletionQuery*, root: void*, base: usize): bool {
     var node = sem_child(root, 0);
-    if sem_is(node, "Statement") {
+    if sem_is(node, Rule.Statement) {
         node = sem_unwrap(node);
     }
     var error = entity_attach_result(root, q.program.root, "");
@@ -755,7 +755,7 @@ fn completion_candidate(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8*, 
         if q.editor.found {
             if sem_equal(name, "return") {
                 for (var scope = q.editor.node; scope != null; scope = sem_parent(scope)) {
-                    if sem_is(scope, "TowerDefer") { return; }
+                    if sem_is(scope, Rule.TowerDefer) { return; }
                 }
             }
             if q.editor.loops == 0 && (sem_equal(name, "break") || sem_equal(name, "continue")) { return; }

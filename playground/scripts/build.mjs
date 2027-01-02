@@ -21,7 +21,7 @@ const copyOptional = async (file, name) => await optional(async () => { await co
 // dist is generated output. Never publish stale optional backends/target packs.
 await rm(dist, { recursive: true, force: true });
 await bundleSite(dist);
-for (const file of ['tower.wasm','frame-math.o','native_generic_host.o','dynamic-wasm32.a','script_recorder.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
+for (const file of ['tower.wasm','frame-math.o','native_generic_host.a','dynamic-wasm32.a','script_recorder.wasm','stream_history.wasm','script_program.json'])
   await copyFile(path.join(made, 'browser-wasi', file), path.join(dist, file));
 const engine = await digest(path.join(dist, 'tower.wasm'));
 // prepare-landing-demos.mjs formats the demos with this exact reactor.
@@ -33,8 +33,7 @@ if (process.env.TOWER_REQUIRE_THREADS === '1' && !threads)
   throw new Error('Threaded deployment requires build-threads.sh.');
 const llvm = await copyOptional('browser-wasi-llvm/tower-llvm.wasm', 'tower-llvm.wasm');
 const image = JSON.parse(await readFile(path.join(dist, 'script_program.json'), 'utf8'));
-for (const [file, hash] of [['tower.wasm',image.graphHash],['script_runtime.wasm',image.runtimeHash],
-  ['script_recorder.wasm',image.recorderHash]]) {
+for (const [file, hash] of [['tower.wasm',image.graphHash],['script_recorder.wasm',image.recorderHash]]) {
   if (hash !== await digest(path.join(dist, file)))
     throw new Error('Packaged script image runtime mismatch for ' + file + '. Rebuild the script image.');
 }

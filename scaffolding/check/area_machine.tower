@@ -1,0 +1,110 @@
+import tower;
+import build;
+import downloads;
+import library.byte_span;
+import library.text_builder;
+import steps;
+
+// Object files that Tower writes itself. The machine code in them is written by hand, see tests/machine_calls.tower,
+// and the rest of the program comes from the compiler. Our linker for each system joins both. Then the system
+// itself looks from inside these functions for all that have called, and at last a trap ends the program.
+// The first tests also make the file for Windows on arm64. None of our linkers makes programs for that yet.
+// `check compare/machine` asks Clang for the tables of 500 random functions, for all six.
+fn area_machine(check: Check*): void {
+    native_test_rows(check, {name: "machine/object files", ..default}, "backend/machine_object_test.tower", "--no-optimize", 2, "core/bytes core/threads");
+    native_test_rows(check, {name: "machine/callers of a function", ..default}, "backend/machine_unwind_test.tower", "--no-optimize", 3, "core/bytes");
+    tool(check, "machine/calls", "tests/machine_calls_writer.tower");
+    tool(check, "compare/machine/tables", "tests/machine_tables.tower");
+    machine_program(check, "linux", "x64", "x86_64-unknown-linux-gnu");
+    machine_program(check, "linux", "arm64", "aarch64-unknown-linux-gnu");
+    machine_program(check, "windows", "x64", "x86_64-pc-windows-msvc");
+    machine_tables(check, "windows", "arm64", "aarch64-pc-windows-msvc");
+    machine_program(check, "macos", "x64", "x86_64-apple-macos11");
+    machine_program(check, "macos", "arm64", "arm64-apple-macos11");
+    set(check, "triple", "{own-triple}");
+
+    native_test_rows(check, {name: "machine/code for x64", ..default}, "backend/x64_code_test.tower", "", 12, "core/bytes core/threads");
+    native_programs(check);
+    driver_programs(check);
+}
+
+// Programs with Tower's own machine code, for both systems on every computer. Nothing of LLVM is in them. What each of
+// them has to do comes from the interpreter. tests/native_programs.tower makes them.
+fn native_programs(check: Check*): void {
+    test_unit(check, "machine/programs", "tests/native_programs.tower");
+    test_unit(check, "machine/runnable", "tests/runnable_{os-family}.tower");
+    program(check, "machine/programs", "machine/programs machine/runnable core/files-read core/compiler core/interpreter core/memory core/threads");
+    tool(check, "machine/each-here", "check/each_here.tower");
+    // On Linux for arm64, {build}/c/each is a program for arm64, too, and starts each of these in QEMU.
+    var arm = check.system == CheckSystem.Linux && check.arm64;
+    var groups: u8*[4] = {"tests", "cases", "examples", "proofs"};
+    foreach (var group in &groups) {
+        set(check, "programs", group); set(check, "made", "machine/programs-{programs}");
+        step(check, {name: "machine/{programs} become programs", folder: "{build}/{made}", makes: "{made}", depfile: "{build}/{made}.d", shows: " KB, 0 failed",
+            run: "{build}/machine/programs{exe} {scaffolding} {build}/{made}.d {build}/compiler/share/tower/targets {scaffolding}/tests/native_programs.txt {programs}", ..default});
+        var linux: Step = {name: "machine/{programs} on Linux", run: arm ? "{build}/c/each linux.list {qemu}/qemu-x86_64" : "{build}/c/each linux.list", shows: " did what they should", folder: "{build}/{made}", reads: "{build}/{made}", machine: arm ? "linux-arm64" : "linux-x64", ..default};
+        var windows = linux; windows.name = "machine/{programs} on Windows";
+        // Where there is no Windows, a loader of ours has what these programs take from it.
+        if check.system == CheckSystem.Windows { windows.run = "{build}/machine/each-here{exe} {build}/{made}/windows.list"; windows.folder = null; windows.machine = null; }
+        else { windows.run = arm ? "{build}/c/each windows.list {qemu}/qemu-x86_64 {build}/check/windows-loader" : "{build}/c/each windows.list {build}/check/windows-loader"; }
+        step(check, linux); step(check, windows);
+    }
+}
+
+// The same by the driver, and what it says of programs that change while they run.
+fn driver_programs(check: Check*): void {
+    driver_program(check, "linux", "x86_64-unknown-linux-gnu", "bit_operations", "", null);
+    driver_program(check, "windows", "x86_64-pc-windows-msvc", "bit_operations", "", null);
+    // A NaN keeps its bits, except in this mode. This program looks at them as the interpreter makes them.
+    driver_program(check, "linux", "x86_64-unknown-linux-gnu", "floating_point", "--numeric-semantics deterministic ", "0");
+    var changing: u8*[2] = {"editable_program", "script_meter"};
+    foreach (var name in &changing) {
+        set(check, "example", name);
+        step(check, {name: "machine/{example} needs LLVM", status: 1, reads: "{scaffolding}/examples/{example}", shows: "--backend tower can't exchange modules of a running program yet. Use --backend llvm for dynamic imports.",
+            run: "{tower} {scaffolding}/examples/{example}/main.tower --backend tower --no-optimize --jobs 1 --target x86_64-unknown-linux-gnu --foundation {scaffolding}/foundation.tower -o none", ..default});
+    }
+}
+fn driver_program(check: Check*, system: u8*, triple: u8*, source: u8*, options: u8*, prints: u8*): void {
+    set(check, "driver-source", source); set(check, "driver-triple", triple);
+    var windows = span_equal(system, "windows");
+    set(check, "driver-file", windows ? "machine/{driver-source}.exe" : "machine/{driver-source}");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/{driver-source}.tower --backend tower --no-optimize --jobs 1 --target {driver-triple} ").text(options);
+    line.text("--foundation {scaffolding}/foundation.tower -o {build}/{driver-file} --depfile {build}/{driver-file}.d");
+    step(check, {name: "{driver-file} (program)", makes: "{driver-file}", depfile: "{build}/{driver-file}.d", run: line_text(&line), ..default});
+    var runs: Step = {name: "{driver-file}", run: "{build}/{driver-file}", prints: prints, prints_file: prints == null ? "{scaffolding}/tests/{driver-source}.expected" : null, ..default};
+    if !windows { runs.machine = "linux-x64"; }
+    else if check.system != CheckSystem.Windows { runs.machine = "linux-x64"; runs.run = "{build}/check/windows-loader {build}/{driver-file}"; }
+    step(check, runs);
+}
+fn machine_calls_object(check: Check*, system: u8*, processor: u8*): void {
+    set(check, "calls-system", system); set(check, "processor", processor); set(check, "calls", "machine/calls-{calls-system}-{processor}");
+    step(check, {name: "{calls}.o", run: "{build}/machine/calls{exe} {calls-system} {processor} {build}/{calls}.o", makes: "{calls}.o", ..default});
+}
+// The text for Clang has the bytes of each instruction and says what they do to the frame.
+fn machine_tables(check: Check*, system: u8*, processor: u8*, triple: u8*): void {
+    set(check, "calls-system", system); set(check, "processor", processor); set(check, "triple", triple); set(check, "tables", "compare/machine/{calls-system}-{processor}");
+    step(check, {name: "{tables}.s", run: "{build}/compare/machine/tables{exe} text {calls-system} {processor} {build}/{tables}.s", makes: "{tables}.s", ..default});
+    // Clang leaves out the long form where a short one exists, and here it is wanted in any case.
+    var both = span_equal(system, "macos") ? " -femit-dwarf-unwind=always" : "";
+    step(check, {name: "{tables}.o", run: joined("{clang} -c -target {triple} {build}/{tables}.s -o {build}/{tables}.o", both), makes: "{tables}.o", ..default});
+    step(check, {name: "{tables}: Clang makes the same tables", run: "{build}/compare/machine/tables{exe} same {calls-system} {processor} {build}/{tables}.o",
+        prints: "500 functions have the same tables", ..default});
+}
+fn machine_program(check: Check*, system: u8*, processor: u8*, triple: u8*): void {
+    machine_tables(check, system, processor, triple);
+    machine_calls_object(check, system, processor);
+    set(check, "triple", triple);
+    var linux = span_equal(system, "linux"); var windows = span_equal(system, "windows");
+    set(check, "calls-file", windows ? "{calls}.exe" : "{calls}");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/machine_calls_").text(windows ? "windows" : "posix").text(".tower --no-optimize --target {triple} --jobs 1 --link {build}/{calls}.o");
+    // It has the functions with which a C++ program finds the callers.
+    if linux { line.text(" --link {linux-libc}/{processor}/lib/libgcc_s.so.1"); }
+    line.text(" -o {build}/{calls-file} --depfile {build}/{calls}.d");
+    step(check, {name: "{calls-file}", run: line_text(&line), makes: "{calls-file}", depfile: "{build}/{calls}.d", ..default});
+    var runs: Step = {name: "{calls-file} finds all callers", run: "{build}/{calls-file}", prints: "71165\ntrue\ntrue", shows: "Division by zero", status: 1, ..default};
+    if linux { runs.machine = "linux-{processor}"; runs.with = "QEMU_LD_PREFIX={linux-libc}/{processor}"; runs.reads = "{linux-libc}/{processor}"; }
+    else if !span_equal(value_of(check, "calls-system"), value_of(check, "os")) || check.arm64 != span_equal(processor, "arm64") { return; }
+    step(check, runs);
+}

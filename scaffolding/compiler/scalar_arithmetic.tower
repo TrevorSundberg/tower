@@ -1,6 +1,7 @@
 import tower;
 import .library.float_bits;
 import .library.float_rounding;
+import .library.integer_bits;
 import operation_types;
 
 // What Tower's instructions compute with numbers, defined once: for the optimizer, and for both
@@ -26,15 +27,22 @@ fn scalar_fault_text(fault: ScalarFault): u8* {
 
 // All bits of a number of 1, 2, 4 or 8 bytes.
 fn scalar_mask(bytes: u32): u64 { return maxof(u64) >> (64 - bytes * 8); }
+// The number with its own sign in all bits above it. That is how an index is widened.
+fn scalar_widen(class: OpClass, number: u64): u64 {
+    if !operation_signed(class) { return number; }
+    var sign = (scalar_mask(operation_bytes(class, 0)) >> 1) + 1;
+    return (number ^ sign) - sign;
+}
 // A count of places to shift by is taken modulo the width, which is 4, 8, 16, 32 or 64.
 fn scalar_shift(mask: u64, count: u64): u64 {
     return count & (3 | ((mask >> 4) & 4) | ((mask >> 8) & 8) | ((mask >> 16) & 16) | ((mask >> 32) & 32));
 }
 
-// The operations with two numbers that are defined here: Add to ShiftRight, Min and Max.
+// The operations with two numbers that are defined here: Add to ShiftRight, Min, Max and RotateLeft.
 fn scalar_has(code: OpCode): bool {
     var number = convert(u32, code);
-    return number >= convert(u32, OpCode.Add) && number <= convert(u32, OpCode.ShiftRight) || code == OpCode.Min || code == OpCode.Max;
+    return number >= convert(u32, OpCode.Add) && number <= convert(u32, OpCode.ShiftRight) || code == OpCode.Min || code == OpCode.Max
+        || code == OpCode.RotateLeft;
 }
 
 // For everything but floats. `mask` has all bits of the type. Addresses, bools and all others that
@@ -72,6 +80,7 @@ fn scalar_integer(code: OpCode, mask: u64, signed: bool, x: u64, y: u64, result:
         }
         OpCode.Min => { *result = (x ^ sign) < (y ^ sign) ? x : y; }
         OpCode.Max => { *result = (x ^ sign) < (y ^ sign) ? y : x; }
+        OpCode.RotateLeft => { *result = ((x << scalar_shift(mask, y)) | (x >> scalar_shift(mask, 0 - y))) & mask; }
         _ => { trap("This is no operation with two numbers", 0); }
     }
     return ScalarFault.None;
@@ -95,11 +104,18 @@ fn scalar_float_choice(x: u64, y: u64, larger: bool, layout: FloatLayout): u64 {
     return float_bound_bits(x, y, larger, layout);
 }
 
-// An operation with one float. false for those that nobody computes ahead, because graphics cards
-// differ in their last bits.
-fn scalar_single(code: OpCode, class: OpClass, x: u64, result: u64*): bool {
-    var layout = float_layout(operation_bytes(class, 8) * 8);
+// An operation with one number of this class. false for those that nobody computes ahead, because
+// graphics cards differ in their last bits.
+fn scalar_single(code: OpCode, class: OpClass, pointer_bytes: u32, x: u64, result: u64*): bool {
+    var width = operation_bytes(class, pointer_bytes) * 8;
+    var layout: FloatLayout = default;
+    if class == OpClass.F32 || class == OpClass.F64 { layout = float_layout(width); }
     match code {
+        OpCode.CountOnes => { *result = convert(u64, population_count_u64(x)); }
+        OpCode.LeadingZeros => { *result = convert(u64, leading_zeros_u64(x) - (64 - width)); }
+        OpCode.TrailingZeros => { *result = convert(u64, x == 0 ? width : trailing_zeros_u64(x)); }
+        OpCode.ReverseBytes => { *result = reverse_parts_u64(x, width, 8); }
+        OpCode.ReverseBits => { *result = reverse_parts_u64(x, width, 1); }
         OpCode.Abs => { *result = x & (layout.sign - 1); }
         OpCode.Sqrt => { *result = float_root_bits(x, layout); }
         OpCode.Floor => { *result = float_whole_bits(x, FloatRounding.Down, layout); }

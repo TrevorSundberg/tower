@@ -1,0 +1,11 @@
+import tower;
+
+// Fills `data` with words that come again now and then, as they do in a text or in a program.
+fn sample_text(data: u8*, length: usize, seed: u32): void {
+    var state = seed;
+    for (var i: usize = 0; i < length; i++) {
+        state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+        if i > 64 && state % 5 != 0 { data[i] = data[i - 1 - convert(usize, state >> 8) % 60]; }
+        else { data[i] = convert(u8, 97 + state % 23); }
+    }
+}

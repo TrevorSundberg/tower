@@ -1,0 +1,84 @@
+import tower;
+import ..tests.engines.common;
+import library.bytes;
+import library.bytes_types;
+import library.json;
+import library.json_types;
+import library.json_writer;
+import library.stable_sort;
+import library.text_map;
+
+// Writes a JSON text with 1,500 objects, reads it, counts its names in a hash table, sorts its
+// values and writes it again. That is the work of a compiler: a scanner, a tree, a table, a sort
+// and text. The input says how often.
+struct Item { hash: u32; index: u32; }
+fn Item_compare(left: Item, right: Item): i32 {
+    if left.hash != right.hash { return left.hash < right.hash ? -1 : 1; }
+    return left.index < right.index ? -1 : left.index > right.index ? 1 : 0;
+}
+struct Walk { map: TextMap*; items: Item*; count: usize; sum: u64; }
+
+fn walk(state: Walk*, value: JsonValue): void {
+    var kind = json_kind(value);
+    if kind == JsonKind.Object || kind == JsonKind.Array {
+        foreach (var &item in &value) {
+            if kind == JsonKind.Object {
+                var name = json_name(*item);
+                var seen: u32 = 0;
+                state.map.get(name.data, name.length, &seen);
+                state.map.put(name.data, name.length, seen + 1);
+            }
+            walk(state, *item);
+        }
+        return;
+    }
+    var text = json_text(value);
+    var number: i64 = 0;
+    if kind == JsonKind.Number && json_get(value, &number) { state.sum += convert(u64, number); }
+    state.items[state.count] = { hash: text_hash(text.data, text.length), index: convert(u32, state.count) };
+    state.count++;
+}
+
+fn build(out: ByteBuffer*, count: usize, seed: u32): bool {
+    var writer: JsonWriter = default;
+    json_writer_open(&writer, out, JsonLayout.Auto);
+    json_begin_array(&writer, JsonLayout.Lines);
+    var state = seed;
+    for (var i: usize = 0; i < count; i++) {
+        json_begin_object(&writer, JsonLayout.Auto);
+        json_put_name(&writer, "id"); json_put(&writer, convert(u32, i));
+        json_put_name(&writer, "name"); json_put_text(&writer, i % 3 == 0 ? "alpha\n\"beta\"" : "gamma");
+        json_put_name(&writer, "tags"); json_begin_array(&writer, JsonLayout.Auto);
+        for (var j: usize = 0; j < i % 7; j++) {
+            state = state * 1103515245 + 12345;
+            json_put(&writer, state >> 8);
+        }
+        json_end(&writer);
+        json_put_name(&writer, "open"); json_put(&writer, i % 2 == 0);
+        json_end(&writer);
+    }
+    json_end(&writer);
+    return json_writer_close(&writer);
+}
+
+fn work(count: usize, seed: u32): u64 {
+    var text: ByteBuffer = default; var again: ByteBuffer = default; defer { bytes_dispose(&text); bytes_dispose(&again); }
+    if !build(&text, count, seed) { trap("Cannot write", 1); }
+    var document: JsonDocument = default; defer json_dispose(&document);
+    if !json_read(&document, text.data, text.length) { trap("Cannot read", 1); }
+    var map: TextMap = default; defer map.dispose();
+    var items = alloc(Item, document.count); var scratch = alloc(Item, document.count); defer { free(items); free(scratch); }
+    var state: Walk = { map: &map, items: items, count: 0, sum: 0 };
+    walk(&state, json_root(&document));
+    stable_sort(items, scratch, state.count);
+    var writer: JsonWriter = default;
+    json_writer_open(&writer, &again, JsonLayout.Compact);
+    json_put_value(&writer, json_root(&document));
+    if !json_writer_close(&writer) { trap("Cannot write again", 1); }
+    var sum = state.sum * 31 + map.count;
+    for (var i: usize = 0; i < state.count; i++) { sum = sum * 16777619 + items[i].hash ^ items[i].index; }
+    return sum * 31 + text_hash(again.data, again.length);
+}
+var rounds = number(); var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { result.add(work(1500, convert(u32, hidden(round)) + 12345)); }
+show("json", result.value);

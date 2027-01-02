@@ -50,7 +50,7 @@ fn sem_define_entry(c: SemanticContext*): void* {
 fn sem_define_target(c: SemanticContext*, text: u8*, name: u8*, qualifier: u8*, qualifier_length: usize): void* {
     var found: void* = null;
     foreach (var node in &sem_get(c.program.root).items) {
-        if !sem_is(node, "CoreDeclare") || sem_member(node, "name") == null { continue; }
+        if !sem_is(node, Rule.CoreDeclare) || sem_member(node, "name") == null { continue; }
         var spelled = sem_identifier(c, sem_member(node, "name"));
         if !sem_ok(c) { return null; }
         if !sem_equal(spelled, name) { continue; }
@@ -166,7 +166,7 @@ fn sem_define_value(c: SemanticContext*, source: void*, initial: void*, type: Fo
 fn sem_defines_fixed(c: SemanticContext*): void {
     if !sem_ok(c) || c.defines == null { return; }
     foreach (var node in &sem_get(c.program.root).items) {
-        if !sem_is(node, "CoreDeclare") { continue; }
+        if !sem_is(node, Rule.CoreDeclare) { continue; }
         var source = sem_member(node, "value");
         var entry = source == null ? null : sem_find(c.defines, null, source);
         if entry == null || entry.value == null { continue; }

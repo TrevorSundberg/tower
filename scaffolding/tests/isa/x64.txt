@@ -1,136 +1,179 @@
-005905	add	byte ptr [rcx + 5], bl
+8b13	mov	edx, dword ptr [rbx]
+8b537f	mov	edx, dword ptr [rbx + 0x7f]
+8b9380000000	mov	edx, dword ptr [rbx + 0x80]
+8b5380	mov	edx, dword ptr [rbx - 0x80]
+8b937fffffff	mov	edx, dword ptr [rbx - 0x81]
+8b93ffffff7f	mov	edx, dword ptr [rbx + 0x7fffffff]
+mov Gv,Ev is not written with 0x80000000
+8b9300000000	mov	edx, dword ptr [rbx]
+Later comes the number in 4 bytes at 2
+8b9305000000	mov	edx, dword ptr [rbx + 0x5]
+Later comes the number in 4 bytes at 2
+488b5500	mov	rdx, qword ptr [rbp]
+498b5500	mov	rdx, qword ptr [r13]
+488b1424	mov	rdx, qword ptr [rsp]
+498b1424	mov	rdx, qword ptr [r12]
+488b1500000000	mov	rdx, qword ptr [rip]
+Later comes the number in 4 bytes at 3
+488b142505000000	mov	rdx, qword ptr [0x5]
+83437f7f	add	dword ptr [rbx + 0x7f], 0x7f
+add Ev,Ib is not written with 0x80
+add Ev,Ib is not written with 0x0, which comes later
+81830000000000000000	add	dword ptr [rbx], 0x0
+Later comes the number in 4 bytes at 2
+Later comes the number in 4 bytes at 6
+6681437f7f00	add	word ptr [rbx + 0x7f], 0x7f
+668183800000008000	add	word ptr [rbx + 0x80], 0x80
+add Ev,Iz is not written with 0x80000000
+4881bb7fffffff7fffffff	cmp	qword ptr [rbx - 0x81], -0x81
+6a80	push	-0x80
+push Ib is not written with 0x80
+baffffffff	mov	edx, 0xffffffff
+mov Zv,Iz is not written with 0x100000000
+ba00000080	mov	edx, 0x80000000
+mov Zv,Iz is not written with 0x10000
+48ba0000000000000000	movabs	rdx, 0x0
+Later comes the number in 8 bytes at 2
+eb7f	jmp	0x7f
+jmp Jb is not written with 0x80
+jmp Jb is not written with 0x0, which comes later
+e900000000	jmp	0x0
+Later comes the number in 4 bytes at 1
+jmp Jz is not written with 0x80000000
+e800000000	call	0x0
+Later comes the number in 4 bytes at 1
+005905	add	byte ptr [rcx + 0x5], bl
 01d9	add	ecx, ebx
-025905	add	bl, byte ptr [rcx + 5]
+025905	add	bl, byte ptr [rcx + 0x5]
 03d9	add	ebx, ecx
-0405	add	al, 5
-0505010000	add	eax, 261
-80410505	add	byte ptr [rcx + 5], 5
-81c105010000	add	ecx, 261
-83410505	add	dword ptr [rcx + 5], 5
+0405	add	al, 0x5
+0505010000	add	eax, 0x105
+80410505	add	byte ptr [rcx + 0x5], 0x5
+81c105010000	add	ecx, 0x105
+83410505	add	dword ptr [rcx + 0x5], 0x5
 08d9	or	cl, bl
-095905	or	dword ptr [rcx + 5], ebx
+095905	or	dword ptr [rcx + 0x5], ebx
 0ad9	or	bl, cl
-0b5905	or	ebx, dword ptr [rcx + 5]
-0c05	or	al, 5
-0d05010000	or	eax, 261
-80c905	or	cl, 5
-81490505010000	or	dword ptr [rcx + 5], 261
-83c905	or	ecx, 5
-105905	adc	byte ptr [rcx + 5], bl
+0b5905	or	ebx, dword ptr [rcx + 0x5]
+0c05	or	al, 0x5
+0d05010000	or	eax, 0x105
+80c905	or	cl, 0x5
+81490505010000	or	dword ptr [rcx + 0x5], 0x105
+83c905	or	ecx, 0x5
+105905	adc	byte ptr [rcx + 0x5], bl
 11d9	adc	ecx, ebx
-125905	adc	bl, byte ptr [rcx + 5]
+125905	adc	bl, byte ptr [rcx + 0x5]
 13d9	adc	ebx, ecx
-1405	adc	al, 5
-1505010000	adc	eax, 261
-80510505	adc	byte ptr [rcx + 5], 5
-81d105010000	adc	ecx, 261
-83510505	adc	dword ptr [rcx + 5], 5
+1405	adc	al, 0x5
+1505010000	adc	eax, 0x105
+80510505	adc	byte ptr [rcx + 0x5], 0x5
+81d105010000	adc	ecx, 0x105
+83510505	adc	dword ptr [rcx + 0x5], 0x5
 18d9	sbb	cl, bl
-195905	sbb	dword ptr [rcx + 5], ebx
+195905	sbb	dword ptr [rcx + 0x5], ebx
 1ad9	sbb	bl, cl
-1b5905	sbb	ebx, dword ptr [rcx + 5]
-1c05	sbb	al, 5
-1d05010000	sbb	eax, 261
-80d905	sbb	cl, 5
-81590505010000	sbb	dword ptr [rcx + 5], 261
-83d905	sbb	ecx, 5
-205905	and	byte ptr [rcx + 5], bl
+1b5905	sbb	ebx, dword ptr [rcx + 0x5]
+1c05	sbb	al, 0x5
+1d05010000	sbb	eax, 0x105
+80d905	sbb	cl, 0x5
+81590505010000	sbb	dword ptr [rcx + 0x5], 0x105
+83d905	sbb	ecx, 0x5
+205905	and	byte ptr [rcx + 0x5], bl
 21d9	and	ecx, ebx
-225905	and	bl, byte ptr [rcx + 5]
+225905	and	bl, byte ptr [rcx + 0x5]
 23d9	and	ebx, ecx
-2405	and	al, 5
-2505010000	and	eax, 261
-80610505	and	byte ptr [rcx + 5], 5
-81e105010000	and	ecx, 261
-83610505	and	dword ptr [rcx + 5], 5
+2405	and	al, 0x5
+2505010000	and	eax, 0x105
+80610505	and	byte ptr [rcx + 0x5], 0x5
+81e105010000	and	ecx, 0x105
+83610505	and	dword ptr [rcx + 0x5], 0x5
 28d9	sub	cl, bl
-295905	sub	dword ptr [rcx + 5], ebx
+295905	sub	dword ptr [rcx + 0x5], ebx
 2ad9	sub	bl, cl
-2b5905	sub	ebx, dword ptr [rcx + 5]
-2c05	sub	al, 5
-2d05010000	sub	eax, 261
-80e905	sub	cl, 5
-81690505010000	sub	dword ptr [rcx + 5], 261
-83e905	sub	ecx, 5
-305905	xor	byte ptr [rcx + 5], bl
+2b5905	sub	ebx, dword ptr [rcx + 0x5]
+2c05	sub	al, 0x5
+2d05010000	sub	eax, 0x105
+80e905	sub	cl, 0x5
+81690505010000	sub	dword ptr [rcx + 0x5], 0x105
+83e905	sub	ecx, 0x5
+305905	xor	byte ptr [rcx + 0x5], bl
 31d9	xor	ecx, ebx
-325905	xor	bl, byte ptr [rcx + 5]
+325905	xor	bl, byte ptr [rcx + 0x5]
 33d9	xor	ebx, ecx
-3405	xor	al, 5
-3505010000	xor	eax, 261
-80710505	xor	byte ptr [rcx + 5], 5
-81f105010000	xor	ecx, 261
-83710505	xor	dword ptr [rcx + 5], 5
+3405	xor	al, 0x5
+3505010000	xor	eax, 0x105
+80710505	xor	byte ptr [rcx + 0x5], 0x5
+81f105010000	xor	ecx, 0x105
+83710505	xor	dword ptr [rcx + 0x5], 0x5
 38d9	cmp	cl, bl
-395905	cmp	dword ptr [rcx + 5], ebx
+395905	cmp	dword ptr [rcx + 0x5], ebx
 3ad9	cmp	bl, cl
-3b5905	cmp	ebx, dword ptr [rcx + 5]
-3c05	cmp	al, 5
-3d05010000	cmp	eax, 261
-80f905	cmp	cl, 5
-81790505010000	cmp	dword ptr [rcx + 5], 261
-83f905	cmp	ecx, 5
-845905	test	byte ptr [rcx + 5], bl
+3b5905	cmp	ebx, dword ptr [rcx + 0x5]
+3c05	cmp	al, 0x5
+3d05010000	cmp	eax, 0x105
+80f905	cmp	cl, 0x5
+81790505010000	cmp	dword ptr [rcx + 0x5], 0x105
+83f905	cmp	ecx, 0x5
+845905	test	byte ptr [rcx + 0x5], bl
 85d9	test	ecx, ebx
-a805	test	al, 5
-a905010000	test	eax, 261
-f6410505	test	byte ptr [rcx + 5], 5
-f7c105010000	test	ecx, 261
+a805	test	al, 0x5
+a905010000	test	eax, 0x105
+f6410505	test	byte ptr [rcx + 0x5], 0x5
+f7c105010000	test	ecx, 0x105
 51	push	rcx
-66680501	push	261
-6805010000	push	261
-6a05	push	5
-ff7105	push	qword ptr [rcx + 5]
+6805010000	push	0x105
+6a05	push	0x5
+fff1	push	rcx
 0fa0	push	fs
 0fa8	push	gs
 59	pop	rcx
-8f4105	pop	qword ptr [rcx + 5]
+8fc1	pop	rcx
 0fa1	pop	fs
 0fa9	pop	gs
-63d9	movsxd	ebx, ecx
-69590505010000	imul	ebx, dword ptr [rcx + 5], 261
-6bd905	imul	ebx, ecx, 5
-0faf5905	imul	ebx, dword ptr [rcx + 5]
-f6e9	imul	cl
-f76905	imul	dword ptr [rcx + 5]
-7105	jno	5
-0f8105010000	jno	261
-0f91d9	setno	cl
-0f415905	cmovno	ebx, dword ptr [rcx + 5]
+635905	movsxd	ebx, dword ptr [rcx + 0x5]
+69d905010000	imul	ebx, ecx, 0x105
+6b590505	imul	ebx, dword ptr [rcx + 0x5], 0x5
+0fafd9	imul	ebx, ecx
+f66905	imul	byte ptr [rcx + 0x5]
+f7e9	imul	ecx
+7105	jno	0x5
+0f8105010000	jno	0x105
+0f915905	setno	byte ptr [rcx + 0x5]
+0f41d9	cmovno	ebx, ecx
 f390	pause
 90	nop
-0f1fd9	nop	ecx
-865905	xchg	byte ptr [rcx + 5], bl
-875905	xchg	dword ptr [rcx + 5], ebx
+0f1f5905	nop	dword ptr [rcx + 0x5]
+865905	xchg	byte ptr [rcx + 0x5], bl
+875905	xchg	dword ptr [rcx + 0x5], ebx
 86d9	xchg	bl, cl
 87d9	xchg	ebx, ecx
 91	xchg	eax, ecx
-88d9	mov	cl, bl
-895905	mov	dword ptr [rcx + 5], ebx
-8ad9	mov	bl, cl
-8b5905	mov	ebx, dword ptr [rcx + 5]
-b105	mov	cl, 5
-b905010000	mov	ecx, 261
-c6c105	mov	cl, 5
-c7410505010000	mov	dword ptr [rcx + 5], 261
-8c5905	mov	word ptr [rcx + 5], ds
+885905	mov	byte ptr [rcx + 0x5], bl
+89d9	mov	ecx, ebx
+8a5905	mov	bl, byte ptr [rcx + 0x5]
+8bd9	mov	ebx, ecx
+b105	mov	cl, 0x5
+b905010000	mov	ecx, 0x105
+c6410505	mov	byte ptr [rcx + 0x5], 0x5
+c7c105010000	mov	ecx, 0x105
+8c5905	mov	word ptr [rcx + 0x5], ds
 8cd9	mov	ecx, ds
-8e5905	mov	ds, word ptr [rcx + 5]
+8e5905	mov	ds, word ptr [rcx + 0x5]
 8ed9	mov	ds, ecx
-67a005010000	mov	al, byte ptr [261]
-67a105010000	mov	eax, dword ptr [261]
-67a205010000	mov	byte ptr [261], al
-67a305010000	mov	dword ptr [261], eax
+67a005010000	mov	al, byte ptr [0x105]
+67a105010000	mov	eax, dword ptr [0x105]
+67a205010000	mov	byte ptr [0x105], al
+67a305010000	mov	dword ptr [0x105], eax
 0f20d9	mov	rcx, cr3
 0f21d9	mov	rcx, dr3
 0f22d9	mov	cr3, rcx
 0f23d9	mov	dr3, rcx
-48b90501000000000000	movabs	rcx, 261
-a00501000000000000	movabs	al, byte ptr [261]
-a10501000000000000	movabs	eax, dword ptr [261]
-a20501000000000000	movabs	byte ptr [261], al
-a30501000000000000	movabs	dword ptr [261], eax
-8d5905	lea	ebx, [rcx + 5]
+48b90501000000000000	movabs	rcx, 0x105
+a00501000000000000	movabs	al, byte ptr [0x105]
+a10501000000000000	movabs	eax, dword ptr [0x105]
+a20501000000000000	movabs	byte ptr [0x105], al
+a30501000000000000	movabs	dword ptr [0x105], eax
+8d5905	lea	ebx, [rcx + 0x5]
 6698	cbw
 98	cwde
 4898	cdqe
@@ -170,103 +213,103 @@ af	scasd	eax, dword ptr es:[rdi]
 6e	outsb	dx, byte ptr [rsi]
 666f	outsw	dx, word ptr [rsi]
 6f	outsd	dx, dword ptr [rsi]
-c0410505	rol	byte ptr [rcx + 5], 5
-c1c105	rol	ecx, 5
-d04105	rol	byte ptr [rcx + 5]
-d1c1	rol	ecx
-d24105	rol	byte ptr [rcx + 5], cl
-d3c1	rol	ecx, cl
-c0490505	ror	byte ptr [rcx + 5], 5
-c1c905	ror	ecx, 5
-d04905	ror	byte ptr [rcx + 5]
-d1c9	ror	ecx
-d24905	ror	byte ptr [rcx + 5], cl
-d3c9	ror	ecx, cl
-c0510505	rcl	byte ptr [rcx + 5], 5
-c1d105	rcl	ecx, 5
-d05105	rcl	byte ptr [rcx + 5]
-d1d1	rcl	ecx
-d25105	rcl	byte ptr [rcx + 5], cl
-d3d1	rcl	ecx, cl
-c0590505	rcr	byte ptr [rcx + 5], 5
-c1d905	rcr	ecx, 5
-d05905	rcr	byte ptr [rcx + 5]
-d1d9	rcr	ecx
-d25905	rcr	byte ptr [rcx + 5], cl
-d3d9	rcr	ecx, cl
-c0610505	shl	byte ptr [rcx + 5], 5
-c1e105	shl	ecx, 5
-d06105	shl	byte ptr [rcx + 5]
-d1e1	shl	ecx
-d26105	shl	byte ptr [rcx + 5], cl
-d3e1	shl	ecx, cl
-c0690505	shr	byte ptr [rcx + 5], 5
-c1e905	shr	ecx, 5
-d06905	shr	byte ptr [rcx + 5]
-d1e9	shr	ecx
-d26905	shr	byte ptr [rcx + 5], cl
-d3e9	shr	ecx, cl
-c0790505	sar	byte ptr [rcx + 5], 5
-c1f905	sar	ecx, 5
-d07905	sar	byte ptr [rcx + 5]
-d1f9	sar	ecx
-d27905	sar	byte ptr [rcx + 5], cl
-d3f9	sar	ecx, cl
+c0c105	rol	cl, 0x5
+c1410505	rol	dword ptr [rcx + 0x5], 0x5
+d0c1	rol	cl
+d14105	rol	dword ptr [rcx + 0x5]
+d2c1	rol	cl, cl
+d34105	rol	dword ptr [rcx + 0x5], cl
+c0c905	ror	cl, 0x5
+c1490505	ror	dword ptr [rcx + 0x5], 0x5
+d0c9	ror	cl
+d14905	ror	dword ptr [rcx + 0x5]
+d2c9	ror	cl, cl
+d34905	ror	dword ptr [rcx + 0x5], cl
+c0d105	rcl	cl, 0x5
+c1510505	rcl	dword ptr [rcx + 0x5], 0x5
+d0d1	rcl	cl
+d15105	rcl	dword ptr [rcx + 0x5]
+d2d1	rcl	cl, cl
+d35105	rcl	dword ptr [rcx + 0x5], cl
+c0d905	rcr	cl, 0x5
+c1590505	rcr	dword ptr [rcx + 0x5], 0x5
+d0d9	rcr	cl
+d15905	rcr	dword ptr [rcx + 0x5]
+d2d9	rcr	cl, cl
+d35905	rcr	dword ptr [rcx + 0x5], cl
+c0e105	shl	cl, 0x5
+c1610505	shl	dword ptr [rcx + 0x5], 0x5
+d0e1	shl	cl
+d16105	shl	dword ptr [rcx + 0x5]
+d2e1	shl	cl, cl
+d36105	shl	dword ptr [rcx + 0x5], cl
+c0e905	shr	cl, 0x5
+c1690505	shr	dword ptr [rcx + 0x5], 0x5
+d0e9	shr	cl
+d16905	shr	dword ptr [rcx + 0x5]
+d2e9	shr	cl, cl
+d36905	shr	dword ptr [rcx + 0x5], cl
+c0f905	sar	cl, 0x5
+c1790505	sar	dword ptr [rcx + 0x5], 0x5
+d0f9	sar	cl
+d17905	sar	dword ptr [rcx + 0x5]
+d2f9	sar	cl, cl
+d37905	sar	dword ptr [rcx + 0x5], cl
 c3	ret
-66c20501	ret	261
-c20501	ret	261
-c8050100	enter	261, 0
+66c20501	ret	0x105
+c20501	ret	0x105
+c8050100	enter	0x105, 0x0
 c9	leave
 cb	retf
-66ca0501	retf	261
-ca0501	retf	261
+66ca0501	retf	0x105
+ca0501	retf	0x105
 48cb	retfq
-48ca0501	retfq	261
+48ca0501	retfq	0x105
 cc	int3
-cd05	int	5
+cd05	int	0x5
 cf	iretd
 48cf	iretq
 d7	xlatb
-e005	loopne	5
-e105	loope	5
-e205	loop	5
-67e305	jecxz	5
-e305	jrcxz	5
-e405	in	al, 5
-e505	in	eax, 5
+e005	loopne	0x5
+e105	loope	0x5
+e205	loop	0x5
+67e305	jecxz	0x5
+e305	jrcxz	0x5
+e405	in	al, 0x5
+e505	in	eax, 0x5
 ec	in	al, dx
 ed	in	eax, dx
-e605	out	5, al
-e705	out	5, eax
+e605	out	0x5, al
+e705	out	0x5, eax
 ee	out	dx, al
 ef	out	dx, eax
-e805010000	call	261
-ffd1	call	rcx
-e905010000	jmp	261
-eb05	jmp	5
-ff6105	jmp	qword ptr [rcx + 5]
+e805010000	call	0x105
+ff5105	call	qword ptr [rcx + 0x5]
+e905010000	jmp	0x105
+eb05	jmp	0x5
+ffe1	jmp	rcx
 f4	hlt
 f5	cmc
-f6d1	not	cl
-f75105	not	dword ptr [rcx + 5]
-f6d9	neg	cl
-f75905	neg	dword ptr [rcx + 5]
-f6e1	mul	cl
-f76105	mul	dword ptr [rcx + 5]
-f6f1	div	cl
-f77105	div	dword ptr [rcx + 5]
-f6f9	idiv	cl
-f77905	idiv	dword ptr [rcx + 5]
+f65105	not	byte ptr [rcx + 0x5]
+f7d1	not	ecx
+f65905	neg	byte ptr [rcx + 0x5]
+f7d9	neg	ecx
+f66105	mul	byte ptr [rcx + 0x5]
+f7e1	mul	ecx
+f67105	div	byte ptr [rcx + 0x5]
+f7f1	div	ecx
+f67905	idiv	byte ptr [rcx + 0x5]
+f7f9	idiv	ecx
 f8	clc
 f9	stc
 fa	cli
 fb	sti
 fc	cld
 fd	std
-fec1	inc	cl
-ff4105	inc	dword ptr [rcx + 5]
-fec9	dec	cl
-ff4905	dec	dword ptr [rcx + 5]
+fe4105	inc	byte ptr [rcx + 0x5]
+ffc1	inc	ecx
+fe4905	dec	byte ptr [rcx + 0x5]
+ffc9	dec	ecx
 0f05	syscall
 0f07	sysret
 480f07	sysretq
@@ -274,76 +317,76 @@ ff4905	dec	dword ptr [rcx + 5]
 0f08	invd
 0f09	wbinvd
 0f0b	ud2
-0f0d4105	prefetch	byte ptr [rcx + 5]
-0f0d4905	prefetchw	byte ptr [rcx + 5]
-0f184105	prefetchnta	byte ptr [rcx + 5]
-0f184905	prefetcht0	byte ptr [rcx + 5]
-0f185105	prefetcht1	byte ptr [rcx + 5]
-0f185905	prefetcht2	byte ptr [rcx + 5]
+0f0d4105	prefetch	byte ptr [rcx + 0x5]
+0f0d4905	prefetchw	byte ptr [rcx + 0x5]
+0f184105	prefetchnta	byte ptr [rcx + 0x5]
+0f184905	prefetcht0	byte ptr [rcx + 0x5]
+0f185105	prefetcht1	byte ptr [rcx + 0x5]
+0f185905	prefetcht2	byte ptr [rcx + 0x5]
 f30f1efa	endbr64
 0f30	wrmsr
 0f31	rdtsc
 0f32	rdmsr
 0f33	rdpmc
 0fa2	cpuid
-0fa35905	bt	dword ptr [rcx + 5], ebx
-0fbae105	bt	ecx, 5
-0fab5905	bts	dword ptr [rcx + 5], ebx
-0fbae905	bts	ecx, 5
-0fb35905	btr	dword ptr [rcx + 5], ebx
-0fbaf105	btr	ecx, 5
-0fbb5905	btc	dword ptr [rcx + 5], ebx
-0fbaf905	btc	ecx, 5
-0fa4590505	shld	dword ptr [rcx + 5], ebx, 5
-0fa5d9	shld	ecx, ebx, cl
-0fac590505	shrd	dword ptr [rcx + 5], ebx, 5
-0fadd9	shrd	ecx, ebx, cl
-0fb05905	cmpxchg	byte ptr [rcx + 5], bl
-0fb1d9	cmpxchg	ecx, ebx
-0fb65905	movzx	ebx, byte ptr [rcx + 5]
-0fb7d9	movzx	ebx, cx
-0fbe5905	movsx	ebx, byte ptr [rcx + 5]
-0fbfd9	movsx	ebx, cx
-f30fb85905	popcnt	ebx, dword ptr [rcx + 5]
-f30fbcd9	tzcnt	ebx, ecx
-f30fbd5905	lzcnt	ebx, dword ptr [rcx + 5]
-0fbcd9	bsf	ebx, ecx
-0fbd5905	bsr	ebx, dword ptr [rcx + 5]
-0fc0d9	xadd	cl, bl
-0fc15905	xadd	dword ptr [rcx + 5], ebx
-0fc35905	movnti	dword ptr [rcx + 5], ebx
-0fc74905	cmpxchg8b	qword ptr [rcx + 5]
-480fc74905	cmpxchg16b	xmmword ptr [rcx + 5]
+0fa3d9	bt	ecx, ebx
+0fba610505	bt	dword ptr [rcx + 0x5], 0x5
+0fabd9	bts	ecx, ebx
+0fba690505	bts	dword ptr [rcx + 0x5], 0x5
+0fb3d9	btr	ecx, ebx
+0fba710505	btr	dword ptr [rcx + 0x5], 0x5
+0fbbd9	btc	ecx, ebx
+0fba790505	btc	dword ptr [rcx + 0x5], 0x5
+0fa4d905	shld	ecx, ebx, 0x5
+0fa55905	shld	dword ptr [rcx + 0x5], ebx, cl
+0facd905	shrd	ecx, ebx, 0x5
+0fad5905	shrd	dword ptr [rcx + 0x5], ebx, cl
+0fb0d9	cmpxchg	cl, bl
+0fb15905	cmpxchg	dword ptr [rcx + 0x5], ebx
+0fb6d9	movzx	ebx, cl
+0fb75905	movzx	ebx, word ptr [rcx + 0x5]
+0fbed9	movsx	ebx, cl
+0fbf5905	movsx	ebx, word ptr [rcx + 0x5]
+f30fb8d9	popcnt	ebx, ecx
+f30fbc5905	tzcnt	ebx, dword ptr [rcx + 0x5]
+f30fbdd9	lzcnt	ebx, ecx
+0fbc5905	bsf	ebx, dword ptr [rcx + 0x5]
+0fbdd9	bsr	ebx, ecx
+0fc05905	xadd	byte ptr [rcx + 0x5], bl
+0fc1d9	xadd	ecx, ebx
+0fc35905	movnti	dword ptr [rcx + 0x5], ebx
+0fc74905	cmpxchg8b	qword ptr [rcx + 0x5]
+480fc74905	cmpxchg16b	xmmword ptr [rcx + 0x5]
 f30fc7f9	rdpid	rcx
 f30fc7f1	senduipi	rcx
 0fc7f1	rdrand	ecx
 0fc7f9	rdseed	ecx
 0fc9	bswap	ecx
-f20f38f05905	crc32	ebx, byte ptr [rcx + 5]
+f20f38f05905	crc32	ebx, byte ptr [rcx + 0x5]
 f20f38f0d9	crc32	ebx, cl
-f20f38f15905	crc32	ebx, dword ptr [rcx + 5]
+f20f38f15905	crc32	ebx, dword ptr [rcx + 0x5]
 f20f38f1d9	crc32	ebx, ecx
-0f38f05905	movbe	ebx, dword ptr [rcx + 5]
-0f38f15905	movbe	dword ptr [rcx + 5], ebx
-660f38f6d9	adcx	ebx, ecx
-f30f38f65905	adox	ebx, dword ptr [rcx + 5]
-0fae4105	fxsave	[rcx + 5]
-0fae4905	fxrstor	[rcx + 5]
-480fae4105	fxsave64	[rcx + 5]
-480fae4905	fxrstor64	[rcx + 5]
-0fae5105	ldmxcsr	dword ptr [rcx + 5]
-c4e178ae5105	vldmxcsr	dword ptr [rcx + 5]
-0fae5905	stmxcsr	dword ptr [rcx + 5]
-c4e178ae5905	vstmxcsr	dword ptr [rcx + 5]
-0fae6105	xsave	[rcx + 5]
-480fae6105	xsave64	[rcx + 5]
-0fae6905	xrstor	[rcx + 5]
-480fae6905	xrstor64	[rcx + 5]
-0fae7105	xsaveopt	[rcx + 5]
-480fae7105	xsaveopt64	[rcx + 5]
-0fae7905	clflush	byte ptr [rcx + 5]
-660fae7905	clflushopt	byte ptr [rcx + 5]
-660fae7105	clwb	byte ptr [rcx + 5]
+0f38f05905	movbe	ebx, dword ptr [rcx + 0x5]
+0f38f15905	movbe	dword ptr [rcx + 0x5], ebx
+660f38f65905	adcx	ebx, dword ptr [rcx + 0x5]
+f30f38f6d9	adox	ebx, ecx
+0fae4105	fxsave	[rcx + 0x5]
+0fae4905	fxrstor	[rcx + 0x5]
+480fae4105	fxsave64	[rcx + 0x5]
+480fae4905	fxrstor64	[rcx + 0x5]
+0fae5105	ldmxcsr	dword ptr [rcx + 0x5]
+c4e178ae5105	vldmxcsr	dword ptr [rcx + 0x5]
+0fae5905	stmxcsr	dword ptr [rcx + 0x5]
+c4e178ae5905	vstmxcsr	dword ptr [rcx + 0x5]
+0fae6105	xsave	[rcx + 0x5]
+480fae6105	xsave64	[rcx + 0x5]
+0fae6905	xrstor	[rcx + 0x5]
+480fae6905	xrstor64	[rcx + 0x5]
+0fae7105	xsaveopt	[rcx + 0x5]
+480fae7105	xsaveopt64	[rcx + 0x5]
+0fae7905	clflush	byte ptr [rcx + 0x5]
+660fae7905	clflushopt	byte ptr [rcx + 0x5]
+660fae7105	clwb	byte ptr [rcx + 0x5]
 0faee9	lfence
 0faef1	mfence
 0faef9	sfence
@@ -355,700 +398,700 @@ f30faed9	wrgsbase	ecx
 0f01d1	xsetbv
 0f01f8	swapgs
 0f01f9	rdtscp
-0f014105	sgdt	[rcx + 5]
-0f014905	sidt	[rcx + 5]
-0f015105	lgdt	[rcx + 5]
-0f015905	lidt	[rcx + 5]
-0f017905	invlpg	byte ptr [rcx + 5]
-0f105905	movups	xmm3, xmmword ptr [rcx + 5]
-c4e178105905	vmovups	xmm3, xmmword ptr [rcx + 5]
-0f11d9	movups	xmm1, xmm3
-c4e17811d9	vmovups	xmm1, xmm3
-660f105905	movupd	xmm3, xmmword ptr [rcx + 5]
-c4e179105905	vmovupd	xmm3, xmmword ptr [rcx + 5]
-660f11d9	movupd	xmm1, xmm3
-c4e17911d9	vmovupd	xmm1, xmm3
-f30f105905	movss	xmm3, dword ptr [rcx + 5]
-c4e17a105905	vmovss	xmm3, dword ptr [rcx + 5]
+0f014105	sgdt	[rcx + 0x5]
+0f014905	sidt	[rcx + 0x5]
+0f015105	lgdt	[rcx + 0x5]
+0f015905	lidt	[rcx + 0x5]
+0f017905	invlpg	byte ptr [rcx + 0x5]
+0f10d9	movups	xmm3, xmm1
+c4e17810d9	vmovups	xmm3, xmm1
+0f115905	movups	xmmword ptr [rcx + 0x5], xmm3
+c4e178115905	vmovups	xmmword ptr [rcx + 0x5], xmm3
+660f10d9	movupd	xmm3, xmm1
+c4e17910d9	vmovupd	xmm3, xmm1
+660f115905	movupd	xmmword ptr [rcx + 0x5], xmm3
+c4e179115905	vmovupd	xmmword ptr [rcx + 0x5], xmm3
+f30f105905	movss	xmm3, dword ptr [rcx + 0x5]
+c4e17a105905	vmovss	xmm3, dword ptr [rcx + 0x5]
 f30f10d9	movss	xmm3, xmm1
 c4e16a10d9	vmovss	xmm3, xmm2, xmm1
-f30f115905	movss	dword ptr [rcx + 5], xmm3
-c4e17a115905	vmovss	dword ptr [rcx + 5], xmm3
+f30f115905	movss	dword ptr [rcx + 0x5], xmm3
+c4e17a115905	vmovss	dword ptr [rcx + 0x5], xmm3
 f30f11d9	movss	xmm1, xmm3
 c4e16a11d9	vmovss	xmm1, xmm2, xmm3
-f20f105905	movsd	xmm3, qword ptr [rcx + 5]
-c4e17b105905	vmovsd	xmm3, qword ptr [rcx + 5]
+f20f105905	movsd	xmm3, qword ptr [rcx + 0x5]
+c4e17b105905	vmovsd	xmm3, qword ptr [rcx + 0x5]
 f20f10d9	movsd	xmm3, xmm1
 c4e16b10d9	vmovsd	xmm3, xmm2, xmm1
-f20f115905	movsd	qword ptr [rcx + 5], xmm3
-c4e17b115905	vmovsd	qword ptr [rcx + 5], xmm3
+f20f115905	movsd	qword ptr [rcx + 0x5], xmm3
+c4e17b115905	vmovsd	qword ptr [rcx + 0x5], xmm3
 f20f11d9	movsd	xmm1, xmm3
 c4e16b11d9	vmovsd	xmm1, xmm2, xmm3
 0f12d9	movhlps	xmm3, xmm1
 c4e16812d9	vmovhlps	xmm3, xmm2, xmm1
-0f125905	movlps	xmm3, qword ptr [rcx + 5]
-c4e168125905	vmovlps	xmm3, xmm2, qword ptr [rcx + 5]
-0f135905	movlps	qword ptr [rcx + 5], xmm3
-c4e178135905	vmovlps	qword ptr [rcx + 5], xmm3
-660f125905	movlpd	xmm3, qword ptr [rcx + 5]
-c4e169125905	vmovlpd	xmm3, xmm2, qword ptr [rcx + 5]
-660f135905	movlpd	qword ptr [rcx + 5], xmm3
-c4e179135905	vmovlpd	qword ptr [rcx + 5], xmm3
+0f125905	movlps	xmm3, qword ptr [rcx + 0x5]
+c4e168125905	vmovlps	xmm3, xmm2, qword ptr [rcx + 0x5]
+0f135905	movlps	qword ptr [rcx + 0x5], xmm3
+c4e178135905	vmovlps	qword ptr [rcx + 0x5], xmm3
+660f125905	movlpd	xmm3, qword ptr [rcx + 0x5]
+c4e169125905	vmovlpd	xmm3, xmm2, qword ptr [rcx + 0x5]
+660f135905	movlpd	qword ptr [rcx + 0x5], xmm3
+c4e179135905	vmovlpd	qword ptr [rcx + 0x5], xmm3
 0f16d9	movlhps	xmm3, xmm1
 c4e16816d9	vmovlhps	xmm3, xmm2, xmm1
-0f165905	movhps	xmm3, qword ptr [rcx + 5]
-c4e168165905	vmovhps	xmm3, xmm2, qword ptr [rcx + 5]
-0f175905	movhps	qword ptr [rcx + 5], xmm3
-c4e178175905	vmovhps	qword ptr [rcx + 5], xmm3
-660f165905	movhpd	xmm3, qword ptr [rcx + 5]
-c4e169165905	vmovhpd	xmm3, xmm2, qword ptr [rcx + 5]
-660f175905	movhpd	qword ptr [rcx + 5], xmm3
-c4e179175905	vmovhpd	qword ptr [rcx + 5], xmm3
-f30f125905	movsldup	xmm3, xmmword ptr [rcx + 5]
-c4e17a125905	vmovsldup	xmm3, xmmword ptr [rcx + 5]
-f30f16d9	movshdup	xmm3, xmm1
-c4e17a16d9	vmovshdup	xmm3, xmm1
-f20f125905	movddup	xmm3, qword ptr [rcx + 5]
-c4e17b125905	vmovddup	xmm3, qword ptr [rcx + 5]
-c4e17f12d9	vmovddup	ymm3, ymm1
-0f145905	unpcklps	xmm3, xmmword ptr [rcx + 5]
-c4e168145905	vunpcklps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f14d9	unpcklpd	xmm3, xmm1
-c4e16914d9	vunpcklpd	xmm3, xmm2, xmm1
-0f155905	unpckhps	xmm3, xmmword ptr [rcx + 5]
-c4e168155905	vunpckhps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f15d9	unpckhpd	xmm3, xmm1
-c4e16915d9	vunpckhpd	xmm3, xmm2, xmm1
-0f285905	movaps	xmm3, xmmword ptr [rcx + 5]
-c4e178285905	vmovaps	xmm3, xmmword ptr [rcx + 5]
-0f29d9	movaps	xmm1, xmm3
-c4e17829d9	vmovaps	xmm1, xmm3
-660f285905	movapd	xmm3, xmmword ptr [rcx + 5]
-c4e179285905	vmovapd	xmm3, xmmword ptr [rcx + 5]
-660f29d9	movapd	xmm1, xmm3
-c4e17929d9	vmovapd	xmm1, xmm3
-f30f2a5905	cvtsi2ss	xmm3, dword ptr [rcx + 5]
-c4e16a2a5905	vcvtsi2ss	xmm3, xmm2, dword ptr [rcx + 5]
-f20f2ad9	cvtsi2sd	xmm3, ecx
-c4e16b2ad9	vcvtsi2sd	xmm3, xmm2, ecx
-0f2b5905	movntps	xmmword ptr [rcx + 5], xmm3
-c4e1782b5905	vmovntps	xmmword ptr [rcx + 5], xmm3
-660f2b5905	movntpd	xmmword ptr [rcx + 5], xmm3
-c4e1792b5905	vmovntpd	xmmword ptr [rcx + 5], xmm3
-f30f2c5905	cvttss2si	ebx, dword ptr [rcx + 5]
-c4e17a2c5905	vcvttss2si	ebx, dword ptr [rcx + 5]
-f20f2cd9	cvttsd2si	ebx, xmm1
-c4e17b2cd9	vcvttsd2si	ebx, xmm1
-f30f2d5905	cvtss2si	ebx, dword ptr [rcx + 5]
-c4e17a2d5905	vcvtss2si	ebx, dword ptr [rcx + 5]
-f20f2dd9	cvtsd2si	ebx, xmm1
-c4e17b2dd9	vcvtsd2si	ebx, xmm1
-0f2e5905	ucomiss	xmm3, dword ptr [rcx + 5]
-c4e1782e5905	vucomiss	xmm3, dword ptr [rcx + 5]
-660f2ed9	ucomisd	xmm3, xmm1
-c4e1792ed9	vucomisd	xmm3, xmm1
-0f2f5905	comiss	xmm3, dword ptr [rcx + 5]
-c4e1782f5905	vcomiss	xmm3, dword ptr [rcx + 5]
-660f2fd9	comisd	xmm3, xmm1
-c4e1792fd9	vcomisd	xmm3, xmm1
+0f165905	movhps	xmm3, qword ptr [rcx + 0x5]
+c4e168165905	vmovhps	xmm3, xmm2, qword ptr [rcx + 0x5]
+0f175905	movhps	qword ptr [rcx + 0x5], xmm3
+c4e178175905	vmovhps	qword ptr [rcx + 0x5], xmm3
+660f165905	movhpd	xmm3, qword ptr [rcx + 0x5]
+c4e169165905	vmovhpd	xmm3, xmm2, qword ptr [rcx + 0x5]
+660f175905	movhpd	qword ptr [rcx + 0x5], xmm3
+c4e179175905	vmovhpd	qword ptr [rcx + 0x5], xmm3
+f30f12d9	movsldup	xmm3, xmm1
+c4e17a12d9	vmovsldup	xmm3, xmm1
+f30f165905	movshdup	xmm3, xmmword ptr [rcx + 0x5]
+c4e17a165905	vmovshdup	xmm3, xmmword ptr [rcx + 0x5]
+f20f12d9	movddup	xmm3, xmm1
+c4e17b12d9	vmovddup	xmm3, xmm1
+c4e17f125905	vmovddup	ymm3, ymmword ptr [rcx + 0x5]
+0f14d9	unpcklps	xmm3, xmm1
+c4e16814d9	vunpcklps	xmm3, xmm2, xmm1
+660f145905	unpcklpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169145905	vunpcklpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+0f15d9	unpckhps	xmm3, xmm1
+c4e16815d9	vunpckhps	xmm3, xmm2, xmm1
+660f155905	unpckhpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169155905	vunpckhpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+0f28d9	movaps	xmm3, xmm1
+c4e17828d9	vmovaps	xmm3, xmm1
+0f295905	movaps	xmmword ptr [rcx + 0x5], xmm3
+c4e178295905	vmovaps	xmmword ptr [rcx + 0x5], xmm3
+660f28d9	movapd	xmm3, xmm1
+c4e17928d9	vmovapd	xmm3, xmm1
+660f295905	movapd	xmmword ptr [rcx + 0x5], xmm3
+c4e179295905	vmovapd	xmmword ptr [rcx + 0x5], xmm3
+f30f2ad9	cvtsi2ss	xmm3, ecx
+c4e16a2ad9	vcvtsi2ss	xmm3, xmm2, ecx
+f20f2a5905	cvtsi2sd	xmm3, dword ptr [rcx + 0x5]
+c4e16b2a5905	vcvtsi2sd	xmm3, xmm2, dword ptr [rcx + 0x5]
+0f2b5905	movntps	xmmword ptr [rcx + 0x5], xmm3
+c4e1782b5905	vmovntps	xmmword ptr [rcx + 0x5], xmm3
+660f2b5905	movntpd	xmmword ptr [rcx + 0x5], xmm3
+c4e1792b5905	vmovntpd	xmmword ptr [rcx + 0x5], xmm3
+f30f2cd9	cvttss2si	ebx, xmm1
+c4e17a2cd9	vcvttss2si	ebx, xmm1
+f20f2c5905	cvttsd2si	ebx, qword ptr [rcx + 0x5]
+c4e17b2c5905	vcvttsd2si	ebx, qword ptr [rcx + 0x5]
+f30f2dd9	cvtss2si	ebx, xmm1
+c4e17a2dd9	vcvtss2si	ebx, xmm1
+f20f2d5905	cvtsd2si	ebx, qword ptr [rcx + 0x5]
+c4e17b2d5905	vcvtsd2si	ebx, qword ptr [rcx + 0x5]
+0f2ed9	ucomiss	xmm3, xmm1
+c4e1782ed9	vucomiss	xmm3, xmm1
+660f2e5905	ucomisd	xmm3, qword ptr [rcx + 0x5]
+c4e1792e5905	vucomisd	xmm3, qword ptr [rcx + 0x5]
+0f2fd9	comiss	xmm3, xmm1
+c4e1782fd9	vcomiss	xmm3, xmm1
+660f2f5905	comisd	xmm3, qword ptr [rcx + 0x5]
+c4e1792f5905	vcomisd	xmm3, qword ptr [rcx + 0x5]
 0f50d9	movmskps	ebx, xmm1
 c4e17850d9	vmovmskps	ebx, xmm1
 660f50d9	movmskpd	ebx, xmm1
 c4e17950d9	vmovmskpd	ebx, xmm1
-0f515905	sqrtps	xmm3, xmmword ptr [rcx + 5]
-c4e178515905	vsqrtps	xmm3, xmmword ptr [rcx + 5]
-660f51d9	sqrtpd	xmm3, xmm1
-c4e17951d9	vsqrtpd	xmm3, xmm1
-f30f515905	sqrtss	xmm3, dword ptr [rcx + 5]
-c4e16a515905	vsqrtss	xmm3, xmm2, dword ptr [rcx + 5]
-f20f51d9	sqrtsd	xmm3, xmm1
-c4e16b51d9	vsqrtsd	xmm3, xmm2, xmm1
-0f525905	rsqrtps	xmm3, xmmword ptr [rcx + 5]
-c4e178525905	vrsqrtps	xmm3, xmmword ptr [rcx + 5]
-f30f52d9	rsqrtss	xmm3, xmm1
-c4e16a52d9	vrsqrtss	xmm3, xmm2, xmm1
-0f535905	rcpps	xmm3, xmmword ptr [rcx + 5]
-c4e178535905	vrcpps	xmm3, xmmword ptr [rcx + 5]
-f30f53d9	rcpss	xmm3, xmm1
-c4e16a53d9	vrcpss	xmm3, xmm2, xmm1
-0f545905	andps	xmm3, xmmword ptr [rcx + 5]
-c4e168545905	vandps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f54d9	andpd	xmm3, xmm1
-c4e16954d9	vandpd	xmm3, xmm2, xmm1
-0f555905	andnps	xmm3, xmmword ptr [rcx + 5]
-c4e168555905	vandnps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f55d9	andnpd	xmm3, xmm1
-c4e16955d9	vandnpd	xmm3, xmm2, xmm1
-0f565905	orps	xmm3, xmmword ptr [rcx + 5]
-c4e168565905	vorps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f56d9	orpd	xmm3, xmm1
-c4e16956d9	vorpd	xmm3, xmm2, xmm1
-0f575905	xorps	xmm3, xmmword ptr [rcx + 5]
-c4e168575905	vxorps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f57d9	xorpd	xmm3, xmm1
-c4e16957d9	vxorpd	xmm3, xmm2, xmm1
-0f585905	addps	xmm3, xmmword ptr [rcx + 5]
-c4e168585905	vaddps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f58d9	addpd	xmm3, xmm1
-c4e16958d9	vaddpd	xmm3, xmm2, xmm1
-f30f585905	addss	xmm3, dword ptr [rcx + 5]
-c4e16a585905	vaddss	xmm3, xmm2, dword ptr [rcx + 5]
-f20f58d9	addsd	xmm3, xmm1
-c4e16b58d9	vaddsd	xmm3, xmm2, xmm1
-0f595905	mulps	xmm3, xmmword ptr [rcx + 5]
-c4e168595905	vmulps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f59d9	mulpd	xmm3, xmm1
-c4e16959d9	vmulpd	xmm3, xmm2, xmm1
-f30f595905	mulss	xmm3, dword ptr [rcx + 5]
-c4e16a595905	vmulss	xmm3, xmm2, dword ptr [rcx + 5]
-f20f59d9	mulsd	xmm3, xmm1
-c4e16b59d9	vmulsd	xmm3, xmm2, xmm1
-0f5a5905	cvtps2pd	xmm3, qword ptr [rcx + 5]
-c4e1785a5905	vcvtps2pd	xmm3, qword ptr [rcx + 5]
-660f5ad9	cvtpd2ps	xmm3, xmm1
-c4e1795ad9	vcvtpd2ps	xmm3, xmm1
-f30f5a5905	cvtss2sd	xmm3, dword ptr [rcx + 5]
-c4e16a5a5905	vcvtss2sd	xmm3, xmm2, dword ptr [rcx + 5]
-f20f5ad9	cvtsd2ss	xmm3, xmm1
-c4e16b5ad9	vcvtsd2ss	xmm3, xmm2, xmm1
-0f5b5905	cvtdq2ps	xmm3, xmmword ptr [rcx + 5]
-c4e1785b5905	vcvtdq2ps	xmm3, xmmword ptr [rcx + 5]
-660f5bd9	cvtps2dq	xmm3, xmm1
-c4e1795bd9	vcvtps2dq	xmm3, xmm1
-f30f5b5905	cvttps2dq	xmm3, xmmword ptr [rcx + 5]
-c4e17a5b5905	vcvttps2dq	xmm3, xmmword ptr [rcx + 5]
-0f5cd9	subps	xmm3, xmm1
-c4e1685cd9	vsubps	xmm3, xmm2, xmm1
-660f5c5905	subpd	xmm3, xmmword ptr [rcx + 5]
-c4e1695c5905	vsubpd	xmm3, xmm2, xmmword ptr [rcx + 5]
-f30f5cd9	subss	xmm3, xmm1
-c4e16a5cd9	vsubss	xmm3, xmm2, xmm1
-f20f5c5905	subsd	xmm3, qword ptr [rcx + 5]
-c4e16b5c5905	vsubsd	xmm3, xmm2, qword ptr [rcx + 5]
-0f5dd9	minps	xmm3, xmm1
-c4e1685dd9	vminps	xmm3, xmm2, xmm1
-660f5d5905	minpd	xmm3, xmmword ptr [rcx + 5]
-c4e1695d5905	vminpd	xmm3, xmm2, xmmword ptr [rcx + 5]
-f30f5dd9	minss	xmm3, xmm1
-c4e16a5dd9	vminss	xmm3, xmm2, xmm1
-f20f5d5905	minsd	xmm3, qword ptr [rcx + 5]
-c4e16b5d5905	vminsd	xmm3, xmm2, qword ptr [rcx + 5]
-0f5ed9	divps	xmm3, xmm1
-c4e1685ed9	vdivps	xmm3, xmm2, xmm1
-660f5e5905	divpd	xmm3, xmmword ptr [rcx + 5]
-c4e1695e5905	vdivpd	xmm3, xmm2, xmmword ptr [rcx + 5]
-f30f5ed9	divss	xmm3, xmm1
-c4e16a5ed9	vdivss	xmm3, xmm2, xmm1
-f20f5e5905	divsd	xmm3, qword ptr [rcx + 5]
-c4e16b5e5905	vdivsd	xmm3, xmm2, qword ptr [rcx + 5]
-0f5fd9	maxps	xmm3, xmm1
-c4e1685fd9	vmaxps	xmm3, xmm2, xmm1
-660f5f5905	maxpd	xmm3, xmmword ptr [rcx + 5]
-c4e1695f5905	vmaxpd	xmm3, xmm2, xmmword ptr [rcx + 5]
-f30f5fd9	maxss	xmm3, xmm1
-c4e16a5fd9	vmaxss	xmm3, xmm2, xmm1
-f20f5f5905	maxsd	xmm3, qword ptr [rcx + 5]
-c4e16b5f5905	vmaxsd	xmm3, xmm2, qword ptr [rcx + 5]
-660f60d9	punpcklbw	xmm3, xmm1
-c4e16960d9	vpunpcklbw	xmm3, xmm2, xmm1
-660f615905	punpcklwd	xmm3, xmmword ptr [rcx + 5]
-c4e169615905	vpunpcklwd	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f62d9	punpckldq	xmm3, xmm1
-c4e16962d9	vpunpckldq	xmm3, xmm2, xmm1
-660f635905	packsswb	xmm3, xmmword ptr [rcx + 5]
-c4e169635905	vpacksswb	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f64d9	pcmpgtb	xmm3, xmm1
-c4e16964d9	vpcmpgtb	xmm3, xmm2, xmm1
-660f655905	pcmpgtw	xmm3, xmmword ptr [rcx + 5]
-c4e169655905	vpcmpgtw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f66d9	pcmpgtd	xmm3, xmm1
-c4e16966d9	vpcmpgtd	xmm3, xmm2, xmm1
-660f675905	packuswb	xmm3, xmmword ptr [rcx + 5]
-c4e169675905	vpackuswb	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f68d9	punpckhbw	xmm3, xmm1
-c4e16968d9	vpunpckhbw	xmm3, xmm2, xmm1
-660f695905	punpckhwd	xmm3, xmmword ptr [rcx + 5]
-c4e169695905	vpunpckhwd	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f6ad9	punpckhdq	xmm3, xmm1
-c4e1696ad9	vpunpckhdq	xmm3, xmm2, xmm1
-660f6b5905	packssdw	xmm3, xmmword ptr [rcx + 5]
-c4e1696b5905	vpackssdw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f6cd9	punpcklqdq	xmm3, xmm1
-c4e1696cd9	vpunpcklqdq	xmm3, xmm2, xmm1
-660f6d5905	punpckhqdq	xmm3, xmmword ptr [rcx + 5]
-c4e1696d5905	vpunpckhqdq	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f6ed9	movd	xmm3, ecx
-c4e1796ed9	vmovd	xmm3, ecx
-660f7e5905	movd	dword ptr [rcx + 5], xmm3
-c4e1797e5905	vmovd	dword ptr [rcx + 5], xmm3
-66480f6ed9	movq	xmm3, rcx
-c4e1f96ed9	vmovq	xmm3, rcx
-66480f7e5905	movq	qword ptr [rcx + 5], xmm3
-c4e1f97e5905	vmovq	qword ptr [rcx + 5], xmm3
-f30f7ed9	movq	xmm3, xmm1
-c4e17a7ed9	vmovq	xmm3, xmm1
-660fd65905	movq	qword ptr [rcx + 5], xmm3
-c4e179d65905	vmovq	qword ptr [rcx + 5], xmm3
-660f6fd9	movdqa	xmm3, xmm1
-c4e1796fd9	vmovdqa	xmm3, xmm1
-660f7f5905	movdqa	xmmword ptr [rcx + 5], xmm3
-c4e1797f5905	vmovdqa	xmmword ptr [rcx + 5], xmm3
-f30f6fd9	movdqu	xmm3, xmm1
-c4e17a6fd9	vmovdqu	xmm3, xmm1
-f30f7f5905	movdqu	xmmword ptr [rcx + 5], xmm3
-c4e17a7f5905	vmovdqu	xmmword ptr [rcx + 5], xmm3
-660f70d905	pshufd	xmm3, xmm1, 5
-c4e17970d905	vpshufd	xmm3, xmm1, 5
-f30f70590505	pshufhw	xmm3, xmmword ptr [rcx + 5], 5
-c4e17a70590505	vpshufhw	xmm3, xmmword ptr [rcx + 5], 5
-f20f70d905	pshuflw	xmm3, xmm1, 5
-c4e17b70d905	vpshuflw	xmm3, xmm1, 5
-660f71d105	psrlw	xmm1, 5
-c4e16971d105	vpsrlw	xmm2, xmm1, 5
-660fd1d9	psrlw	xmm3, xmm1
-c4e169d1d9	vpsrlw	xmm3, xmm2, xmm1
-660f71e105	psraw	xmm1, 5
-c4e16971e105	vpsraw	xmm2, xmm1, 5
-660fe1d9	psraw	xmm3, xmm1
-c4e169e1d9	vpsraw	xmm3, xmm2, xmm1
-660f71f105	psllw	xmm1, 5
-c4e16971f105	vpsllw	xmm2, xmm1, 5
-660ff1d9	psllw	xmm3, xmm1
-c4e169f1d9	vpsllw	xmm3, xmm2, xmm1
-660f72d105	psrld	xmm1, 5
-c4e16972d105	vpsrld	xmm2, xmm1, 5
-660fd2d9	psrld	xmm3, xmm1
-c4e169d2d9	vpsrld	xmm3, xmm2, xmm1
-660f72e105	psrad	xmm1, 5
-c4e16972e105	vpsrad	xmm2, xmm1, 5
-660fe2d9	psrad	xmm3, xmm1
-c4e169e2d9	vpsrad	xmm3, xmm2, xmm1
-660f72f105	pslld	xmm1, 5
-c4e16972f105	vpslld	xmm2, xmm1, 5
-660ff2d9	pslld	xmm3, xmm1
-c4e169f2d9	vpslld	xmm3, xmm2, xmm1
-660f73d105	psrlq	xmm1, 5
-c4e16973d105	vpsrlq	xmm2, xmm1, 5
-660fd3d9	psrlq	xmm3, xmm1
-c4e169d3d9	vpsrlq	xmm3, xmm2, xmm1
-660f73d905	psrldq	xmm1, 5
-c4e16973d905	vpsrldq	xmm2, xmm1, 5
-660f73f105	psllq	xmm1, 5
-c4e16973f105	vpsllq	xmm2, xmm1, 5
-660ff35905	psllq	xmm3, xmmword ptr [rcx + 5]
-c4e169f35905	vpsllq	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f73f905	pslldq	xmm1, 5
-c4e16973f905	vpslldq	xmm2, xmm1, 5
-660f745905	pcmpeqb	xmm3, xmmword ptr [rcx + 5]
-c4e169745905	vpcmpeqb	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f75d9	pcmpeqw	xmm3, xmm1
-c4e16975d9	vpcmpeqw	xmm3, xmm2, xmm1
-660f765905	pcmpeqd	xmm3, xmmword ptr [rcx + 5]
-c4e169765905	vpcmpeqd	xmm3, xmm2, xmmword ptr [rcx + 5]
+0f51d9	sqrtps	xmm3, xmm1
+c4e17851d9	vsqrtps	xmm3, xmm1
+660f515905	sqrtpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e179515905	vsqrtpd	xmm3, xmmword ptr [rcx + 0x5]
+f30f51d9	sqrtss	xmm3, xmm1
+c4e16a51d9	vsqrtss	xmm3, xmm2, xmm1
+f20f515905	sqrtsd	xmm3, qword ptr [rcx + 0x5]
+c4e16b515905	vsqrtsd	xmm3, xmm2, qword ptr [rcx + 0x5]
+0f52d9	rsqrtps	xmm3, xmm1
+c4e17852d9	vrsqrtps	xmm3, xmm1
+f30f525905	rsqrtss	xmm3, dword ptr [rcx + 0x5]
+c4e16a525905	vrsqrtss	xmm3, xmm2, dword ptr [rcx + 0x5]
+0f53d9	rcpps	xmm3, xmm1
+c4e17853d9	vrcpps	xmm3, xmm1
+f30f535905	rcpss	xmm3, dword ptr [rcx + 0x5]
+c4e16a535905	vrcpss	xmm3, xmm2, dword ptr [rcx + 0x5]
+0f54d9	andps	xmm3, xmm1
+c4e16854d9	vandps	xmm3, xmm2, xmm1
+660f545905	andpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169545905	vandpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+0f55d9	andnps	xmm3, xmm1
+c4e16855d9	vandnps	xmm3, xmm2, xmm1
+660f555905	andnpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169555905	vandnpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+0f56d9	orps	xmm3, xmm1
+c4e16856d9	vorps	xmm3, xmm2, xmm1
+660f565905	orpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169565905	vorpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+0f57d9	xorps	xmm3, xmm1
+c4e16857d9	vxorps	xmm3, xmm2, xmm1
+660f575905	xorpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169575905	vxorpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+0f58d9	addps	xmm3, xmm1
+c4e16858d9	vaddps	xmm3, xmm2, xmm1
+660f585905	addpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169585905	vaddpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+f30f58d9	addss	xmm3, xmm1
+c4e16a58d9	vaddss	xmm3, xmm2, xmm1
+f20f585905	addsd	xmm3, qword ptr [rcx + 0x5]
+c4e16b585905	vaddsd	xmm3, xmm2, qword ptr [rcx + 0x5]
+0f59d9	mulps	xmm3, xmm1
+c4e16859d9	vmulps	xmm3, xmm2, xmm1
+660f595905	mulpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169595905	vmulpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+f30f59d9	mulss	xmm3, xmm1
+c4e16a59d9	vmulss	xmm3, xmm2, xmm1
+f20f595905	mulsd	xmm3, qword ptr [rcx + 0x5]
+c4e16b595905	vmulsd	xmm3, xmm2, qword ptr [rcx + 0x5]
+0f5ad9	cvtps2pd	xmm3, xmm1
+c4e1785ad9	vcvtps2pd	xmm3, xmm1
+660f5a5905	cvtpd2ps	xmm3, xmmword ptr [rcx + 0x5]
+c4e1795a5905	vcvtpd2ps	xmm3, xmmword ptr [rcx + 0x5]
+f30f5ad9	cvtss2sd	xmm3, xmm1
+c4e16a5ad9	vcvtss2sd	xmm3, xmm2, xmm1
+f20f5a5905	cvtsd2ss	xmm3, qword ptr [rcx + 0x5]
+c4e16b5a5905	vcvtsd2ss	xmm3, xmm2, qword ptr [rcx + 0x5]
+0f5bd9	cvtdq2ps	xmm3, xmm1
+c4e1785bd9	vcvtdq2ps	xmm3, xmm1
+660f5b5905	cvtps2dq	xmm3, xmmword ptr [rcx + 0x5]
+c4e1795b5905	vcvtps2dq	xmm3, xmmword ptr [rcx + 0x5]
+f30f5bd9	cvttps2dq	xmm3, xmm1
+c4e17a5bd9	vcvttps2dq	xmm3, xmm1
+0f5c5905	subps	xmm3, xmmword ptr [rcx + 0x5]
+c4e1685c5905	vsubps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f5cd9	subpd	xmm3, xmm1
+c4e1695cd9	vsubpd	xmm3, xmm2, xmm1
+f30f5c5905	subss	xmm3, dword ptr [rcx + 0x5]
+c4e16a5c5905	vsubss	xmm3, xmm2, dword ptr [rcx + 0x5]
+f20f5cd9	subsd	xmm3, xmm1
+c4e16b5cd9	vsubsd	xmm3, xmm2, xmm1
+0f5d5905	minps	xmm3, xmmword ptr [rcx + 0x5]
+c4e1685d5905	vminps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f5dd9	minpd	xmm3, xmm1
+c4e1695dd9	vminpd	xmm3, xmm2, xmm1
+f30f5d5905	minss	xmm3, dword ptr [rcx + 0x5]
+c4e16a5d5905	vminss	xmm3, xmm2, dword ptr [rcx + 0x5]
+f20f5dd9	minsd	xmm3, xmm1
+c4e16b5dd9	vminsd	xmm3, xmm2, xmm1
+0f5e5905	divps	xmm3, xmmword ptr [rcx + 0x5]
+c4e1685e5905	vdivps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f5ed9	divpd	xmm3, xmm1
+c4e1695ed9	vdivpd	xmm3, xmm2, xmm1
+f30f5e5905	divss	xmm3, dword ptr [rcx + 0x5]
+c4e16a5e5905	vdivss	xmm3, xmm2, dword ptr [rcx + 0x5]
+f20f5ed9	divsd	xmm3, xmm1
+c4e16b5ed9	vdivsd	xmm3, xmm2, xmm1
+0f5f5905	maxps	xmm3, xmmword ptr [rcx + 0x5]
+c4e1685f5905	vmaxps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f5fd9	maxpd	xmm3, xmm1
+c4e1695fd9	vmaxpd	xmm3, xmm2, xmm1
+f30f5f5905	maxss	xmm3, dword ptr [rcx + 0x5]
+c4e16a5f5905	vmaxss	xmm3, xmm2, dword ptr [rcx + 0x5]
+f20f5fd9	maxsd	xmm3, xmm1
+c4e16b5fd9	vmaxsd	xmm3, xmm2, xmm1
+660f605905	punpcklbw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169605905	vpunpcklbw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f61d9	punpcklwd	xmm3, xmm1
+c4e16961d9	vpunpcklwd	xmm3, xmm2, xmm1
+660f625905	punpckldq	xmm3, xmmword ptr [rcx + 0x5]
+c4e169625905	vpunpckldq	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f63d9	packsswb	xmm3, xmm1
+c4e16963d9	vpacksswb	xmm3, xmm2, xmm1
+660f645905	pcmpgtb	xmm3, xmmword ptr [rcx + 0x5]
+c4e169645905	vpcmpgtb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f65d9	pcmpgtw	xmm3, xmm1
+c4e16965d9	vpcmpgtw	xmm3, xmm2, xmm1
+660f665905	pcmpgtd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169665905	vpcmpgtd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f67d9	packuswb	xmm3, xmm1
+c4e16967d9	vpackuswb	xmm3, xmm2, xmm1
+660f685905	punpckhbw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169685905	vpunpckhbw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f69d9	punpckhwd	xmm3, xmm1
+c4e16969d9	vpunpckhwd	xmm3, xmm2, xmm1
+660f6a5905	punpckhdq	xmm3, xmmword ptr [rcx + 0x5]
+c4e1696a5905	vpunpckhdq	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f6bd9	packssdw	xmm3, xmm1
+c4e1696bd9	vpackssdw	xmm3, xmm2, xmm1
+660f6c5905	punpcklqdq	xmm3, xmmword ptr [rcx + 0x5]
+c4e1696c5905	vpunpcklqdq	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f6dd9	punpckhqdq	xmm3, xmm1
+c4e1696dd9	vpunpckhqdq	xmm3, xmm2, xmm1
+660f6e5905	movd	xmm3, dword ptr [rcx + 0x5]
+c4e1796e5905	vmovd	xmm3, dword ptr [rcx + 0x5]
+660f7ed9	movd	ecx, xmm3
+c4e1797ed9	vmovd	ecx, xmm3
+66480f6e5905	movq	xmm3, qword ptr [rcx + 0x5]
+c4e1f96e5905	vmovq	xmm3, qword ptr [rcx + 0x5]
+66480f7ed9	movq	rcx, xmm3
+c4e1f97ed9	vmovq	rcx, xmm3
+f30f7e5905	movq	xmm3, qword ptr [rcx + 0x5]
+c4e17a7e5905	vmovq	xmm3, qword ptr [rcx + 0x5]
+660fd6d9	movq	xmm1, xmm3
+c4e179d6d9	vmovq	xmm1, xmm3
+660f6f5905	movdqa	xmm3, xmmword ptr [rcx + 0x5]
+c4e1796f5905	vmovdqa	xmm3, xmmword ptr [rcx + 0x5]
+660f7fd9	movdqa	xmm1, xmm3
+c4e1797fd9	vmovdqa	xmm1, xmm3
+f30f6f5905	movdqu	xmm3, xmmword ptr [rcx + 0x5]
+c4e17a6f5905	vmovdqu	xmm3, xmmword ptr [rcx + 0x5]
+f30f7fd9	movdqu	xmm1, xmm3
+c4e17a7fd9	vmovdqu	xmm1, xmm3
+660f70590505	pshufd	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e17970590505	vpshufd	xmm3, xmmword ptr [rcx + 0x5], 0x5
+f30f70d905	pshufhw	xmm3, xmm1, 0x5
+c4e17a70d905	vpshufhw	xmm3, xmm1, 0x5
+f20f70590505	pshuflw	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e17b70590505	vpshuflw	xmm3, xmmword ptr [rcx + 0x5], 0x5
+660f71d105	psrlw	xmm1, 0x5
+c4e16971d105	vpsrlw	xmm2, xmm1, 0x5
+660fd15905	psrlw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169d15905	vpsrlw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f71e105	psraw	xmm1, 0x5
+c4e16971e105	vpsraw	xmm2, xmm1, 0x5
+660fe15905	psraw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169e15905	vpsraw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f71f105	psllw	xmm1, 0x5
+c4e16971f105	vpsllw	xmm2, xmm1, 0x5
+660ff15905	psllw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169f15905	vpsllw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f72d105	psrld	xmm1, 0x5
+c4e16972d105	vpsrld	xmm2, xmm1, 0x5
+660fd25905	psrld	xmm3, xmmword ptr [rcx + 0x5]
+c4e169d25905	vpsrld	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f72e105	psrad	xmm1, 0x5
+c4e16972e105	vpsrad	xmm2, xmm1, 0x5
+660fe25905	psrad	xmm3, xmmword ptr [rcx + 0x5]
+c4e169e25905	vpsrad	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f72f105	pslld	xmm1, 0x5
+c4e16972f105	vpslld	xmm2, xmm1, 0x5
+660ff25905	pslld	xmm3, xmmword ptr [rcx + 0x5]
+c4e169f25905	vpslld	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f73d105	psrlq	xmm1, 0x5
+c4e16973d105	vpsrlq	xmm2, xmm1, 0x5
+660fd35905	psrlq	xmm3, xmmword ptr [rcx + 0x5]
+c4e169d35905	vpsrlq	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f73d905	psrldq	xmm1, 0x5
+c4e16973d905	vpsrldq	xmm2, xmm1, 0x5
+660f73f105	psllq	xmm1, 0x5
+c4e16973f105	vpsllq	xmm2, xmm1, 0x5
+660ff3d9	psllq	xmm3, xmm1
+c4e169f3d9	vpsllq	xmm3, xmm2, xmm1
+660f73f905	pslldq	xmm1, 0x5
+c4e16973f905	vpslldq	xmm2, xmm1, 0x5
+660f74d9	pcmpeqb	xmm3, xmm1
+c4e16974d9	vpcmpeqb	xmm3, xmm2, xmm1
+660f755905	pcmpeqw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169755905	vpcmpeqw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f76d9	pcmpeqd	xmm3, xmm1
+c4e16976d9	vpcmpeqd	xmm3, xmm2, xmm1
 c4e17877	vzeroupper
 c4e17c77	vzeroall
-660f7cd9	haddpd	xmm3, xmm1
-c4e1697cd9	vhaddpd	xmm3, xmm2, xmm1
-f20f7c5905	haddps	xmm3, xmmword ptr [rcx + 5]
-c4e16b7c5905	vhaddps	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f7dd9	hsubpd	xmm3, xmm1
-c4e1697dd9	vhsubpd	xmm3, xmm2, xmm1
-f20f7d5905	hsubps	xmm3, xmmword ptr [rcx + 5]
-c4e16b7d5905	vhsubps	xmm3, xmm2, xmmword ptr [rcx + 5]
-0fc2d905	cmpnltps	xmm3, xmm1
-c4e168c2d905	vcmpnltps	xmm3, xmm2, xmm1
-660fc2590505	cmpnltpd	xmm3, xmmword ptr [rcx + 5]
-c4e169c2590505	vcmpnltpd	xmm3, xmm2, xmmword ptr [rcx + 5]
-f30fc2d905	cmpnltss	xmm3, xmm1
-c4e16ac2d905	vcmpnltss	xmm3, xmm2, xmm1
-f20fc2590505	cmpnltsd	xmm3, qword ptr [rcx + 5]
-c4e16bc2590505	vcmpnltsd	xmm3, xmm2, qword ptr [rcx + 5]
-660fc4590505	pinsrw	xmm3, word ptr [rcx + 5], 5
-c4e169c4590505	vpinsrw	xmm3, xmm2, word ptr [rcx + 5], 5
-660fc4d905	pinsrw	xmm3, ecx, 5
-c4e169c4d905	vpinsrw	xmm3, xmm2, ecx, 5
-660fc5d905	pextrw	ebx, xmm1, 5
-c4e179c5d905	vpextrw	ebx, xmm1, 5
-660f3a15590505	pextrw	word ptr [rcx + 5], xmm3, 5
-c4e37915590505	vpextrw	word ptr [rcx + 5], xmm3, 5
-660f3a15d905	pextrw	ecx, xmm3, 5
-c4e37915d905	vpextrw	ecx, xmm3, 5
-0fc6590505	shufps	xmm3, xmmword ptr [rcx + 5], 5
-c4e168c6590505	vshufps	xmm3, xmm2, xmmword ptr [rcx + 5], 5
-660fc6d905	shufpd	xmm3, xmm1, 5
-c4e169c6d905	vshufpd	xmm3, xmm2, xmm1, 5
-660fd05905	addsubpd	xmm3, xmmword ptr [rcx + 5]
-c4e169d05905	vaddsubpd	xmm3, xmm2, xmmword ptr [rcx + 5]
-f20fd0d9	addsubps	xmm3, xmm1
-c4e16bd0d9	vaddsubps	xmm3, xmm2, xmm1
-660fd45905	paddq	xmm3, xmmword ptr [rcx + 5]
-c4e169d45905	vpaddq	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fd5d9	pmullw	xmm3, xmm1
-c4e169d5d9	vpmullw	xmm3, xmm2, xmm1
+660f7c5905	haddpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e1697c5905	vhaddpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+f20f7cd9	haddps	xmm3, xmm1
+c4e16b7cd9	vhaddps	xmm3, xmm2, xmm1
+660f7d5905	hsubpd	xmm3, xmmword ptr [rcx + 0x5]
+c4e1697d5905	vhsubpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+f20f7dd9	hsubps	xmm3, xmm1
+c4e16b7dd9	vhsubps	xmm3, xmm2, xmm1
+0fc2590505	cmpnltps	xmm3, xmmword ptr [rcx + 0x5]
+c4e168c2590505	vcmpnltps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fc2d905	cmpnltpd	xmm3, xmm1
+c4e169c2d905	vcmpnltpd	xmm3, xmm2, xmm1
+f30fc2590505	cmpnltss	xmm3, dword ptr [rcx + 0x5]
+c4e16ac2590505	vcmpnltss	xmm3, xmm2, dword ptr [rcx + 0x5]
+f20fc2d905	cmpnltsd	xmm3, xmm1
+c4e16bc2d905	vcmpnltsd	xmm3, xmm2, xmm1
+660fc4590505	pinsrw	xmm3, word ptr [rcx + 0x5], 0x5
+c4e169c4590505	vpinsrw	xmm3, xmm2, word ptr [rcx + 0x5], 0x5
+660fc4d905	pinsrw	xmm3, ecx, 0x5
+c4e169c4d905	vpinsrw	xmm3, xmm2, ecx, 0x5
+660fc5d905	pextrw	ebx, xmm1, 0x5
+c4e179c5d905	vpextrw	ebx, xmm1, 0x5
+660f3a15590505	pextrw	word ptr [rcx + 0x5], xmm3, 0x5
+c4e37915590505	vpextrw	word ptr [rcx + 0x5], xmm3, 0x5
+660f3a15d905	pextrw	ecx, xmm3, 0x5
+c4e37915d905	vpextrw	ecx, xmm3, 0x5
+0fc6d905	shufps	xmm3, xmm1, 0x5
+c4e168c6d905	vshufps	xmm3, xmm2, xmm1, 0x5
+660fc6590505	shufpd	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e169c6590505	vshufpd	xmm3, xmm2, xmmword ptr [rcx + 0x5], 0x5
+660fd0d9	addsubpd	xmm3, xmm1
+c4e169d0d9	vaddsubpd	xmm3, xmm2, xmm1
+f20fd05905	addsubps	xmm3, xmmword ptr [rcx + 0x5]
+c4e16bd05905	vaddsubps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fd4d9	paddq	xmm3, xmm1
+c4e169d4d9	vpaddq	xmm3, xmm2, xmm1
+660fd55905	pmullw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169d55905	vpmullw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
 660fd7d9	pmovmskb	ebx, xmm1
 c4e179d7d9	vpmovmskb	ebx, xmm1
-660fd8d9	psubusb	xmm3, xmm1
-c4e169d8d9	vpsubusb	xmm3, xmm2, xmm1
-660fd95905	psubusw	xmm3, xmmword ptr [rcx + 5]
-c4e169d95905	vpsubusw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fdad9	pminub	xmm3, xmm1
-c4e169dad9	vpminub	xmm3, xmm2, xmm1
-660fdb5905	pand	xmm3, xmmword ptr [rcx + 5]
-c4e169db5905	vpand	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fdcd9	paddusb	xmm3, xmm1
-c4e169dcd9	vpaddusb	xmm3, xmm2, xmm1
-660fdd5905	paddusw	xmm3, xmmword ptr [rcx + 5]
-c4e169dd5905	vpaddusw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fded9	pmaxub	xmm3, xmm1
-c4e169ded9	vpmaxub	xmm3, xmm2, xmm1
-660fdf5905	pandn	xmm3, xmmword ptr [rcx + 5]
-c4e169df5905	vpandn	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fe0d9	pavgb	xmm3, xmm1
-c4e169e0d9	vpavgb	xmm3, xmm2, xmm1
-660fe35905	pavgw	xmm3, xmmword ptr [rcx + 5]
-c4e169e35905	vpavgw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fe4d9	pmulhuw	xmm3, xmm1
-c4e169e4d9	vpmulhuw	xmm3, xmm2, xmm1
-660fe55905	pmulhw	xmm3, xmmword ptr [rcx + 5]
-c4e169e55905	vpmulhw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fe6d9	cvttpd2dq	xmm3, xmm1
-c4e179e6d9	vcvttpd2dq	xmm3, xmm1
-f30fe65905	cvtdq2pd	xmm3, qword ptr [rcx + 5]
-c4e17ae65905	vcvtdq2pd	xmm3, qword ptr [rcx + 5]
-f20fe6d9	cvtpd2dq	xmm3, xmm1
-c4e17be6d9	vcvtpd2dq	xmm3, xmm1
-660fe75905	movntdq	xmmword ptr [rcx + 5], xmm3
-c4e179e75905	vmovntdq	xmmword ptr [rcx + 5], xmm3
-660fe8d9	psubsb	xmm3, xmm1
-c4e169e8d9	vpsubsb	xmm3, xmm2, xmm1
-660fe95905	psubsw	xmm3, xmmword ptr [rcx + 5]
-c4e169e95905	vpsubsw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fead9	pminsw	xmm3, xmm1
-c4e169ead9	vpminsw	xmm3, xmm2, xmm1
-660feb5905	por	xmm3, xmmword ptr [rcx + 5]
-c4e169eb5905	vpor	xmm3, xmm2, xmmword ptr [rcx + 5]
-660fecd9	paddsb	xmm3, xmm1
-c4e169ecd9	vpaddsb	xmm3, xmm2, xmm1
-660fed5905	paddsw	xmm3, xmmword ptr [rcx + 5]
-c4e169ed5905	vpaddsw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660feed9	pmaxsw	xmm3, xmm1
-c4e169eed9	vpmaxsw	xmm3, xmm2, xmm1
-660fef5905	pxor	xmm3, xmmword ptr [rcx + 5]
-c4e169ef5905	vpxor	xmm3, xmm2, xmmword ptr [rcx + 5]
-f20ff05905	lddqu	xmm3, xmmword ptr [rcx + 5]
-c4e17bf05905	vlddqu	xmm3, xmmword ptr [rcx + 5]
-660ff45905	pmuludq	xmm3, xmmword ptr [rcx + 5]
-c4e169f45905	vpmuludq	xmm3, xmm2, xmmword ptr [rcx + 5]
-660ff5d9	pmaddwd	xmm3, xmm1
-c4e169f5d9	vpmaddwd	xmm3, xmm2, xmm1
-660ff65905	psadbw	xmm3, xmmword ptr [rcx + 5]
-c4e169f65905	vpsadbw	xmm3, xmm2, xmmword ptr [rcx + 5]
+660fd85905	psubusb	xmm3, xmmword ptr [rcx + 0x5]
+c4e169d85905	vpsubusb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fd9d9	psubusw	xmm3, xmm1
+c4e169d9d9	vpsubusw	xmm3, xmm2, xmm1
+660fda5905	pminub	xmm3, xmmword ptr [rcx + 0x5]
+c4e169da5905	vpminub	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fdbd9	pand	xmm3, xmm1
+c4e169dbd9	vpand	xmm3, xmm2, xmm1
+660fdc5905	paddusb	xmm3, xmmword ptr [rcx + 0x5]
+c4e169dc5905	vpaddusb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fddd9	paddusw	xmm3, xmm1
+c4e169ddd9	vpaddusw	xmm3, xmm2, xmm1
+660fde5905	pmaxub	xmm3, xmmword ptr [rcx + 0x5]
+c4e169de5905	vpmaxub	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fdfd9	pandn	xmm3, xmm1
+c4e169dfd9	vpandn	xmm3, xmm2, xmm1
+660fe05905	pavgb	xmm3, xmmword ptr [rcx + 0x5]
+c4e169e05905	vpavgb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fe3d9	pavgw	xmm3, xmm1
+c4e169e3d9	vpavgw	xmm3, xmm2, xmm1
+660fe45905	pmulhuw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169e45905	vpmulhuw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fe5d9	pmulhw	xmm3, xmm1
+c4e169e5d9	vpmulhw	xmm3, xmm2, xmm1
+660fe65905	cvttpd2dq	xmm3, xmmword ptr [rcx + 0x5]
+c4e179e65905	vcvttpd2dq	xmm3, xmmword ptr [rcx + 0x5]
+f30fe6d9	cvtdq2pd	xmm3, xmm1
+c4e17ae6d9	vcvtdq2pd	xmm3, xmm1
+f20fe65905	cvtpd2dq	xmm3, xmmword ptr [rcx + 0x5]
+c4e17be65905	vcvtpd2dq	xmm3, xmmword ptr [rcx + 0x5]
+660fe75905	movntdq	xmmword ptr [rcx + 0x5], xmm3
+c4e179e75905	vmovntdq	xmmword ptr [rcx + 0x5], xmm3
+660fe85905	psubsb	xmm3, xmmword ptr [rcx + 0x5]
+c4e169e85905	vpsubsb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fe9d9	psubsw	xmm3, xmm1
+c4e169e9d9	vpsubsw	xmm3, xmm2, xmm1
+660fea5905	pminsw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169ea5905	vpminsw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660febd9	por	xmm3, xmm1
+c4e169ebd9	vpor	xmm3, xmm2, xmm1
+660fec5905	paddsb	xmm3, xmmword ptr [rcx + 0x5]
+c4e169ec5905	vpaddsb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fedd9	paddsw	xmm3, xmm1
+c4e169edd9	vpaddsw	xmm3, xmm2, xmm1
+660fee5905	pmaxsw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169ee5905	vpmaxsw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660fefd9	pxor	xmm3, xmm1
+c4e169efd9	vpxor	xmm3, xmm2, xmm1
+f20ff05905	lddqu	xmm3, xmmword ptr [rcx + 0x5]
+c4e17bf05905	vlddqu	xmm3, xmmword ptr [rcx + 0x5]
+660ff4d9	pmuludq	xmm3, xmm1
+c4e169f4d9	vpmuludq	xmm3, xmm2, xmm1
+660ff55905	pmaddwd	xmm3, xmmword ptr [rcx + 0x5]
+c4e169f55905	vpmaddwd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660ff6d9	psadbw	xmm3, xmm1
+c4e169f6d9	vpsadbw	xmm3, xmm2, xmm1
 660ff7d9	maskmovdqu	xmm3, xmm1
 c4e179f7d9	vmaskmovdqu	xmm3, xmm1
-660ff85905	psubb	xmm3, xmmword ptr [rcx + 5]
-c4e169f85905	vpsubb	xmm3, xmm2, xmmword ptr [rcx + 5]
-660ff9d9	psubw	xmm3, xmm1
-c4e169f9d9	vpsubw	xmm3, xmm2, xmm1
-660ffa5905	psubd	xmm3, xmmword ptr [rcx + 5]
-c4e169fa5905	vpsubd	xmm3, xmm2, xmmword ptr [rcx + 5]
-660ffbd9	psubq	xmm3, xmm1
-c4e169fbd9	vpsubq	xmm3, xmm2, xmm1
-660ffc5905	paddb	xmm3, xmmword ptr [rcx + 5]
-c4e169fc5905	vpaddb	xmm3, xmm2, xmmword ptr [rcx + 5]
-660ffdd9	paddw	xmm3, xmm1
-c4e169fdd9	vpaddw	xmm3, xmm2, xmm1
-660ffe5905	paddd	xmm3, xmmword ptr [rcx + 5]
-c4e169fe5905	vpaddd	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f3800d9	pshufb	xmm3, xmm1
-c4e26900d9	vpshufb	xmm3, xmm2, xmm1
-660f38015905	phaddw	xmm3, xmmword ptr [rcx + 5]
-c4e269015905	vphaddw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f3802d9	phaddd	xmm3, xmm1
-c4e26902d9	vphaddd	xmm3, xmm2, xmm1
-660f38035905	phaddsw	xmm3, xmmword ptr [rcx + 5]
-c4e269035905	vphaddsw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f3804d9	pmaddubsw	xmm3, xmm1
-c4e26904d9	vpmaddubsw	xmm3, xmm2, xmm1
-660f38055905	phsubw	xmm3, xmmword ptr [rcx + 5]
-c4e269055905	vphsubw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f3806d9	phsubd	xmm3, xmm1
-c4e26906d9	vphsubd	xmm3, xmm2, xmm1
-660f38075905	phsubsw	xmm3, xmmword ptr [rcx + 5]
-c4e269075905	vphsubsw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f3808d9	psignb	xmm3, xmm1
-c4e26908d9	vpsignb	xmm3, xmm2, xmm1
-660f38095905	psignw	xmm3, xmmword ptr [rcx + 5]
-c4e269095905	vpsignw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f380ad9	psignd	xmm3, xmm1
-c4e2690ad9	vpsignd	xmm3, xmm2, xmm1
-660f380b5905	pmulhrsw	xmm3, xmmword ptr [rcx + 5]
-c4e2690b5905	vpmulhrsw	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f3810d9	pblendvb	xmm3, xmm1, xmm0
-c4e3694c590505	vpblendvb	xmm3, xmm2, xmmword ptr [rcx + 5], xmm0
-660f3814d9	blendvps	xmm3, xmm1, xmm0
-c4e3694a590505	vblendvps	xmm3, xmm2, xmmword ptr [rcx + 5], xmm0
-660f3815d9	blendvpd	xmm3, xmm1, xmm0
-c4e3694b590505	vblendvpd	xmm3, xmm2, xmmword ptr [rcx + 5], xmm0
-c4e2690cd9	vpermilps	xmm3, xmm2, xmm1
-c4e37904590505	vpermilps	xmm3, xmmword ptr [rcx + 5], 5
-c4e2690dd9	vpermilpd	xmm3, xmm2, xmm1
-c4e37905590505	vpermilpd	xmm3, xmmword ptr [rcx + 5], 5
-c4e2790ed9	vtestps	xmm3, xmm1
-c4e2790f5905	vtestpd	xmm3, xmmword ptr [rcx + 5]
-c4e27913d9	vcvtph2ps	xmm3, xmm1
-c4e3791d590505	vcvtps2ph	qword ptr [rcx + 5], xmm3, 5
-c4e26d16d9	vpermps	ymm3, ymm2, ymm1
-660f38175905	ptest	xmm3, xmmword ptr [rcx + 5]
-c4e279175905	vptest	xmm3, xmmword ptr [rcx + 5]
-c4e27918d9	vbroadcastss	xmm3, xmm1
-c4e27d195905	vbroadcastsd	ymm3, qword ptr [rcx + 5]
-c4e27d1a5905	vbroadcastf128	ymm3, xmmword ptr [rcx + 5]
-660f381c5905	pabsb	xmm3, xmmword ptr [rcx + 5]
-c4e2791c5905	vpabsb	xmm3, xmmword ptr [rcx + 5]
-660f381dd9	pabsw	xmm3, xmm1
-c4e2791dd9	vpabsw	xmm3, xmm1
-660f381e5905	pabsd	xmm3, xmmword ptr [rcx + 5]
-c4e2791e5905	vpabsd	xmm3, xmmword ptr [rcx + 5]
-660f3820d9	pmovsxbw	xmm3, xmm1
-c4e27920d9	vpmovsxbw	xmm3, xmm1
-660f38215905	pmovsxbd	xmm3, dword ptr [rcx + 5]
-c4e279215905	vpmovsxbd	xmm3, dword ptr [rcx + 5]
-660f3822d9	pmovsxbq	xmm3, xmm1
-c4e27922d9	vpmovsxbq	xmm3, xmm1
-660f38235905	pmovsxwd	xmm3, qword ptr [rcx + 5]
-c4e279235905	vpmovsxwd	xmm3, qword ptr [rcx + 5]
-660f3824d9	pmovsxwq	xmm3, xmm1
-c4e27924d9	vpmovsxwq	xmm3, xmm1
-660f38255905	pmovsxdq	xmm3, qword ptr [rcx + 5]
-c4e279255905	vpmovsxdq	xmm3, qword ptr [rcx + 5]
-660f3828d9	pmuldq	xmm3, xmm1
-c4e26928d9	vpmuldq	xmm3, xmm2, xmm1
-660f38295905	pcmpeqq	xmm3, xmmword ptr [rcx + 5]
-c4e269295905	vpcmpeqq	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f382a5905	movntdqa	xmm3, xmmword ptr [rcx + 5]
-c4e2792a5905	vmovntdqa	xmm3, xmmword ptr [rcx + 5]
-660f382b5905	packusdw	xmm3, xmmword ptr [rcx + 5]
-c4e2692b5905	vpackusdw	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2692c5905	vmaskmovps	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2692e5905	vmaskmovps	xmmword ptr [rcx + 5], xmm2, xmm3
-c4e2692d5905	vmaskmovpd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2692f5905	vmaskmovpd	xmmword ptr [rcx + 5], xmm2, xmm3
-660f3830d9	pmovzxbw	xmm3, xmm1
-c4e27930d9	vpmovzxbw	xmm3, xmm1
-660f38315905	pmovzxbd	xmm3, dword ptr [rcx + 5]
-c4e279315905	vpmovzxbd	xmm3, dword ptr [rcx + 5]
-660f3832d9	pmovzxbq	xmm3, xmm1
-c4e27932d9	vpmovzxbq	xmm3, xmm1
-660f38335905	pmovzxwd	xmm3, qword ptr [rcx + 5]
-c4e279335905	vpmovzxwd	xmm3, qword ptr [rcx + 5]
-660f3834d9	pmovzxwq	xmm3, xmm1
-c4e27934d9	vpmovzxwq	xmm3, xmm1
-660f38355905	pmovzxdq	xmm3, qword ptr [rcx + 5]
-c4e279355905	vpmovzxdq	xmm3, qword ptr [rcx + 5]
-c4e26d36d9	vpermd	ymm3, ymm2, ymm1
-660f38375905	pcmpgtq	xmm3, xmmword ptr [rcx + 5]
-c4e269375905	vpcmpgtq	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f3838d9	pminsb	xmm3, xmm1
-c4e26938d9	vpminsb	xmm3, xmm2, xmm1
-660f38395905	pminsd	xmm3, xmmword ptr [rcx + 5]
-c4e269395905	vpminsd	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f383ad9	pminuw	xmm3, xmm1
-c4e2693ad9	vpminuw	xmm3, xmm2, xmm1
-660f383b5905	pminud	xmm3, xmmword ptr [rcx + 5]
-c4e2693b5905	vpminud	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f383cd9	pmaxsb	xmm3, xmm1
-c4e2693cd9	vpmaxsb	xmm3, xmm2, xmm1
-660f383d5905	pmaxsd	xmm3, xmmword ptr [rcx + 5]
-c4e2693d5905	vpmaxsd	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f383ed9	pmaxuw	xmm3, xmm1
-c4e2693ed9	vpmaxuw	xmm3, xmm2, xmm1
-660f383f5905	pmaxud	xmm3, xmmword ptr [rcx + 5]
-c4e2693f5905	vpmaxud	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f3840d9	pmulld	xmm3, xmm1
-c4e26940d9	vpmulld	xmm3, xmm2, xmm1
-660f38415905	phminposuw	xmm3, xmmword ptr [rcx + 5]
-c4e279415905	vphminposuw	xmm3, xmmword ptr [rcx + 5]
-c4e26945d9	vpsrlvd	xmm3, xmm2, xmm1
-c4e2e9455905	vpsrlvq	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e26946d9	vpsravd	xmm3, xmm2, xmm1
-c4e269475905	vpsllvd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2e947d9	vpsllvq	xmm3, xmm2, xmm1
-c4e279585905	vpbroadcastd	xmm3, dword ptr [rcx + 5]
-c4e27959d9	vpbroadcastq	xmm3, xmm1
-c4e27d5a5905	vbroadcasti128	ymm3, xmmword ptr [rcx + 5]
-c4e27978d9	vpbroadcastb	xmm3, xmm1
-c4e279795905	vpbroadcastw	xmm3, word ptr [rcx + 5]
-c4e2698c5905	vpmaskmovd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2698e5905	vpmaskmovd	xmmword ptr [rcx + 5], xmm2, xmm3
-c4e2e98c5905	vpmaskmovq	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2e98e5905	vpmaskmovq	xmmword ptr [rcx + 5], xmm2, xmm3
-c4e269905c9105	vpgatherdd	xmm3, xmmword ptr [rcx + 4*xmm2 + 5], xmm2
-c4e2e9905c9105	vpgatherdq	xmm3, xmmword ptr [rcx + 4*xmm2 + 5], xmm2
-c4e269915c9105	vpgatherqd	xmm3, qword ptr [rcx + 4*xmm2 + 5], xmm2
-c4e2e9915c9105	vpgatherqq	xmm3, xmmword ptr [rcx + 4*xmm2 + 5], xmm2
-c4e269925c9105	vgatherdps	xmm3, xmmword ptr [rcx + 4*xmm2 + 5], xmm2
-c4e2e9925c9105	vgatherdpd	xmm3, xmmword ptr [rcx + 4*xmm2 + 5], xmm2
-c4e269935c9105	vgatherqps	xmm3, qword ptr [rcx + 4*xmm2 + 5], xmm2
-c4e2e9935c9105	vgatherqpd	xmm3, xmmword ptr [rcx + 4*xmm2 + 5], xmm2
-c4e26996d9	vfmaddsub132ps	xmm3, xmm2, xmm1
-c4e2e9965905	vfmaddsub132pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269a6d9	vfmaddsub213ps	xmm3, xmm2, xmm1
-c4e2e9a65905	vfmaddsub213pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269b6d9	vfmaddsub231ps	xmm3, xmm2, xmm1
-c4e2e9b65905	vfmaddsub231pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e26997d9	vfmsubadd132ps	xmm3, xmm2, xmm1
-c4e2e9975905	vfmsubadd132pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269a7d9	vfmsubadd213ps	xmm3, xmm2, xmm1
-c4e2e9a75905	vfmsubadd213pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269b7d9	vfmsubadd231ps	xmm3, xmm2, xmm1
-c4e2e9b75905	vfmsubadd231pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e26998d9	vfmadd132ps	xmm3, xmm2, xmm1
-c4e2e9985905	vfmadd132pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e26999d9	vfmadd132ss	xmm3, xmm2, xmm1
-c4e2e9995905	vfmadd132sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e269a8d9	vfmadd213ps	xmm3, xmm2, xmm1
-c4e2e9a85905	vfmadd213pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269a9d9	vfmadd213ss	xmm3, xmm2, xmm1
-c4e2e9a95905	vfmadd213sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e269b8d9	vfmadd231ps	xmm3, xmm2, xmm1
-c4e2e9b85905	vfmadd231pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269b9d9	vfmadd231ss	xmm3, xmm2, xmm1
-c4e2e9b95905	vfmadd231sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e2699ad9	vfmsub132ps	xmm3, xmm2, xmm1
-c4e2e99a5905	vfmsub132pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2699bd9	vfmsub132ss	xmm3, xmm2, xmm1
-c4e2e99b5905	vfmsub132sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e269aad9	vfmsub213ps	xmm3, xmm2, xmm1
-c4e2e9aa5905	vfmsub213pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269abd9	vfmsub213ss	xmm3, xmm2, xmm1
-c4e2e9ab5905	vfmsub213sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e269bad9	vfmsub231ps	xmm3, xmm2, xmm1
-c4e2e9ba5905	vfmsub231pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269bbd9	vfmsub231ss	xmm3, xmm2, xmm1
-c4e2e9bb5905	vfmsub231sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e2699cd9	vfnmadd132ps	xmm3, xmm2, xmm1
-c4e2e99c5905	vfnmadd132pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2699dd9	vfnmadd132ss	xmm3, xmm2, xmm1
-c4e2e99d5905	vfnmadd132sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e269acd9	vfnmadd213ps	xmm3, xmm2, xmm1
-c4e2e9ac5905	vfnmadd213pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269add9	vfnmadd213ss	xmm3, xmm2, xmm1
-c4e2e9ad5905	vfnmadd213sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e269bcd9	vfnmadd231ps	xmm3, xmm2, xmm1
-c4e2e9bc5905	vfnmadd231pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269bdd9	vfnmadd231ss	xmm3, xmm2, xmm1
-c4e2e9bd5905	vfnmadd231sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e2699ed9	vfnmsub132ps	xmm3, xmm2, xmm1
-c4e2e99e5905	vfnmsub132pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e2699fd9	vfnmsub132ss	xmm3, xmm2, xmm1
-c4e2e99f5905	vfnmsub132sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e269aed9	vfnmsub213ps	xmm3, xmm2, xmm1
-c4e2e9ae5905	vfnmsub213pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269afd9	vfnmsub213ss	xmm3, xmm2, xmm1
-c4e2e9af5905	vfnmsub213sd	xmm3, xmm2, qword ptr [rcx + 5]
-c4e269bed9	vfnmsub231ps	xmm3, xmm2, xmm1
-c4e2e9be5905	vfnmsub231pd	xmm3, xmm2, xmmword ptr [rcx + 5]
-c4e269bfd9	vfnmsub231ss	xmm3, xmm2, xmm1
-c4e2e9bf5905	vfnmsub231sd	xmm3, xmm2, qword ptr [rcx + 5]
-660f38dbd9	aesimc	xmm3, xmm1
-c4e279dbd9	vaesimc	xmm3, xmm1
-660f38dc5905	aesenc	xmm3, xmmword ptr [rcx + 5]
-c4e269dc5905	vaesenc	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f38ddd9	aesenclast	xmm3, xmm1
-c4e269ddd9	vaesenclast	xmm3, xmm2, xmm1
-660f38de5905	aesdec	xmm3, xmmword ptr [rcx + 5]
-c4e269de5905	vaesdec	xmm3, xmm2, xmmword ptr [rcx + 5]
-660f38dfd9	aesdeclast	xmm3, xmm1
-c4e269dfd9	vaesdeclast	xmm3, xmm2, xmm1
-660f3adf590505	aeskeygenassist	xmm3, xmmword ptr [rcx + 5], 5
-c4e379df590505	vaeskeygenassist	xmm3, xmmword ptr [rcx + 5], 5
-0f38c8d9	sha1nexte	xmm3, xmm1
-0f38c95905	sha1msg1	xmm3, xmmword ptr [rcx + 5]
-0f38cad9	sha1msg2	xmm3, xmm1
-0f38cb5905	sha256rnds2	xmm3, xmmword ptr [rcx + 5], xmm0
-0f38ccd9	sha256msg1	xmm3, xmm1
-0f38cd5905	sha256msg2	xmm3, xmmword ptr [rcx + 5]
-0f3accd905	sha1rnds4	xmm3, xmm1, 5
-660f38cf5905	gf2p8mulb	xmm3, xmmword ptr [rcx + 5]
-660f3aced905	gf2p8affineqb	xmm3, xmm1, 5
-660f3acf590505	gf2p8affineinvqb	xmm3, xmmword ptr [rcx + 5], 5
-c4e269cfd9	vgf2p8mulb	xmm3, xmm2, xmm1
-c4e3e9ce590505	vgf2p8affineqb	xmm3, xmm2, xmmword ptr [rcx + 5], 5
-c4e3e9cfd905	vgf2p8affineinvqb	xmm3, xmm2, xmm1, 5
-660f3a44590505	pclmulqdq	xmm3, xmmword ptr [rcx + 5], 5
-c4e36944590505	vpclmulqdq	xmm3, xmm2, xmmword ptr [rcx + 5], 5
-c4e3fd00d905	vpermq	ymm3, ymm1, 5
-c4e3fd01590505	vpermpd	ymm3, ymmword ptr [rcx + 5], 5
-c4e36902d905	vpblendd	xmm3, xmm2, xmm1, 5
-c4e36d06590505	vperm2f128	ymm3, ymm2, ymmword ptr [rcx + 5], 5
-660f3a08d905	roundps	xmm3, xmm1, 5
-c4e37908d905	vroundps	xmm3, xmm1, 5
-660f3a09590505	roundpd	xmm3, xmmword ptr [rcx + 5], 5
-c4e37909590505	vroundpd	xmm3, xmmword ptr [rcx + 5], 5
-660f3a0ad905	roundss	xmm3, xmm1, 5
-c4e3690ad905	vroundss	xmm3, xmm2, xmm1, 5
-660f3a0b590505	roundsd	xmm3, qword ptr [rcx + 5], 5
-c4e3690b590505	vroundsd	xmm3, xmm2, qword ptr [rcx + 5], 5
-660f3a0cd905	blendps	xmm3, xmm1, 5
-c4e3690cd905	vblendps	xmm3, xmm2, xmm1, 5
-660f3a0d590505	blendpd	xmm3, xmmword ptr [rcx + 5], 5
-c4e3690d590505	vblendpd	xmm3, xmm2, xmmword ptr [rcx + 5], 5
-660f3a0ed905	pblendw	xmm3, xmm1, 5
-c4e3690ed905	vpblendw	xmm3, xmm2, xmm1, 5
-660f3a0f590505	palignr	xmm3, xmmword ptr [rcx + 5], 5
-c4e3690f590505	vpalignr	xmm3, xmm2, xmmword ptr [rcx + 5], 5
-660f3a14590505	pextrb	byte ptr [rcx + 5], xmm3, 5
-c4e37914590505	vpextrb	byte ptr [rcx + 5], xmm3, 5
-660f3a14d905	pextrb	ecx, xmm3, 5
-c4e37914d905	vpextrb	ecx, xmm3, 5
-660f3a16d905	pextrd	ecx, xmm3, 5
-c4e37916d905	vpextrd	ecx, xmm3, 5
-66480f3a16590505	pextrq	qword ptr [rcx + 5], xmm3, 5
-c4e3f916590505	vpextrq	qword ptr [rcx + 5], xmm3, 5
-660f3a17d905	extractps	ecx, xmm3, 5
-c4e37917d905	vextractps	ecx, xmm3, 5
-c4e36d18590505	vinsertf128	ymm3, ymm2, xmmword ptr [rcx + 5], 5
-c4e37d19d905	vextractf128	xmm1, ymm3, 5
-660f3a20590505	pinsrb	xmm3, byte ptr [rcx + 5], 5
-c4e36920590505	vpinsrb	xmm3, xmm2, byte ptr [rcx + 5], 5
-660f3a20d905	pinsrb	xmm3, ecx, 5
-c4e36920d905	vpinsrb	xmm3, xmm2, ecx, 5
-660f3a21590505	insertps	xmm3, dword ptr [rcx + 5], 5
-c4e36921590505	vinsertps	xmm3, xmm2, dword ptr [rcx + 5], 5
-660f3a22d905	pinsrd	xmm3, ecx, 5
-c4e36922d905	vpinsrd	xmm3, xmm2, ecx, 5
-66480f3a22590505	pinsrq	xmm3, qword ptr [rcx + 5], 5
-c4e3e922590505	vpinsrq	xmm3, xmm2, qword ptr [rcx + 5], 5
-c4e36d38d905	vinserti128	ymm3, ymm2, xmm1, 5
-c4e37d39590505	vextracti128	xmmword ptr [rcx + 5], ymm3, 5
-660f3a40d905	dpps	xmm3, xmm1, 5
-c4e36940d905	vdpps	xmm3, xmm2, xmm1, 5
-660f3a41590505	dppd	xmm3, xmmword ptr [rcx + 5], 5
-c4e36941590505	vdppd	xmm3, xmm2, xmmword ptr [rcx + 5], 5
-660f3a42d905	mpsadbw	xmm3, xmm1, 5
-c4e36942d905	vmpsadbw	xmm3, xmm2, xmm1, 5
-c4e36d46590505	vperm2i128	ymm3, ymm2, ymmword ptr [rcx + 5], 5
-660f3a60d905	pcmpestrm	xmm3, xmm1, 5
-c4e37960d905	vpcmpestrm	xmm3, xmm1, 5
-660f3a61590505	pcmpestri	xmm3, xmmword ptr [rcx + 5], 5
-c4e37961590505	vpcmpestri	xmm3, xmmword ptr [rcx + 5], 5
-660f3a62d905	pcmpistrm	xmm3, xmm1, 5
-c4e37962d905	vpcmpistrm	xmm3, xmm1, 5
-660f3a63590505	pcmpistri	xmm3, xmmword ptr [rcx + 5], 5
-c4e37963590505	vpcmpistri	xmm3, xmmword ptr [rcx + 5], 5
-c4e268f2d9	andn	ebx, edx, ecx
-c4e268f34905	blsr	edx, dword ptr [rcx + 5]
-c4e268f3d1	blsmsk	edx, ecx
-c4e268f35905	blsi	edx, dword ptr [rcx + 5]
-c4e268f5d9	bzhi	ebx, ecx, edx
-c4e26af55905	pext	ebx, edx, dword ptr [rcx + 5]
-c4e26bf5d9	pdep	ebx, edx, ecx
-c4e26bf65905	mulx	ebx, edx, dword ptr [rcx + 5]
-c4e268f7d9	bextr	ebx, ecx, edx
-c4e269f75905	shlx	ebx, dword ptr [rcx + 5], edx
-c4e26af7d9	sarx	ebx, ecx, edx
-c4e26bf75905	shrx	ebx, dword ptr [rcx + 5], edx
-c4e37bf0d905	rorx	ebx, ecx, 5
+660ff8d9	psubb	xmm3, xmm1
+c4e169f8d9	vpsubb	xmm3, xmm2, xmm1
+660ff95905	psubw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169f95905	vpsubw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660ffad9	psubd	xmm3, xmm1
+c4e169fad9	vpsubd	xmm3, xmm2, xmm1
+660ffb5905	psubq	xmm3, xmmword ptr [rcx + 0x5]
+c4e169fb5905	vpsubq	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660ffcd9	paddb	xmm3, xmm1
+c4e169fcd9	vpaddb	xmm3, xmm2, xmm1
+660ffd5905	paddw	xmm3, xmmword ptr [rcx + 0x5]
+c4e169fd5905	vpaddw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660ffed9	paddd	xmm3, xmm1
+c4e169fed9	vpaddd	xmm3, xmm2, xmm1
+660f38005905	pshufb	xmm3, xmmword ptr [rcx + 0x5]
+c4e269005905	vpshufb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3801d9	phaddw	xmm3, xmm1
+c4e26901d9	vphaddw	xmm3, xmm2, xmm1
+660f38025905	phaddd	xmm3, xmmword ptr [rcx + 0x5]
+c4e269025905	vphaddd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3803d9	phaddsw	xmm3, xmm1
+c4e26903d9	vphaddsw	xmm3, xmm2, xmm1
+660f38045905	pmaddubsw	xmm3, xmmword ptr [rcx + 0x5]
+c4e269045905	vpmaddubsw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3805d9	phsubw	xmm3, xmm1
+c4e26905d9	vphsubw	xmm3, xmm2, xmm1
+660f38065905	phsubd	xmm3, xmmword ptr [rcx + 0x5]
+c4e269065905	vphsubd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3807d9	phsubsw	xmm3, xmm1
+c4e26907d9	vphsubsw	xmm3, xmm2, xmm1
+660f38085905	psignb	xmm3, xmmword ptr [rcx + 0x5]
+c4e269085905	vpsignb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3809d9	psignw	xmm3, xmm1
+c4e26909d9	vpsignw	xmm3, xmm2, xmm1
+660f380a5905	psignd	xmm3, xmmword ptr [rcx + 0x5]
+c4e2690a5905	vpsignd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f380bd9	pmulhrsw	xmm3, xmm1
+c4e2690bd9	vpmulhrsw	xmm3, xmm2, xmm1
+660f38105905	pblendvb	xmm3, xmmword ptr [rcx + 0x5], xmm0
+c4e3694cd905	vpblendvb	xmm3, xmm2, xmm1, xmm0
+660f38145905	blendvps	xmm3, xmmword ptr [rcx + 0x5], xmm0
+c4e3694ad905	vblendvps	xmm3, xmm2, xmm1, xmm0
+660f38155905	blendvpd	xmm3, xmmword ptr [rcx + 0x5], xmm0
+c4e3694bd905	vblendvpd	xmm3, xmm2, xmm1, xmm0
+c4e2690c5905	vpermilps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e37904d905	vpermilps	xmm3, xmm1, 0x5
+c4e2690d5905	vpermilpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e37905d905	vpermilpd	xmm3, xmm1, 0x5
+c4e2790e5905	vtestps	xmm3, xmmword ptr [rcx + 0x5]
+c4e2790fd9	vtestpd	xmm3, xmm1
+c4e279135905	vcvtph2ps	xmm3, qword ptr [rcx + 0x5]
+c4e3791dd905	vcvtps2ph	xmm1, xmm3, 0x5
+c4e26d165905	vpermps	ymm3, ymm2, ymmword ptr [rcx + 0x5]
+660f3817d9	ptest	xmm3, xmm1
+c4e27917d9	vptest	xmm3, xmm1
+c4e279185905	vbroadcastss	xmm3, dword ptr [rcx + 0x5]
+c4e27d19d9	vbroadcastsd	ymm3, xmm1
+c4e27d1a5905	vbroadcastf128	ymm3, xmmword ptr [rcx + 0x5]
+660f381cd9	pabsb	xmm3, xmm1
+c4e2791cd9	vpabsb	xmm3, xmm1
+660f381d5905	pabsw	xmm3, xmmword ptr [rcx + 0x5]
+c4e2791d5905	vpabsw	xmm3, xmmword ptr [rcx + 0x5]
+660f381ed9	pabsd	xmm3, xmm1
+c4e2791ed9	vpabsd	xmm3, xmm1
+660f38205905	pmovsxbw	xmm3, qword ptr [rcx + 0x5]
+c4e279205905	vpmovsxbw	xmm3, qword ptr [rcx + 0x5]
+660f3821d9	pmovsxbd	xmm3, xmm1
+c4e27921d9	vpmovsxbd	xmm3, xmm1
+660f38225905	pmovsxbq	xmm3, word ptr [rcx + 0x5]
+c4e279225905	vpmovsxbq	xmm3, word ptr [rcx + 0x5]
+660f3823d9	pmovsxwd	xmm3, xmm1
+c4e27923d9	vpmovsxwd	xmm3, xmm1
+660f38245905	pmovsxwq	xmm3, dword ptr [rcx + 0x5]
+c4e279245905	vpmovsxwq	xmm3, dword ptr [rcx + 0x5]
+660f3825d9	pmovsxdq	xmm3, xmm1
+c4e27925d9	vpmovsxdq	xmm3, xmm1
+660f38285905	pmuldq	xmm3, xmmword ptr [rcx + 0x5]
+c4e269285905	vpmuldq	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3829d9	pcmpeqq	xmm3, xmm1
+c4e26929d9	vpcmpeqq	xmm3, xmm2, xmm1
+660f382a5905	movntdqa	xmm3, xmmword ptr [rcx + 0x5]
+c4e2792a5905	vmovntdqa	xmm3, xmmword ptr [rcx + 0x5]
+660f382bd9	packusdw	xmm3, xmm1
+c4e2692bd9	vpackusdw	xmm3, xmm2, xmm1
+c4e2692c5905	vmaskmovps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2692e5905	vmaskmovps	xmmword ptr [rcx + 0x5], xmm2, xmm3
+c4e2692d5905	vmaskmovpd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2692f5905	vmaskmovpd	xmmword ptr [rcx + 0x5], xmm2, xmm3
+660f38305905	pmovzxbw	xmm3, qword ptr [rcx + 0x5]
+c4e279305905	vpmovzxbw	xmm3, qword ptr [rcx + 0x5]
+660f3831d9	pmovzxbd	xmm3, xmm1
+c4e27931d9	vpmovzxbd	xmm3, xmm1
+660f38325905	pmovzxbq	xmm3, word ptr [rcx + 0x5]
+c4e279325905	vpmovzxbq	xmm3, word ptr [rcx + 0x5]
+660f3833d9	pmovzxwd	xmm3, xmm1
+c4e27933d9	vpmovzxwd	xmm3, xmm1
+660f38345905	pmovzxwq	xmm3, dword ptr [rcx + 0x5]
+c4e279345905	vpmovzxwq	xmm3, dword ptr [rcx + 0x5]
+660f3835d9	pmovzxdq	xmm3, xmm1
+c4e27935d9	vpmovzxdq	xmm3, xmm1
+c4e26d365905	vpermd	ymm3, ymm2, ymmword ptr [rcx + 0x5]
+660f3837d9	pcmpgtq	xmm3, xmm1
+c4e26937d9	vpcmpgtq	xmm3, xmm2, xmm1
+660f38385905	pminsb	xmm3, xmmword ptr [rcx + 0x5]
+c4e269385905	vpminsb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3839d9	pminsd	xmm3, xmm1
+c4e26939d9	vpminsd	xmm3, xmm2, xmm1
+660f383a5905	pminuw	xmm3, xmmword ptr [rcx + 0x5]
+c4e2693a5905	vpminuw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f383bd9	pminud	xmm3, xmm1
+c4e2693bd9	vpminud	xmm3, xmm2, xmm1
+660f383c5905	pmaxsb	xmm3, xmmword ptr [rcx + 0x5]
+c4e2693c5905	vpmaxsb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f383dd9	pmaxsd	xmm3, xmm1
+c4e2693dd9	vpmaxsd	xmm3, xmm2, xmm1
+660f383e5905	pmaxuw	xmm3, xmmword ptr [rcx + 0x5]
+c4e2693e5905	vpmaxuw	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f383fd9	pmaxud	xmm3, xmm1
+c4e2693fd9	vpmaxud	xmm3, xmm2, xmm1
+660f38405905	pmulld	xmm3, xmmword ptr [rcx + 0x5]
+c4e269405905	vpmulld	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3841d9	phminposuw	xmm3, xmm1
+c4e27941d9	vphminposuw	xmm3, xmm1
+c4e269455905	vpsrlvd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e945d9	vpsrlvq	xmm3, xmm2, xmm1
+c4e269465905	vpsravd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e26947d9	vpsllvd	xmm3, xmm2, xmm1
+c4e2e9475905	vpsllvq	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e27958d9	vpbroadcastd	xmm3, xmm1
+c4e279595905	vpbroadcastq	xmm3, qword ptr [rcx + 0x5]
+c4e27d5a5905	vbroadcasti128	ymm3, xmmword ptr [rcx + 0x5]
+c4e279785905	vpbroadcastb	xmm3, byte ptr [rcx + 0x5]
+c4e27979d9	vpbroadcastw	xmm3, xmm1
+c4e2698c5905	vpmaskmovd	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2698e5905	vpmaskmovd	xmmword ptr [rcx + 0x5], xmm2, xmm3
+c4e2e98c5905	vpmaskmovq	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e98e5905	vpmaskmovq	xmmword ptr [rcx + 0x5], xmm2, xmm3
+c4e269905c9105	vpgatherdd	xmm3, xmmword ptr [rcx + 4*xmm2 + 0x5], xmm2
+c4e2e9905c9105	vpgatherdq	xmm3, xmmword ptr [rcx + 4*xmm2 + 0x5], xmm2
+c4e269915c9105	vpgatherqd	xmm3, qword ptr [rcx + 4*xmm2 + 0x5], xmm2
+c4e2e9915c9105	vpgatherqq	xmm3, xmmword ptr [rcx + 4*xmm2 + 0x5], xmm2
+c4e269925c9105	vgatherdps	xmm3, xmmword ptr [rcx + 4*xmm2 + 0x5], xmm2
+c4e2e9925c9105	vgatherdpd	xmm3, xmmword ptr [rcx + 4*xmm2 + 0x5], xmm2
+c4e269935c9105	vgatherqps	xmm3, qword ptr [rcx + 4*xmm2 + 0x5], xmm2
+c4e2e9935c9105	vgatherqpd	xmm3, xmmword ptr [rcx + 4*xmm2 + 0x5], xmm2
+c4e269965905	vfmaddsub132ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e996d9	vfmaddsub132pd	xmm3, xmm2, xmm1
+c4e269a65905	vfmaddsub213ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9a6d9	vfmaddsub213pd	xmm3, xmm2, xmm1
+c4e269b65905	vfmaddsub231ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9b6d9	vfmaddsub231pd	xmm3, xmm2, xmm1
+c4e269975905	vfmsubadd132ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e997d9	vfmsubadd132pd	xmm3, xmm2, xmm1
+c4e269a75905	vfmsubadd213ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9a7d9	vfmsubadd213pd	xmm3, xmm2, xmm1
+c4e269b75905	vfmsubadd231ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9b7d9	vfmsubadd231pd	xmm3, xmm2, xmm1
+c4e269985905	vfmadd132ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e998d9	vfmadd132pd	xmm3, xmm2, xmm1
+c4e269995905	vfmadd132ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e999d9	vfmadd132sd	xmm3, xmm2, xmm1
+c4e269a85905	vfmadd213ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9a8d9	vfmadd213pd	xmm3, xmm2, xmm1
+c4e269a95905	vfmadd213ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e9a9d9	vfmadd213sd	xmm3, xmm2, xmm1
+c4e269b85905	vfmadd231ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9b8d9	vfmadd231pd	xmm3, xmm2, xmm1
+c4e269b95905	vfmadd231ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e9b9d9	vfmadd231sd	xmm3, xmm2, xmm1
+c4e2699a5905	vfmsub132ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e99ad9	vfmsub132pd	xmm3, xmm2, xmm1
+c4e2699b5905	vfmsub132ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e99bd9	vfmsub132sd	xmm3, xmm2, xmm1
+c4e269aa5905	vfmsub213ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9aad9	vfmsub213pd	xmm3, xmm2, xmm1
+c4e269ab5905	vfmsub213ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e9abd9	vfmsub213sd	xmm3, xmm2, xmm1
+c4e269ba5905	vfmsub231ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9bad9	vfmsub231pd	xmm3, xmm2, xmm1
+c4e269bb5905	vfmsub231ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e9bbd9	vfmsub231sd	xmm3, xmm2, xmm1
+c4e2699c5905	vfnmadd132ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e99cd9	vfnmadd132pd	xmm3, xmm2, xmm1
+c4e2699d5905	vfnmadd132ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e99dd9	vfnmadd132sd	xmm3, xmm2, xmm1
+c4e269ac5905	vfnmadd213ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9acd9	vfnmadd213pd	xmm3, xmm2, xmm1
+c4e269ad5905	vfnmadd213ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e9add9	vfnmadd213sd	xmm3, xmm2, xmm1
+c4e269bc5905	vfnmadd231ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9bcd9	vfnmadd231pd	xmm3, xmm2, xmm1
+c4e269bd5905	vfnmadd231ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e9bdd9	vfnmadd231sd	xmm3, xmm2, xmm1
+c4e2699e5905	vfnmsub132ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e99ed9	vfnmsub132pd	xmm3, xmm2, xmm1
+c4e2699f5905	vfnmsub132ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e99fd9	vfnmsub132sd	xmm3, xmm2, xmm1
+c4e269ae5905	vfnmsub213ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9aed9	vfnmsub213pd	xmm3, xmm2, xmm1
+c4e269af5905	vfnmsub213ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e9afd9	vfnmsub213sd	xmm3, xmm2, xmm1
+c4e269be5905	vfnmsub231ps	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e2e9bed9	vfnmsub231pd	xmm3, xmm2, xmm1
+c4e269bf5905	vfnmsub231ss	xmm3, xmm2, dword ptr [rcx + 0x5]
+c4e2e9bfd9	vfnmsub231sd	xmm3, xmm2, xmm1
+660f38db5905	aesimc	xmm3, xmmword ptr [rcx + 0x5]
+c4e279db5905	vaesimc	xmm3, xmmword ptr [rcx + 0x5]
+660f38dcd9	aesenc	xmm3, xmm1
+c4e269dcd9	vaesenc	xmm3, xmm2, xmm1
+660f38dd5905	aesenclast	xmm3, xmmword ptr [rcx + 0x5]
+c4e269dd5905	vaesenclast	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f38ded9	aesdec	xmm3, xmm1
+c4e269ded9	vaesdec	xmm3, xmm2, xmm1
+660f38df5905	aesdeclast	xmm3, xmmword ptr [rcx + 0x5]
+c4e269df5905	vaesdeclast	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+660f3adfd905	aeskeygenassist	xmm3, xmm1, 0x5
+c4e379dfd905	vaeskeygenassist	xmm3, xmm1, 0x5
+0f38c85905	sha1nexte	xmm3, xmmword ptr [rcx + 0x5]
+0f38c9d9	sha1msg1	xmm3, xmm1
+0f38ca5905	sha1msg2	xmm3, xmmword ptr [rcx + 0x5]
+0f38cbd9	sha256rnds2	xmm3, xmm1, xmm0
+0f38cc5905	sha256msg1	xmm3, xmmword ptr [rcx + 0x5]
+0f38cdd9	sha256msg2	xmm3, xmm1
+0f3acc590505	sha1rnds4	xmm3, xmmword ptr [rcx + 0x5], 0x5
+660f38cfd9	gf2p8mulb	xmm3, xmm1
+660f3ace590505	gf2p8affineqb	xmm3, xmmword ptr [rcx + 0x5], 0x5
+660f3acfd905	gf2p8affineinvqb	xmm3, xmm1, 0x5
+c4e269cf5905	vgf2p8mulb	xmm3, xmm2, xmmword ptr [rcx + 0x5]
+c4e3e9ced905	vgf2p8affineqb	xmm3, xmm2, xmm1, 0x5
+c4e3e9cf590505	vgf2p8affineinvqb	xmm3, xmm2, xmmword ptr [rcx + 0x5], 0x5
+660f3a44d905	pclmulqdq	xmm3, xmm1, 0x5
+c4e36944d905	vpclmulqdq	xmm3, xmm2, xmm1, 0x5
+c4e3fd00590505	vpermq	ymm3, ymmword ptr [rcx + 0x5], 0x5
+c4e3fd01d905	vpermpd	ymm3, ymm1, 0x5
+c4e36902590505	vpblendd	xmm3, xmm2, xmmword ptr [rcx + 0x5], 0x5
+c4e36d06d905	vperm2f128	ymm3, ymm2, ymm1, 0x5
+660f3a08590505	roundps	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e37908590505	vroundps	xmm3, xmmword ptr [rcx + 0x5], 0x5
+660f3a09d905	roundpd	xmm3, xmm1, 0x5
+c4e37909d905	vroundpd	xmm3, xmm1, 0x5
+660f3a0a590505	roundss	xmm3, dword ptr [rcx + 0x5], 0x5
+c4e3690a590505	vroundss	xmm3, xmm2, dword ptr [rcx + 0x5], 0x5
+660f3a0bd905	roundsd	xmm3, xmm1, 0x5
+c4e3690bd905	vroundsd	xmm3, xmm2, xmm1, 0x5
+660f3a0c590505	blendps	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e3690c590505	vblendps	xmm3, xmm2, xmmword ptr [rcx + 0x5], 0x5
+660f3a0dd905	blendpd	xmm3, xmm1, 0x5
+c4e3690dd905	vblendpd	xmm3, xmm2, xmm1, 0x5
+660f3a0e590505	pblendw	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e3690e590505	vpblendw	xmm3, xmm2, xmmword ptr [rcx + 0x5], 0x5
+660f3a0fd905	palignr	xmm3, xmm1, 0x5
+c4e3690fd905	vpalignr	xmm3, xmm2, xmm1, 0x5
+660f3a14590505	pextrb	byte ptr [rcx + 0x5], xmm3, 0x5
+c4e37914590505	vpextrb	byte ptr [rcx + 0x5], xmm3, 0x5
+660f3a14d905	pextrb	ecx, xmm3, 0x5
+c4e37914d905	vpextrb	ecx, xmm3, 0x5
+660f3a16590505	pextrd	dword ptr [rcx + 0x5], xmm3, 0x5
+c4e37916590505	vpextrd	dword ptr [rcx + 0x5], xmm3, 0x5
+66480f3a16d905	pextrq	rcx, xmm3, 0x5
+c4e3f916d905	vpextrq	rcx, xmm3, 0x5
+660f3a17590505	extractps	dword ptr [rcx + 0x5], xmm3, 0x5
+c4e37917590505	vextractps	dword ptr [rcx + 0x5], xmm3, 0x5
+c4e36d18d905	vinsertf128	ymm3, ymm2, xmm1, 0x5
+c4e37d19590505	vextractf128	xmmword ptr [rcx + 0x5], ymm3, 0x5
+660f3a20590505	pinsrb	xmm3, byte ptr [rcx + 0x5], 0x5
+c4e36920590505	vpinsrb	xmm3, xmm2, byte ptr [rcx + 0x5], 0x5
+660f3a20d905	pinsrb	xmm3, ecx, 0x5
+c4e36920d905	vpinsrb	xmm3, xmm2, ecx, 0x5
+660f3a21d905	insertps	xmm3, xmm1, 0x5
+c4e36921d905	vinsertps	xmm3, xmm2, xmm1, 0x5
+660f3a22590505	pinsrd	xmm3, dword ptr [rcx + 0x5], 0x5
+c4e36922590505	vpinsrd	xmm3, xmm2, dword ptr [rcx + 0x5], 0x5
+66480f3a22d905	pinsrq	xmm3, rcx, 0x5
+c4e3e922d905	vpinsrq	xmm3, xmm2, rcx, 0x5
+c4e36d38590505	vinserti128	ymm3, ymm2, xmmword ptr [rcx + 0x5], 0x5
+c4e37d39d905	vextracti128	xmm1, ymm3, 0x5
+660f3a40590505	dpps	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e36940590505	vdpps	xmm3, xmm2, xmmword ptr [rcx + 0x5], 0x5
+660f3a41d905	dppd	xmm3, xmm1, 0x5
+c4e36941d905	vdppd	xmm3, xmm2, xmm1, 0x5
+660f3a42590505	mpsadbw	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e36942590505	vmpsadbw	xmm3, xmm2, xmmword ptr [rcx + 0x5], 0x5
+c4e36d46d905	vperm2i128	ymm3, ymm2, ymm1, 0x5
+660f3a60590505	pcmpestrm	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e37960590505	vpcmpestrm	xmm3, xmmword ptr [rcx + 0x5], 0x5
+660f3a61d905	pcmpestri	xmm3, xmm1, 0x5
+c4e37961d905	vpcmpestri	xmm3, xmm1, 0x5
+660f3a62590505	pcmpistrm	xmm3, xmmword ptr [rcx + 0x5], 0x5
+c4e37962590505	vpcmpistrm	xmm3, xmmword ptr [rcx + 0x5], 0x5
+660f3a63d905	pcmpistri	xmm3, xmm1, 0x5
+c4e37963d905	vpcmpistri	xmm3, xmm1, 0x5
+c4e268f25905	andn	ebx, edx, dword ptr [rcx + 0x5]
+c4e268f3c9	blsr	edx, ecx
+c4e268f35105	blsmsk	edx, dword ptr [rcx + 0x5]
+c4e268f3d9	blsi	edx, ecx
+c4e268f55905	bzhi	ebx, dword ptr [rcx + 0x5], edx
+c4e26af5d9	pext	ebx, edx, ecx
+c4e26bf55905	pdep	ebx, edx, dword ptr [rcx + 0x5]
+c4e26bf6d9	mulx	ebx, edx, ecx
+c4e268f75905	bextr	ebx, dword ptr [rcx + 0x5], edx
+c4e269f7d9	shlx	ebx, ecx, edx
+c4e26af75905	sarx	ebx, dword ptr [rcx + 0x5], edx
+c4e26bf7d9	shrx	ebx, ecx, edx
+c4e37bf0590505	rorx	ebx, dword ptr [rcx + 0x5], 0x5
 88e0	mov	al, ah
 4088e0	mov	al, spl
 4588c1	mov	r9b, r8b
@@ -1057,18 +1100,18 @@ c4e37bf0d905	rorx	ebx, ecx, 5
 4d89c1	mov	r9, r8
 4150	push	r8
 6650	push	ax
-41b005	mov	r8b, 5
+41b005	mov	r8b, 0x5
 4490	nop
 4190	xchg	eax, r8d
 87c0	xchg	eax, eax
 450f28c1	movaps	xmm8, xmm9
 c44139fec1	vpaddd	xmm8, xmm8, xmm9
 c4417dfec1	vpaddd	ymm8, ymm0, ymm9
-8b042505010000	mov	eax, dword ptr [261]
-8b0425fbffffff	mov	eax, dword ptr [-5]
-8b0505010000	mov	eax, dword ptr [rip + 261]
-8b05fbffffff	mov	eax, dword ptr [rip - 5]
-488d0508000000	lea	rax, [rip + 8]
+8b042505010000	mov	eax, dword ptr [0x105]
+8b0425fbffffff	mov	eax, dword ptr [-0x5]
+8b0505010000	mov	eax, dword ptr [rip + 0x105]
+8b05fbffffff	mov	eax, dword ptr [rip - 0x5]
+488d0508000000	lea	rax, [rip + 0x8]
 418b03	mov	eax, dword ptr [r11]
 418b4500	mov	eax, dword ptr [r13]
 8b4500	mov	eax, dword ptr [rbp]
@@ -1076,19 +1119,19 @@ c4417dfec1	vpaddd	ymm8, ymm0, ymm9
 418b0424	mov	eax, dword ptr [r12]
 8b0408	mov	eax, dword ptr [rax + rcx]
 8b04c8	mov	eax, dword ptr [rax + 8*rcx]
-8b44c805	mov	eax, dword ptr [rax + 8*rcx + 5]
-8b44c8fb	mov	eax, dword ptr [rax + 8*rcx - 5]
-8b84c805010000	mov	eax, dword ptr [rax + 8*rcx + 261]
-8b84c8fbfeffff	mov	eax, dword ptr [rax + 8*rcx - 261]
-8b04cd05010000	mov	eax, dword ptr [8*rcx + 261]
+8b44c805	mov	eax, dword ptr [rax + 8*rcx + 0x5]
+8b44c8fb	mov	eax, dword ptr [rax + 8*rcx - 0x5]
+8b84c805010000	mov	eax, dword ptr [rax + 8*rcx + 0x105]
+8b84c8fbfeffff	mov	eax, dword ptr [rax + 8*rcx - 0x105]
+8b04cd05010000	mov	eax, dword ptr [8*rcx + 0x105]
 438b04c8	mov	eax, dword ptr [r8 + 8*r9]
 8b0420	mov	eax, dword ptr [rax + riz]
 8b0460	mov	eax, dword ptr [rax + 2*riz]
 678b01	mov	eax, dword ptr [ecx]
 678b04c8	mov	eax, dword ptr [eax + 8*ecx]
-678b0505010000	mov	eax, dword ptr [eip + 261]
-65488b042558000000	mov	rax, qword ptr gs:[88]
-646689042528000000	mov	word ptr fs:[40], ax
+678b0505010000	mov	eax, dword ptr [eip + 0x105]
+65488b042558000000	mov	rax, qword ptr gs:[0x58]
+646689042528000000	mov	word ptr fs:[0x28], ax
 2e8b01	mov	eax, dword ptr cs:[rcx]
 3e8b01	mov	eax, dword ptr ds:[rcx]
 268b01	mov	eax, dword ptr es:[rcx]
@@ -1112,14 +1155,16 @@ f0	lock
 f3660fbd01	lzcnt	ax, word ptr [rcx]
 66f20f38f1c1	crc32	eax, cx
 f3c3	rep		ret
-f2ff25fbffffff	repne		jmp	qword ptr [rip - 5]
+f2ff25fbffffff	repne		jmp	qword ptr [rip - 0x5]
 6690	nop
-83c0fb	add	eax, -5
-05fbffffff	add	eax, 4294967291
-4805fbffffff	add	rax, -5
-6605fbff	add	ax, 65531
-68fbffffff	push	-5
-6668fbff	push	65531
-c2fbff	ret	-5
-all opcodes: 621048 instructions, hash 11278527118282372989
-all addresses: 100992 instructions, hash 8912489067623244741
+83c0fb	add	eax, -0x5
+05fbffffff	add	eax, 0xfffffffb
+4805fbffffff	add	rax, -0x5
+6605fbff	add	ax, 0xfffb
+68fbffffff	push	-0x5
+6668fbff	push	0xfffb
+c2fbff	ret	-0x5
+all opcodes: 620952 instructions, hash 6828404451622095558
+all addresses: 100992 instructions, hash 6201704187318793763
+written again: 721944, 82542 of them with other bytes and 316806 with fewer
+changed by chance: 293974 written and 756026 refused

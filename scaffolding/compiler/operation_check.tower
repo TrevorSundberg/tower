@@ -195,12 +195,13 @@ fn op_check_row(c: OpChecker*): void {
     var facts = &c.facts[code];
     var a = op_check_field(c, facts.a, op.a, op.b, 0); var b = op_check_field(c, facts.b, op.b, op.c, 1); var d = op_check_field(c, facts.c, op.c, 0, 2);
     if c.fault.rule != null { return; }
-    if (facts.rules & OpAlike) != 0 && (op.code == OpCode.Select ? b != d : a != b) { op_broken(c, 0, "Its values are of different kinds"); }
+    if (facts.rules & OpAlike) != 0 && (facts.c.takes != 0 ? b != d : a != b) { op_broken(c, 0, "Its values are of different kinds"); }
     if operation_swaps(facts, a) && op.a > op.b { op_broken(c, 7, "The smaller number stands first where values may change places"); }
     var class = operation_class(body.types, op.type);
     var typed = op.type == 0 ? facts.gives == OpGives.Nothing || facts.gives == OpGives.Ending
         : (operation_takes(class) & facts.result) != 0 && (facts.gives != OpGives.LikeA || class == a) && (facts.gives != OpGives.LikeB || class == b);
     if !typed { op_broken(c, 0, "The operation has no value of this type"); }
+    if (facts.rules & OpWide) != 0 && operation_bytes(op.type == 0 ? b : class, c.pointer_bytes) < 4 { op_broken(c, 0, "An atomic operation works on a number of 4 or 8 bytes"); }
     if c.fault.rule != null { return; }
 
     if op.code == OpCode.Param { op_broken(c, 3, "A parameter stands directly behind its function, loop or label"); }
@@ -209,6 +210,7 @@ fn op_check_row(c: OpChecker*): void {
     else if (facts.effects & OpLeaves) != 0 { op_check_leaving(c, op); c.left = true; }
     else if facts.gives == OpGives.Chosen && facts.result == OpTakesPointer { op_check_address(c, op); }
     else if op.code == OpCode.Bits && operation_bytes(a, c.pointer_bytes) != operation_bytes(class, c.pointer_bytes) { op_broken(c, 0, "Bits need a type of the same size"); }
+    else if (op.code == OpCode.Div || op.code == OpCode.Rem || op.code == OpCode.Convert) && op.c > 1 { op_broken(c, 0, "Its last field is 1 if it can't trap, or else 0"); }
     else if op.code == OpCode.MakeType && op.c > 3 { op_broken(c, 0, "There is no such kind of type"); }
     else if op.code == OpCode.TextureSize && op.c > 1 || op.code == OpCode.ImageSize && op.b > 1 { op_broken(c, 0, "A texture has only a width and a height"); }
     if c.fault.rule != null { return; }
@@ -227,7 +229,7 @@ fn op_check_field(c: OpChecker*, field: OpField, value: u32, count: u32, number:
     if field.takes != 0 {
         var code = c.body.ops[c.row].code;
         var class = op_check_value(c, value, code == OpCode.Load || code == OpCode.Store && number == 0);
-        if c.fault.rule == null && (operation_takes(class) & field.takes) == 0 { op_broken(c, 0, "The operation does not take a value of this kind"); }
+        if c.fault.rule == null && !operation_accepts(field.takes, class) { op_broken(c, 0, "The operation does not take a value of this kind"); }
         return class;
     }
     if field.holds == OpHolds.List {

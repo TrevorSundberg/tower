@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: MIT AND W3C-20150513
+// This file includes material derived from the WebAssembly Specification 3.0,
+// https://github.com/WebAssembly/spec. It was translated to Tower and changed.
+// Copyright (c) 2017-2025 WebAssembly Community Group and W3C (MIT, ERCIM, Keio, Beihang)
+import tower;
+import .library.vector;
+import wasm_bytes;
+import wasm_object_types;
+import wasm_rules;
+
+// Tells whether WebAssembly accepts the code of a function. It follows the algorithm in the
+// specification and knows nothing about the writer. Exceptions, and objects that the browser
+// collects, are refused, because Tower writes neither.
+
+// A list of types of values, one byte for each.
+struct WasmSignature { takes: WasmBytes; gives: WasmBytes; }
+// What the code of a module can name.
+struct WasmNames {
+    signatures: WasmSignature*; signature_count: u32;
+    functions: u32*; function_count: u32;              // The number of the signature of each.
+    globals: u8*; global_writes: bool*; global_count: u32;   // The type of each, and whether it can change.
+    tables: u8*; table_count: u32;                     // What each holds.
+    memories: u8*; memory_count: u32;                  // The type of an address in each.
+    data_count: u32; elements: u8*; element_count: u32;
+}
+struct WasmValidator {
+    table: WasmRules*; names: WasmNames*;    // Set before the first function.
+    r: WasmReader;                           // Behind a refused function, `at` is where the trouble is.
+    locals: vector(u8);
+    values: vector(u8);                      // The types on the stack. 0 for one that can be any.
+    parts: vector(WasmOpenPart);
+    single: u8[128];
+    problem: u8*;
+}
+struct WasmOpenPart { code: u32; takes: WasmBytes; gives: WasmBytes; height: usize; unreachable: bool; }
+// Engines refuse a function with more.
+var WasmMostLocals: u64 = 50000;
+
+fn wasm_validator_dispose(v: WasmValidator*): void { v.locals.dispose(); v.values.dispose(); v.parts.dispose(); }
+
+// Null, or what is wrong. `code` begins with the locals, and its last instruction is `end`.
+fn wasm_validate(v: WasmValidator*, signature: u32, code: WasmBytes): u8* {
+    v.r = {bytes: code, ..default};
+    v.problem = null;
+    v.locals.length = 0; v.values.length = 0; v.parts.length = 0;
+    for (var i: u32 = 0 .. 128) { v.single[i] = convert(u8, i); }
+    var own = v.names.signatures[signature];
+    for (var i: usize = 0 .. own.takes.length) { valid_push(v, &v.locals, own.takes.data[i]); }
+    var runs = wasm_read_index(&v.r);
+    for (var i: u32 = 0; i < runs && valid_runs(v); i++) {
+        var count = wasm_read_index(&v.r);
+        var type = wasm_read_byte(&v.r);
+        valid_want(v, valid_is_type(type), "a local has no type of a value");
+        valid_want(v, convert(u64, v.locals.length) + count <= WasmMostLocals, "more than 50,000 locals");
+        for (var j: u32 = 0; j < count && valid_runs(v); j++) { valid_push(v, &v.locals, type); }
+    }
+    valid_begin(v, convert(u32, WasmOpcode.Block), {data: null, length: 0}, own.gives);
+    while v.parts.length != 0 && valid_runs(v) {
+        var at = v.r.at;
+        var found: WasmInstruction;
+        wasm_read_instruction(v.table, &v.r, &found);
+        if v.r.error != WasmReadError.None { valid_want(v, false, wasm_read_message(v.r.error)); }
+        else { valid_instruction(v, &found); }
+        if v.problem != null { v.r.at = at; }
+    }
+    valid_want(v, v.r.at == code.length, "something stands behind the last end");
+    return v.problem;
+}
+fn valid_runs(v: WasmValidator*): bool {
+    valid_want(v, v.r.error == WasmReadError.None, wasm_read_message(v.r.error));
+    return v.problem == null;
+}
+fn valid_want(v: WasmValidator*, right: bool, problem: u8*): void { if !right && v.problem == null { v.problem = problem; } }
+fn valid_push(T: type, v: WasmValidator*, list: vector(T)*, value: T): void { valid_want(v, list.push(value), "out of memory"); }
+fn valid_is_type(type: u8): bool { return type >= convert(u8, WasmValueType.V128) && type <= convert(u8, WasmValueType.I32) || valid_is_reference(type); }
+fn valid_is_reference(type: u8): bool { return type == convert(u8, WasmValueType.FuncRef) || type == convert(u8, WasmValueType.ExternRef); }
+
+// Takes a value of this type from the stack, or of any type for 0.
+// Upstream: wasm-spec@wg-3.0 document/core/appendix/algorithm.rst * translated
+//   Covers: wasm_validate valid_begin valid_end valid_leave valid_instruction
+//   Differs: types are single bytes, and without references to structs every local has a first value
+fn valid_pop(v: WasmValidator*, type: u8): u8 {
+    if v.parts.length == 0 { return 0; }
+    var part = &v.parts.data[v.parts.length - 1];
+    if v.values.length == part.height {
+        valid_want(v, part.unreachable, "a value is missing on the stack");
+        return 0;
+    }
+    var found = v.values.data[--v.values.length];
+    valid_want(v, found == type || found == 0 || type == 0, "a value of another type is on the stack");
+    return found;
+}
+fn valid_pop_all(v: WasmValidator*, types: WasmBytes): void { for (var i = types.length; i != 0; i--) { valid_pop(v, types.data[i - 1]); } }
+fn valid_push_all(v: WasmValidator*, types: WasmBytes): void { for (var i: usize = 0 .. types.length) { valid_push(v, &v.values, types.data[i]); } }
+fn valid_begin(v: WasmValidator*, code: u32, takes: WasmBytes, gives: WasmBytes): void {
+    valid_push(v, &v.parts, {code: code, takes: takes, gives: gives, height: v.values.length, unreachable: false});
+    valid_push_all(v, takes);
+}
+fn valid_end(v: WasmValidator*): WasmOpenPart {
+    var part = v.parts.data[v.parts.length - 1];
+    valid_pop_all(v, part.gives);
+    valid_want(v, v.values.length == part.height, "values are left on the stack");
+    v.parts.length--;
+    return part;
+}
+fn valid_leave(v: WasmValidator*): void {
+    var part = &v.parts.data[v.parts.length - 1];
+    v.values.length = part.height;
+    part.unreachable = true;
+}
+// What a jump to this label takes along.
+fn valid_label(v: WasmValidator*, number: u64): WasmBytes {
+    if number >= convert(u64, v.parts.length) { valid_want(v, false, "no such label"); return default; }
+    var part = &v.parts.data[v.parts.length - 1 - convert(usize, number)];
+    return part.code == convert(u32, WasmOpcode.Loop) ? part.takes : part.gives;
+}
+// What a block takes and gives: nothing, one value, or a signature.
+fn valid_block(v: WasmValidator*, follower: u64): WasmSignature {
+    var type = bits(i64, follower);
+    if type == -64 { return default; }
+    if type >= 0 { return valid_signature(v, follower); }
+    var byte = convert(u8, follower & 127);
+    valid_want(v, type >= -64 && valid_is_type(byte), "a block has no type of a value");
+    return {takes: default, gives: {data: &v.single[byte], length: 1}};
+}
+fn valid_signature(v: WasmValidator*, number: u64): WasmSignature {
+    if number >= v.names.signature_count { valid_want(v, false, "no such signature"); return default; }
+    return v.names.signatures[convert(usize, number)];
+}
+fn valid_function(v: WasmValidator*, number: u64): WasmSignature {
+    if number >= v.names.function_count { valid_want(v, false, "no such function"); return default; }
+    return valid_signature(v, v.names.functions[convert(usize, number)]);
+}
+// The type behind a letter of the table.
+fn valid_type(v: WasmValidator*, letter: u8, memory: u64): u8 {
+    if letter == *"i" { return convert(u8, WasmValueType.I32); }
+    if letter == *"l" { return convert(u8, WasmValueType.I64); }
+    if letter == *"f" { return convert(u8, WasmValueType.F32); }
+    if letter == *"d" { return convert(u8, WasmValueType.F64); }
+    if letter == *"v" { return convert(u8, WasmValueType.V128); }
+    if letter == *"a" { return memory < v.names.memory_count ? v.names.memories[convert(usize, memory)] : convert(u8, WasmValueType.I32); }
+    valid_want(v, false, "this instruction is not supported");
+    return 0;
+}
+
+fn valid_instruction(v: WasmValidator*, found: WasmInstruction*): void {
+    var rule = found.rule;
+    var values = &found.values[0];
+    var code = rule.code;
+    var i32_type = convert(u8, WasmValueType.I32);
+    if code == convert(u32, WasmOpcode.Unreachable) { valid_leave(v); return; }
+    if code == convert(u32, WasmOpcode.Block) || code == convert(u32, WasmOpcode.Loop) || code == convert(u32, WasmOpcode.If) {
+        if code == convert(u32, WasmOpcode.If) { valid_pop(v, i32_type); }
+        var type = valid_block(v, values[0]);
+        valid_pop_all(v, type.takes);
+        valid_begin(v, code, type.takes, type.gives);
+        return;
+    }
+    if code == convert(u32, WasmOpcode.Else) {
+        var part = valid_end(v);
+        valid_want(v, part.code == convert(u32, WasmOpcode.If), "an else without an if");
+        valid_begin(v, code, part.takes, part.gives);
+        return;
+    }
+    if code == convert(u32, WasmOpcode.End) {
+        var part = valid_end(v);
+        // The other half hands on what it gets.
+        valid_want(v, part.code != convert(u32, WasmOpcode.If) || wasm_bytes_equal(part.takes, part.gives), "an if with a result has no else");
+        valid_push_all(v, part.gives);
+        return;
+    }
+    if code == convert(u32, WasmOpcode.Branch) { valid_pop_all(v, valid_label(v, values[0])); valid_leave(v); return; }
+    if code == convert(u32, WasmOpcode.BranchIf) {
+        valid_pop(v, i32_type);
+        var types = valid_label(v, values[0]);
+        valid_pop_all(v, types); valid_push_all(v, types);
+        return;
+    }
+    if code == convert(u32, WasmOpcode.BranchTable) {
+        valid_pop(v, i32_type);
+        var r: WasmReader = {bytes: v.r.bytes, at: convert(usize, values[1]), ..default};
+        var last = valid_label(v, values[2]);
+        for (var i: u64 = 0; i < values[0] && v.problem == null; i++) {
+            var types = valid_label(v, wasm_read_index(&r));
+            valid_want(v, types.length == last.length, "the labels take different numbers of values");
+            // Each label sees the same values, so what it takes is put back as it was.
+            var height = v.values.length;
+            valid_pop_all(v, types);
+            if v.values.length + types.length == height { v.values.length = height; } else { valid_push_all(v, types); }
+        }
+        valid_pop_all(v, last);
+        valid_leave(v);
+        return;
+    }
+    if code == convert(u32, WasmOpcode.Return) { valid_pop_all(v, v.parts.data[0].gives); valid_leave(v); return; }
+    if rule.sign == *"!" && (rule.follows[0] == *"f" || rule.follows[0] == *"s") || code == convert(u32, WasmOpcode.Call) || code == convert(u32, WasmOpcode.CallIndirect) {
+        var indirect = rule.follows[0] == *"s";
+        if indirect {
+            valid_want(v, values[1] < v.names.table_count && v.names.tables[convert(usize, values[1])] == convert(u8, WasmValueType.FuncRef), "no such table of functions");
+            valid_pop(v, i32_type);
+        }
+        var type = indirect ? valid_signature(v, values[0]) : valid_function(v, values[0]);
+        valid_pop_all(v, type.takes);
+        if rule.sign != *"!" { valid_push_all(v, type.gives); return; }
+        valid_want(v, wasm_bytes_equal(type.gives, v.parts.data[0].gives), "the function returns something else");
+        valid_leave(v);
+        return;
+    }
+    if code == convert(u32, WasmOpcode.Drop) { valid_pop(v, 0); return; }
+    if code == convert(u32, WasmOpcode.Select) {
+        valid_pop(v, i32_type);
+        var one = valid_pop(v, 0); var other = valid_pop(v, 0);
+        valid_want(v, !valid_is_reference(one) && !valid_is_reference(other) && (one == other || one == 0 || other == 0), "a select of different types");
+        valid_push(v, &v.values, one == 0 ? other : one);
+        return;
+    }
+    if rule.follows[0] == *"v" {
+        var type = v.r.bytes.data[convert(usize, values[1])];
+        valid_want(v, values[0] == 1 && valid_is_type(type), "a select with a strange type");
+        valid_pop(v, i32_type); valid_pop(v, type); valid_pop(v, type);
+        valid_push(v, &v.values, type);
+        return;
+    }
+    if rule.follows[0] == *"x" || rule.follows[0] == *"g" {
+        var is_local = rule.follows[0] == *"x";
+        if values[0] >= (is_local ? convert(u64, v.locals.length) : v.names.global_count) { valid_want(v, false, "no such local or global"); return; }
+        var type = is_local ? v.locals.data[convert(usize, values[0])] : v.names.globals[convert(usize, values[0])];
+        if rule.takes[0] != 0 { valid_pop(v, type); valid_want(v, is_local || v.names.global_writes[convert(usize, values[0])], "this global can't change"); }
+        if rule.gives != 0 { valid_push(v, &v.values, type); }
+        return;
+    }
+    valid_others(v, found);
+}
+// Everything whose types stand in the table.
+fn valid_others(v: WasmValidator*, found: WasmInstruction*): void {
+    var rule = found.rule;
+    var values = &found.values[0];
+    var memory: u64 = 0;
+    var reference: u8 = 0;
+    for (var i: usize = 0; i < 4 && rule.follows[i] != 0; i++) {
+        var letter = rule.follows[i];
+        if letter == *"m" {
+            memory = values[1];
+            var most = wasm_access_bytes(rule);
+            var alignment = values[0] < 5 ? convert(u32, 1) << convert(u32, values[0]) : 32;
+            valid_want(v, rule.code >> 16 == 254 ? alignment == most : alignment <= most, "the alignment doesn't fit the access");
+            valid_want(v, valid_type(v, *"a", memory) == convert(u8, WasmValueType.I64) || values[2] < 4294967296, "the distance is too large");
+        }
+        if letter == *"M" { memory = values[i]; }
+        if letter == *"m" || letter == *"M" { valid_want(v, memory < v.names.memory_count, "no such memory"); }
+        if letter == *"D" { valid_want(v, values[i] < v.names.data_count, "no such data"); }
+        if letter == *"E" { valid_want(v, values[i] < v.names.element_count, "no such elements"); }
+        if letter == *"T" {
+            valid_want(v, values[i] < v.names.table_count, "no such table");
+            if v.problem == null { reference = v.names.tables[convert(usize, values[i])]; }
+        }
+        if letter == *"f" { valid_function(v, values[i]); reference = convert(u8, WasmValueType.FuncRef); }
+        if letter == *"h" { reference = convert(u8, values[i] & 127); valid_want(v, valid_is_reference(reference), "no such reference"); }
+        if letter == *"p" { valid_want(v, values[found.count - 1] < wasm_lanes(rule), "no such lane"); }
+        if letter == *"S" { for (var j: u64 = 0 .. 16) { valid_want(v, v.r.bytes.data[convert(usize, values[i] + j)] < 32, "no such lane"); } }
+    }
+    for (var i: usize = sizeof(u8[5]); i != 0;) {
+        i--;
+        var letter = rule.takes[i];
+        if letter == 0 { continue; }
+        if letter == *"r" { valid_want(v, valid_pop(v, 0) < 123, "a value that is no reference"); }
+        else { valid_pop(v, letter == *"t" ? reference : valid_type(v, letter, memory)); }
+    }
+    if rule.gives != 0 { valid_push(v, &v.values, rule.gives == *"t" || rule.gives == *"r" ? reference : valid_type(v, rule.gives, memory)); }
+    valid_want(v, v.problem != null || rule.gives != *"t" && rule.gives != *"r" || valid_is_reference(reference), "this instruction is not supported");
+}
+
+// How many bytes an instruction reads or writes: the number in its name, else the size of its type.
+fn wasm_access_bytes(rule: WasmRule*): u32 {
+    var name = rule.name;
+    var at: usize = 0;
+    while name.data[at] != *"." { at++; }
+    var wide = at == 4;   // v128
+    while at < name.length && !(name.data[at] >= *"0" && name.data[at] <= *"9") { at++; }
+    if at == name.length { return wide ? 16 : name.data[1] == *"6" ? 8 : 4; }
+    var number: u32 = 0;
+    for (; at < name.length && name.data[at] >= *"0" && name.data[at] <= *"9"; at++) { number = number * 10 + name.data[at] - *"0"; }
+    return at < name.length && name.data[at] == *"x" ? 8 : number / 8;
+}
+// How many parts the vector of an instruction has.
+fn wasm_lanes(rule: WasmRule*): u32 {
+    if rule.follows[0] == *"m" { return 16 / wasm_access_bytes(rule); }
+    var number: u32 = 0;
+    var at: usize = 0;
+    while rule.name.data[at] != *"x" { at++; }
+    for (at++; rule.name.data[at] != *"."; at++) { number = number * 10 + rule.name.data[at] - *"0"; }
+    return number;
+}

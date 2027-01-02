@@ -23,6 +23,20 @@ fn provider_trial(compiler: u8*, target: u8*, api: u8*, webidl: bool, diagnostic
     if diagnostic != null { driver_test_read("driver stderr.txt", diagnostic, false); }
 }
 
+// library.program imports the host from a catalog. Without one the compiler names the option and a file.
+fn provider_unchosen(compiler: u8*, target: u8*, file: u8*): void {
+    provider_fixture("provider_app.tower", "import tower; import library.program; export fn query(): i32 { return 1; }");
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    var words: u8*[9] = {compiler, "provider_app.tower", "--target", target, "--library", "--emit", "llvm", "-o", "provider.ll"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    driver_check(driver_test_capture_status(&args) == 1, "a program without a host");
+    driver_test_read("driver stderr.txt", "Cannot read imported module: selected_provider", false);
+    driver_test_read("driver stderr.txt", "Choose one with --providers", false);
+    driver_test_read("driver stderr.txt", file, false);
+}
+
 // Once the rename succeeds another writer can acquire the same temporary
 // name, even before this writer finishes publishing the rest of the files.
 fn provider_reused_stage(): void {
@@ -152,6 +166,8 @@ fn driver_test_provider_selection(compiler: u8*): void {
     var linux = "x86_64-pc-linux-gnu";
     var windows = "x86_64-pc-windows-msvc";
     var wasm = "wasm32-unknown-unknown";
+    provider_unchosen(compiler, linux, "/host/tool_targets.tower");
+    provider_unchosen(compiler, "x86_64-apple-macos11", "/host/tool_targets_next.tower");
     provider_fixture("provider_app.tower", "import tower; import selected_provider; export fn query(): i32 { return value(); }");
     provider_fixture("provider_catalog.tower", "import library.provider_constraint; import provider_masks; import provider_foreign as other; [provider_for(first)] struct alpha {} [provider_for(second)] struct beta {}");
     // An unrelated metadata type with identical name and layout in another module.

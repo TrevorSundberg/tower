@@ -1,0 +1,4 @@
+import tower;
+
+// Windows looks at the name of a file, see runnable_posix.tower.
+export fn make_runnable(path: u8*): bool { return true; }

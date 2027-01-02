@@ -8,8 +8,9 @@ import file_watch_poll;
 // macOS implementation of library.file_watch: one kqueue with a vnode filter
 // on each distinct parent directory, which reports the entry changes of an
 // editor's atomic save, and on each existing watched file, which reports
-// writes in place. A deleted or renamed file is reopened by the next set.
-// Without kqueue it delegates to file_watch_poll.
+// writes in place. The next set reopens what was deleted or renamed, and the
+// files of a directory that is another one now. Without kqueue it delegates
+// to file_watch_poll.
 struct KEvent { ident: usize; filter: i16; flags: u16; fflags: u32; data: i64; udata: void*; }
 struct KTime { seconds: i64; nanoseconds: i64; }
 extern fn kqueue(): i32;
@@ -28,12 +29,17 @@ var FileWatchAdd: u16 = 37;
 var FileWatchNotes: u32 = 111;
 // NOTE_DELETE | NOTE_RENAME | NOTE_REVOKE: the open file no longer is the path.
 var FileWatchGone: u32 = 97;
-var FileWatchEventOnly: i32 = 32768;
+// O_EVTONLY | O_NONBLOCK. Without the second one, a pipe with the name of a
+// watched file would keep us until somebody writes into it.
+var FileWatchEventOnly: i32 = 32772;
 var FileWatchBatch: i32 = 64;
 
-// A watched directory or file, by path, with its open descriptor.
-struct FileWatchNode { fd: i32; path: ByteBuffer; used: bool; gone: bool; }
-struct FileWatchKqueue { kq: i32; nodes: vector(FileWatchNode); poll: void*; }
+// A watched directory or file, by path, with its open descriptor. `fresh` is
+// true if this call of file_watch_set has opened it.
+struct FileWatchNode { fd: i32; path: ByteBuffer; used: bool; gone: bool; fresh: bool; }
+// `changed`: file_watch_set has read events, and the next wait tells about them.
+struct FileWatchKqueue { kq: i32; nodes: vector(FileWatchNode); poll: void*; changed: bool; }
+enum FileWatchFound: u8 { Missing, Kept, Fresh }
 
 export fn file_watch_sleep(milliseconds: i32): void { usleep(convert(u32, milliseconds) * 1000); }
 
@@ -60,35 +66,57 @@ fn file_watch_same(a: u8*, b: u8*): bool {
     return a[i] == b[i];
 }
 
+// Reads what has happened, and notes which files and directories are no longer
+// at their path. Waits as long as `time` says, or without end if it is null.
+fn file_watch_read(w: FileWatchKqueue*, time: KTime*): i32 {
+    var events: KEvent[64];
+    var count = kevent(w.kq, null, 0, bits(void*, &events[0]), FileWatchBatch, bits(void*, time));
+    for (var i: i32 = 0; i < count; i++) {
+        if (events[i].fflags & FileWatchGone) == 0 { continue; }
+        foreach (var &node in &w.nodes) {
+            if convert(usize, node.fd) == events[i].ident { node.gone = true; }
+        }
+    }
+    return count;
+}
+
 // Watch a directory or file once; a missing file is simply not watched,
-// since its directory reports the file's creation.
-fn file_watch_node(w: FileWatchKqueue*, path: u8*): bool {
+// since its directory reports the file's creation. With `again`, the path
+// leads to another one than before.
+fn file_watch_node(w: FileWatchKqueue*, path: u8*, again: bool): FileWatchFound {
     foreach (var &node in &w.nodes) {
-        if node.used || !file_watch_same(node.path.data, path) { continue; }
-        if node.gone { break; }
+        if node.gone || !file_watch_same(node.path.data, path) { continue; }
+        if node.used { return node.fresh ? FileWatchFound.Fresh : FileWatchFound.Kept; }
+        if again { node.gone = true; break; }
         node.used = true;
-        return true;
+        return FileWatchFound.Kept;
     }
     var fd = open(path, FileWatchEventOnly);
-    if fd < 0 { return false; }
+    if fd < 0 { return FileWatchFound.Missing; }
     // Closing the descriptor removes its filter from the kqueue.
     var change: KEvent = { ident: convert(usize, fd), filter: FileWatchVnode, flags: FileWatchAdd, fflags: FileWatchNotes, ..default };
-    var node: FileWatchNode = { fd: fd, used: true, ..default };
+    var node: FileWatchNode = { fd: fd, used: true, fresh: true, ..default };
     if kevent(w.kq, bits(void*, &change), 1, null, 0, null) < 0 || !bytes_assign_text(&node.path, path, strlen(path)) || !host_text_terminate(&node.path)
         || !vector_push(&w.nodes, node) {
         close(fd);
         bytes_dispose(&node.path);
-        return false;
+        return FileWatchFound.Missing;
     }
-    return true;
+    return FileWatchFound.Fresh;
 }
 
-export fn file_watch_set(watch: void*, paths: u8**, count: usize): bool {
+export fn file_watch_set(watch: void*, paths: u8**, path_count: usize): bool {
     var w = bits(FileWatchKqueue*, watch);
-    if w.poll != null { return file_watch_poll_set(w.poll, paths, count); }
-    foreach (var &node in &w.nodes) { node.used = false; }
+    if w.poll != null { return file_watch_poll_set(w.poll, paths, path_count); }
+    // A directory may have moved away since the last wait.
+    var now: KTime = default; var count = FileWatchBatch;
+    while count == FileWatchBatch {
+        count = file_watch_read(w, &now);
+        if count > 0 { w.changed = true; }
+    }
+    foreach (var &node in &w.nodes) { node.used = false; node.fresh = false; }
     var watched = false;
-    for (var i: usize = 0; i < count; i++) {
+    for (var i: usize = 0; i < path_count; i++) {
         var path = paths[i];
         var length = strlen(path);
         var slash = length;
@@ -99,8 +127,9 @@ export fn file_watch_set(watch: void*, paths: u8**, count: usize): bool {
         var parent_length = slash > 1 ? slash - 1 : slash;
         var ok = slash == 0 ? bytes_assign_text(&parent, ".", 1) : bytes_assign_text(&parent, path, parent_length);
         if !ok || !host_text_terminate(&parent) { return false; }
-        watched = file_watch_node(w, parent.data) || watched;
-        file_watch_node(w, path);
+        var found = file_watch_node(w, parent.data, false);
+        if found != FileWatchFound.Missing { watched = true; }
+        file_watch_node(w, path, found != FileWatchFound.Kept);
     }
     // Close nodes no longer watched, and files that are no longer their path.
     var kept: usize = 0;
@@ -117,18 +146,13 @@ export fn file_watch_set(watch: void*, paths: u8**, count: usize): bool {
 export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
     var w = bits(FileWatchKqueue*, watch);
     if w.poll != null { return file_watch_poll_wait(w.poll, timeout_ms); }
-    var events: KEvent[64];
     var time: KTime = { seconds: convert(i64, timeout_ms / 1000), nanoseconds: convert(i64, timeout_ms % 1000) * 1000000 };
-    var count = kevent(w.kq, null, 0, bits(void*, &events[0]), FileWatchBatch, timeout_ms < 0 ? null : bits(void*, &time));
-    if count < 0 { return FileWatchResult.Failed; }
-    if count == 0 { return FileWatchResult.Timeout; }
-    for (var i: usize = 0; i < convert(usize, count); i++) {
-        if (events[i].fflags & FileWatchGone) == 0 { continue; }
-        foreach (var &node in &w.nodes) {
-            if convert(usize, node.fd) == events[i].ident { node.gone = true; }
-        }
-    }
-    return FileWatchResult.Changed;
+    var changed = w.changed;
+    if changed { time = default; }
+    var count = file_watch_read(w, timeout_ms < 0 && !changed ? null : &time);
+    w.changed = false;
+    if changed || count > 0 { return FileWatchResult.Changed; }
+    return count < 0 ? FileWatchResult.Failed : FileWatchResult.Timeout;
 }
 
 export fn file_watch_close(watch: void*): void {

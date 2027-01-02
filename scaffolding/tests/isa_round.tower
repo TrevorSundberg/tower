@@ -1,0 +1,330 @@
+import tower;
+import .backend.isa;
+import .backend.isa_arm64;
+import .backend.isa_find;
+import .backend.isa_x64;
+import .backend.isa_x64_write;
+import .backend.text;
+import .library.hex_text;
+import .library.program;
+import .library.test_data;
+import .library.vector;
+
+// What a table can read, its writer has to write again with the same text. The texts are compared
+// with LLVM's, so this shows that the writers are right, too, and it needs nobody else.
+
+struct Round {
+    table: IsaTable*;
+    first: vector(u8); again: vector(u8);      // the texts before and after
+    written: u64; other: u64;                  // all of them, and those that got other bytes
+    shorter: u64;                              // those of x64 that got fewer bytes
+    wrong: u64;
+    taken: u64; refused: u64;                  // instructions that were changed by chance
+    random: u32;
+}
+fn round_dispose(round: Round*): void { vector_dispose(&round.first); vector_dispose(&round.again); }
+fn print_round(round: Round*): bool {
+    var line: vector(u8) = default; defer vector_dispose(&line);
+    backend_text(&line, "written again: "); backend_decimal(&line, round.written); backend_text(&line, ", "); backend_decimal(&line, round.other);
+    backend_text(&line, " of them with other bytes");
+    if round.shorter != 0 { backend_text(&line, " and "); backend_decimal(&line, round.shorter); backend_text(&line, " with fewer"); }
+    program_print(line.data);
+    if round.taken != 0 {
+        line.length = 0;
+        backend_text(&line, "changed by chance: "); backend_decimal(&line, round.taken); backend_text(&line, " written and "); backend_decimal(&line, round.refused); backend_text(&line, " refused");
+        program_print(line.data);
+    }
+    return round.wrong == 0 && round.written != 0;
+}
+
+// Prints the first ones that come back differently.
+fn print_changed(round: Round*): void {
+    if round.wrong > 10 { return; }
+    program_print("This instruction is not written as it was read. Before and after:");
+    program_print(round.first.data); program_print(round.again.length == 0 ? "\tnothing" : round.again.data);
+}
+
+// An instruction that was read from these bytes is written with the same text, and it gets no more bytes.
+fn x64_round(round: Round*, code: IsaCode*, bytes: u8*, count: usize): bool {
+    var out: u8[24]; var back: IsaCode;
+    var length = x64_write(code, &out[0]);
+    round.first.length = 0; round.again.length = 0;
+    x64_text(round.table, code, null, &round.first);
+    if length != 0 && length <= count && x64_length(code) == length && x64_read(round.table, &out[0], length, &back) == length {
+        x64_text(round.table, &back, null, &round.again);
+        if backend_equal(round.first.data, round.again.data) {
+            round.written++;
+            if length < count { round.shorter++; return true; }
+            for (var at: usize = 0 .. length) { if out[at] != bytes[at] { round.other++; break; } }
+            return true;
+        }
+    }
+    round.wrong++;
+    return false;
+}
+// Writes the instruction at the beginning of some bytes again. Returns how many of them it has.
+fn x64_again(round: Round*, bytes: u8*, count: usize): usize {
+    var code: IsaCode;
+    var length = x64_read(round.table, bytes, count, &code);
+    if length != 0 && !x64_round(round, &code, bytes, length) { print_changed(round); }
+    return length;
+}
+
+// The same for what no file has: every register, and the numbers at the limits. Each has to come back as
+// it was.
+fn x64_returns(table: IsaTable*, code: IsaCode*, back: IsaCode*): bool {
+    var out: u8[24];
+    var length = x64_write(code, &out[0]);
+    return length != 0 && x64_read(table, &out[0], length, back) == length && back.form == code.form;
+}
+fn x64_registers(table: IsaTable*, code: IsaCode*): bool {
+    var back: IsaCode;
+    for (var at: usize = 0 .. IsaOperandCount) {
+        var kind = code.form.operands[at].kind;
+        if code.values[at].kind == IsaValueKind.None || kind == b'A' || (kind == b'H' && !code.vex) { continue; }
+        for (var number: u8 = 0 .. 24) {
+            var changed = *code;
+            changed.values[at].base = number;
+            // Without VEX the register that is written is also the one that is read.
+            for (var other: usize = 0 .. 2) { if !code.vex && at < 2 && code.form.operands[other].kind == b'H' { changed.values[other].base = number; } }
+            if !x64_fits(&changed, at) { continue; }
+            if !x64_returns(table, &changed, &back) { return false; }
+            if changed.values[at].kind == IsaValueKind.Register && back.values[at].base != number { return false; }
+        }
+    }
+    return true;
+}
+fn x64_numbers(table: IsaTable*, code: IsaCode*): bool {
+    var back: IsaCode;
+    for (var at: usize = 0 .. IsaOperandCount) {
+        var changed = *code;
+        var value = &changed.values[at];
+        if value.kind != IsaValueKind.Number && value.kind != IsaValueKind.Address { continue; }
+        // The limits are powers of two. Above 2 to the 62nd everything fits.
+        for (var side = 0 .. 2) {
+            var limit: i64 = 1; var step: i64 = side == 0 ? 1 : -1;
+            value.number = step;
+            if !x64_fits(&changed, at) { continue; }       // none below zero
+            while x64_fits(&changed, at) && limit < 1 << 62 { limit *= 2; value.number = limit * step - (side == 0 ? 0 : 1); }
+            if limit == 1 << 62 { continue; }
+            // This number is refused, and the one that is one nearer to zero is not.
+            value.number -= step;
+            var number = value.number;
+            if !x64_returns(table, &changed, &back) { return false; }
+            if value.kind == IsaValueKind.Address && back.values[at].number != number { return false; }
+        }
+    }
+    return true;
+}
+
+// An instruction that was read from this word is written as a word with the same text. Words that differ
+// only in bits that mean nothing become the same one.
+fn arm64_round(round: Round*, code: IsaCode*, word: u32): bool {
+    var written: u32 = 0; var twice: u32 = 0;
+    var back: IsaCode;
+    round.first.length = 0; round.again.length = 0;
+    arm64_text(round.table, code, null, &round.first);
+    if arm64_write(code, &written) && arm64_read(round.table, written, &back) && arm64_write(&back, &twice) && twice == written {
+        arm64_text(round.table, &back, null, &round.again);
+        if backend_equal(round.first.data, round.again.data) {
+            round.written++;
+            if written != word { round.other++; }
+            return true;
+        }
+    }
+    round.wrong++;
+    return false;
+}
+
+// Writes this word again if it is an instruction.
+fn arm64_again(round: Round*, word: u32): void {
+    var code: IsaCode;
+    if arm64_read(round.table, word, &code) && !arm64_round(round, &code, word) { print_changed(round); }
+}
+
+// A number near a power of two or a multiple of one, or bits that repeat.
+fn number_by_chance(random: u32*): i64 {
+    var chance = test_xorshift32(random);
+    if (chance & 3) == 0 { return bits(i64, arm64_pattern(test_xorshift32(random), 64)); }
+    var number = (convert(i64, 1) << (chance >> 2 & 31)) + (chance >> 7 & 3) - 1;
+    if (chance & 3) == 1 { number <<= chance >> 9 & 15; }
+    return (chance & 8192) != 0 ? -number : number;
+}
+fn one_of(random: u32*, count: u32): u8 { return convert(u8, test_xorshift32(random) % count); }
+// Changes an instruction by chance. What the writer takes has to have the same text when it is read again.
+fn x64_chances(round: Round*, code: IsaCode*, tries: i32): bool {
+    var random = &round.random; var form = code.form;
+    for (var i = 0 .. tries) {
+        var changed = *code;
+        var at = convert(usize, one_of(random, 4));
+        var value = &changed.values[at];
+        if one_of(random, 4) == 0 { changed.size = one_of(random, 4) == 0 ? 0 : 1 << one_of(random, 6); }
+        if one_of(random, 2) == 0 { changed.condition = one_of(random, 17); }
+        if one_of(random, 16) == 0 { changed.vex = !changed.vex; }
+        if one_of(random, 8) == 0 { changed.address32 = !changed.address32; }
+        if one_of(random, 8) == 0 { changed.repeat = 0xf2 + one_of(random, 2); }
+        if one_of(random, 8) == 0 { changed.segment = 0x64 + one_of(random, 2); }
+        if one_of(random, 16) == 0 { changed.lock = true; }
+        if value.kind != IsaValueKind.None && value.kind != IsaValueKind.Number && one_of(random, 4) == 0 {
+            *value = value.kind == IsaValueKind.Register ? x64_at(one_of(random, 16), number_by_chance(random)) : isa_register(one_of(random, 25));
+        }
+        if value.kind == IsaValueKind.Number { value.number = number_by_chance(random); }
+        if value.kind == IsaValueKind.Register { value.base = one_of(random, 25); }
+        if value.kind == IsaValueKind.Address {
+            if one_of(random, 2) == 0 { value.base = one_of(random, 20); } else { value.number = number_by_chance(random); }
+            if one_of(random, 2) == 0 { value.index = one_of(random, 20); value.scale = one_of(random, 8) == 0 ? 3 : 1 << one_of(random, 4); }
+        }
+        // Without VEX the register that is written is also the one that is read.
+        if !changed.vex && form.operands[1].kind == b'H' { changed.values[1] = changed.values[0]; }
+        // The text says how a constant is written, and there is only one way. The writer also takes the other one.
+        for (var place: usize = 0 .. IsaOperandCount) {
+            var operand = form.operands[place];
+            if changed.values[place].kind != IsaValueKind.Number || !x64_fits(&changed, place) { continue; }
+            var number = &changed.values[place].number; var unused = 64 - x64_constant_bytes(&changed, operand) * 8;
+            *number = x64_constant_signed(&changed, operand) ? *number << unused >> unused : bits(i64, bits(u64, *number) << unused >> unused);
+        }
+        var bytes: u8[24]; var back: IsaCode;
+        var length = x64_write(&changed, &bytes[0]);
+        if length == 0 { round.refused++; continue; }
+        round.first.length = 0; round.again.length = 0;
+        x64_text(round.table, &changed, null, &round.first);
+        if x64_read(round.table, &bytes[0], length, &back) == length { x64_text(round.table, &back, null, &round.again); }
+        if round.again.length == 0 || !backend_equal(round.first.data, round.again.data) { return false; }
+        round.taken++;
+    }
+    return true;
+}
+fn arm64_chances(round: Round*, code: IsaCode*, tries: i32): bool {
+    var random = &round.random;
+    for (var i = 0 .. tries) {
+        var changed = *code;
+        var at = convert(usize, one_of(random, 4));
+        var value = &changed.values[at];
+        if changed.size != 0 && one_of(random, 8) == 0 { changed.size = 1 << one_of(random, 6); }
+        if changed.element != 0 && one_of(random, 8) == 0 { changed.element = 1 << one_of(random, 6); }
+        if changed.whole != 0 && one_of(random, 8) == 0 { changed.whole = one_of(random, 18); }
+        changed.order = one_of(random, 5); changed.condition = one_of(random, 17);
+        if value.kind == IsaValueKind.Number { value.number = number_by_chance(random); value.scale = one_of(random, 3) == 0 ? 8 * one_of(random, 8) : value.scale; }
+        if value.kind == IsaValueKind.Register {
+            value.base = one_of(random, 35);
+            if one_of(random, 2) == 0 { value.index = one_of(random, 18); value.change = one_of(random, 9); value.number = one_of(random, 70); }
+        }
+        if value.kind == IsaValueKind.Address {
+            if one_of(random, 2) == 0 { value.base = one_of(random, 35); } else { value.number = number_by_chance(random); }
+            if one_of(random, 4) == 0 { value.index = one_of(random, 35); value.change = one_of(random, 9); value.scale = one_of(random, 18); }
+        }
+        // The text says how a number is written, and there is only one way. The writer also takes the
+        // others: 4096 without its shift, and a number of 32 bits with a sign or without one.
+        for (var place: usize = 0 .. IsaOperandCount) {
+            var constant = code.form.operands[place]; var number = &changed.values[place].number;
+            if constant.kind != b'#' { continue; }
+            if constant.detail == b'i' && *number > 4095 { changed.values[place].scale = 12; }
+            if changed.size != 8 && isa_has("ozn", constant.detail) { *number = *number << 32 >> 32; }
+            if changed.size != 8 && constant.detail == b'l' { *number &= 0xffffffff; }
+        }
+        var word: u32 = 0;
+        if !arm64_write(&changed, &word) { round.refused++; continue; }
+        var back: IsaCode;
+        round.first.length = 0; round.again.length = 0;
+        arm64_text(round.table, &changed, null, &round.first);
+        if arm64_read_by(code.form, word, &back) { arm64_text(round.table, &back, null, &round.again); }
+        if round.again.length == 0 || !backend_equal(round.first.data, round.again.data) { return false; }
+        round.taken++;
+    }
+    return true;
+}
+
+// ---- What a compiler asks for ----
+
+// Prints the instruction at the beginning of these bytes, and returns how many it has.
+fn x64_line(table: IsaTable*, bytes: u8*, count: usize): usize {
+    var line: vector(u8) = default; var text: vector(u8) = default;
+    defer { vector_dispose(&line); vector_dispose(&text); }
+    var length = x64_instruction(table, bytes, count, &text);
+    for (var at: usize = 0 .. length) {
+        var digits = "0123456789abcdef";
+        backend_text_append(&line, &digits[bytes[at] >> 4], 1);
+        backend_text_append(&line, &digits[bytes[at] & 15], 1);
+    }
+    backend_text(&line, length == 0 ? "This is no instruction" : text.data);
+    program_print(line.data);
+    return length;
+}
+fn arm64_line(line: vector(u8)*, word: u32, text: u8*): void {
+    var digits: HexDigits;
+    hex_unsigned(&digits[0], word, 8);
+    backend_text_append(line, &digits[0], 8); backend_text(line, text);
+}
+
+// What a compiler wants to have: the form, its size, and the number in it. Operands that are registers get
+// 2, 3 and so on, and an address begins with `base`.
+struct Wanted { form: u8*; size: u8; base: u8; number: i64; later: bool; }
+fn wanted_code(names: IsaNames*, wanted: Wanted*, arm: bool, code: IsaCode*): bool {
+    *code = {form: isa_find(names, wanted.form), size: wanted.size, ..default};
+    if code.form == null { program_print("There is no such form:"); program_print(wanted.form); return false; }
+    for (var at: usize = 0; at != IsaOperandCount && code.form.operands[at].kind != 0; at++) {
+        var kind = code.form.operands[at].kind;
+        var number = arm ? isa_has("#JA", kind) : (code.form.operands[at].role & X64Role.Number) != 0;
+        var address = arm ? kind == b'@' : kind == b'E';
+        code.values[at] = number ? isa_constant(wanted.number) : address ? (arm ? arm64_at : x64_at)(wanted.base, wanted.number) : isa_register(2 + convert(u8, at));
+        code.values[at].later = wanted.later && (number || address);
+    }
+    return true;
+}
+fn print_refused(wanted: Wanted*): void {
+    var line: vector(u8) = default; defer vector_dispose(&line);
+    backend_text(&line, wanted.form); backend_text(&line, " is not written with "); isa_signed(&line, wanted.number);
+    if wanted.later { backend_text(&line, ", which comes later"); }
+    program_print(line.data);
+}
+
+// Prints what the writer makes at the limits of its numbers. Numbers that come later have all their bytes.
+fn x64_limits(table: IsaTable*, names: IsaNames*): bool {
+    var wanted: Wanted[36] = {
+        {"mov Gv,Ev", 4, 3, 0, false}, {"mov Gv,Ev", 4, 3, 127, false}, {"mov Gv,Ev", 4, 3, 128, false}, {"mov Gv,Ev", 4, 3, -128, false}, {"mov Gv,Ev", 4, 3, -129, false},
+        {"mov Gv,Ev", 4, 3, 2147483647, false}, {"mov Gv,Ev", 4, 3, 2147483648, false}, {"mov Gv,Ev", 4, 3, 0, true}, {"mov Gv,Ev", 4, 3, 5, true},
+        // rbp and r13 can't do without a distance, and rsp and r12 not without a second byte. Then rip, and no register.
+        {"mov Gv,Ev", 8, 5, 0, false}, {"mov Gv,Ev", 8, 13, 0, false}, {"mov Gv,Ev", 8, 4, 0, false}, {"mov Gv,Ev", 8, 12, 0, false}, {"mov Gv,Ev", 8, 17, 0, true}, {"mov Gv,Ev", 8, 16, 5, false},
+        {"add Ev,Ib", 4, 3, 127, false}, {"add Ev,Ib", 4, 3, 128, false}, {"add Ev,Ib", 4, 3, 0, true}, {"add Ev,Iz", 4, 3, 0, true},
+        {"add Ev,Iz", 2, 3, 127, false}, {"add Ev,Iz", 2, 3, 128, false}, {"add Ev,Iz", 8, 3, 2147483648, false}, {"cmp Ev,Iz", 8, 3, -129, false},
+        {"push Ib", 0, 0, -128, false}, {"push Ib", 0, 0, 128, false}, {"mov Zv,Iz", 4, 0, 4294967295, false}, {"mov Zv,Iz", 4, 0, 4294967296, false}, {"mov Zv,Iz", 4, 0, -2147483648, false}, {"mov Zv,Iz", 2, 0, 65536, false},
+        {"movabs Zq,Iq", 0, 0, 0, true}, {"jmp Jb", 0, 0, 127, false}, {"jmp Jb", 0, 0, 128, false}, {"jmp Jb", 0, 0, 0, true}, {"jmp Jz", 4, 0, 0, true}, {"jmp Jz", 4, 0, 2147483648, false}, {"call Jd", 0, 0, 0, true}
+    };
+    var bytes: u8[24];
+    foreach (var &one in &wanted) {
+        var code: IsaCode;
+        if !wanted_code(names, one, false, &code) { return false; }
+        var length = x64_write(&code, &bytes[0]);
+        if length == 0 { print_refused(one); continue; }
+        x64_line(table, &bytes[0], length);
+        foreach (var &value in &code.values) {
+            if !value.later { continue; }
+            var line: vector(u8) = default; defer vector_dispose(&line);
+            backend_text(&line, "Later comes the number in "); backend_decimal(&line, value.bytes); backend_text(&line, " bytes at "); backend_decimal(&line, value.at);
+            program_print(line.data);
+        }
+    }
+    return true;
+}
+fn arm64_limits(table: IsaTable*, names: IsaNames*): bool {
+    var wanted: Wanted[38] = {
+        {"add RD,RN,#i", 8, 0, 4095, false}, {"add RD,RN,#i", 8, 0, 4096, false}, {"add RD,RN,#i", 8, 0, 4097, false}, {"add RD,RN,#i", 8, 0, 16773120, false}, {"add RD,RN,#i", 8, 0, 16777216, false}, {"add RD,RN,#i", 8, 0, -1, false},
+        {"ldr{bhw} Zd,@u", 8, 3, 0, false}, {"ldr{bhw} Zd,@u", 8, 3, 32760, false}, {"ldr{bhw} Zd,@u", 8, 3, 32768, false}, {"ldr{bhw} Zd,@u", 8, 3, 4, false}, {"ldr{bhw} Zd,@u", 8, 3, -8, false}, {"ldr{bhw} Zd,@u", 1, 3, 4095, false},
+        {"ldur{bhw} Zd,@s", 8, 32, 255, false}, {"ldur{bhw} Zd,@s", 8, 32, 256, false}, {"ldur{bhw} Zd,@s", 8, 32, -256, false}, {"ldur{bhw} Zd,@s", 8, 32, -257, false},
+        {"ldp Rd,Ra,@P", 8, 32, 504, false}, {"ldp Rd,Ra,@P", 8, 32, 512, false}, {"ldp Rd,Ra,@P", 4, 32, -256, false}, {"ldp Rd,Ra,@P", 4, 32, -260, false},
+        {"and RD,Rn,#l", 8, 0, 255, false}, {"and RD,Rn,#l", 8, 0, 0, false}, {"and RD,Rn,#l", 8, 0, 5, false}, {"and RD,Rn,#l", 8, 0, -2, false}, {"and RD,Rn,#l", 4, 0, 4294967294, false}, {"and RD,Rn,#l", 4, 0, -1, false}, {"and RD,Rn,#l", 8, 0, 6148914691236517205, false},
+        {"mov Rd,#z", 8, 0, 281470681743360, false}, {"mov Rd,#z", 8, 0, 65537, false}, {"mov Rd,#n", 8, 0, -65536, false}, {"mov Rd,#n", 4, 0, -1, false},
+        {"b Jb", 0, 0, 134217724, false}, {"b Jb", 0, 0, 134217728, false}, {"b Jb", 0, 0, -134217728, false}, {"b Jb", 0, 0, 2, false}, {"cbz Rd,Jc", 4, 0, 1048572, false}, {"cbz Rd,Jc", 4, 0, 1048576, false}, {"adrp Xd,Ap", 0, 0, -4294967296, false}
+    };
+    foreach (var &one in &wanted) {
+        var code: IsaCode; var word: u32 = 0;
+        if !wanted_code(names, one, true, &code) { return false; }
+        if !arm64_write(&code, &word) { print_refused(one); continue; }
+        var line: vector(u8) = default; var text: vector(u8) = default;
+        defer { vector_dispose(&line); vector_dispose(&text); }
+        if arm64_read(table, word, &code) { arm64_text(table, &code, null, &text); }
+        arm64_line(&line, word, text.data);
+        program_print(line.data);
+    }
+    return true;
+}

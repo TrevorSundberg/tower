@@ -1,0 +1,76 @@
+import tower;
+import .library.entity_types;
+import .library.graph_components_interface;
+import .library.graph_components_types;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_callees;
+import operation_groups;
+import operation_program;
+import operation_scratch;
+import operation_types;
+
+// What every function of a program does with memory, with the rows that it has now. So this is for whoever
+// comes behind the optimizer, or has none. Each function comes after those that it calls. Functions that
+// call each other in a circle know less of each other.
+//
+//     var p: ScratchProgram = {budget: budget, ..default}; defer scratch_program_dispose(&p);
+//     if scratch_program(&p, &program) != WorkBudgetError.None { report(p.scratch.error); }
+//     scratch(&s, body, &p.callees, program.pointer_bytes);     // One function, with all that is known.
+struct ScratchProgram {
+    budget: WorkBudget*; checks_indices: bool;     // Set before.
+    program: OpProgram*;
+    callees: Callees;
+    summaries: work_vector(FunctionSummary);       // In the order of the program. `size` and `returns` are never set.
+    scratch: Scratch;
+}
+fn scratch_program_dispose(p: ScratchProgram*): void {
+    foreach (var &summary in &p.summaries) { work_vector_dispose(&summary.bytes); }
+    p.summaries.dispose();
+    scratch_dispose(&p.scratch);
+}
+fn scratch_program(p: ScratchProgram*, program: OpProgram*): WorkBudgetError {
+    var count = program.functions.length; var s = &p.scratch;
+    p.program = program;
+    p.callees = {program: bits(void*, p), find: scratch_callee, uses: null};
+    s.budget = p.budget; s.checks_indices = p.checks_indices;
+    s.error = p.summaries.reserve_result(p.budget, count);
+    if s.error != WorkBudgetError.None { return s.error; }
+    while p.summaries.length < count { p.summaries.data[p.summaries.length] = default; p.summaries.length++; }
+    foreach (var &summary in &p.summaries) { summary.listed = false; }
+    var groups: GraphComponents = default; defer graph_components_dispose(&groups);
+    s.error = operation_groups(program, p.budget, &groups);
+    for (var group: usize = 0; group < groups.count && s.error == WorkBudgetError.None; group++) {
+        for (var i = groups.heads[group]; i < count && s.error == WorkBudgetError.None; i = groups.nodes[i].next) {
+            var body = program.functions.data[i].body;
+            if body == null { continue; }
+            scratch(s, body, &p.callees, program.pointer_bytes);
+            scratch_summary(s, &p.summaries.data[i]);
+            scratch_facts(s, &p.summaries.data[i]);
+        }
+    }
+    return s.error;
+}
+// What the optimizer would have said about this function.
+fn scratch_facts(s: Scratch*, summary: FunctionSummary*): void {
+    summary.effects = s.traps != 0 ? OpTraps : 0;
+    if !summary.alone { summary.effects |= OpReads | OpWrites | OpAllocates | OpOutside; }
+    summary.keeps = 0; summary.gives = 0; summary.writes = 0;
+    foreach (var &owner in &s.owners) {
+        if owner.local { break; }
+        if owner.reads != 0 { summary.effects |= OpReads; }
+        if owner.writes != 0 { summary.effects |= OpWrites; }
+        if owner.row > 64 { continue; }
+        var parameter = convert(u64, 1) << convert(u64, owner.row - 1); var lost = owner.stop.row != 0;
+        if lost { summary.keeps |= parameter; }
+        if lost || owner.given { summary.gives |= parameter; }
+        if lost || owner.writes != 0 { summary.writes |= parameter; }
+    }
+}
+fn scratch_callee(callees: Callees*, function: Entity*): Callee {
+    var p = bits(ScratchProgram*, callees.program);
+    var place = operation_place(p.program, function);
+    if place == 0 || !p.summaries.data[place].listed { return default; }
+    return {summary: &p.summaries.data[place], function: function, ..default};
+}

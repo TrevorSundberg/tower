@@ -14,10 +14,19 @@ var EntityStageCancellation: type = stages.EntityStageCancellation;
 var EntityStageNode: type = stages.EntityStageNode;
 var EntityStageLease: type = stages.EntityStageLease;
 
+// How many children and instances an entity gets. Its address says where it stands in the table, and `next` leads
+// to the one that the stage came to after it. Memory is asked for in that order: in the order of the table it
+// would lie elsewhere each time, because the system chooses where the addresses begin.
 struct EntityStageCount {
     entity: Entity*;
-    children: usize;
-    instances: usize;
+    children: u32;
+    instances: u32;
+    next: u32;      // One more than its index. 0 is the end.
+}
+struct EntityStageCounts {
+    table: work_vector(EntityStageCount);
+    first: u32;
+    last: u32;
 }
 
 export fn entity_stage_open(anchor: Entity*): EntityStage* {
@@ -122,16 +131,20 @@ export fn entity_stage_create_result(stage: EntityStage*, parent: Entity*, error
     return node;
 }
 
-fn entity_stage_count(counts: work_vector(EntityStageCount)*, node: Entity*): EntityStageCount* {
+fn entity_stage_count(counts: EntityStageCounts*, node: Entity*): EntityStageCount* {
     var hash = bits(usize, node) / 16;
     hash ^= hash >> 16;
-    var mask = counts.length - 1;
+    var mask = counts.table.length - 1;
     var index = hash & mask;
-    while counts.data[index].entity != null && counts.data[index].entity != node {
+    while counts.table.data[index].entity != null {
+        if counts.table.data[index].entity == node { return &counts.table.data[index]; }
         index = (index + 1) & mask;
     }
-    counts.data[index].entity = node;
-    return &counts.data[index];
+    counts.table.data[index].entity = node;
+    var place = convert(u32, index) + 1;
+    if counts.last == 0 { counts.first = place; } else { counts.table.data[counts.last - 1].next = place; }
+    counts.last = place;
+    return &counts.table.data[index];
 }
 
 // Failure in preparation leaves all semantic identities/links/index lengths
@@ -169,13 +182,13 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
         if capacity > maximum / 2 { return WorkBudgetError.Invalid; }
         capacity *= 2;
     }
-    if capacity > maximum / sizeof(EntityStageCount) { return WorkBudgetError.Invalid; }
-    var counts: work_vector(EntityStageCount) = default;
-    result = work_vector_reserve_result(&counts, store.budget, capacity);
+    if capacity > maximum / sizeof(EntityStageCount) || capacity > convert(usize, maxof(u32)) { return WorkBudgetError.Invalid; }
+    var counts: EntityStageCounts = default;
+    result = work_vector_reserve_result(&counts.table, store.budget, capacity);
     if result != WorkBudgetError.None { return result; }
-    defer work_vector_dispose(&counts);
-    counts.length = capacity;
-    fill(counts.data, 0, capacity * sizeof(EntityStageCount));
+    defer work_vector_dispose(&counts.table);
+    counts.table.length = capacity;
+    fill(counts.table.data, 0, capacity * sizeof(EntityStageCount));
     for(var i: usize = 0; i < count; ++i) {
         var node = stage.nodes.data[i].node;
         entity_stage_count(&counts, node.parent).children++;
@@ -189,14 +202,14 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
             entity_stage_count(&counts, entity_component_details(lease.node.components[j]).type).instances++;
         }
     }
-    for(var i: usize = 0; i < capacity && result == WorkBudgetError.None; ++i) {
-        var entry = &counts.data[i];
+    for (var at = counts.first; at != 0 && result == WorkBudgetError.None; at = counts.table.data[at - 1].next) {
+        var entry = &counts.table.data[at - 1];
         var node = entry.entity;
-        if node == null { continue; }
-        if entry.children > maximum - node.child_count
-            || entry.instances > maximum - node.instance_count { result = WorkBudgetError.Invalid; break; }
-        var children = node.child_count + entry.children;
-        var instances = node.instance_count + entry.instances;
+        var new_children = convert(usize, entry.children); var new_instances = convert(usize, entry.instances);
+        if new_children > maximum - node.child_count
+            || new_instances > maximum - node.instance_count { result = WorkBudgetError.Invalid; break; }
+        var children = node.child_count + new_children;
+        var instances = node.instance_count + new_instances;
         if children > maximum / sizeof(EntityChild) || instances > maximum / sizeof(EntityComponent*) {
             result = WorkBudgetError.Invalid;
             break;
@@ -208,7 +221,7 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
             if result != WorkBudgetError.None { break; }
         }
         // A parent can acquire children without being a registered kind.
-        if entry.instances != 0 && instances > node.layout.instance_capacity {
+        if new_instances != 0 && instances > node.layout.instance_capacity {
             var capacity = entity_index_capacity(node.layout.instance_capacity, instances, sizeof(EntityComponent*));
             var memory = entity_buffer_resize_result(store.budget, node.layout.instances, capacity, node.instance_count, &result);
             if result == WorkBudgetError.Capacity {
@@ -234,25 +247,23 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
     }
     // Reserve type ownership together with queued payload ownership. A queued
     // target may itself be a component type; both increments share its limit.
-    var reserved: usize = 0;
+    var reserved = counts.first; // All entries before this one have it.
     if result == WorkBudgetError.None {
-        while reserved < counts.length {
-            var entry = &counts.data[reserved];
-            if entry.entity != null {
-                if entry.instances > maximum - entry.entity.references {
-                    result = WorkBudgetError.Exhausted;
-                    break;
-                }
-                entry.entity.references += entry.instances;
+        while reserved != 0 {
+            var entry = &counts.table.data[reserved - 1];
+            if convert(usize, entry.instances) > maximum - entry.entity.references {
+                result = WorkBudgetError.Exhausted;
+                break;
             }
-            reserved++;
+            entry.entity.references += convert(usize, entry.instances);
+            reserved = entry.next;
         }
         if result == WorkBudgetError.None { result = entity_stage_hold_result(stage); }
     }
     if result != WorkBudgetError.None {
-        for(var i: usize = 0; i < reserved; i++) {
-            var entry = &counts.data[i];
-            if entry.entity != null { entry.entity.references -= entry.instances; }
+        for (var at = counts.first; at != reserved; at = counts.table.data[at - 1].next) {
+            var entry = &counts.table.data[at - 1];
+            entry.entity.references -= convert(usize, entry.instances);
         }
         foreach(var &entry in &stage.nodes) { entity_table_unprepare(entry.node); }
         foreach(var &lease in &stage.leases) { entity_table_unprepare(lease.node); }

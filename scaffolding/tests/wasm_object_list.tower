@@ -1,0 +1,191 @@
+import tower;
+import .backend.wasm_bytes;
+import .backend.wasm_object;
+import .backend.wasm_object_linking;
+import .backend.wasm_object_types;
+import .backend.wasm_rules;
+import .compiler.utf8;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.program;
+import .library.text_builder;
+
+// wasm_object_list FILE.o...
+// wasm_object_list FOLDER EXPECTED NAME...
+//
+// Lists what object files for WebAssembly hold, so that a test can compare it as text and a person
+// can read it: every function with what its code names, the data, what others see, and the features
+// that the host needs. With the second form, FOLDER/NAME.o has to hold what EXPECTED/NAME.expected
+// says.
+
+struct Listing {
+    object: WasmObject;
+    rules: WasmRules;
+    out: TextBuilder;
+    next: usize;       // The next relocation.
+}
+
+fn span(bytes: WasmBytes): ByteSpan { return {data: bytes.data, length: bytes.length}; }
+fn flagged(flags: u32, flag: WasmSymbolFlag): bool { return (flags & convert(u32, flag)) != 0; }
+
+fn list_types(out: TextBuilder*, r: WasmReader*): void {
+    var count = wasm_read_index(r);
+    out.text("(");
+    for (var i: u32 = 0 .. count) {
+        var type = convert(WasmValueType, wasm_read_byte(r));
+        out.text(i == 0 ? "" : ", ").text(type == WasmValueType.I32 ? "i32" : type == WasmValueType.I64 ? "i64" : type == WasmValueType.F32 ? "f32" : type == WasmValueType.F64 ? "f64" : "?");
+    }
+    out.text(")");
+}
+fn list_signature(l: Listing*, type: u32): void {
+    var r: WasmReader = {bytes: l.object.types.data[type].bytes, at: 1, ..default};
+    list_types(&l.out, &r);
+    l.out.text(" -> ");
+    list_types(&l.out, &r);
+}
+fn list_name(l: Listing*, symbol: u32): void { l.out.text(span(l.object.symbols.data[symbol].name)); }
+
+// What a relocation puts into its place.
+fn list_target(l: Listing*, r: WasmRelocationRecord*): void {
+    var kind = convert(WasmRelocation, r.kind);
+    l.out.text(" ");
+    if kind == WasmRelocation.TypeIndexLeb { list_signature(l, r.index); return; }
+    if kind == WasmRelocation.MemoryAddressRelativeSleb || kind == WasmRelocation.MemoryAddressRelativeSleb64
+        || kind == WasmRelocation.TableIndexRelativeSleb || kind == WasmRelocation.TableIndexRelativeSleb64 { l.out.text("relative "); }
+    if l.object.symbols.data[r.index].kind == convert(u8, WasmSymbolKind.Data) { l.out.text("address of "); }
+    else if l.object.symbols.data[r.index].kind == convert(u8, WasmSymbolKind.Function) && kind != WasmRelocation.FunctionIndexLeb { l.out.text("place of "); }
+    list_name(l, r.index);
+    if r.addend != 0 { l.out.format(" + {}").value(r.addend); }
+}
+// The instructions of a function that name something, in their order.
+fn list_code(l: Listing*, function: u32): void {
+    var f = &l.object.functions.data[function];
+    var r: WasmReader = {bytes: f.code, ..default};
+    var runs = wasm_read_index(&r);
+    for (var i: u32 = 0 .. runs) { wasm_read_index(&r); wasm_read_byte(&r); }
+    var all = &l.object.relocations;
+    while r.at < r.bytes.length && r.error == WasmReadError.None {
+        var instruction: WasmInstruction;
+        wasm_read_instruction(&l.rules, &r, &instruction);
+        for (var first = true; l.next < all.length && l.object.relocation_chunks.data[l.next] == function; l.next++) {
+            var entry = &all.data[l.next];
+            var at = convert(usize, entry.offset - f.code_offset);
+            if at >= r.at || entry.section != l.object.code_section { break; }
+            if at <= instruction.start { l.out.text("    a relocation in front of its instruction\n"); }
+            if first { l.out.text("    ").text(span(instruction.rule.name)); }
+            list_target(l, entry);
+            first = false;
+            if l.next + 1 == all.length || all.data[l.next + 1].section != l.object.code_section || all.data[l.next + 1].offset - f.code_offset >= r.at { l.out.text("\n"); }
+        }
+    }
+    if r.error != WasmReadError.None { l.out.text("    the code cannot be read\n"); }
+}
+fn list_data(l: Listing*, symbol: WasmSymbolRecord*): void {
+    var data = &l.object.data.data[symbol.index];
+    l.out.format(", {} bytes, aligned ").value(symbol.size).value(convert(u64, 1) << data.alignment).text(", ").text(span(data.name));
+    if data.initial_offset % (convert(u64, 1) << data.alignment) != 0 { l.out.text(", in the wrong place"); }
+    l.out.text("\n");
+    var bytes = span_slice(span(data.bytes), convert(usize, symbol.offset), convert(usize, symbol.offset + symbol.size));
+    var zeros = true; var words = bytes.length > 1 && bytes.data[bytes.length - 1] == 0;
+    for (var i: usize = 0 .. bytes.length) {
+        zeros = zeros && bytes.data[i] == 0;
+        words = words && (i + 1 == bytes.length || bytes.data[i] >= b' ' && bytes.data[i] < 127);
+    }
+    if words { l.out.text("    \"").text(span_slice(bytes, 0, bytes.length - 1)).text("\"\n"); }
+    else if !zeros {
+        for (var i: usize = 0 .. bytes.length) { l.out.text(i % 16 == 0 ? (i == 0 ? "    " : "\n    ") : " ").hex(bytes.data[i], 2); }
+        l.out.text("\n");
+    }
+    for (; l.next < l.object.relocations.length && l.object.relocation_chunks.data[l.next] == symbol.index; l.next++) {
+        var entry = &l.object.relocations.data[l.next];
+        l.out.format("    at {}").value(entry.offset - data.section_offset);
+        list_target(l, entry);
+        l.out.text("\n");
+    }
+}
+fn list_symbol(l: Listing*, number: u32): void {
+    var symbol = &l.object.symbols.data[number];
+    var kind = convert(WasmSymbolKind, symbol.kind);
+    var flags = symbol.flags;
+    l.out.text(flagged(flags, WasmSymbolFlag.Undefined) ? "outside " : flagged(flags, WasmSymbolFlag.Local) ? "private " : "public ");
+    l.out.text(flagged(flags, WasmSymbolFlag.Weak) ? "weak " : "").text(flagged(flags, WasmSymbolFlag.Exported) ? "exported " : "").text(flagged(flags, WasmSymbolFlag.NoStrip) ? "needed " : "");
+    l.out.text(kind == WasmSymbolKind.Function ? "function " : kind == WasmSymbolKind.Data ? "data " : kind == WasmSymbolKind.Global ? "global " : kind == WasmSymbolKind.Table ? "table " : "? ");
+    l.out.text(span(symbol.name));
+    if kind == WasmSymbolKind.Function {
+        var f = &l.object.functions.data[symbol.index];
+        l.out.text(" "); list_signature(l, f.type_index);
+        if f.imported { l.out.text(" from ").text(span(f.module)).text(".").text(span(f.name)); }
+        l.out.text("\n");
+        if !f.imported { list_code(l, symbol.index); }
+    } else if kind == WasmSymbolKind.Data { list_data(l, symbol); }
+    else if kind == WasmSymbolKind.Global {
+        var g = &l.object.globals.data[symbol.index];
+        l.out.text(g.type == convert(u8, WasmValueType.I64) ? " i64" : " i32").text(g.mutable ? ", changes" : "").text(" from ").text(span(g.module)).text("\n");
+    } else {
+        var t = &l.object.tables.data[symbol.index];
+        l.out.format(" with {} places from ").value(t.limits.minimum).text(span(t.module)).text("\n");
+    }
+}
+fn list_object(l: Listing*): void {
+    l.next = 0;
+    foreach (var &memory in &l.object.memories) {
+        l.out.text("memory ").text(span(memory.name)).text((memory.limits.flags & convert(u32, WasmLimitFlag.Memory64)) != 0 ? " with 64-bit addresses" : "").text(" from ").text(span(memory.module)).text("\n");
+    }
+    for (var i: u32 = 0 .. convert(u32, l.object.symbols.length)) { list_symbol(l, i); }
+    if l.next != l.object.relocations.length { l.out.format("{} relocations stand in the wrong order\n").value(l.object.relocations.length - l.next); }
+    foreach (var &element in &l.object.elements) { l.out.format("place {} is function ").value(element.offset).value(element.function).text("\n"); }
+    foreach (var &entry in &l.object.exports) { l.out.text("exports ").text(span(entry.name)).format(" as function {}\n").value(entry.index); }
+    l.out.text("needs");
+    foreach (var &feature in &l.object.features) { l.out.text(" ").text(span(feature.name)); }
+    l.out.text("\n");
+}
+
+fn listed(l: Listing*, path: u8*): bool {
+    var file: ByteBuffer = default; defer bytes_dispose(&file);
+    if file_read_all(path, maxof(usize) - 1, &file) != 0 { l.out.text("Cannot read ").text(path).text("\n"); return false; }
+    l.object = default; defer wasm_object_dispose(&l.object);
+    if !wasm_object_read(&l.object, {data: file.data, length: file.length}) {
+        l.out.format("Not an object file: error {} at byte ").value(convert(u32, l.object.error)).value(l.object.error_offset).text("\n");
+        return false;
+    }
+    list_object(l);
+    return true;
+}
+// Prints the first line that differs, and the whole listing.
+fn compared(l: Listing*, folder: u8*, lists: u8*, name: u8*): bool {
+    var path: TextBuilder = default; defer path.dispose();
+    l.out.clear();
+    if !listed(l, path.text(folder).text("/").text(name).text(".o").c_text()) { program_print(l.out.c_text()); return false; }
+    path.clear();
+    path.text(lists).text("/").text(name).text(".expected");
+    var wanted: ByteBuffer = default; defer bytes_dispose(&wanted);
+    if file_read_all(path.c_text(), maxof(usize) - 1, &wanted) != 0 { program_print("Cannot read the list that it should give"); wanted.length = 0; }
+    if span_equal(l.out.span(), {data: wanted.data, length: wanted.length}) { return true; }
+    path.clear();
+    program_print(path.text("This is in ").text(name).text(".o, and something else in ").text(name).text(".expected:").c_text());
+    program_print(l.out.c_text());
+    return false;
+}
+
+fn list_all(): i32 {
+    var l = alloc(Listing, 1); *l = default; defer { l.out.dispose(); free(l); }
+    wasm_rules(&l.rules);
+    var arguments: ByteBuffer[3] = default; defer { bytes_dispose(&arguments[0]); bytes_dispose(&arguments[1]); bytes_dispose(&arguments[2]); }
+    if !program_argument(0, &arguments[0]) { program_print("Usage: wasm_object_list FILE.o... or FOLDER EXPECTED NAME..."); return 2; }
+    var wrong = false;
+    if span_ends_with({data: arguments[0].data, length: arguments[0].length}, ".o") {
+        for (var i: usize = 0; program_argument(i, &arguments[0]); i++) { wrong = !listed(l, arguments[0].data) || wrong; }
+        program_print(l.out.c_text());
+        return wrong ? 1 : 0;
+    }
+    program_argument(1, &arguments[1]);
+    var count: u32 = 0;
+    for (var i: usize = 2; program_argument(i, &arguments[2]); i++) { wrong = !compared(l, arguments[0].data, arguments[1].data, arguments[2].data) || wrong; count++; }
+    if wrong { return 1; }
+    l.out.clear();
+    program_print(l.out.format("{} object files hold what they should").value(count).c_text());
+    return 0;
+}
+program_exit(list_all());

@@ -54,6 +54,7 @@ struct SemanticDeclaration {
     nodes: vector(void*);
     count: usize;
     surface: bool;
+    checked_queries: bool;
     calls_scanned: bool;
     call_index: usize;
     type_frontier: usize;
@@ -71,6 +72,7 @@ struct SemanticDeclaration {
     inference_order: vector(FoundationType);
     waiting: usize;
     layout: void*;
+    settled: bool; // The last look at the inputs found all of them ready, and the next one can be left out.
     dependencies: vector(usize);
     // A call of a name that a variable and a function have waits for this variable. Variables that need
     // this declaration themselves can't be what its calls mean.

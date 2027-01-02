@@ -1,0 +1,455 @@
+import tower;
+import .backend.wasm_bytes;
+import .backend.wasm_code;
+import .backend.wasm_object_types;
+import .backend.wasm_places;
+import .backend.wasm_rules;
+import .backend.wasm_validate;
+import .compiler.foundation_arithmetic;
+import .compiler.foundation_meaning;
+import .compiler.foundation_memory;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_foundation_type;
+import .compiler.operation_meaning;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .compiler.scalar_arithmetic;
+import wasm_signatures;
+import .library.vector;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Runs a program as the WebAssembly that wasm_code makes of its rows, one instruction after the
+// other and as simple as possible. It has the memory of the model and plays the part of the linker
+// and of Tower's runtime. So a test can compare every byte and every message with the model. What an
+// instruction does follows from its name in the table. Where WebAssembly itself would stop the
+// program, the writer has made a mistake, because Tower's programs stop with a message.
+struct WasmRun {
+    model: OpModel*;                         // Set before, with its machine and its program.
+    coder: WasmCoder;                        // Set its budget and its choices before.
+    table: WasmRules;
+    validator: WasmValidator;
+    signatures: WasmSignatures;              // Of the runtime's functions, then of the program's, then of calls.
+    symbols: vector(void*);                  // What the checker knows about the signatures of calls.
+    functions: vector(WasmRunFunction);      // One for each function of the program.
+    stack: vector(u64);
+    free: u64;                               // The global with the end of the free part of the stack.
+    rule: u8*;                               // Why the code is wrong, if it is.
+    instructions: u64; bytes: u64;           // How many have run, and how long the code of all functions is.
+}
+struct WasmRunFunction { code: vector(u8); steps: vector(WasmStep); locals: usize; }
+struct WasmStep {
+    rule: WasmRule*;
+    verb: WasmVerb; type: OpClass; from: OpClass; bytes: u32; op: u32;   // What the name says.
+    a: u64; b: u64; c: u64;                                             // What follows it.
+    other: u32;      // Where an if has its else, and where the others have their end.
+    source: u32;
+}
+enum WasmVerb: u8 { None, Load, Store, Binary, IsZero, Extend, Change, Saturate, Same, Least, Most, Magnitude, Rotate, Ones, Leading, Trailing, Single, Unknown }
+struct WasmRunLabel { to: u32; height: usize; count: u32; again: bool; }
+struct WasmRunCall { function: WasmRunFunction*; body: Body*; start: usize; size: usize; locals: vector(u64); labels: vector(WasmRunLabel); framed: bool; }
+
+var RunBase: u64 = 65536;           // Where a program that can lie anywhere begins,
+var RunTableBase: u64 = 1000;       // and its part of the table.
+var RunMessages: u64 = 4294901760;  // The addresses of the messages. No program can reach them.
+
+fn wasm_run_dispose(r: WasmRun*): void {
+    foreach (var &function in &r.functions) { function.code.dispose(); function.steps.dispose(); }
+    signatures_dispose(&r.signatures); r.symbols.dispose(); r.functions.dispose(); r.stack.dispose();
+    wasm_validator_dispose(&r.validator); wasm_coder_dispose(&r.coder);
+}
+// Runs the program of the model. Says how long its code is, and how many instructions have run.
+export fn wasm_run_rows(model: OpModel*, width: usize, fuel: usize, movable: bool, bytes: u64*, instructions: u64*): void {
+    var run = alloc(WasmRun, 1);
+    *run = default;
+    run.model = model;
+    run.coder.places.budget = model.program.budget;
+    run.coder.movable = movable;
+    run.coder.clean = true;   // The checked program has only this meaning.
+    wasm_run(run, width, fuel);
+    *bytes = run.bytes; *instructions = run.instructions;
+    wasm_run_dispose(run); free(run);
+}
+fn run_broken(r: WasmRun*, text: u8*, at: usize): void {
+    if r.rule == null { r.rule = text; }
+    // It replaces a message that only this machine has made.
+    if r.model.m.outcome == MeaningOutcome.Trap { r.model.m.outcome = MeaningOutcome.Running; }
+    meaning_fail(r.model.m, MeaningOutcome.Unsupported, text, at);
+}
+
+// Writes the code of every function and fills its gaps. Then it runs the program from its root.
+fn wasm_run(r: WasmRun*, width: usize, fuel: usize): void {
+    var m = r.model.m; var program = r.model.program;
+    m.width = width; m.fuel = fuel; m.stack = MeaningBase;
+    if m.memory.length == 0 && !meaning_extend(m, MeaningStack) { return; }
+    wasm_rules(&r.table);
+    r.coder.places.pointer_bytes = convert(u32, width);
+    signatures_runtime(&r.signatures, convert(u32, width));
+    foreach (var &function in &program.functions) { run_function_signature(r, function); }
+    for (var i: u32 = 0 .. convert(u32, program.functions.length)) { run_write(r, i); }
+    if m.outcome != MeaningOutcome.Running { return; }
+    run_call(r, 0, 0);
+    r.instructions = convert(u64, fuel - m.fuel);
+    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return; }
+    m.result = r.stack.length == 0 ? 0 : r.stack.data[0];
+    m.outcome = m.undefined == null ? MeaningOutcome.Returned : MeaningOutcome.Undefined;
+}
+
+// Functions and their signatures.
+
+// As what WebAssembly passes a value of this type. 0 for nothing.
+fn run_checked_type(r: WasmRun*, type: FoundationType*): u8 {
+    var class = operation_type_class(type);
+    return class == OpClass.None ? 0 : signatures_type(&r.signatures, class);
+}
+fn run_function_signature(r: WasmRun*, function: OpFunction*): void {
+    var n = sem_get(function.entity);
+    var takes: vector(u8) = default; defer takes.dispose();
+    foreach (var parameter in &n.parameters) { takes.push(run_checked_type(r, &sem_get(parameter).type)); }
+    var gives: u8 = n.kind == KProgram ? 0 : run_checked_type(r, &n.type);
+    var body = function.body;
+    if body != null {
+        var same = body.parameter_count == takes.length;
+        for (var i: u32 = 0; same && i < body.parameter_count; i++) { same = signatures_type(&r.signatures, operation_class(body.types, body.ops[i + 1].type)) == takes.data[i]; }
+        if !same { run_broken(r, "The rows have other parameters than the function", n.start); }
+    }
+    signatures_add(&r.signatures, takes.data, takes.length, &gives, gives == 0 ? 0 : 1);
+}
+
+fn run_write(r: WasmRun*, number: u32): void {
+    var m = r.model.m; var w = &r.coder;
+    if !r.functions.push(default) { meaning_resource(m); }
+    var function = &r.model.program.functions.data[number];
+    if function.body == null || m.outcome != MeaningOutcome.Running { return; }
+    var start = sem_get(function.entity).start;
+    if !wasm_code(w, function.body) { run_broken(r, "The writer refuses this function", start); return; }
+    foreach (var &gap in &w.gaps) { run_fill(r, function, gap); }
+    var out = &r.functions.data[number];
+    if !out.code.reserve(w.code.length) { meaning_resource(m); return; }
+    out.code.length = w.code.length;
+    copy(out.code.data, w.code.data, w.code.length);
+    r.bytes += w.code.length;
+
+    var names = signatures_names(&r.signatures);
+    r.validator.table = &r.table; r.validator.names = &names;
+    var code: WasmBytes = {data: out.code.data, length: out.code.length};
+    var problem = wasm_validate(&r.validator, WasmRuntimeCount + number, code);
+    if problem != null { run_broken(r, problem, start); return; }
+    run_read(r, out, code);
+}
+// What the linker does. Every gap gets its number, as long as it is.
+fn run_fill(r: WasmRun*, function: OpFunction*, gap: WasmGap*): void {
+    var m = r.model.m; var body = function.body;
+    var start = sem_get(function.entity).start;
+    var kind = gap.kind;
+    var value: u64 = 0;
+    if kind == WasmGapKind.Call {
+        var callee = sem_get(bits(void*, body.symbols[body.constants[body.ops[gap.what].a & ~OpConstantBit].symbol]));
+        value = convert(u64, WasmRuntimeCount) + r.model.program.places.data[callee.index];
+    } else if kind == WasmGapKind.Address || kind == WasmGapKind.Function || kind == WasmGapKind.Type { value = model_value(r.model, body, null, gap.what | OpConstantBit, start); }
+    if kind == WasmGapKind.Address {
+        // The distance of the constant is in both.
+        value += gap.add - body.constants[gap.what].bits;
+        if r.coder.movable { value -= RunBase; }
+    } else if kind == WasmGapKind.Function { if r.coder.movable { value -= RunTableBase; } }
+    else if kind == WasmGapKind.Runtime { value = gap.what; }
+    else if kind == WasmGapKind.Signature {
+        value = signatures_call(&r.signatures, body, gap.what);
+        while r.symbols.length < convert(usize, value) { r.symbols.push(null); }
+        // A call of null has a constant here. It stops before anybody asks for the signature.
+        var callee = body.ops[gap.what].a;
+        r.symbols.push((callee & OpConstantBit) != 0 ? null : bits(void*, body.symbols[body.types[body.ops[callee].type - OpTypeFirst].symbol]));
+    }
+    else if kind == WasmGapKind.Base { value = 1; }
+    else if kind == WasmGapKind.TableBase { value = 2; }
+    else if kind == WasmGapKind.Message { value = RunMessages + gap.what - (r.coder.movable ? RunBase : 0); }
+    else if kind == WasmGapKind.Place { value = (convert(u64, gap.what == 0 ? start : sem_get(bits(void*, body.symbols[gap.what])).start) + gap.add) & 4294967295; }
+    if !signatures_fill(&r.signatures, r.coder.code.data, gap, value) { run_broken(r, "The gap is too small", start); }
+}
+
+// Instructions.
+
+// Finds out for each instruction what it does and where its part ends.
+fn run_read(r: WasmRun*, function: WasmRunFunction*, code: WasmBytes): void {
+    var reader: WasmReader = {bytes: code, ..default};
+    for (var runs = wasm_read_index(&reader); runs != 0; runs--) { function.locals += wasm_read_index(&reader); wasm_read_byte(&reader); }
+    var open: vector(u32) = default; defer open.dispose();
+    var marks = &r.coder.marks; var mark: usize = 0; var source: u32 = 0;
+    while reader.at < code.length {
+        var found: WasmInstruction;
+        wasm_read_instruction(&r.table, &reader, &found);
+        for (; mark < marks.length && marks.data[mark].at <= found.start; mark++) { source = marks.data[mark].source; }
+        var number = convert(u32, function.steps.length);
+        var step: WasmStep = {rule: found.rule, a: found.values[0], b: found.values[1], c: found.values[2], source: source, ..default};
+        run_name(&step, found.rule.name);
+        var what = found.rule.code;
+        if what == convert(u32, WasmOpcode.Else) || what == convert(u32, WasmOpcode.End) && open.length != 0 { function.steps.data[open.data[--open.length]].other = number; }
+        if what == convert(u32, WasmOpcode.Else) || what == convert(u32, WasmOpcode.Block) || what == convert(u32, WasmOpcode.Loop) || what == convert(u32, WasmOpcode.If) { open.push(number); }
+        if !function.steps.push(step) { meaning_resource(r.model.m); }
+    }
+}
+// The type at this place of a name: 0 to 3 for i32, i64, f32 and f64, and 4 for none.
+fn run_name_type(name: WasmBytes, at: usize): u32 {
+    if name.length < at + 3 || name.data[at] != *"i" && name.data[at] != *"f" { return 4; }
+    var wide = name.data[at + 1] == *"6" && name.data[at + 2] == *"4";
+    if !wide && (name.data[at + 1] != *"3" || name.data[at + 2] != *"2") { return 4; }
+    return (name.data[at] == *"f" ? 2 : 0) + (wide ? 1 : 0);
+}
+// Takes a name apart, like i64.load8_u, f32.convert_i64_s or i32.lt_u.
+fn run_name(step: WasmStep*, name: WasmBytes): void {
+    var type = run_name_type(name, 0);
+    if type == 4 { return; }
+    var start: usize = 4; var end = start;
+    while end < name.length && name.data[end] >= *"a" && name.data[end] <= *"z" { end++; }
+    var verb: WasmBytes = {data: name.data + start, length: end - start};
+    var width: u32 = 0;
+    for (; end < name.length && name.data[end] >= *"0" && name.data[end] <= *"9"; end++) { width = width * 10 + name.data[end] - *"0"; }
+    var saturates = end + 4 < name.length && name.data[end + 1] == *"s" && name.data[end + 4] == *"_";   // i32.trunc_sat_f32_s
+    if saturates { end += 4; }
+    var other = end < name.length ? run_name_type(name, end + 1) : 4;
+    var without = name.data[name.length - 1] == *"u" && name.data[name.length - 2] == *"_";
+    var signed: OpClass[4] = {OpClass.I32, OpClass.I64, OpClass.F32, OpClass.F64};
+    var unsigned: OpClass[4] = {OpClass.U32, OpClass.U64, OpClass.F32, OpClass.F64};
+    step.type = without ? unsigned[type] : signed[type];
+    step.bytes = width != 0 ? width / 8 : type == 0 || type == 2 ? 4 : 8;
+    if wasm_bytes_text(verb, "const") { return; }
+    step.verb = WasmVerb.Unknown;
+    if other != 4 {
+        step.from = without ? unsigned[other] : signed[other];
+        if saturates { step.verb = WasmVerb.Saturate; }
+        else if wasm_bytes_text(verb, "reinterpret") { step.verb = WasmVerb.Same; }
+        else if wasm_bytes_text(verb, "wrap") || wasm_bytes_text(verb, "extend") || wasm_bytes_text(verb, "convert") || wasm_bytes_text(verb, "trunc")
+            || wasm_bytes_text(verb, "demote") || wasm_bytes_text(verb, "promote") { step.verb = WasmVerb.Change; }
+        return;
+    }
+    var words: u8*[11] = {"load", "store", "eqz", "extend", "min", "max", "abs", "rotl", "popcnt", "clz", "ctz"};
+    var verbs: WasmVerb[11] = {WasmVerb.Load, WasmVerb.Store, WasmVerb.IsZero, WasmVerb.Extend, WasmVerb.Least, WasmVerb.Most, WasmVerb.Magnitude,
+        WasmVerb.Rotate, WasmVerb.Ones, WasmVerb.Leading, WasmVerb.Trailing};
+    for (var i: u32 = 0 .. 11) { if wasm_bytes_text(verb, words[i]) { step.verb = verbs[i]; } }
+    var single: u8*[5] = {"sqrt", "floor", "ceil", "trunc", "nearest"};
+    var codes: OpCode[5] = {OpCode.Sqrt, OpCode.Floor, OpCode.Ceil, OpCode.Trunc, OpCode.Nearest};
+    for (var i: u32 = 0 .. 5) { if wasm_bytes_text(verb, single[i]) { step.verb = WasmVerb.Single; step.op = convert(u32, codes[i]); } }
+    var binary: u8*[16] = {"add", "sub", "mul", "div", "rem", "and", "or", "xor", "eq", "ne", "lt", "le", "gt", "ge", "shl", "shr"};
+    for (var i: u32 = 0 .. 16) { if wasm_bytes_text(verb, binary[i]) { step.verb = WasmVerb.Binary; step.op = i; } }
+}
+
+// Running.
+
+fn run_push(r: WasmRun*, value: u64): void { if !r.stack.push(value) { meaning_resource(r.model.m); } }
+fn run_pop(r: WasmRun*): u64 { return r.stack.data[--r.stack.length]; }
+
+// The arguments lie on the stack, and then the result does. The frame is where the model has it.
+fn run_call(r: WasmRun*, number: u32, at: usize): void {
+    var m = r.model.m;
+    var function = &r.model.program.functions.data[number];
+    var signature = r.signatures.list.data[WasmRuntimeCount + number];
+    var c: WasmRunCall = {function: &r.functions.data[number], body: function.body, start: sem_get(function.entity).start,
+        size: meaning_align(convert(usize, function.body.frame_bytes)), ..default};
+    if m.depth >= 128 || c.size > meaning_stack_top() - m.stack {
+        meaning_fail(m, MeaningOutcome.Trap, m.depth == 0 ? "Tower interpreter stack exhausted" : "Tower call stack limit exceeded", at);
+        return;
+    }
+    var caller = m.frame; var before = r.free;
+    if m.depth == 2 { m.call_site = at; }
+    // As in the model of rows.
+    var prepared = r.model.prepared_root_bytes; r.model.prepared_root_bytes = 0;
+    if prepared > c.size { prepared = c.size; }
+    meaning_enter(m, c.size, prepared);
+    r.free = convert(u64, m.stack);
+    defer { m.stack = m.frame; m.frame = caller; m.depth--; r.free = before; c.locals.dispose(); c.labels.dispose(); }
+    var base = r.stack.length - signature.takes.length;
+    if !c.locals.reserve(signature.takes.length + c.function.locals + 1) { meaning_resource(m); return; }
+    c.locals.length = signature.takes.length + c.function.locals;
+    fill(c.locals.data, 0, c.locals.length * sizeof(u64));
+    for (var i: usize = 0 .. signature.takes.length) { c.locals.data[i] = r.stack.data[base + i]; }
+    r.stack.length = base;
+    var steps = convert(u32, c.function.steps.length);
+    c.labels.push({to: steps, height: base, count: convert(u32, signature.gives.length), ..default});
+    for (var next: u32 = 0; next < steps && m.outcome == MeaningOutcome.Running && m.fuel != 0;) {
+        m.fuel--;
+        next = run_step(r, &c, next);
+    }
+    if m.outcome == MeaningOutcome.Running && m.fuel != 0 && r.free != convert(u64, m.stack) { run_broken(r, "The function doesn't give its part of the stack back", at); }
+}
+fn run_jump(r: WasmRun*, c: WasmRunCall*, number: usize): u32 {
+    var place = c.labels.length - 1 - number;
+    var label = c.labels.data[place];
+    for (var i: usize = 0 .. label.count) { r.stack.data[label.height + i] = r.stack.data[r.stack.length - label.count + i]; }
+    r.stack.length = label.height + label.count;
+    c.labels.length = label.again ? place + 1 : place;
+    return label.to;
+}
+// Runs an instruction and returns the number of the next one.
+fn run_step(r: WasmRun*, c: WasmRunCall*, number: u32): u32 {
+    var m = r.model.m;
+    var steps = c.function.steps.data;
+    var step = &steps[number];
+    var code = step.rule.code;
+    var source = c.body.sources[step.source];
+    var begins = source.function == 0 ? c.start : sem_get(bits(void*, c.body.symbols[source.function])).start;
+    var at = convert(usize, convert(u64, begins + source.start) & 4294967295);
+    var next = number + 1;
+    if step.verb != WasmVerb.None { run_compute(r, step, at); return next; }
+    var gives: u32 = step.a == ~convert(u64, 63) ? 0 : 1;   // An empty block has the type -64.
+    if code == convert(u32, WasmOpcode.Block) { c.labels.push({to: step.other + 1, height: r.stack.length, count: gives, ..default}); return next; }
+    if code == convert(u32, WasmOpcode.Loop) { c.labels.push({to: next, height: r.stack.length, count: 0, again: true}); return next; }
+    if code == convert(u32, WasmOpcode.If) {
+        var truth = run_pop(r) != 0;
+        var divided = steps[step.other].rule.code == convert(u32, WasmOpcode.Else);
+        if !truth && !divided { return step.other + 1; }
+        c.labels.push({to: (divided ? steps[step.other].other : step.other) + 1, height: r.stack.length, count: gives, ..default});
+        return truth ? next : step.other + 1;
+    }
+    if code == convert(u32, WasmOpcode.Else) { c.labels.length--; return step.other + 1; }
+    if code == convert(u32, WasmOpcode.End) { c.labels.length--; return next; }
+    if code == convert(u32, WasmOpcode.Branch) { return run_jump(r, c, convert(usize, step.a)); }
+    if code == convert(u32, WasmOpcode.BranchIf) { return run_pop(r) != 0 ? run_jump(r, c, convert(usize, step.a)) : next; }
+    if code == convert(u32, WasmOpcode.BranchTable) {
+        var chosen = run_pop(r);
+        var reader: WasmReader = {bytes: {data: c.function.code.data, length: c.function.code.length}, at: convert(usize, step.b), ..default};
+        var label = step.c;
+        for (var i: u64 = 0 .. step.a) { var entry = wasm_read_index(&reader); if i == chosen { label = entry; } }
+        return run_jump(r, c, convert(usize, label));
+    }
+    if code == convert(u32, WasmOpcode.Return) { return run_jump(r, c, c.labels.length - 1); }
+    if code == convert(u32, WasmOpcode.Call) {
+        if step.a < WasmRuntimeCount { run_runtime(r, convert(WasmRuntime, convert(u32, step.a)), at); }
+        else { run_enter(r, c, convert(u32, step.a) - WasmRuntimeCount, at); }
+        return next;
+    }
+    if code == convert(u32, WasmOpcode.CallIndirect) { run_indirect(r, c, run_pop(r), convert(usize, step.a), at); return next; }
+    if code == convert(u32, WasmOpcode.Drop) { run_pop(r); return next; }
+    if code == convert(u32, WasmOpcode.Select) {
+        var truth = run_pop(r) != 0; var second = run_pop(r);
+        if !truth { run_pop(r); run_push(r, second); }
+        return next;
+    }
+    if code == convert(u32, WasmOpcode.LocalGet) { run_push(r, c.locals.data[convert(usize, step.a)]); return next; }
+    if code == convert(u32, WasmOpcode.LocalSet) { c.locals.data[convert(usize, step.a)] = run_pop(r); return next; }
+    if code == convert(u32, WasmOpcode.LocalTee) { c.locals.data[convert(usize, step.a)] = r.stack.data[r.stack.length - 1]; return next; }
+    if code == convert(u32, WasmOpcode.GlobalGet) {
+        if step.a == 0 { c.framed = true; }
+        run_push(r, step.a == 0 ? r.free : step.a == 1 ? RunBase : RunTableBase);
+        return next;
+    }
+    if code == convert(u32, WasmOpcode.GlobalSet) { r.free = run_pop(r); return next; }
+    if code == convert(u32, WasmOpcode.I32Const) || code == convert(u32, WasmOpcode.I64Const) || code == convert(u32, WasmOpcode.F32Const) || code == convert(u32, WasmOpcode.F64Const) {
+        run_push(r, step.a);
+        return next;
+    }
+    var copies = code == (convert(u32, WasmOpcode.BulkMemory) << 16 | convert(u32, WasmBulkOpcode.MemoryCopy));
+    if copies || code == (convert(u32, WasmOpcode.BulkMemory) << 16 | convert(u32, WasmBulkOpcode.MemoryFill)) {
+        var length = run_pop(r); var from = run_pop(r); var to = run_pop(r);
+        if length == 0 && (to > m.memory.length || copies && from > m.memory.length) { run_broken(r, "WebAssembly itself would stop at this address", at); }
+        meaning_copy(m, to, from, convert(usize, length), copies, at);
+        return next;
+    }
+    run_broken(r, code == convert(u32, WasmOpcode.Unreachable) ? "The code runs into an unreachable" : "This instruction has no meaning here", at);
+    return next;
+}
+
+// A function of the program, or one from outside of it.
+fn run_enter(r: WasmRun*, c: WasmRunCall*, number: u32, at: usize): void {
+    var m = r.model.m;
+    if c.framed && r.free != convert(u64, m.frame) { run_broken(r, "The called function would write into the frame of this one", at); return; }
+    var callee = sem_get(r.model.program.functions.data[number].entity);
+    if !callee.external { run_call(r, number, at); return; }
+    var signature = r.signatures.list.data[WasmRuntimeCount + number];
+    var base = r.stack.length - signature.takes.length;
+    if m.foreign == null { run_broken(r, "No foreign meaning", at); return; }
+    var result = m.foreign(m, callee, r.stack.data + base, signature.takes.length, at);
+    r.stack.length = base;
+    if signature.gives.length != 0 { run_push(r, signature.gives.data[0] == convert(u8, WasmValueType.I32) ? result & 4294967295 : result); }
+}
+fn run_indirect(r: WasmRun*, c: WasmRunCall*, target: u64, signature: usize, at: usize): void {
+    var m = r.model.m; var places = &r.model.program.places;
+    if target == 0 { run_broken(r, "WebAssembly itself would stop at this call", at); return; }
+    if target > convert(u64, places.length) || places.data[convert(usize, target - 1)] == 0 { meaning_fail(m, MeaningOutcome.Trap, "Invalid function reference", at); return; }
+    var number = places.data[convert(usize, target - 1)];
+    if !meaning_signature(sem_get(r.model.program.functions.data[number].entity), sem_get(r.symbols.data[signature])) {
+        meaning_fail(m, MeaningOutcome.Trap, "Function reference signature mismatch", at); return;
+    }
+    var has = r.signatures.list.data[WasmRuntimeCount + number]; var wants = r.signatures.list.data[signature];
+    if !wasm_bytes_equal(has.takes, wants.takes) || !wasm_bytes_equal(has.gives, wants.gives) { run_broken(r, "The call and the function have other types", at); return; }
+    run_enter(r, c, number, at);
+}
+fn run_runtime(r: WasmRun*, function: WasmRuntime, at: usize): void {
+    var m = r.model.m;
+    if function == WasmRuntime.Trap {
+        var place = run_pop(r); var message = run_pop(r);
+        if message >= RunMessages && message < RunMessages + 16 { meaning_fail(m, MeaningOutcome.Trap, wasm_message(convert(WasmMessage, convert(u32, message - RunMessages))), convert(usize, place)); }
+        else { meaning_trap(m, message, convert(usize, place)); }
+        return;
+    }
+    if function == WasmRuntime.Print {
+        var pointer_bytes = run_pop(r); var value = run_pop(r); var tag = convert(u32, run_pop(r));
+        if pointer_bytes != m.width { run_broken(r, "print gets another size of pointers", at); }
+        var type = operation_class_type(OpClass.Pointer, convert(u32, m.width));
+        if tag != SVoid { type = {scalar: tag, pointer_bytes: convert(u32, m.width), ..default}; }
+        if value > meaning_mask(&type) { run_broken(r, "print gets a number that is wider than its type", at); }
+        meaning_print(m, value, &type);
+        return;
+    }
+    if function == WasmRuntime.PrintFloat {
+        var wide = run_pop(r) == 64;
+        var type = operation_class_type(wide ? OpClass.F64 : OpClass.F32, convert(u32, m.width));
+        meaning_print(m, run_pop(r), &type);
+        return;
+    }
+    if function == WasmRuntime.Free { meaning_release(m, run_pop(r), at); return; }
+    var size = run_pop(r); var count = run_pop(r);
+    var old = function == WasmRuntime.Reallocate ? run_pop(r) : 0;
+    var mask: u64 = m.width == 4 ? 4294967295 : maxof(u64);
+    if size == 0 || count > mask / size || count > convert(u64, maxof(usize)) / size { run_push(r, 0); }
+    else if function == WasmRuntime.Allocate { run_push(r, convert(u64, meaning_alloc(m, convert(usize, count * size)))); }
+    else { run_push(r, convert(u64, meaning_resize(m, old, convert(usize, count * size), at))); }
+}
+
+// Everything whose meaning stands in its name.
+fn run_compute(r: WasmRun*, step: WasmStep*, at: usize): void {
+    var m = r.model.m; var verb = step.verb;
+    var type = operation_class_type(step.type, convert(u32, m.width));
+    var mask = meaning_mask(&type);
+    var signed = operation_signed(step.type);
+    var small = operation_class_type(step.bytes == 1 ? OpClass.I8 : step.bytes == 2 ? OpClass.I16 : step.bytes == 4 ? OpClass.I32 : OpClass.I64, convert(u32, m.width));
+    if verb == WasmVerb.Load || verb == WasmVerb.Store {
+        var value = verb == WasmVerb.Store ? run_pop(r) : 0;
+        var address = run_pop(r) + step.c;
+        if address % (convert(u64, 1) << step.a) != 0 { run_broken(r, "The address is not aligned as the instruction says", at); return; }
+        if verb == WasmVerb.Store { meaning_write(m, address, step.bytes, value, at); return; }
+        if !meaning_range(m, address, step.bytes, at) { return; }
+        for (var i = step.bytes; i != 0; i--) { value = value << 8 | m.memory.data[convert(usize, address) + i - 1]; }
+        run_push(r, signed && step.bytes < 8 ? meaning_extend_sign(value, &small) & mask : value);
+        return;
+    }
+    if verb == WasmVerb.Unknown { run_broken(r, "This instruction has no meaning here", at); return; }
+    var b = verb == WasmVerb.Binary || verb == WasmVerb.Least || verb == WasmVerb.Most || verb == WasmVerb.Rotate ? run_pop(r) : 0;
+    var width = convert(u64, step.bytes) * 8;
+    var a = run_pop(r);
+    var result = a;
+    if verb == WasmVerb.Binary { result = meaning_binary_values(m, step.op, &type, a, b, at); }
+    else if verb == WasmVerb.IsZero { result = a == 0 ? 1 : 0; }
+    else if verb == WasmVerb.Extend { result = meaning_extend_sign(a, &small) & mask; }
+    else if verb == WasmVerb.Change {
+        var from = operation_class_type(step.from, convert(u32, m.width));
+        result = step.from == OpClass.I64 && step.type == OpClass.I32 ? a & 4294967295 : meaning_conversion(m, a, &from, &type, at);
+    } else if verb == WasmVerb.Saturate { result = scalar_saturated(step.from, step.type, convert(u32, m.width), a); }
+    else if verb == WasmVerb.Single { scalar_single(convert(OpCode, step.op), step.type, convert(u32, m.width), a, &result); }
+    else if verb == WasmVerb.Magnitude { result = a & mask / 2; }
+    else if verb == WasmVerb.Rotate { for (var i = b % width; i != 0; i--) { result = (result << 1 | result >> (width - 1)) & mask; } }
+    else if verb == WasmVerb.Ones { result = 0; for (var i: u64 = 0 .. width) { result += a >> i & 1; } }
+    else if verb == WasmVerb.Leading { result = width; for (var i: u64 = 0 .. width) { if (a >> i & 1) != 0 { result = width - 1 - i; } } }
+    else if verb == WasmVerb.Trailing { result = 0; while result < width && (a >> result & 1) == 0 { result++; } }
+    else if verb == WasmVerb.Least || verb == WasmVerb.Most {
+        // Both NaN and the sign of 0 count here.
+        var ordered = meaning_binary_values(m, OEq, &type, a, a, at) != 0 && meaning_binary_values(m, OEq, &type, b, b, at) != 0;
+        if !ordered { result = meaning_binary_values(m, OAdd, &type, a, b, at); }
+        else if meaning_binary_values(m, OEq, &type, a, b, at) != 0 { result = verb == WasmVerb.Least ? a | b : a & b; }
+        else if (meaning_binary_values(m, OLt, &type, b, a, at) != 0) == (verb == WasmVerb.Least) { result = b; }
+    }
+    if m.outcome == MeaningOutcome.Trap { run_broken(r, "WebAssembly itself would stop here", at); }
+    run_push(r, result);
+}

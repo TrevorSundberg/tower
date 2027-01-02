@@ -1,0 +1,6 @@
+import tower;
+
+extern fn chmod(path: u8*, mode: u32): i32;
+
+// A file that a test has written as a program: everybody may read and run it, and its owner may write it.
+export fn make_runnable(path: u8*): bool { return chmod(path, 493) == 0; }

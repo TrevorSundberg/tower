@@ -13,6 +13,9 @@ struct LexerTable {
     alphabet: vector(u32);
     transitions: vector(i32);
     accepting: vector(u8);
+    // One more than the column of each ASCII character, or zero if it has none. A column covers at
+    // least one character, so these numbers are at most 128.
+    ascii: u8[128];
 }
 
 // A revision's disposable lexical index. Patterns and text borrow its immutable
@@ -25,6 +28,8 @@ struct LexiconToken {
     contextual: bool;
     identifier: bool;
     before_identifier: bool;
+    // A bit for each ASCII character that the pattern can begin with.
+    begins: u64[2];
 }
 
 struct LexiconChoice {

@@ -230,7 +230,7 @@ export fn expansion_copy_node(state: ExpansionState*, source: void*, copied: boo
             data.alternative = from.alternative;
             data.start = from.start;
             data.length = from.length;
-            ok = node_match_set_label(data, node_text_get(&from.label));
+            ok = node_match_set_known_label(data, node_text_get(&from.label), from.name) == WorkBudgetError.None;
             ok &&= expansion_resource(state, syntax_expansion_copy_origin_result(source, node, copied ? state.result.generics : null));
             if copied {
                 ok &&= expansion_resource(state, syntax_check_transfer(source, node));

@@ -1,0 +1,5 @@
+import tower;
+fn rounds(value: i32): i32 {
+    for (; value;) { break; }
+    return value;
+}

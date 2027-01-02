@@ -1,0 +1,21 @@
+import tower;
+import ..tests.engines.common;
+import .intgine.indexed_updates.histogram;
+
+// Counts how often each of six numbers is among 4,097. The input says how often.
+// ../intgine/indexed_updates has the comparison with Burst.
+var Numbers: usize = 4097;
+fn work(rounds: u64, sum: Sum*): void {
+    var numbers = alloc(i32, Numbers); defer free(numbers);
+    var state = convert(u32, hidden(47173));
+    for (var i: usize = 0 .. Numbers) { state = state * 1664525 + 1013904223; numbers[i] = convert(i32, (state >> 16) % 6); }
+    var counts: i32[6];
+    for (var round: u64 = 0 .. rounds) {
+        if histogram_six(numbers, convert(i32, Numbers), &counts[0], convert(i32, countof(counts))) != 1 { trap("A number is out of range", 1); }
+        numbers[convert(usize, round) % Numbers] = counts[0] % 6;
+        foreach (var count in &counts) { sum.any(count); }
+    }
+}
+var result: Sum = default;
+work(number(), &result);
+show("histogram", result.value);

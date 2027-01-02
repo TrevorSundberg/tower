@@ -314,7 +314,7 @@ test('programs for every system, and what the editor suggests', {tag:'@desktop-o
   const widths = await page.locator('.execution-column:visible').evaluateAll(items => items.map(item => item.getBoundingClientRect().width));
   assert.ok(Math.max(...widths) - Math.min(...widths) < 2);
   for (const [key, target] of nativeTargets) {
-    await expect.poll(() => outputText(page, key + '-disassembly')).toContain('ret');
+    await expect.poll(() => outputText(page, key + '-disassembly')).toContain('tower_print');
     await expect(page.locator(`#${key}-column h2`)).toHaveText(target.label + ' disassembly');
     await page.locator(`#${key}-disassembly`).scrollIntoViewIfNeeded();
     await expect(page.locator(`#${key}-disassembly .tw-keyword`).first()).toBeVisible();

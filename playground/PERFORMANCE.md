@@ -234,7 +234,9 @@ frontend, 103 ms LLVM lowering, 744 ms optimization and 372 ms emission medians.
 Module configuration is excluded; compile/output transport is included. This
 larger-unit result is distinct from editor response time and the threaded frontend.
 
-The next performance work should prioritize the shared-heap ABI traffic and
+Since 1 January 2027 the lock of the shared heap is in Tower and calls JavaScript
+only while a thread waits ([measurements](../docs/journal/2027-01-01-2.md)). The
+next performance work should prioritize
 worker startup/admission cost for small jobs, avoid redundant frontend work across
 backends, and reduce checked package reconstruction without weakening validation.
 Large compiler-unit frontend work needs its own profiling alongside those changes.

@@ -48,6 +48,36 @@ struct SemanticScope {
     names: SemanticTable*;
 }
 
+// A region that the checker is in, or an ordinary loop inside of one. They lie in scratch memory, so
+// that a body can wait between two of its statements.
+struct SemanticRegion {
+    outer: SemanticRegion*;
+    node: void*;              // The statement. For a region, the block around its old form.
+    note: void*;              // Null for an ordinary loop.
+    name: u8*; mark: void*;   // Of `name: loop { ... }`, or null.
+    blocks: vector(void*)*;   // Its statements, one block after the other, and the next one to check.
+    next: usize;
+    ends: bool*;              // For each block, whether it runs to its end.
+    carried: vector(void*)*;  // The names that a loop has for what it carries, or null.
+    scope: SemanticScope*;    // Those of the code around it.
+    deferred: void*;
+    flow: u32;                // What its blocks do besides running to their ends.
+    left: bool;               // Something gets behind it.
+    once: bool;               // The old form is a loop of one round, so that exits can leave it.
+    exits: SemanticExit*;
+    outside: SemanticExit*;   // In the outermost one: the exits of the loop around all of them.
+    flags: SemanticFlag*;
+}
+// An exit gets its jump when the region that it leaves has ended. Only then is known what lies between.
+struct SemanticExit {
+    next: SemanticExit*;
+    node: void*;              // The statement, a block around its old form.
+    from: SemanticRegion*;    // The innermost one around it.
+    again: bool;              // `continue`
+}
+// A variable that says behind a loop where an exit really goes.
+struct SemanticFlag { next: SemanticFlag*; target: SemanticRegion*; again: bool; variable: void*; }
+
 // Lexical continuation data borrowed exclusively by one body or its active
 // declaration producer. The shared entities still own all program semantics.
 struct SemanticBodyScope {
@@ -57,6 +87,7 @@ struct SemanticBodyScope {
     loops: usize;
     deferred: void*;
     deferring: usize;
+    region: SemanticRegion*;
     defer_bindings: SemanticTable*;
     defer_order: vector(void*)*;
     has_defer: bool;
@@ -137,6 +168,11 @@ struct SemanticLowerSelection {
 
 struct SemanticShaderProtocol { template: void*; asset: void*; materialize: void*; uses: void*; }
 
+// What the import at one place of a module's scope opens. Names behind an alias stay qualified.
+struct SemanticImportEdge { module: void*; link: void*; open: bool; }
+// `reach` has a bit for each module that plain imports lead to, also through other modules.
+struct SemanticImportScope { scope: void*; edges: SemanticImportEdge*; count: usize; reach: u64*; }
+
 struct SemanticContext {
     integer_arguments: bool;
     editor: SemanticEditor*;
@@ -174,6 +210,9 @@ struct SemanticContext {
     type_results: SemanticTable*;
     source_names: SemanticTable*;
     source_bases: SemanticTable*;
+    // One for each module, or null. See sem_import_index.
+    import_scopes: SemanticImportScope*;
+    import_scope_count: usize;
     // Each compiled tree's root maps to itself and its compilation ordinal.
     syntax_anchors: SemanticTable*;
     syntax_source_count: usize;
@@ -229,6 +268,7 @@ struct SemanticContext {
     scan_storage: WorkBuffer;
     token_storage: WorkBuffer;
     surface_expressions: bool;
+    checked_queries: bool; // Some function makes syntax or asks for what only a check at compile time knows.
     lifted_match: bool;
     // The block whose statements are being lifted, and where the current one
     // begins. What lifting adds to the block belongs to that statement.
@@ -237,6 +277,7 @@ struct SemanticContext {
     lift_depth: u32;   // How many blocks stand around the statements that are being lifted.
     deferred: void*;
     deferring: usize;
+    region: SemanticRegion*;    // The innermost one around the statement that is checked.
     defer_bindings: SemanticTable*;
     defer_order: vector(void*)*;
     has_defer: bool;

@@ -288,7 +288,7 @@ fn format_handle(t: FoundationType*): bool {
     return t.scalar == SSyntax || t.scalar == SChecked;
 }
 
-fn format_type(f: FormatEngine*, t: FoundationType*): void {
+export fn format_type(f: FormatEngine*, t: FoundationType*): void {
     if format_handle(t) {
         // A compiled program carries opaque syntax/checked-node identities as words.
         // Reflection is serialized through the same checked helper functions.
@@ -343,7 +343,7 @@ fn format_type(f: FormatEngine*, t: FoundationType*): void {
     format_repeat(f, 42, convert(usize, t.pointers));
 }
 
-fn format_number(f: FormatEngine*, n: FoundationNode*): void {
+export fn format_number(f: FormatEngine*, n: FoundationNode*): void {
     if n.type.pointers == 0 && (n.type.scalar == SF32 || n.type.scalar == SF64) {
         // Preserve every bit, including signed zero and NaN payloads, without
         // depending on decimal conversion or a host floating environment.
@@ -412,7 +412,7 @@ fn format_stream_address(f: FormatEngine*, n: FoundationNode*): void {
     format_text(f, "]");
 }
 
-fn format_expression(f: FormatEngine*, entity: void*): void {
+export fn format_expression(f: FormatEngine*, entity: void*): void {
     var begin = f.result.text.length;
     format_expression_body(f, entity);
     if f.result.map_execution { format_execution_range(f, begin, format_foundation(f, entity), ExecutionRangeKind.ExpressionSpan); }
@@ -534,7 +534,7 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
                 format_identifier(f, &member.name);
                 return;
             }
-            if n.type.pointers != 0 || n.type.scalar == SFunction {
+            if n.type.pointers != 0 || n.type.scalar == SFunction || n.type.scalar == SType {
                 format_text(f, "null");
             }
             else {
@@ -1005,8 +1005,10 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
     f.result.failed = true;
 }
 
-fn format_statement(f: FormatEngine*, entity: void*): void {
+export fn format_statement(f: FormatEngine*, entity: void*): void {
     var n = format_foundation(f, entity);
+    // The old form of what it says stands behind it.
+    if n.kind == KBlock && n.op >= CutRegion { return; }
     format_node_comments(f, n);
     foreach(var attribute in &n.attributes) {
         format_indent(f);

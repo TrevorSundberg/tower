@@ -1,0 +1,34 @@
+import tower;
+import ..tests.engines.common;
+import .boids.boids;
+import .boids.boids_layout;
+import .boids.inputs;
+import library.float_math;
+
+// 2,048 birds that fly with their neighbors: a hash table of places, and vectors of f32. The
+// input says how many steps. ../boids has the comparison with Burst.
+var Birds: i32 = 2048;
+export fn sqrtf(x: f32): f32 { return f32_sqrt(x); }
+export fn floorf(x: f32): f32 { return f32_floor(x); }
+
+var targets: Point4[4]; var obstacles: Point4[4]; var heads: i32[1024]; var alignment: Point4[1024]; var positions: Point4[1024];
+var nearest_target: i32[1024]; var nearest_obstacle: i32[1024];
+fn fly(rounds: u64): u64 {
+    var count = convert(usize, Birds);
+    var now = alloc(Boid, count); var then = alloc(Boid, count); var next = alloc(i32, count); var cells = alloc(i32, count);
+    defer { free(now); free(then); free(next); free(cells); }
+    var world: BoidWorld = {
+        cell_radius: 4.0, separation_weight: 1.0, alignment_weight: 1.0, target_weight: 2.0,
+        obstacle_aversion_distance: 12.0, move_speed: 10.0, dt: 0.016, pad0: 0.0,
+        bucket_count: 1024, target_count: 4, obstacle_count: 4, pad1: 0,
+        targets: &targets[0], obstacles: &obstacles[0], heads: &heads[0], next: next, cell_index: cells,
+        cell_align: &alignment[0], cell_pos: &positions[0], cell_target: &nearest_target[0], cell_obstacle: &nearest_obstacle[0]
+    };
+    fill_inputs(convert(i32, hidden(0)), now, Birds, &world);
+    for (var round: u64 = 0 .. rounds) {
+        if boids_step(2, now, then, Birds, &world) != 0 { trap("The flock does not move", 1); }
+        var other = now; now = then; then = other;
+    }
+    return digest_boids(now, Birds);
+}
+show("flocking", fly(number()));

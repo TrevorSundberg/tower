@@ -64,6 +64,7 @@ struct WasmLink {
     types: vector(WasmBytes);
     owned: vector(ByteBuffer);
     exports: vector(WasmExportRequest);
+    marked_exports: vector(WasmBytes);  // With only_named_exports: the functions that the objects mark.
     roots: vector(WasmBytes);
     wraps: vector(WasmWrapRequest);
     allowed: WasmNameMap;
@@ -94,6 +95,7 @@ struct WasmLink {
     table_live: bool;
     imported_functions: u32;
     imported_globals: u32;
+    only_named_exports: bool;           // A mark in an object does not export its function, only an option does.
     export_memory: bool;
     export_table: bool;
     growable_table: bool;

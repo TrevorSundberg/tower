@@ -1,0 +1,6 @@
+# the size of pointers does not matter
+layout 0000000000000000
+<fast 1
+layout 78629867a8708f03
+<native 70
+layout b1aef2e2c99a4e7c

@@ -1,0 +1,455 @@
+// SPDX-License-Identifier: MIT AND W3C-20150513
+// This file includes material derived from the WebAssembly Specification 3.0,
+// https://github.com/WebAssembly/spec, and from its version with threads,
+// https://github.com/WebAssembly/threads. It was translated to Tower and changed.
+// Copyright (c) 2017-2025 WebAssembly Community Group and W3C (MIT, ERCIM, Keio, Beihang)
+import tower;
+import wasm_bytes;
+
+// Makes the table of WebAssembly's instructions: all of the specification 3.0, and the atomic
+// operations of its proposal for threads. Writer, validator, disassembler, tests and the tool that
+// counts instructions read it. Any number of threads can use one table. A line is
+//
+//     NUMBER FOLLOWS TAKES>GIVES NAME...
+//
+// and every further name has the next number. A line with # names the feature that a browser needs
+// for the lines behind it, and the byte that stands in front of their numbers, if there is one.
+//
+// FOLLOWS has a letter for everything that stands behind the number in the code:
+//
+//     . nothing   b the type of a block   l a label   L labels, and one more for all others
+//     f a function   s a signature   x a local   g a global   T a table   M a memory   D data   E elements
+//     k a kind of exception   c handlers of exceptions   n a number   m an alignment and a distance
+//     i 32 bits and j 64 bits with a sign   4 and 8 the bytes of a float   V 16 bytes   S 16 lanes   p one lane
+//     0 a zero   v types of values   h the type of a reference   w which of two references can be null
+//
+// TAKES and GIVES have a letter for each value on the stack. The last one lies on top:
+//
+//     i i32   l i64   f f32   d f64   v v128   r a reference   a an address: i32, or i64 in a large memory
+//     t any type, the same one everywhere   * what the label, the function or the struct says
+//
+// A sign behind a name tells where the code goes on, or how long it takes:
+//
+//     ! never with the next instruction   ? perhaps somewhere else   < jumps arrive here
+//     { jumps arrive at its end   = longer, the larger its last value is
+//
+// LLVM's assembler and its checker of types agree with every number and type that they know.
+//
+// Upstream: wasm-spec@wg-3.0 document/core/appendix/index-instructions.py * table
+// Upstream: wasm-threads@2026-07-30 document/core/appendix/index-instructions.py * table
+fn wasm_rules(table: WasmRules*): void {
+    var lines: u8*[266] = {
+        "# mvp",
+        "00 . > unreachable ! nop",
+        "02 b *>* block { loop <",
+        "04 b *i>* if ?",
+        "05 . > else <",
+        "# exception-handling",
+        "08 k *> throw !",
+        "0a . r> throw_ref !",
+        "# mvp",
+        "0b . > end <",
+        "0c l *> br !",
+        "0d l *i>* br_if ?",
+        "0e L *i> br_table !",
+        "0f . *> return !",
+        "10 f *>* call",
+        "11 sT *a>* call_indirect",
+        "# tail-call",
+        "12 f *> return_call !",
+        "13 sT *a> return_call_indirect !",
+        "# gc",
+        "14 s *r>* call_ref",
+        "15 s *r> return_call_ref !",
+        "# mvp",
+        "1a . t> drop",
+        "1b . tti>t select",
+        "# reference-types",
+        "1c v tti>t select",
+        "# exception-handling",
+        "1f bc *>* try_table {",
+        "# mvp",
+        "20 x >t local.get",
+        "21 x t> local.set",
+        "22 x t>t local.tee",
+        "23 g >t global.get",
+        "24 g t> global.set",
+        "# reference-types",
+        "25 T a>t table.get",
+        "26 T at> table.set",
+        "# mvp",
+        "28 m a>i i32.load",
+        "29 m a>l i64.load",
+        "2a m a>f f32.load",
+        "2b m a>d f64.load",
+        "2c m a>i i32.load8_s i32.load8_u i32.load16_s i32.load16_u",
+        "30 m a>l i64.load8_s i64.load8_u i64.load16_s i64.load16_u i64.load32_s i64.load32_u",
+        "36 m ai> i32.store",
+        "37 m al> i64.store",
+        "38 m af> f32.store",
+        "39 m ad> f64.store",
+        "3a m ai> i32.store8 i32.store16",
+        "3c m al> i64.store8 i64.store16 i64.store32",
+        "3f M >a memory.size",
+        "40 M a>a memory.grow",
+        "41 i >i i32.const",
+        "42 j >l i64.const",
+        "43 4 >f f32.const",
+        "44 8 >d f64.const",
+        "45 . i>i i32.eqz",
+        "46 . ii>i i32.eq i32.ne i32.lt_s i32.lt_u i32.gt_s i32.gt_u i32.le_s i32.le_u i32.ge_s i32.ge_u",
+        "50 . l>i i64.eqz",
+        "51 . ll>i i64.eq i64.ne i64.lt_s i64.lt_u i64.gt_s i64.gt_u i64.le_s i64.le_u i64.ge_s i64.ge_u",
+        "5b . ff>i f32.eq f32.ne f32.lt f32.gt f32.le f32.ge",
+        "61 . dd>i f64.eq f64.ne f64.lt f64.gt f64.le f64.ge",
+        "67 . i>i i32.clz i32.ctz i32.popcnt",
+        "6a . ii>i i32.add i32.sub i32.mul i32.div_s i32.div_u i32.rem_s i32.rem_u i32.and i32.or i32.xor i32.shl i32.shr_s i32.shr_u i32.rotl i32.rotr",
+        "79 . l>l i64.clz i64.ctz i64.popcnt",
+        "7c . ll>l i64.add i64.sub i64.mul i64.div_s i64.div_u i64.rem_s i64.rem_u i64.and i64.or i64.xor i64.shl i64.shr_s i64.shr_u i64.rotl i64.rotr",
+        "8b . f>f f32.abs f32.neg f32.ceil f32.floor f32.trunc f32.nearest f32.sqrt",
+        "92 . ff>f f32.add f32.sub f32.mul f32.div f32.min f32.max f32.copysign",
+        "99 . d>d f64.abs f64.neg f64.ceil f64.floor f64.trunc f64.nearest f64.sqrt",
+        "a0 . dd>d f64.add f64.sub f64.mul f64.div f64.min f64.max f64.copysign",
+        "a7 . l>i i32.wrap_i64",
+        "a8 . f>i i32.trunc_f32_s i32.trunc_f32_u",
+        "aa . d>i i32.trunc_f64_s i32.trunc_f64_u",
+        "ac . i>l i64.extend_i32_s i64.extend_i32_u",
+        "ae . f>l i64.trunc_f32_s i64.trunc_f32_u",
+        "b0 . d>l i64.trunc_f64_s i64.trunc_f64_u",
+        "b2 . i>f f32.convert_i32_s f32.convert_i32_u",
+        "b4 . l>f f32.convert_i64_s f32.convert_i64_u",
+        "b6 . d>f f32.demote_f64",
+        "b7 . i>d f64.convert_i32_s f64.convert_i32_u",
+        "b9 . l>d f64.convert_i64_s f64.convert_i64_u",
+        "bb . f>d f64.promote_f32",
+        "bc . f>i i32.reinterpret_f32",
+        "bd . d>l i64.reinterpret_f64",
+        "be . i>f f32.reinterpret_i32",
+        "bf . l>d f64.reinterpret_i64",
+        "# sign-ext",
+        "c0 . i>i i32.extend8_s i32.extend16_s",
+        "c2 . l>l i64.extend8_s i64.extend16_s i64.extend32_s",
+        "# reference-types",
+        "d0 h >r ref.null",
+        "d1 . r>i ref.is_null",
+        "d2 f >r ref.func",
+        "# gc",
+        "d3 . rr>i ref.eq",
+        "d4 . r>r ref.as_non_null",
+        "d5 l *r>* br_on_null ? br_on_non_null ?",
+        "# gc fb",
+        "00 s *>r struct.new",
+        "01 s >r struct.new_default",
+        "02 sn r>t struct.get",
+        "03 sn r>i struct.get_s struct.get_u",
+        "05 sn rt> struct.set",
+        "06 s ti>r array.new",
+        "07 s i>r array.new_default",
+        "08 sn *>r array.new_fixed",
+        "09 sD ii>r array.new_data",
+        "0a sE ii>r array.new_elem",
+        "0b s ri>t array.get",
+        "0c s ri>i array.get_s array.get_u",
+        "0e s rit> array.set",
+        "0f . r>i array.len",
+        "10 s riti> array.fill",
+        "11 ss ririi> array.copy",
+        "12 sD riii> array.init_data",
+        "13 sE riii> array.init_elem",
+        "14 h r>i ref.test ref.test_null",
+        "16 h r>r ref.cast ref.cast_null",
+        "18 wlhh *r>* br_on_cast ? br_on_cast_fail ?",
+        "1a . r>r any.convert_extern extern.convert_any",
+        "1c . i>r ref.i31",
+        "1d . r>i i31.get_s i31.get_u",
+        "# nontrapping-fptoint fc",
+        "00 . f>i i32.trunc_sat_f32_s i32.trunc_sat_f32_u",
+        "02 . d>i i32.trunc_sat_f64_s i32.trunc_sat_f64_u",
+        "04 . f>l i64.trunc_sat_f32_s i64.trunc_sat_f32_u",
+        "06 . d>l i64.trunc_sat_f64_s i64.trunc_sat_f64_u",
+        "# bulk-memory fc",
+        "08 DM aii> memory.init =",
+        "09 D > data.drop",
+        "0a MM aaa> memory.copy =",
+        "0b M aia> memory.fill =",
+        "0c ET aii> table.init",
+        "0d E > elem.drop",
+        "0e TT aaa> table.copy",
+        "# reference-types fc",
+        "0f T ta>a table.grow",
+        "10 T >a table.size",
+        "11 T ata> table.fill",
+        "# simd128 fd",
+        "00 m a>v v128.load v128.load8x8_s v128.load8x8_u v128.load16x4_s v128.load16x4_u v128.load32x2_s v128.load32x2_u v128.load8_splat v128.load16_splat",
+        "09 m a>v v128.load32_splat v128.load64_splat",
+        "0b m av> v128.store",
+        "0c V >v v128.const",
+        "0d S vv>v i8x16.shuffle",
+        "0e . vv>v i8x16.swizzle",
+        "0f . i>v i8x16.splat i16x8.splat i32x4.splat",
+        "12 . l>v i64x2.splat",
+        "13 . f>v f32x4.splat",
+        "14 . d>v f64x2.splat",
+        "15 p v>i i8x16.extract_lane_s i8x16.extract_lane_u",
+        "17 p vi>v i8x16.replace_lane",
+        "18 p v>i i16x8.extract_lane_s i16x8.extract_lane_u",
+        "1a p vi>v i16x8.replace_lane",
+        "1b p v>i i32x4.extract_lane",
+        "1c p vi>v i32x4.replace_lane",
+        "1d p v>l i64x2.extract_lane",
+        "1e p vl>v i64x2.replace_lane",
+        "1f p v>f f32x4.extract_lane",
+        "20 p vf>v f32x4.replace_lane",
+        "21 p v>d f64x2.extract_lane",
+        "22 p vd>v f64x2.replace_lane",
+        "23 . vv>v i8x16.eq i8x16.ne i8x16.lt_s i8x16.lt_u i8x16.gt_s i8x16.gt_u i8x16.le_s i8x16.le_u i8x16.ge_s i8x16.ge_u i16x8.eq i16x8.ne i16x8.lt_s",
+        "30 . vv>v i16x8.lt_u i16x8.gt_s i16x8.gt_u i16x8.le_s i16x8.le_u i16x8.ge_s i16x8.ge_u i32x4.eq i32x4.ne i32x4.lt_s i32x4.lt_u i32x4.gt_s i32x4.gt_u",
+        "3d . vv>v i32x4.le_s i32x4.le_u i32x4.ge_s i32x4.ge_u f32x4.eq f32x4.ne f32x4.lt f32x4.gt f32x4.le f32x4.ge f64x2.eq f64x2.ne f64x2.lt f64x2.gt",
+        "4b . vv>v f64x2.le f64x2.ge",
+        "4d . v>v v128.not",
+        "4e . vv>v v128.and v128.andnot v128.or v128.xor",
+        "52 . vvv>v v128.bitselect",
+        "53 . v>i v128.any_true",
+        "54 mp av>v v128.load8_lane v128.load16_lane v128.load32_lane v128.load64_lane",
+        "58 mp av> v128.store8_lane v128.store16_lane v128.store32_lane v128.store64_lane",
+        "5c m a>v v128.load32_zero v128.load64_zero",
+        "5e . v>v f32x4.demote_f64x2_zero f64x2.promote_low_f32x4 i8x16.abs i8x16.neg i8x16.popcnt",
+        "63 . v>i i8x16.all_true i8x16.bitmask",
+        "65 . vv>v i8x16.narrow_i16x8_s i8x16.narrow_i16x8_u",
+        "67 . v>v f32x4.ceil f32x4.floor f32x4.trunc f32x4.nearest",
+        "6b . vi>v i8x16.shl i8x16.shr_s i8x16.shr_u",
+        "6e . vv>v i8x16.add i8x16.add_sat_s i8x16.add_sat_u i8x16.sub i8x16.sub_sat_s i8x16.sub_sat_u",
+        "74 . v>v f64x2.ceil f64x2.floor",
+        "76 . vv>v i8x16.min_s i8x16.min_u i8x16.max_s i8x16.max_u",
+        "7a . v>v f64x2.trunc",
+        "7b . vv>v i8x16.avgr_u",
+        "7c . v>v i16x8.extadd_pairwise_i8x16_s i16x8.extadd_pairwise_i8x16_u i32x4.extadd_pairwise_i16x8_s i32x4.extadd_pairwise_i16x8_u i16x8.abs i16x8.neg",
+        "82 . vv>v i16x8.q15mulr_sat_s",
+        "83 . v>i i16x8.all_true i16x8.bitmask",
+        "85 . vv>v i16x8.narrow_i32x4_s i16x8.narrow_i32x4_u",
+        "87 . v>v i16x8.extend_low_i8x16_s i16x8.extend_high_i8x16_s i16x8.extend_low_i8x16_u i16x8.extend_high_i8x16_u",
+        "8b . vi>v i16x8.shl i16x8.shr_s i16x8.shr_u",
+        "8e . vv>v i16x8.add i16x8.add_sat_s i16x8.add_sat_u i16x8.sub i16x8.sub_sat_s i16x8.sub_sat_u",
+        "94 . v>v f64x2.nearest",
+        "95 . vv>v i16x8.mul i16x8.min_s i16x8.min_u i16x8.max_s i16x8.max_u",
+        "9b . vv>v i16x8.avgr_u i16x8.extmul_low_i8x16_s i16x8.extmul_high_i8x16_s i16x8.extmul_low_i8x16_u i16x8.extmul_high_i8x16_u",
+        "a0 . v>v i32x4.abs i32x4.neg",
+        "a3 . v>i i32x4.all_true i32x4.bitmask",
+        "a7 . v>v i32x4.extend_low_i16x8_s i32x4.extend_high_i16x8_s i32x4.extend_low_i16x8_u i32x4.extend_high_i16x8_u",
+        "ab . vi>v i32x4.shl i32x4.shr_s i32x4.shr_u",
+        "ae . vv>v i32x4.add",
+        "b1 . vv>v i32x4.sub",
+        "b5 . vv>v i32x4.mul i32x4.min_s i32x4.min_u i32x4.max_s i32x4.max_u i32x4.dot_i16x8_s",
+        "bc . vv>v i32x4.extmul_low_i16x8_s i32x4.extmul_high_i16x8_s i32x4.extmul_low_i16x8_u i32x4.extmul_high_i16x8_u",
+        "c0 . v>v i64x2.abs i64x2.neg",
+        "c3 . v>i i64x2.all_true i64x2.bitmask",
+        "c7 . v>v i64x2.extend_low_i32x4_s i64x2.extend_high_i32x4_s i64x2.extend_low_i32x4_u i64x2.extend_high_i32x4_u",
+        "cb . vi>v i64x2.shl i64x2.shr_s i64x2.shr_u",
+        "ce . vv>v i64x2.add",
+        "d1 . vv>v i64x2.sub",
+        "d5 . vv>v i64x2.mul i64x2.eq i64x2.ne i64x2.lt_s i64x2.gt_s i64x2.le_s i64x2.ge_s i64x2.extmul_low_i32x4_s i64x2.extmul_high_i32x4_s",
+        "de . vv>v i64x2.extmul_low_i32x4_u i64x2.extmul_high_i32x4_u",
+        "e0 . v>v f32x4.abs f32x4.neg",
+        "e3 . v>v f32x4.sqrt",
+        "e4 . vv>v f32x4.add f32x4.sub f32x4.mul f32x4.div f32x4.min f32x4.max f32x4.pmin f32x4.pmax",
+        "ec . v>v f64x2.abs f64x2.neg",
+        "ef . v>v f64x2.sqrt",
+        "f0 . vv>v f64x2.add f64x2.sub f64x2.mul f64x2.div f64x2.min f64x2.max f64x2.pmin f64x2.pmax",
+        "f8 . v>v i32x4.trunc_sat_f32x4_s i32x4.trunc_sat_f32x4_u f32x4.convert_i32x4_s f32x4.convert_i32x4_u i32x4.trunc_sat_f64x2_s_zero",
+        "fd . v>v i32x4.trunc_sat_f64x2_u_zero f64x2.convert_low_i32x4_s f64x2.convert_low_i32x4_u",
+        "# relaxed-simd fd",
+        "100 . vv>v i8x16.relaxed_swizzle",
+        "101 . v>v i32x4.relaxed_trunc_f32x4_s i32x4.relaxed_trunc_f32x4_u i32x4.relaxed_trunc_f64x2_s_zero i32x4.relaxed_trunc_f64x2_u_zero",
+        "105 . vvv>v f32x4.relaxed_madd f32x4.relaxed_nmadd f64x2.relaxed_madd f64x2.relaxed_nmadd i8x16.relaxed_laneselect i16x8.relaxed_laneselect",
+        "10b . vvv>v i32x4.relaxed_laneselect i64x2.relaxed_laneselect",
+        "10d . vv>v f32x4.relaxed_min f32x4.relaxed_max f64x2.relaxed_min f64x2.relaxed_max i16x8.relaxed_q15mulr_s i16x8.relaxed_dot_i8x16_i7x16_s",
+        "113 . vvv>v i32x4.relaxed_dot_i8x16_i7x16_add_s",
+        "# atomics fe",
+        "00 m ai>i memory.atomic.notify",
+        "01 m ail>i memory.atomic.wait32",
+        "02 m all>i memory.atomic.wait64",
+        "03 0 > atomic.fence",
+        "10 m a>i i32.atomic.load",
+        "11 m a>l i64.atomic.load",
+        "12 m a>i i32.atomic.load8_u i32.atomic.load16_u",
+        "14 m a>l i64.atomic.load8_u i64.atomic.load16_u i64.atomic.load32_u",
+        "17 m ai> i32.atomic.store",
+        "18 m al> i64.atomic.store",
+        "19 m ai> i32.atomic.store8 i32.atomic.store16",
+        "1b m al> i64.atomic.store8 i64.atomic.store16 i64.atomic.store32",
+        "1e m ai>i i32.atomic.rmw.add",
+        "1f m al>l i64.atomic.rmw.add",
+        "20 m ai>i i32.atomic.rmw8.add_u i32.atomic.rmw16.add_u",
+        "22 m al>l i64.atomic.rmw8.add_u i64.atomic.rmw16.add_u i64.atomic.rmw32.add_u",
+        "25 m ai>i i32.atomic.rmw.sub",
+        "26 m al>l i64.atomic.rmw.sub",
+        "27 m ai>i i32.atomic.rmw8.sub_u i32.atomic.rmw16.sub_u",
+        "29 m al>l i64.atomic.rmw8.sub_u i64.atomic.rmw16.sub_u i64.atomic.rmw32.sub_u",
+        "2c m ai>i i32.atomic.rmw.and",
+        "2d m al>l i64.atomic.rmw.and",
+        "2e m ai>i i32.atomic.rmw8.and_u i32.atomic.rmw16.and_u",
+        "30 m al>l i64.atomic.rmw8.and_u i64.atomic.rmw16.and_u i64.atomic.rmw32.and_u",
+        "33 m ai>i i32.atomic.rmw.or",
+        "34 m al>l i64.atomic.rmw.or",
+        "35 m ai>i i32.atomic.rmw8.or_u i32.atomic.rmw16.or_u",
+        "37 m al>l i64.atomic.rmw8.or_u i64.atomic.rmw16.or_u i64.atomic.rmw32.or_u",
+        "3a m ai>i i32.atomic.rmw.xor",
+        "3b m al>l i64.atomic.rmw.xor",
+        "3c m ai>i i32.atomic.rmw8.xor_u i32.atomic.rmw16.xor_u",
+        "3e m al>l i64.atomic.rmw8.xor_u i64.atomic.rmw16.xor_u i64.atomic.rmw32.xor_u",
+        "41 m ai>i i32.atomic.rmw.xchg",
+        "42 m al>l i64.atomic.rmw.xchg",
+        "43 m ai>i i32.atomic.rmw8.xchg_u i32.atomic.rmw16.xchg_u",
+        "45 m al>l i64.atomic.rmw8.xchg_u i64.atomic.rmw16.xchg_u i64.atomic.rmw32.xchg_u",
+        "48 m aii>i i32.atomic.rmw.cmpxchg",
+        "49 m all>l i64.atomic.rmw.cmpxchg",
+        "4a m aii>i i32.atomic.rmw8.cmpxchg_u i32.atomic.rmw16.cmpxchg_u",
+        "4c m all>l i64.atomic.rmw8.cmpxchg_u i64.atomic.rmw16.cmpxchg_u i64.atomic.rmw32.cmpxchg_u"
+    };
+    *table = default;
+    foreach (var line in &lines) { wasm_rules_line(table, wasm_text_bytes(line)); }
+}
+
+struct WasmRule {
+    name: WasmBytes;
+    code: u32;         // Its number. A byte that stands in front of it counts 65536.
+    follows: u8[4];    // Letters, up to the first 0.
+    takes: u8[5];      // The same.
+    gives: u8;         // 0 for nothing.
+    sign: u8;          // 0 for none.
+    feature: u8;       // The place of its name in `features`.
+}
+struct WasmRules {
+    rules: WasmRule[WasmRuleCount]; count: u32;
+    features: WasmBytes[16]; feature_count: u32;
+    feature: u32; first: u32;       // What the last line with # says: the place of the feature, and the byte in front.
+    codes: u16[WasmRuleCodes];      // For each number, 1 more than the place of its rule. 0 for none.
+    names: u16[WasmRuleNames];      // The same for a hash of the name.
+}
+var WasmRuleCount: u32 = 566;
+var WasmRuleCodes: u32 = 768;
+var WasmRuleNames: u32 = 2048;
+
+// The place of a number in `codes`. There are gaps, but none are large.
+fn wasm_rule_code(code: u32): u32 {
+    if code < 256 { return code; }
+    var first = code >> 16; var number = code & 65535;
+    if (first == 251 || first == 252) && number < 32 { return 256 + (first - 251) * 32 + number; }
+    if first == 253 && number < 320 { return 320 + number; }
+    if first == 254 && number < 128 { return 640 + number; }
+    return WasmRuleCodes;
+}
+// The rule of a number, or null.
+fn wasm_rule(table: WasmRules*, code: u32): WasmRule* {
+    var at = wasm_rule_code(code);
+    return at < WasmRuleCodes && table.codes[at] != 0 ? &table.rules[table.codes[at] - 1] : null;
+}
+fn wasm_rule_named(table: WasmRules*, name: WasmBytes): WasmRule* {
+    for (var at = wasm_bytes_hash(name) % WasmRuleNames; table.names[at] != 0; at = (at + 1) % WasmRuleNames) {
+        var rule = &table.rules[table.names[at] - 1];
+        if wasm_bytes_equal(rule.name, name) { return rule; }
+    }
+    return null;
+}
+
+fn wasm_rules_line(table: WasmRules*, line: WasmBytes): void {
+    var word = wasm_word(&line);
+    if word.data[0] == *"#" {
+        word = wasm_word(&line);
+        table.feature = 0;
+        while table.feature < table.feature_count && !wasm_bytes_equal(table.features[table.feature], word) { table.feature++; }
+        if table.feature == table.feature_count { table.features[table.feature_count++] = word; }
+        table.first = wasm_hex(wasm_word(&line)) << 16;
+        return;
+    }
+    var rule: WasmRule = {code: table.first | wasm_hex(word), feature: convert(u8, table.feature), ..default};
+    word = wasm_word(&line);
+    for (var i: usize = 0 .. word.length) { if word.data[i] != *"." { rule.follows[i] = word.data[i]; } }
+    word = wasm_word(&line);
+    var i: usize = 0;
+    while word.data[i] != *">" { rule.takes[i] = word.data[i]; i++; }
+    if i + 1 < word.length { rule.gives = word.data[i + 1]; }
+    for (word = wasm_word(&line); word.length != 0; word = wasm_word(&line)) {
+        if word.length == 1 { table.rules[table.count - 1].sign = word.data[0]; continue; }
+        rule.name = word;
+        table.rules[table.count++] = rule;
+        table.codes[wasm_rule_code(rule.code)] = convert(u16, table.count);
+        var at = wasm_bytes_hash(word) % WasmRuleNames;
+        while table.names[at] != 0 { at = (at + 1) % WasmRuleNames; }
+        table.names[at] = convert(u16, table.count);
+        rule.code++;
+    }
+}
+// Takes the next word from the front of a text. It is empty at the end.
+fn wasm_word(text: WasmBytes*): WasmBytes {
+    var word: WasmBytes = {data: text.data, length: 0};
+    while word.length < text.length && text.data[word.length] != 32 { word.length++; }
+    var used = word.length < text.length ? word.length + 1 : word.length;
+    text.data += used; text.length -= used;
+    return word;
+}
+fn wasm_hex(digits: WasmBytes): u32 {
+    var value: u32 = 0;
+    for (var i: usize = 0 .. digits.length) { value = value * 16 + digits.data[i] - (digits.data[i] >= *"a" ? *"a" - 10 : *"0"); }
+    return value;
+}
+
+// An instruction in some code, with the numbers that follow it, in their order. An alignment is
+// followed by the memory and the distance. Of a list, there are the length and the place where it
+// begins, and of a list of labels also the one for all other values. The 16 bytes of a vector are
+// only a place.
+struct WasmInstruction { rule: WasmRule*; start: usize; values: u64[6]; count: u32; }
+
+// Reads the next instruction. The reader has an error if there is none.
+fn wasm_read_instruction(table: WasmRules*, r: WasmReader*, out: WasmInstruction*): void {
+    *out = {start: r.at, ..default};
+    var code = convert(u32, wasm_read_byte(r));
+    if code >= 251 && code <= 254 {
+        var number = wasm_read_index(r);
+        code = number < 65536 ? code << 16 | number : 255;
+    }
+    if r.error != WasmReadError.None { return; }
+    out.rule = wasm_rule(table, code);
+    if out.rule == null { wasm_read_fail(r, WasmReadError.Unsupported); return; }
+    foreach (var letter in &out.rule.follows) { if letter != 0 { wasm_read_follower(r, out, letter); } }
+}
+fn wasm_follower(out: WasmInstruction*, value: u64): void { out.values[out.count++] = value; }
+fn wasm_read_follower(r: WasmReader*, out: WasmInstruction*, letter: u8): void {
+    if letter == *"i" { wasm_follower(out, convert(u64, bits(u32, convert(i32, wasm_read_sleb(r, 32))))); }
+    else if letter == *"j" { wasm_follower(out, bits(u64, wasm_read_sleb(r, 64))); }
+    // The type of a block or reference is a letter of its own, below 0, or the number of a signature.
+    else if letter == *"b" || letter == *"h" { wasm_follower(out, bits(u64, wasm_read_sleb(r, 33))); }
+    else if letter == *"4" || letter == *"8" {
+        var bytes = wasm_read_bytes(r, letter == *"4" ? 4 : 8);
+        var value: u64 = 0;
+        for (var i: usize = 0 .. bytes.length) { value |= convert(u64, bytes.data[i]) << (i * 8); }
+        wasm_follower(out, value);
+    } else if letter == *"m" {
+        var alignment = wasm_read_index(r);
+        var with_memory: u32 = 64;
+        wasm_follower(out, alignment & ~with_memory);
+        wasm_follower(out, (alignment & with_memory) != 0 ? wasm_read_index(r) : 0);
+        wasm_follower(out, wasm_read_uleb(r, 64));
+    } else if letter == *"L" || letter == *"v" || letter == *"c" {
+        var count = wasm_read_index(r);
+        wasm_follower(out, count);
+        wasm_follower(out, convert(u64, r.at));
+        for (var i: u32 = 0; i < count && r.error == WasmReadError.None; i++) {
+            if letter == *"v" { wasm_read_type(r); continue; }
+            // A handler for one kind of exception names it. All of them have a label.
+            if letter == *"c" && wasm_read_byte(r) < 2 { wasm_read_index(r); }
+            wasm_read_index(r);
+        }
+        if letter == *"L" { wasm_follower(out, wasm_read_index(r)); }
+    } else if letter == *"V" || letter == *"S" {
+        wasm_follower(out, convert(u64, r.at));
+        wasm_read_bytes(r, 16);
+    } else if letter == *"p" || letter == *"0" || letter == *"w" { wasm_follower(out, wasm_read_byte(r)); }
+    else { wasm_follower(out, wasm_read_index(r)); }
+}
+// The type of a value: one byte, or a reference to what comes behind it.
+fn wasm_read_type(r: WasmReader*): u8 {
+    var type = wasm_read_byte(r);
+    if type == 99 || type == 100 { wasm_read_sleb(r, 33); }
+    return type;
+}

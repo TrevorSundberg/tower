@@ -310,6 +310,68 @@ fn backend_gep(b: Backend*, base: void*, offset: void*): void* {
     return LLVMBuildGEP2(b.builder, b.i8, base, &offset, 1, "");
 }
 
+// What a local variable is for LLVM. One that is set where it is declared, and never again, is a value, and needs no
+// place in memory unless somebody asks for its address. Nearly all temporaries of expressions are like that.
+var BackendLocalPlace: u8 = 0;
+var BackendLocalPending: u8 = 1; // A value, but its declaration hasn't come yet.
+var BackendLocalValue: u8 = 2;
+
+// A field or an element is part of a struct or an array, and those have a place anyway.
+fn backend_keep_place(b: Backend*, entity: void*): void {
+    var n = sem_get(entity);
+    var local = n.kind == KOperand && n.binding != null ? sem_get(n.binding) : n;
+    if (local.kind == KDeclare || local.kind == KParameter) && !local.global { b.values.data[local.index] = BackendLocalPlace; }
+}
+
+// Decides about each local of a function. A label lets a program jump over a declaration, so a function with one
+// keeps all places. So do the profiles that observe each read and write.
+fn backend_choose_places(b: Backend*, function: FoundationNode*, body: void*): void {
+    var locals = &function.locals;
+    b.values.length = 0;
+    if !vector_reserve(&b.values, locals.length) { backend_resource_fail(b, WorkBudgetError.Memory); return; }
+    b.values.length = locals.length;
+    fill(b.values.data, 0, locals.length);
+    if backend_observed(b) || b.map_import_source { return; }
+    for (var i = 0 .. locals.length) {
+        var local = sem_get(locals.data[i]);
+        var set = local.kind == KParameter || local.kind == KDeclare && local.value != null;
+        if set && !local.global && !semantic_aggregate(&local.type) { b.values.data[i] = BackendLocalPending; }
+    }
+    var pending: vector(void*) = default;
+    defer vector_dispose(&pending);
+    var ok = vector_push(&pending, body);
+    while ok && pending.length != 0 {
+        var n = sem_get(pending.data[--pending.length]);
+        if n == null || n.kind == KFunction || n.kind == KType { continue; }
+        if n.kind == KLabel { fill(b.values.data, 0, b.values.length); return; }
+        if n.kind == KAssign { backend_keep_place(b, n.target); }
+        if n.kind == KAddress { backend_keep_place(b, n.value); }
+        ok = backend_execution_child(&pending, n.left) && backend_execution_child(&pending, n.right)
+            && backend_execution_child(&pending, n.value) && backend_execution_child(&pending, n.target)
+            && backend_execution_child(&pending, n.body) && backend_execution_child(&pending, n.otherwise);
+        foreach (var item in &n.items) { ok &&= vector_push(&pending, item); }
+    }
+    if !ok { backend_resource_fail(b, WorkBudgetError.Memory); }
+}
+
+fn backend_is_value(b: Backend*, local: FoundationNode*): bool {
+    return (local.kind == KDeclare || local.kind == KParameter) && !local.global && b.values.data[local.index] != BackendLocalPlace;
+}
+
+fn backend_set_value(b: Backend*, local: FoundationNode*, value: void*): void {
+    if LLVMTypeOf(value) != backend_type(b, &local.type) { backend_fail(b, "A local variable has the type of another value"); return; }
+    b.locals.data[local.index] = value;
+    b.values.data[local.index] = BackendLocalValue;
+    if b.discard_ir { return; }
+    // Somebody reads LLVM's text. A value has the name of the first variable that holds it. Until there is one,
+    // it has the name of a temporary, such as v12_3.
+    var length: usize = 0;
+    var name = LLVMGetValueName2(value, &length);
+    if length == 0 || name[0] == b'v' && name[1] >= b'0' && name[1] <= b'9' {
+        LLVMSetValueName2(value, backend_name(local), local.name.length);
+    }
+}
+
 fn backend_address(b: Backend*, entity: void*): void* {
     var n = sem_get(entity);
     if n.kind == KLoad {
@@ -351,6 +413,7 @@ fn backend_address(b: Backend*, entity: void*): void* {
             value = LLVMBuildIntCast2(b.builder, value, b.size_type, backend_signed(&right.type), "");
             offset = backend_scale(b, value, semantic_size(&n.type));
         }
+        if field && n.byte_offset == 0 && b.simd_records.length == 0 && !backend_observed(b) { return base; }
         var address = backend_gep(b, base, offset);
         if field { simd_note_field(b, n, address); }
         return address;
@@ -413,6 +476,10 @@ fn backend_address(b: Backend*, entity: void*): void* {
         }
         return global;
     }
+    if backend_is_value(b, definition) {
+        backend_fail(b, "A local variable without a place in memory has no address");
+        return LLVMConstNull(b.pointer_type);
+    }
     return b.locals.data[definition.index];
 }
 
@@ -471,6 +538,12 @@ fn backend_read(b: Backend*, entity: void*): void* {
     if ordinary {
         if n.constant {
             return backend_constant(b, &n.type, n.bits);
+        }
+        var local = n.kind == KOperand && n.binding != null ? sem_get(n.binding) : null;
+        if local != null && backend_is_value(b, local) {
+            if b.values.data[local.index] == BackendLocalValue { return b.locals.data[local.index]; }
+            backend_fail(b, "A local variable is read before its declaration");
+            return LLVMGetUndef(backend_type(b, &n.type));
         }
         var value = LLVMBuildLoad2(b.builder, backend_type(b, &n.type), backend_address(b, entity), "");
         LLVMSetAlignment(value, 1);
@@ -919,6 +992,19 @@ fn backend_branch(b: Backend*, block: void*): void {
     }
 }
 
+// The recorder that works on LLVM's instructions knows how they follow each other. It keeps the form that it had,
+// with each field as a step of its own, each bool as a byte and a block for every way of an `if`.
+fn backend_observed(b: Backend*): bool { return b.execution_profile != BackendExecutionProfile.Ordinary; }
+
+// A comparison is one bit, and a bool is a byte. A branch on a comparison takes the bit.
+fn backend_condition(b: Backend*, value: void*): void* {
+    if !backend_observed(b) && LLVMIsAInstruction(value) != null && LLVMGetInstructionOpcode(value) == BackendZeroExtend {
+        var bit = LLVMGetOperand(value, 0);
+        if LLVMGetIntTypeWidth(LLVMTypeOf(bit)) == 1 { return bit; }
+    }
+    return LLVMBuildICmp(b.builder, 33, value, LLVMConstNull(b.i8), "");
+}
+
 fn backend_statement(b: Backend*, entity: void*): void {
     var unnamed = "";
     var n = sem_get(entity);
@@ -973,7 +1059,10 @@ fn backend_statement(b: Backend*, entity: void*): void {
                 backend_gep(b, span, backend_size_value(b, sem_get(fields.data[1]).byte_offset)));
             return;
         }
-        if n.value != null { backend_assign(b, entity, n.value); }
+        if n.value != null {
+            if backend_is_value(b, n) { backend_set_value(b, n, backend_expression(b, n.value)); }
+            else { backend_assign(b, entity, n.value); }
+        }
         return;
     }
     `match` = n.kind == KAssign;
@@ -1056,18 +1145,17 @@ fn backend_statement(b: Backend*, entity: void*): void {
     if `match` {
         var condition = backend_read(b, n.value);
         var yes = LLVMAppendBasicBlockInContext(b.context, b.current, "if.body");
-        var no = LLVMAppendBasicBlockInContext(b.context, b.current, "if.else");
+        var no = n.otherwise == null && !backend_observed(b) ? null : LLVMAppendBasicBlockInContext(b.context, b.current, "if.else");
         var after = LLVMAppendBasicBlockInContext(b.context, b.current, "if.end");
-        condition = LLVMBuildICmp(b.builder, 33, condition, LLVMConstNull(b.i8), unnamed);
-        LLVMBuildCondBr(b.builder, condition, yes, no);
+        LLVMBuildCondBr(b.builder, backend_condition(b, condition), yes, no ?? after);
         LLVMPositionBuilderAtEnd(b.builder, yes);
         backend_block(b, n.body);
         backend_branch(b, after);
-        LLVMPositionBuilderAtEnd(b.builder, no);
-        if n.otherwise != null {
-            backend_block(b, n.otherwise);
+        if no != null {
+            LLVMPositionBuilderAtEnd(b.builder, no);
+            if n.otherwise != null { backend_block(b, n.otherwise); }
+            backend_branch(b, after);
         }
-        backend_branch(b, after);
         LLVMPositionBuilderAtEnd(b.builder, after);
         return;
     }
@@ -1135,6 +1223,19 @@ fn backend_reserved(name: u8*): bool {
     return backend_equal(name, "tower_deallocate");
 }
 
+// Where the compiler keeps its declaration of a function of the runtime, for the module's function of that name.
+// Null if it is another function, or if the module has one of that name already.
+fn backend_take_runtime(b: Backend*, function: void*): void** {
+    var places: void**[5] = {&b.print_fn, &b.trap_fn, &b.allocate_fn, &b.reallocate_fn, &b.deallocate_fn};
+    for (var i: usize = 0 .. countof(places)) {
+        var taken = convert(u32, 1) << convert(u32, i);
+        if function != *places[i] || (b.runtime_taken & taken) != 0 { continue; }
+        b.runtime_taken |= taken;
+        return places[i];
+    }
+    return null;
+}
+
 // A native test has a single call from the runner. LLVM would otherwise
 // inline an entire suite into that one function. Keep the test boundary
 // while optimizing the body and its calls with the usual pipeline.
@@ -1147,6 +1248,7 @@ export fn backend_separate_test(b: Backend*, index: usize): bool {
 }
 
 var BackendAtomicAcquire: u32 = 4;
+var BackendZeroExtend: u32 = 31;
 
 // Marks the functions that the program calls through `import dynamic`, from the
 // same roots as ordinary lowering. Only these calls can reach another version.
@@ -1609,9 +1711,15 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             i++;
             continue;
         }
+        var name: vector(u8);
+        vector_init(&name);
+        if !entry && !backend_link_name(b, n, &attribute_records, &name) {
+            vector_dispose(&name);
+            return false;
+        }
         var public = n.external;
         if n.exported {
-            public = true;
+            public = !b.runtime_unit || name.length != 0;
         }
         if public && !b.stronghold_symbols {
             var reserved = backend_reserved(backend_name(n));
@@ -1619,6 +1727,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 b.source_offset = n.start;
                 backend_fail(b, "Function symbol conflicts with Tower runtime: ");
                 backend_text(&b.error, backend_name(n));
+                vector_dispose(&name);
                 return false;
             }
         }
@@ -1639,14 +1748,8 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         }
         var type = LLVMFunctionType(backend_type(b, &n.type), args.data, convert(u32, args.length), 0);
         vector_dispose(&args);
-        var name: vector(u8);
-        vector_init(&name);
         var convention: u32 = 0;
         var reload_entry = backend_reload_module(b) ? backend_reload_name(b.reload.functions, b.reload.function_count, functions[i]) : null;
-        if !entry && !backend_link_name(b, n, &attribute_records, &name) {
-            vector_dispose(&name);
-            return false;
-        }
         if reload_entry != null {
             // The host keeps any explicit link name. The loader looks up the new implementation by its generated symbol.
             name.length = 0;
@@ -1700,20 +1803,24 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 backend_text(&name, backend_name(n));
             }
         }
+        var runtime: void** = null;
         if public {
-            var reserved = backend_reserved(name.data);
-            if LLVMGetNamedFunction(b.module, name.data) != null {
-                reserved = true;
-            }
-            if reserved {
+            var known = LLVMGetNamedFunction(b.module, name.data);
+            if b.runtime_unit && known != null { runtime = backend_take_runtime(b, known); }
+            var taken = known == null ? backend_reserved(name.data) && !b.runtime_unit
+                : runtime == null || LLVMGlobalGetValueType(known) != type;
+            if taken {
                 b.source_offset = n.start;
-                backend_fail(b, "Duplicate or reserved foreign symbol: ");
+                backend_fail(b, runtime != null ? "The compiler calls this function with other types: " : "Duplicate or reserved foreign symbol: ");
                 backend_text(&b.error, name.data);
                 vector_dispose(&name);
                 return false;
             }
+            // Nothing calls the compiler's own declaration yet. The module's function stands for it from now on.
+            if known != null { LLVMDeleteFunction(known); }
         }
         var function = LLVMAddFunction(b.module, name.data, type);
+        if runtime != null { *runtime = function; }
         if b.stronghold_symbols && public && LLVMGetNamedFunction(b.module, name.data) != function {
             b.source_offset = n.start;
             backend_fail(b, "Stronghold cannot verify the public function name after lowering.");
@@ -1790,7 +1897,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 backend_attribute(b, function, "wasm-import-name", name.data);
             }
             vector_dispose(&import_module);
-            if n.exported && !b.linker_exports {
+            if n.exported && !b.linker_exports && !b.runtime_unit {
                 backend_attribute(b, function, "wasm-export-name", name.data);
             }
         }
@@ -1842,6 +1949,9 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         }
         var entry = LLVMAppendBasicBlockInContext(b.context, function, "entry");
         LLVMPositionBuilderAtEnd(b.builder, entry);
+        var body = i == 0 ? root : n.body;
+        backend_choose_places(b, n, body);
+        if backend_failed(b) { return false; }
         var j: usize = 0;
         loop {
             done = j == n.locals.length;
@@ -1850,7 +1960,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             }
             var local = sem_get(n.locals.data[j]);
             var slot: void* = null;
-            if !local.global {
+            if !local.global && b.values.data[j] == BackendLocalPlace {
                 slot = LLVMBuildAlloca(b.builder, backend_type(b, &local.type), backend_name(local));
                 LLVMSetAlignment(slot, convert(u32, semantic_alignment(&local.type)));
                 simd_hint_slot(b, slot, &local.type);
@@ -1858,18 +1968,13 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             backend_require(b, vector_push(&b.locals, slot));
             j++;
         }
-        j = 0;
-        loop {
-            done = j == n.parameters.length;
-            if done {
-                break;
-            }
-            backend_store(b, backend_address(b, n.parameters.data[j]), LLVMGetParam(function, convert(u32, j)));
-            j++;
+        for (j = 0; j != n.parameters.length; j++) {
+            var parameter = n.parameters.data[j];
+            var value = LLVMGetParam(function, convert(u32, j));
+            if backend_is_value(b, sem_get(parameter)) { backend_set_value(b, sem_get(parameter), value); }
+            else { backend_store(b, backend_address(b, parameter), value); }
         }
-        var body = n.body;
         if i == 0 {
-            body = root;
             if b.reload != null && b.reload.mode == BackendReloadMode.Host && b.reload.start != null { backend_reload_start(b); }
         }
         var block_node = sem_get(body);

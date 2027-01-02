@@ -1,0 +1,42 @@
+import tower;
+import ..tests.engines.common;
+import .intgine.fixed_point.clamp;
+import .intgine.fixed_point.columns;
+import .intgine.fixed_point.extrema_rows;
+import .intgine.fixed_point.fixed_vec3;
+import .intgine.fixed_point.interpolation;
+import .intgine.fixed_point.rounding_column;
+import .intgine.fixed_point.vector_products;
+import library.intgine.math.fixed_q32;
+
+// Columns of 1,025 numbers of 64 bits, 32 of them behind the point: differences, products,
+// rounding, limits, what lies between two of them, and vectors with three of them. The input says how
+// often. ../intgine/fixed_point has the comparison with Burst.
+var Rows: usize = 1025;
+fn work(rounds: u64, sum: Sum*): void {
+    var left = alloc(FixedQ32, Rows); var right = alloc(FixedQ32, Rows); var out = alloc(FixedQ32, Rows);
+    var a = alloc(FixedVec3, Rows); var b = alloc(FixedVec3, Rows); var low = alloc(FixedVec3, Rows); var high = alloc(FixedVec3, Rows);
+    defer { free(left); free(right); free(out); free(a); free(b); free(low); free(high); }
+    var state = hidden(0x9E3779B97F4A7C15);
+    for (var i: usize = 0 .. Rows) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        left[i] = {raw: bits(i64, state) >> 24}; right[i] = {raw: bits(i64, state * 3) >> 26};
+        a[i] = {x: left[i], y: right[i], z: {raw: left[i].raw - right[i].raw}}; b[i] = {x: right[i], y: {raw: right[i].raw * 3}, z: left[i]};
+    }
+    for (var round: u64 = 0 .. rounds) {
+        q32_subtract_column(left, right, out, Rows);
+        q32_multiply_column(out, right, out, Rows);
+        for (var i: usize = 0 .. Rows) { left[i] = fixed_q32_interpolate(left[i], right[i], {raw: out[i].raw & FixedQ32Unit - 1}); }
+        q32_round_in_place(out, Rows, convert(i32, round & 1));
+        extrema_rows(a, b, low, high, convert(i32, Rows));
+        for (var i: usize = 0 .. Rows) {
+            var inside = fixed_vec3_clamp(fixed_vec3_cross(a[i], b[i]), low[i], high[i]);
+            right[i].raw ^= (fixed_vec3_dot(inside, b[i]).raw >> 20 ^ out[i].raw >> 32) & 0xFFFFFFFF;
+            a[i].x = left[i];
+        }
+    }
+    for (var i: usize = 0 .. Rows) { sum.any(left[i].raw); sum.any(right[i].raw); }
+}
+var result: Sum = default;
+work(number(), &result);
+show("fixed_columns", result.value);

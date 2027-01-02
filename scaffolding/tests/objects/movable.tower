@@ -1,0 +1,8 @@
+import tower;
+
+// Code that can lie anywhere in memory and in the table of functions adds the place where the
+// program begins. webassembly/movable.expected has the list.
+var count: u32 = 0;
+fn next(): u32 { count++; return count; }
+export fn start(twice: bool): function(u32) { if twice { next(); } return next; }
+export fn text(): u8* { return "anywhere"; }

@@ -1,11 +1,11 @@
 # The old tests of the website and of its scripts in Node. See parity.tower.
 backend-worlds.test.mjs: *	node/backend-worlds
-bedrock.test.mjs: *	node/bedrock
+bedrock.test.mjs: *	node/language
 build-packaging.test.mjs: *	site/packaging
 bytecode.test.mjs: *	node/bytecode
-c-source.test.mjs: *	node/c-source
-comparison.test.mjs: *	node/comparison
-compiler-bytes.test.mjs: *	node/compiler-bytes
+c-source.test.mjs: *	node/whole-programs
+comparison.test.mjs: *	node/language
+compiler-bytes.test.mjs: *	node/whole-programs
 compiler-entities.test.mjs: the browser compiler exposes its real Tower entity store and component query index	node/compiler-entities
 compiler-entities.test.mjs: the shared entity library runs under both interpreter layouts and LLVM	execution/every form of entities, 4 byte pointers
 compiler-entities.test.mjs: the shared entity library runs under both interpreter layouts and LLVM	execution/every form of entities, 8 byte pointers
@@ -54,34 +54,34 @@ compiler-semantics.test.mjs: Tower backend_import_constants agrees across graph,
 compiler-semantics.test.mjs: Tower backend_import_constants agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
 compiler-semantics.test.mjs: Tower backend_popcount agrees across graph, fast, LLVM and Foundation text	execution/bits are counted with one instruction
 compiler-threads.test.mjs: *	node/compiler-threads
-compiler-utf8.test.mjs: *	node/compiler-utf8
+compiler-utf8.test.mjs: *	node/whole-programs
 compiler-workers.test.mjs: *	node/compiler-workers
 compiler_object_budget.test.mjs: *	node/compiler_object_budget
 compiletime.test.mjs: *	node/compiletime
-completion-queries.test.mjs: *	node/completion-queries
+completion-queries.test.mjs: *	node/editor
 cross-compilation.test.mjs: *	node/cross-compilation
-data-driven-scanners.test.mjs: *	node/data-driven-scanners
-default.test.mjs: *	node/default
-defer.test.mjs: *	node/defer
-diagnostic-delay.test.mjs: *	node/diagnostic-delay
-diagnostics.test.mjs: *	node/diagnostics
+data-driven-scanners.test.mjs: *	node/editor
+default.test.mjs: *	node/statements
+defer.test.mjs: *	node/statements
+diagnostic-delay.test.mjs: *	node/editor
+diagnostics.test.mjs: *	node/editor
 dynamic-program.test.mjs: *	node/dynamic-program
-execution.test.mjs: *	node/execution
-fast-interpreter.test.mjs: *	node/fast-interpreter
-fixture_selection.test.mjs: *	node/fixture_selection
-for-loops.test.mjs: *	node/for-loops
-foreach.test.mjs: *	node/foreach
-formatter-port.test.mjs: *	node/formatter-port
-formatting.test.mjs: *	node/formatting
-forward-references.test.mjs: *	node/forward-references
-foundation-storage.test.mjs: *	node/foundation-storage
-generic-inference.test.mjs: *	node/generic-inference
-graph-input-host.test.mjs: *	node/graph-input-host
-hover.test.mjs: *	node/hover
-increment.test.mjs: *	node/increment
-inference.test.mjs: *	node/inference
-interpreter-invocation.test.mjs: *	node/interpreter-invocation
-language-service.test.mjs: *	node/language-service
+execution.test.mjs: *	node/language
+fast-interpreter.test.mjs: *	node/language
+fixture_selection.test.mjs: *	node/language
+for-loops.test.mjs: *	node/statements
+foreach.test.mjs: *	node/statements
+formatter-port.test.mjs: *	node/editor
+formatting.test.mjs: *	node/editor
+forward-references.test.mjs: *	node/types
+foundation-storage.test.mjs: *	node/language
+generic-inference.test.mjs: *	node/types
+graph-input-host.test.mjs: *	node/language
+hover.test.mjs: *	node/editor
+increment.test.mjs: *	node/statements
+inference.test.mjs: *	node/types
+interpreter-invocation.test.mjs: *	node/language
+language-service.test.mjs: *	node/editor
 llvm-execution.test.mjs: *	node/llvm-execution
 llvm-execution.test.mjs: LLVM matches interpreter: computed type arguments	execution/every form of values, 4 byte pointers
 llvm-execution.test.mjs: LLVM matches interpreter: computed type arguments	execution/every form of values, 8 byte pointers
@@ -108,11 +108,11 @@ llvm-execution.test.mjs: LLVM matches interpreter: struct values	execution/every
 llvm-execution.test.mjs: LLVM matches interpreter: struct values	execution/values as machine code
 llvm-execution.test.mjs: LLVM matches interpreter: struct values	node/compiled-programs
 module-path-names.test.mjs: *	node/module-path-names
-module-resolution.test.mjs: *	node/module-resolution
-module-scopes.test.mjs: *	node/module-scopes
+module-resolution.test.mjs: *	node/language
+module-scopes.test.mjs: *	node/types
 native-opcode-guest.test.mjs: *	node/native-opcode-guest
-operators.test.mjs: operators preserve values, grouping and effects through Foundation	node/operators
-operators.test.mjs: operators agree with LLVM/Wasm	node/operators
+operators.test.mjs: operators preserve values, grouping and effects through Foundation	node/statements
+operators.test.mjs: operators agree with LLVM/Wasm	node/statements
 operators.test.mjs: null_operators preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
 operators.test.mjs: null_operators preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
 operators.test.mjs: null_operators agree with LLVM/Wasm	node/compiled-programs
@@ -137,22 +137,22 @@ operators.test.mjs: number_literals agree with LLVM/Wasm	node/compiled-programs
 operators.test.mjs: array_copies preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
 operators.test.mjs: array_copies preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
 operators.test.mjs: array_copies agree with LLVM/Wasm	node/compiled-programs
-operators.test.mjs: every compound operator reuses its binary operation semantics	node/operators
-operators.test.mjs: invalid operator operands are rejected before execution	node/operators
-output-syntax.test.mjs: *	node/output-syntax
-platform.test.mjs: *	node/platform
-precedence.test.mjs: *	node/precedence
-projects.test.mjs: *	node/projects
+operators.test.mjs: every compound operator reuses its binary operation semantics	node/statements
+operators.test.mjs: invalid operator operands are rejected before execution	node/statements
+output-syntax.test.mjs: *	node/editor
+platform.test.mjs: *	node/whole-programs
+precedence.test.mjs: *	node/language
+projects.test.mjs: *	node/language
 raw-memory.test.mjs: *	node/raw-memory
-replacements.test.mjs: *	node/replacements
+replacements.test.mjs: *	node/language
 script-compute.test.mjs: *	node/script-compute
 shader-grid.test.mjs: *	node/shader-grid
-structs.test.mjs: *	node/structs
-targets.test.mjs: *	node/targets
-templates.test.mjs: *	node/templates
+structs.test.mjs: *	node/types
+targets.test.mjs: *	node/editor
+templates.test.mjs: *	node/types
 temporal-project.test.mjs: *	node/temporal-project
-wasi-host.test.mjs: *	node/wasi-host
-wasm.test.mjs: *	node/wasm
+wasi-host.test.mjs: *	node/language
+wasm.test.mjs: *	node/language
 webgpu-active-pass.test.mjs: *	node/webgpu-active-pass
 webgpu-resident-handles.test.mjs: *	node/webgpu-resident-handles
 npm ci: the locked packages of the Playground	site/packages

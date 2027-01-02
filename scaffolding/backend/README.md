@@ -108,8 +108,9 @@ context/module still has one owner. Link services use separate request worlds.
    retains its raw LLVM text by default.
 4. `backend_optimize(backend, enabled)` verifies again and by default retains the resulting
    LLVM text. With optimization enabled it runs
-   `function(sroa,mem2reg,instcombine<no-verify-fixpoint>,simplifycfg),default<O2>`
-   with verification at the lowering/optimization boundaries. Set the Tower
+   `function(sroa,mem2reg,instcombine<no-verify-fixpoint>,simplifycfg)` and the
+   list in `ordinary_passes.tower`, which is LLVM's `default<O2>` without the passes that
+   change nothing in Tower's code. It runs them with verification at the lowering/optimization boundaries. Set the Tower
    `BackendVerifyEach` constant in `pipeline.tower` to `1` when debugging passes
    to additionally verify after every pass (including interpreter optimization).
    With optimization disabled it retains unoptimized IR. This does not change
@@ -347,12 +348,60 @@ order. Existing runtime names and signatures are unchanged.
 `backend_disassemble(bytes, length, triple)` owns a separate decoder result.
 Read `backend_disassembly_text` and release with `backend_disassembly_close`.
 Wasm decoding bounds section/body/LEB reads, skips local declarations, and uses
-linking/export/name metadata for function labels. `object_code.tower` finds the
-code and the names in objects and programs of all systems, and Tower reads the
-instructions of x64 and arm64 with its own tables (`isa_x64.tower`,
-`isa_arm64.tower`). LLVM's C decoder is asked for WebAssembly, for other
-processors and for what a table doesn't have, like AVX-512. Display remains limited
-to 2 MiB. The data is platform output, never Tower program interchange.
+linking/export/name metadata for function labels. Objects and programs for
+processors are the work of `instructions_native.tower`, which a page that only
+makes WebAssembly doesn't have. There `object_code.tower` finds the code and the
+names in the files of all systems, and Tower reads the instructions of x64 and
+arm64 with its own tables (`isa_x64.tower`, `isa_arm64.tower`). LLVM's C decoder
+is asked for WebAssembly, for other processors and for what a table doesn't have,
+like AVX-512. Where a linker has to
+fill in a number, the listing of an object has the name that belongs there, as an
+assembler would write it: `call memcpy`, `[rip + stdout@GOTPCREL]`. A linked
+program doesn't have these names any more, so `BackendSession` shows the object,
+except for WebAssembly. Display remains limited to 2 MiB. The data is platform
+output, never Tower program interchange.
+
+## Results in a store
+
+`--store FOLDER` keeps what LLVM takes long to make: the module after the large list of passes, as bitcode, and the
+object. When the compiler needs one of them again, it takes it from there. `--timings` says how many came from the
+folder and how many are new in it. If other programs start the compiler for you, name the folder in the variable
+`TOWER_STORE`. Without one of the two, the compiler writes nothing outside of its outputs.
+
+The output, the messages and the depfile are the same with and without the folder:
+
+- The key of a result is the SHA-256 of everything that LLVM reads for it: the module as bitcode, which has the layout
+  of data and the attributes of each function, the target, processor, features, level, relocation and code model of the
+  machine, the list of passes, LLVM's version and the digest of its library file.
+- Our own steps before, between and after always run, so they need no place in a key.
+- Bitcode doesn't say in which order the users of a value stand, and some passes go by that order. So
+  [`use_order.tower`](use_order.tower) puts them in the order of the module before each of the two steps, also without
+  a store.
+- Each file has the key, the length and a sum of its content in front. If one of them is wrong, the file is removed, and
+  LLVM does the work again.
+
+Nothing in the folder is needed, and you can delete it at any time. Any number of compilers can use it at once. It
+holds at most 1 GiB, and at most a sixteenth of what is free on its disk. What nobody has used for the longest time
+goes first. [`host/result_store.tower`](../host/result_store.tower) is the store itself. It knows nothing of LLVM.
+[`stored_code.tower`](stored_code.tower) is its only user.
+
+The result of the passes is only kept if nobody wants LLVM's text, because LLVM gives types other names when it reads a
+module into a context that knows them. The profiles that record a program remember single instructions over the passes,
+so only their objects are kept.
+
+## Objects without LLVM
+
+With `--backend tower`, `rows_object.tower` makes an object from
+[Tower's instructions](../../docs/tower-instructions.md). It makes and optimizes
+them, gives every function its thread and its name, and leaves the rest to a
+writer, which is a `RowsWriter` of `rows_object_parts.tower`. The one for machine
+code is `machine_rows_object.tower`, so far for x64 at level 0
+([how it works](../../docs/machine-code-rows.md)). The one for WebAssembly is
+`wasm_rows_object.tower`, for every level
+([how it works](../../docs/webassembly-rows.md)). `driver_compile_rows` in
+`host/driver_compile.tower` chooses between them by the target, and everything
+before and behind them is the same. The caller gets the file, or the reason why
+there is none with its place in the source. Nothing goes to LLVM instead.
 
 ## Linking and backend service
 

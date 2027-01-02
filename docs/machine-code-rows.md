@@ -2,7 +2,13 @@
 
 Tower's own writer for processors goes over the [rows](tower-instructions.md) of a function and writes its instructions. This page describes x64 at level 0: how instructions are chosen, where values are kept and how functions are called. At the end it says what arm64 shares, and what changes at levels 1 and 2.
 
-**State on 1 January 2027:** a design, and nothing of it runs yet. Today all machine code comes from LLVM. `--backend` will choose between the two until Tower's writer is as good, and never by itself.
+**State on 1 January 2027:** level 0 for x64 works, for Windows and for Linux:
+
+```
+tower program.tower --backend tower --no-optimize -o program
+```
+
+Nothing of LLVM is in such a program. 347 programs of the tests do the same as in the interpreter. All other machine code still comes from LLVM, also in everything that we ship. `--backend` chooses between the two until Tower's writer is as good, and never by itself. What only LLVM can do yet, such as levels 1 and 2, arm64, tests, Stronghold, recording, shaders and `--cpu`, is refused with a message that says so.
 
 ## The order
 
@@ -78,7 +84,7 @@ Rows that need more have a function of their own:
 | `select` | `cmov`, and a jump for floats |
 | `index` | An `i32` gets its sign in 64 bits first. Sizes other than 1, 2, 4 and 8 need `imul` |
 | `copy`, `fill` | Up to 64 bytes of known length through `xmm` registers, all loads before all stores. Else a call of the runtime |
-| `switch` | A table of distances if the cases lie close together, else comparisons |
+| `switch` | Comparisons that leave half of the cases each time. A table of distances for cases that lie close together comes later |
 | `print`, `alloc`, `realloc`, `free`, `trap` | Calls of the runtime, as today |
 
 ## Where a value is kept
@@ -118,17 +124,86 @@ Every call follows the rules of the platform, also inside of a program. They are
 
 **The frame**, from `rsp` upwards: arguments for other functions, variables, places for values. `rsp` doesn't move in between. The start of the function is written last, when the size is known. From 4,096 bytes on it touches every page in order, on every system, so that recursion that goes too deep is always noticed. LLVM does that by itself only for Windows. For the others our compiler asks it to (`backend_touch_pages`).
 
-**Unwind tables** come from one short description: the size of the frame, the saved registers and their places. Windows, ELF and Mach-O each have a writer for it.
+**Unwind tables** come from one short list of [steps](#from-the-walk-to-the-object-file). Windows, ELF and Mach-O each have a writer for it. A table for Windows can't describe a stack register that moves in a loop, and running out of stack happens right there. So on Windows another register goes down over the pages, and `rsp` moves once behind it. Linux before version 5.0 refuses an access far below `rsp`, so there `rsp` goes along, and `r11` stands for it in the steps.
 
 ## Numbers, traps and jumps
 
 - Whole numbers up to 32 bits are held as in [WebAssembly](webassembly-rows.md#numbers-and-addresses), and the upper half of the register is 0. Floats, NaN and conversions follow the same rules as there.
-- In the deterministic mode, a function that computes with floats looks at its start whether the processor rounds as usual. If not, it sets that and gives the old setting back at its end.
+- In the deterministic mode, every NaN that is computed gets the same bits. `min`, `max`, `sqrt` and rounding give Tower's own NaN in both modes, like [their functions in the library](../scaffolding/library/number_instructions.tower). Rows that compute with floats set how the processor rounds in front of them, and behind them it rounds as before. So whoever is called from there, and the caller after a trap, finds its own setting.
 - **Wherever a row can trap, the test stands in front of it.** The call of the trap, with its text and place, stands behind the function, so the usual way goes straight on. No test is written where a constant or the row itself (`c`) says that it can't fail.
 - Jumps down have 4 bytes for their distance. At level 2 a last step shortens them. Jumps up are as short as possible from the start.
 - Places in the source are a list for each function, as in WebAssembly.
 
 Only SSE2 is taken for granted. SSE4.1, BMI2, AVX2 and others come with `--cpu` and `--target-features`, as today.
+
+## What the parts hand to each other
+
+The walk over the rows, the encoder of each processor and the object file are written and tested on their own. This is all that they know of each other.
+
+### From the walk to an encoder
+
+[The table of instructions](../scaffolding/backend/isa.tower) has an entry for each form, such as `add Ev,Ib`. An `IsaCode` is a form with its values: registers, addresses and numbers. `x64_write` and `arm64_write` make bytes of it, and the disassembler makes the same record from the bytes.
+
+**A value that doesn't fit is an answer and no error.** `x64_write` returns 0 bytes and `arm64_write` false, and nothing else has happened. `x64_fits` and `arm64_fits` ask about one value. So every limit stands in the encoder only, and nobody compares with 127 or 4,095 anywhere else. The walk tries the forms of a line in their order and takes the first one that fits. If there is none, the number goes into a register first.
+
+**A number that comes later**, such as a distance in the file, is marked with `later`. It gets all the bytes that it can have, whatever it is now. Afterwards `at` and `bytes` of the value say where it stands in the instruction.
+
+### From the walk to the object file
+
+For each function of the program there is a `MachineFunction` from [machine_types.tower](../scaffolding/backend/machine_types.tower), in the order of the rows. All places in it count from its first byte, so a function can be put anywhere, and can be kept for the next build.
+
+| | What it says | What comes from it |
+|---|---|---|
+| `code` | The bytes, with zeros where something comes later | |
+| `notes` | What the code names from outside | The work of the linker |
+| `marks` | Where in the source the instructions come from | The table of lines |
+| `steps` | How the frame comes and goes | The unwind tables |
+
+**A note** has two halves: what is meant, and how the instruction holds it.
+
+| How | Instructions | ELF | Windows | Mach-O |
+|---|---|---|---|---|
+| `Call` | `call`, `bl` | `PLT32`, `CALL26` | `REL32`, `BRANCH26` | `BRANCH`, `BRANCH26` |
+| `Distance` | `lea rax, [rip+x]` | `PC32` | `REL32` to `REL32_5` | `SIGNED` to `SIGNED_4` |
+| `Table` | `mov rax, [rip+x]` | `REX_GOTPCRELX` | | `GOT_LOAD` |
+| `Page`, `Low` | `adrp`, then `add`, `ldr` or `str` | `ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, `LDST64_ABS_LO12_NC` and so on | `PAGEBASE_REL21`, `PAGEOFFSET_12A`, `PAGEOFFSET_12L` | `PAGE21`, `PAGEOFF12` |
+| `TablePage`, `TableLow` | `adrp`, `ldr` | `ADR_GOT_PAGE`, `LD64_GOT_LO12_NC` | | `GOT_LOAD_PAGE21`, `GOT_LOAD_PAGEOFF12` |
+| `Number`, `NumberLow`, `NumberHigh` | `mov`, `movz`, `movk` | none | none | none |
+
+The last line is for numbers that only the object file knows: that of a type, and a place in the source. The rows of a function don't say where it begins in its file, so that they stay the same when something above it changes. The object file adds that and writes the number itself.
+
+**Traps** need nothing of their own. Behind the last `ret` of a function stands a call of the runtime for each place that can trap, with its text and its place, and each of the three has a note. An instruction that stops the processor comes last, because whoever looks at the stack expects that a call goes on inside of its function.
+
+**The steps** of a function with `sub rsp, 56`, as in the example above:
+
+| From here on | Step | |
+|---|---|---|
+| Byte 4 | `Base`, `rsp`, 64 | What belongs to the caller begins 64 bytes above `rsp`. 8 of them are the address to return to |
+| Behind `add rsp, 56` | `Gone` | All is as at the start |
+| Behind `ret` | `Again` | Only if something follows, such as traps |
+
+`Saved` says where a register of the caller is. Level 0 has that only for the record of the old frame on macOS: `Saved` for `x29` and `x30`, then `Base` from `x29`.
+
+### The object file
+
+[machine_object.tower](../scaffolding/backend/machine_object.tower) first gives everything its place, one after the other. Then several threads copy the code and write the rest, each into places of its own. So the file is the same with every number of threads.
+
+| | ELF | Windows | Mach-O |
+|---|---|---|---|
+| Code | `.text` | `.text` | `__text` |
+| Constants | `.rodata` | `.rdata` | `__const` |
+| Data, and constants with addresses in them | `.data` | `.data` | `__data` |
+| Data that begins as zeros | `.bss` | `.bss` | `__bss` |
+| What the frames look like | `.eh_frame` | `.xdata` | `__eh_frame` |
+| All functions, each with its frame | | `.pdata` | `__compact_unwind` |
+
+**What lies in the same file needs no linker.** A call of another function there gets its distance at once. On x64 so does the address of a function. The linker therefore has to keep the code of a file together, and for macOS the file says so.
+
+**On arm64** an instruction has little room for what is added to a symbol, except on Linux. So each part has a symbol of its own every 1 MB, and functions are named by their own symbols.
+
+**The tables** all come from `steps`. Only the one for Windows on arm64 also reads the instructions, because it wants a code for each one from where the function begins to take back its frame up to the `ret`. macOS has a short form. It is used for functions that save nothing, and on arm64 for those that save only the record of the old frame. All others have an entry as on Linux, too. `check compare/machine` asks Clang for the tables of 500 random functions and compares them with ours.
+
+What it refuses, with a text and the symbol: more than 2 GB in one part, a symbol that another file may replace, a frame that the table of Windows can't describe, and a function of 1 MB or more for Windows on arm64. LLVM splits the entry of such a function.
 
 ## What arm64 shares
 
@@ -182,9 +257,9 @@ The rest of the way to fast code: the optimizer turns variables into values and 
 
 ## Tests
 
-- **Functions of rows**, by hand for each case above, and random ones that can run, from `tests/operation_random.tower`. Thousands of them are linked into one program, and their results have to be those of `operation_meaning.tower`.
-- **A checker follows every value** through registers and memory. The writer notes where it reads each operand, and our disassembler says what every instruction changes. So a wrong register is found also where the result happens to be right. It is written before the writer. A trial in Tower had 118 lines.
-- **Every program of the execution suites** is compiled, linked and run, on Windows directly and for Linux in the emulator, for both processors. Output, message and place are those of the interpreters.
+- **Functions of rows**, with every operation, every type and the numbers at the ends of each type, and random ones that can run, from `tests/operation_random.tower`. What they do has to be the same as in `operation_meaning.tower`: what is printed, the message and its place, the result and every byte of memory.
+- **A processor in Tower runs them**, [x64_run.tower](../scaffolding/tests/x64_run.tower), one instruction after the other. It is as simple as possible and looks closer than a real one. What nobody promises is garbage there: registers at the start of a function and behind a call, the upper half of a number of 32 bits, and the stack behind a call. It stops where the code reads something that nobody has written, leaves its part of the stack, or can't find its caller by the steps of the frame. So a wrong register is found where it is read, and that on every computer.
+- **347 programs of the tests** are compiled, linked and run, for Windows and for Linux. Each has to print the same as in the interpreter, and to end in the same way. [The list](../scaffolding/tests/native_programs.txt) says which ones are missing and why.
 - The same bytes with 1, 2, 4 and 8 threads, and on every computer.
 
 ## What counts as done
@@ -193,11 +268,11 @@ The rest of the way to fast code: the optimizer turns variables into values and 
 
 **Level 2 on x64:** the compiler itself needs at most 1.1 times the time of the one that LLVM makes, for the same input. `llc` can write the same compiler with LLVM's simple allocator, or without splitting. This trial comes first and shows how much of that tenth the registers may cost. A small function may take 90 µs at level 2, later 60. [The optimizer](optimizer.md#h-what-it-costs) needs about 30 of them.
 
-**The compiler itself** needs rows that don't exist yet: atomic operations, counting of bits, and one for operations of the processor with a number. `cpuid`, `xgetbv` and system calls are such numbers, in a table beside the instructions.
+**The compiler itself** also asks the processor what it can do. `cpuid`, `xgetbv` and system calls become one row for operations of the processor with a number, in a table beside the instructions.
 
 **Not part of this:** vectors, until there are rows for them. 32-bit x86, ARMv7 and `--sanitize` stay with LLVM.
 
-The order: the checker with registers and places; whole numbers, control flow and calls for Windows and Linux; floats, macOS and unwind tables; `--backend tower`; arm64.
+The order from here: registers for a whole function; the rows of the optimizer; macOS; arm64.
 
 ## Open
 
@@ -208,5 +283,4 @@ The order: the checker with registers and places; whole numbers, control flow an
 
 - LLVM 23.1.8: `X86FastISel.cpp` and `AArch64FastISel.cpp` for instructions, `RegAllocFast.cpp` for registers in one block, `RegAllocGreedy.cpp` and `SplitKit.cpp` for a whole function, `X86FrameLowering.cpp` and `X86CallingConv.td` for frames and calls.
 - TPDE, [A Fast Adaptable Compiler Back-End Framework](https://arxiv.org/abs/2505.22610), and its `CompilerBase.hpp`.
-- S. Rideau and X. Leroy, "Validating Register Allocation and Spilling", CC 2010, for the checker.
 - System V ABI for AMD64, Microsoft's x64 calling convention, Arm's AAPCS64, Apple's page on arm64.

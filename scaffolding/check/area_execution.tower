@@ -14,14 +14,15 @@ fn area_execution(check: Check*): void {
         ? "import host.driver_windows; import host.driver_windows_arguments; import host.driver_paths_windows;"
         : "import host.driver_posix; import host.driver_{os}; import host.driver_paths_posix; import host.driver_stat_{os-cpu};");
     step(check, {name: "execution/suites source", makes: "execution/suites.tower",
-        run: "{check} do write {build}/execution/suites.tower '{driver} import tests.execution_main;'", ..default});
+        run: "{check} do write {build}/execution/suites.tower '{driver} import tests.execution_main; import tests.execution_temporal; import tests.syntax_live_attributes; import tests.temporal_filter_edits;'", ..default});
+    // One unit, because these have 90 modules in common. The compiler in bootstrap/linux-x64 has no room for it, so the
+    // old recipe's CMake build makes a unit of each. Optimized, because the tests for Temporal compile parts of that engine, and then
+    // run them for a minute.
     unit(check, "execution/suites", "{build}/execution/suites.tower");
     unit(check, "execution/meaning", "tests/execution_meaning.tower");
-    // Isolate the oracles from the execution driver and export just their entry.
-    bound_unit(check, "execution/temporal", "tests/execution_temporal.tower", "--entry-only execution_temporal_tests");
-    test_unit(check, "execution/attributes", "tests/syntax_live_attributes.tower");
-    test_unit(check, "execution/filter", "tests/temporal_filter_edits.tower");
-    program(check, "execution/suites", "execution/suites execution/meaning execution/temporal execution/attributes execution/filter {language-worlds} core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
+    unit(check, "execution/random", "tests/execution_random_rows.tower");
+    unit(check, "execution/wasm", "tests/wasm_run.tower");
+    program(check, "execution/suites", "execution/suites execution/meaning execution/random execution/wasm {language-worlds} core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
 
     native_tests(check, "execution/guest memory model", "tests/guest_memory_model_test.tower", 1, "");
     native_tests(check, "execution/memory of programs for Linux", "host/guest_linux_test.tower", 9, "");
@@ -40,6 +41,7 @@ fn area_execution(check: Check*): void {
     both_sizes(check, "known", "Known bindings: separate immutability/staging, effects, Foundation and worker determinism pass.");
     suite(check, "attributes", "Declaration attributes: typed constructors, callbacks, arrays, diagnostics, Foundation and workers pass.");
     suite(check, "functions", "Function values: typed calls, nullability, async functions, staging, cache, round trips and worker determinism pass.");
+    suite(check, "value-blocks", "Blocks, loops and labels that hand on values: both interpreters, two models, Foundation, all numbers of threads and the messages are right.");
     // Programs that no source has: loops and choices with several results, jumps from everywhere.
     suite(check, "random-rows", "stop with a message, and all do the same as the model.");
     // A module that was edited while its program runs: one function after the other, in the host's memory.
@@ -109,7 +111,7 @@ fn driver_services(check: Check*): void {
     set(check, "asked", "{asked} --keep driver_platform_separator --keep driver_platform_spirv_distinct --keep driver_platform_temporary --keep driver_project_resolve");
     bound_unit(check, "execution/system", "{build}/execution/system.tower", "{asked} --keep driver_platform_write --exports bound");
     test_unit(check, "execution/support", "tests/execution_support.tower");
-    archive(check, "execution/services", "execution/system execution/support execution/meaning");
+    archive(check, "execution/services", "execution/system execution/support execution/meaning execution/wasm");
 }
 
 // A worker finds a value that the program captures while it compiles. The test stands between
@@ -119,9 +121,10 @@ fn staged_capture(check: Check*): void {
         run: "{check} do write {build}/execution/capture.tower '{driver} import tests.staged_capture_publication;'", ..default});
     test_unit(check, "execution/capture", "{build}/execution/capture.tower");
     test_unit(check, "execution/capture-main", "tests/staged_capture_main.tower");
-    module_unit(check, {name: "execution/capture-interpreter", source: "compiler/units/interpreter.tower",
+    test_unit(check, "execution/capture-interpreter", "tests/staged_capture_interpreter.tower");
+    module_unit(check, {name: "execution/capture-publish", source: "compiler/semantic_known_publish.tower",
         names: "semantic_known_publish_kernel capture_publish_original", plain: true, ..default});
-    set(check, "capturing", "{language-worlds} execution/capture execution/capture-interpreter core/frontend core/threads");
+    set(check, "capturing", "{language-worlds} execution/capture execution/capture-interpreter execution/capture-publish core/frontend core/threads");
     program(check, "execution/capture", "execution/capture-main {capturing} core/files-read core/memory");
     language_step(check, {name: "execution/staged capture", run: "{build}/execution/capture{exe} {scaffolding}",
         shows: "The value that a worker captured reached the program", ..default});
@@ -155,19 +158,30 @@ fn small_programs(check: Check*): void {
 // tests/MODULE.expected. Without that file it prints 0.
 fn every_form(check: Check*): void {
     forms_of(check, {name: "language", four: "all", eight: "all",
-        modules: "language_control language_collections language_enums compiler_batch backend_popcount backend_stack backend_import_constants operators null_operators byte_literals implicit_conversions text_equality method_calls number_literals array_copies integer_shifts shift_counts condition_branches", ..default});
+        modules: "language_control language_collections language_enums compiler_batch backend_popcount backend_stack backend_import_constants operators null_operators byte_literals implicit_conversions text_equality method_calls number_literals array_copies integer_shifts shift_counts condition_branches local_values", ..default});
     forms_of(check, {name: "values", four: "all", eight: "optimized",
         modules: "computed_type_arguments function_values narrow_integers named_initialization body_continuation struct_values", ..default});
     // A type is no value for LLVM. So LLVM has to refuse a program that holds types while it runs in an interpreter.
     forms_of(check, {name: "statement_forms", four: "all", eight: "all", modules: "statement_forms",
         shows: "The program prints the same in every form but LLVM's, because it holds types", ..default});
-    // Without the optimizer, LLVM's text of these has 11 MB. It has no kind of statement that the rows above and the optimized text don't have.
+    // Without the optimizer, LLVM's text of these has 1.7 MB. It has no kind of statement that the rows above and the optimized text don't have.
     forms_of(check, {name: "storage", four: "optimized", eight: "optimized", modules: "entity_storage_matrix work_schedule_matrix entity_views generic_registry", ..default});
     forms_of(check, {name: "entities", four: "interpreters", eight: "interpreters", modules: "entities", ..default});
     // LLVM finds its own instruction in the shifts, masks and sums of backend_popcount.
     step(check, {name: "execution/bit-counts.ll", makes: "execution/bit-counts.ll", depfile: "{build}/execution/bit-counts.d",
         run: "{tower} {scaffolding}/tests/backend_popcount.tower --jobs 1 --emit llvm-optimized --target wasm32-unknown-unknown --foundation {scaffolding}/foundation.tower -o {build}/execution/bit-counts.ll --depfile {build}/execution/bit-counts.d", ..default});
     step(check, {name: "execution/bits are counted with one instruction", run: "{check} do lines {build}/execution/bit-counts.ll +@llvm.ctpop.", silent: true, ..default});
+    // Also without the optimizer, a variable that never changes after its declaration is a value, and so is nearly every temporary.
+    step(check, {name: "execution/local-values.ll", makes: "execution/local-values.ll", depfile: "{build}/execution/local-values.d",
+        run: "{tower} {scaffolding}/tests/local_values.tower --jobs 1 --emit llvm --target wasm32-unknown-unknown --foundation {scaffolding}/foundation.tower -o {build}/execution/local-values.ll --depfile {build}/execution/local-values.d", ..default});
+    // The program's variables are called after what they have to be. Its functions 3 to 10 have no label, and number 11 has one.
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do lines {build}/execution/local-values.ll '-%value_* = alloca ' '2%place_sum = alloca '");
+    var places: u8*[13] = {"start", "seen", "pair", "round", "inner", "flag", "result", "skip", "number", "set", "count", "left", "now"};
+    foreach (var place in &places) { line.text(" '1%place_").text(place).text(" = alloca '"); }
+    for (var i: u64 = 3; i <= 10; i++) { line.text(" '-%v").value(i).text("_* = alloca '"); }
+    line.text(" '6%v11_* = alloca '");
+    step(check, {name: "execution/variables without a place in memory", silent: true, run: line_text(&line), ..default});
 }
 struct FormsRow {
     name: u8*;
@@ -208,12 +222,13 @@ fn forms_of(check: Check*, row: FormsRow): void {
     step(check, {name: "execution/{program} as machine code", run: "{build}/execution/forms-{program}{exe}", prints_file: "{build}/execution/forms-{program}.expected", ..default});
 }
 
-// "--interpret-fast" gives two rows: one with the bytecode that comes back from LLVM, and one with
-// what Tower writes itself.
+// "--interpret-fast" gives three rows: one with the bytecode that comes back from LLVM, and two with
+// what Tower makes itself, as it was written and optimized.
 fn interpreted(check: Check*, name: u8*, source: u8*, mode: u8*, row: Step): void {
     if span_equal(mode, "--interpret-fast") {
-        var plain: TextBuilder = default; defer plain.dispose();
+        var plain: TextBuilder = default; var optimized: TextBuilder = default; defer { plain.dispose(); optimized.dispose(); }
         interpreted(check, line_text(plain.text(name).text(", without LLVM")), source, "--interpret-fast --no-optimize --backend tower", row);
+        interpreted(check, line_text(optimized.text(name).text(", optimized without LLVM")), source, "--interpret-fast --backend tower", row);
     }
     // {build}/reads/{reading}.d is the list of files that the step reads.
     set_file_name(check, "reading", name);
@@ -237,19 +252,44 @@ fn bit_operations(check: Check*): void {
     interpreted(check, "execution/bit operations, fast without optimizing", "{scaffolding}/tests/bit_operations.tower", "--interpret-fast --no-optimize",
         {prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
     step(check, {name: "execution/bit-operations (program)", makes: "execution/bit-operations{exe}", depfile: "{build}/execution/bit-operations.d",
-        run: "{tower} {scaffolding}/tests/bit_operations.tower --jobs 1 --foundation {scaffolding}/foundation.tower --cc {clang} -o {build}/execution/bit-operations{exe} --depfile {build}/execution/bit-operations.d", ..default});
+        run: "{tower} {scaffolding}/tests/bit_operations.tower --jobs 1 --foundation {scaffolding}/foundation.tower -o {build}/execution/bit-operations{exe} --depfile {build}/execution/bit-operations.d", ..default});
     step(check, {name: "execution/bit operations, machine code", run: "{build}/execution/bit-operations{exe}", prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
 }
 
-// Tower's own backend writes bytecode so far, and doesn't optimize it. It says so.
+// Tower's own backend writes bytecode and WebAssembly so far, and machine code for x64. Only it has all three levels. It says so.
 fn own_backend(check: Check*): void {
-    var only = "--backend tower makes bytecode only. Use it with --emit bytecode or --interpret-fast";
+    var only = "--backend tower makes bytecode, WebAssembly and machine code only.";
     refused_backend(check, "unknown one", "--interpret-fast --backend other", "Expected --backend llvm or tower, got: other");
     refused_backend(check, "not every step", "--interpret --no-optimize --backend tower", only);
-    refused_backend(check, "no machine code", "--emit object --no-optimize --backend tower -o none.o", only);
     refused_backend(check, "no text of LLVM", "--interpret-fast --no-optimize --backend tower --optimized-ir none.ll", only);
-    refused_backend(check, "not optimized", "--interpret-fast --backend tower",
-        "--backend tower doesn't optimize yet. Add --no-optimize or use --backend llvm.");
+    refused_backend(check, "level 1 with LLVM", "--interpret-fast --level 1", "--level 1 needs --backend tower. LLVM has only the levels 0 and 2.");
+    refused_backend(check, "unknown level", "--interpret-fast --backend tower --level 3", "Expected --level 0, 1 or 2, got: 3");
+    interpreted(check, "execution/own backend: level 1", "{scaffolding}/tests/distribution_program.tower", "--interpret-fast --backend tower --level 1", {prints: "42", ..default});
+    refused_backend(check, "instructions as they are", "--emit instructions -o none.tower", "--emit instructions doesn't optimize yet. Add --no-optimize.");
+    // What only LLVM can do as machine code or WebAssembly. area_machine.tower and area_webassembly.tower have programs from Tower's own.
+    var x64 = "--target x86_64-unknown-linux-gnu --no-optimize ";
+    no_machine_code(check, "optimized", "--target x86_64-unknown-linux-gnu", "", "optimized machine code, or add --no-optimize");
+    no_machine_code(check, "arm64", "--target aarch64-unknown-linux-gnu --no-optimize", "", "programs that don't run on x64 with Windows or Linux");
+    no_machine_code(check, "macOS", "--target x86_64-apple-macos11 --no-optimize", "", "programs that don't run on x64 with Windows or Linux");
+    no_machine_code(check, "--unit", x64, "--unit {scaffolding}/library/utf8.tower", "several sources, --unit");
+    no_machine_code(check, "--link-executable", x64, "--link-executable", "a program from finished object files");
+    no_machine_code(check, "Stronghold", x64, "--profile stronghold", "Stronghold");
+    no_machine_code(check, "--execution-profile", x64, "--emit object --execution-profile none.txt", "a program that records what it does, --execution-profile");
+    no_machine_code(check, "--symbol", x64, "--emit object --symbol none", "shaders, --symbol");
+    no_machine_code(check, "--runtime", x64, "--emit object --library --runtime", "a part of Tower's own runtime, --runtime");
+    no_machine_code(check, "--cpu", x64, "--cpu x86-64-v3", "--cpu");
+    no_machine_code(check, "--target-features", x64, "--target-features +avx2", "--target-features");
+    var wasm = "--emit object --target wasm32-wasip1 ";
+    no_machine_code(check, "WebAssembly with vectors", wasm, "--target-features +simd128", "vectors, --target-features +simd128");
+    no_machine_code(check, "WebAssembly for threads", wasm, "--target-features +atomics", "memory that several threads share, --target-features +atomics");
+    step(check, {name: "execution/own backend: no machine code: --test-native", status: 1, shows: "--backend tower can't do this yet. Use --backend llvm for tests",
+        run: "{tower} --test-native {scaffolding}/library/utf8_test.tower --jobs 1 --foundation {scaffolding}/foundation.tower --backend tower --no-optimize", ..default});
+}
+fn no_machine_code(check: Check*, name: u8*, options: u8*, more: u8*, words: u8*): void {
+    set(check, "machine-name", name); set(check, "machine-words", words);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("--backend tower ").text(options).text(more).text(" -o none");
+    refused_backend(check, "no machine code: {machine-name}", line_text(&line), "--backend tower can't do this yet. Use --backend llvm for {machine-words}");
 }
 fn refused_backend(check: Check*, name: u8*, options: u8*, shows: u8*): void {
     set(check, "how", name);

@@ -5,6 +5,11 @@
 Accept every edit, including insertions, deletions and length changes. Apply
 the same rule to the compiler and to ordinary programs. Repair starts at
 the changed observations and works forward in dynamic occurrence order.
+A history can keep pieces of code in place of single operations. Then the
+repair restarts at the start of the piece that holds the changed operation,
+never earlier. Such a piece has no call, no loop and no effect outside, and
+depends on its recorded inputs alone. The inspector may run it again to show
+a value inside of it. The owner decided both on 1 January 2027.
 Never move backward, restore a checkpoint or snapshot, replay a chronological
 suffix, or record the whole program again as a fallback.
 
@@ -2473,11 +2478,12 @@ Put the checked operations, layouts and internal use edges in a shared
 recipe. A dynamic visit needs its place in occurrence order, owning
 activation, input producers, externally visible results and readers.
 Give each member a stable logical ordinal so a limit or trap can end the
-visit at that exact operation. Keep enough bits to inspect every result,
-compute the same digest and stop propagation at convergence. An internal
-result that is exactly the bits of an available input can refer to those
-bits. A value that cannot be obtained directly needs retained storage.
-Reading history must never require executing the block again.
+visit at that exact operation. Keep enough bits to compute the same digest
+and stop propagation at convergence. An internal result that is exactly the
+bits of an available input can refer to those bits. A value that is needed
+beyond the block and cannot be obtained directly needs retained storage. To
+show one inside of it, the inspector may run the block again from its
+recorded inputs, if it has no call, no loop and no effect outside.
 
 For example, a loop that updates a private accumulator can keep intermediate
 arithmetic in registers. A byte range used only within one visit can live
@@ -2622,8 +2628,9 @@ Temporal skip the other one.
    ordered effect. Keep the bits or an exact representation needed for
    the digest. If a private value can become observable, retain it or
    divide the block there. No replay to reconstruct history. Only the
-   inspector may run one private call again from its recorded inputs, to
-   show what happened inside it (`AGENTS.md`).
+   inspector may run one private call, or one recorded piece without a
+   call or a loop, again from its recorded inputs, to show what happened
+   inside it (`AGENTS.md`).
 4. Keep independent calls separate even when batching them for a worker
    or shader. Validate producer identities and revisions, then publish
    in occurrence order. No escaping scratch, hidden shared stores or

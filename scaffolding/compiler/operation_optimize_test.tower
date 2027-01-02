@@ -1,0 +1,330 @@
+import tower;
+import .library.entity_types;
+import .library.graph_components;
+import .library.testing;
+import .library.work_budget;
+import .library.work_budget_types;
+import .tests.operation_runs;
+import .tests.operation_walks;
+import foundation_memory;
+import operation_body;
+import operation_check;
+import operation_optimize;
+import operation_program;
+import operation_types;
+
+var walks: Walks;
+var optimizer: OpOptimizer;
+var calls: u32;          // So many are left in the program.
+
+// The program runs once as it was written, and once after the optimizer.
+fn optimized_same(t: Walks*, level: u32, fuel: usize): u8* {
+    var before: Seen = default; defer before.output.dispose();
+    var after: Seen = default; defer after.output.dispose();
+    walks_run(t, false, fuel, &before);
+    if before.outcome == MeaningOutcome.Running { return null; }
+    t.target.limits = optimize_limits(level);
+    optimizer = {target: t.target, ..default}; defer operation_optimizer_dispose(&optimizer);
+    if operation_optimize(&optimizer, &t.program) != WorkBudgetError.None { return "The optimizer has failed"; }
+    calls = 0;
+    foreach (var &function in &t.program.functions) {
+        var fault = operation_check(&t.checker, function.body, t.target.pointer_bytes);
+        if fault.rule != null { return fault.rule; }
+        for (var row: u32 = 1 .. function.body.op_count) { if function.body.ops[row].code == OpCode.Call { calls++; } }
+    }
+    walks_meaning(t, fuel, &after);
+    return seen_same(&before, &after) ? null : "A program does something else after the optimizer";
+}
+
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    for (var seed: u64 = 1 .. 600) {
+        t.random.random.seed(seed, 1);
+        run_program(&t.random, 1 + t.random.random.below(7), 20 + t.random.random.below(100));
+        for (var level: u32 = 1 .. 3) {
+            var fault = optimized_same(t, level, 30000);
+            assert(fault == null, fault);
+        }
+    }
+}
+
+fn add(r: RunRandom*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return run_add(r, {code: code, type: type, a: a, b: b, c: c}); }
+fn number(r: RunRandom*, value: u32): u32 { return run_number(r, OpClass.U32, convert(u64, value)); }
+fn word_at(r: RunRandom*, words: u32, i: u32): u32 { return add(r, OpCode.Index, run_class_pointer(r, OpClass.U32), words, i, 0); }
+var Word: u16 = convert(u16, OpClass.U32);
+var Words: u32 = 12;
+fn words_type(r: RunRandom*): u16 {
+    return body_type(&r.writer, {class: OpClass.Pointer, scalar: OpClass.Array, pointers: 1, symbol: body_symbol(&r.writer, &r.shapes[0]), bytes: convert(u64, Words * 4), alignment: 4, ..default});
+}
+// Changes some words by a number, with five rows for each. Either the number chooses one of them, or it is the turn of all.
+fn write_change(r: RunRandom*, chooses: bool): void {
+    run_begin(r, false);
+    var words = add(r, OpCode.Param, words_type(r), 0, 0, 0);
+    var by = add(r, OpCode.Param, Word, 1, 0, 0);
+    if chooses { add(r, OpCode.Switch, 0, by, 0, 0); }
+    for (var i: u32 = 0 .. Words) {
+        var place = number(r, i);
+        if chooses { add(r, OpCode.Case, 0, body_list(&r.writer, &place, 1), 1, 0); }
+        var at = word_at(r, words, place);
+        var sum = add(r, OpCode.Add, Word, add(r, OpCode.Load, Word, at, 0, 0), by, 0);
+        add(r, OpCode.Store, 0, at, add(r, OpCode.Mul, Word, sum, sum, 0), 0);
+    }
+    if chooses { add(r, OpCode.Case, 0, 0, 0, 0); add(r, OpCode.End, 0, 0, 0, 0); }
+    add(r, OpCode.Return, 0, 0, 0, 0);
+    run_finish(r);
+}
+
+// A long function takes the place of its call if little of it is left with these arguments.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var r = &t.random;
+    r.rows = 128;
+    for (var way: u32 = 0 .. 4) {
+        var chooses = way < 2; var long = way % 2 == 1;
+        run_clear(r);
+        write_change(r, chooses);
+        run_begin(r, true);
+        r.writer.frame_bytes = convert(u64, Words * 4);
+        var words = add(r, OpCode.Local, words_type(r), 0, 1, 0);
+        add(r, OpCode.Fill, 0, words, run_number(r, OpClass.U8, 1), run_number(r, OpClass.USize, convert(u64, Words * 4)));
+        var some = add(r, OpCode.And, Word, add(r, OpCode.Load, Word, word_at(r, words, number(r, 0)), 0, 0), number(r, 3), 0);
+        // Nobody knows which word this is, so all of them stay in memory.
+        if way != 2 { add(r, OpCode.Print, 0, add(r, OpCode.Load, Word, word_at(r, words, some), 0, 0), 0, 0); }
+        var values: u32[2] = {words, chooses && !long ? number(r, 3) : some};
+        add(r, OpCode.Call, 0, run_callee(r, 0), body_list(&r.writer, &values[0], 2), 2);
+        for (var i: u32 = 0 .. Words) { add(r, OpCode.Print, 0, add(r, OpCode.Load, Word, word_at(r, words, number(r, i)), 0, 0), 0, 0); }
+        var nothing = number(r, 0);
+        add(r, OpCode.Return, 0, body_list(&r.writer, &nothing, 1), 1, 0);
+        run_finish(r);
+        for (var level: u32 = 1 .. 3) {
+            var fault = optimized_same(t, level, 30000);
+            assert(fault == null, fault);
+            assert(calls == (long || level == 1 ? 1 : 0), "The wrong call was replaced");
+        }
+    }
+}
+
+// Adds 1 to the word behind its first address, and then to the one behind the second what that was at the beginning.
+fn write_both(r: RunRandom*): void {
+    run_begin(r, false);
+    var words: u32[2] = default;
+    for (var i: u32 = 0 .. 2) { words[i] = add(r, OpCode.Param, run_class_pointer(r, OpClass.U32), i, 0, 0); }
+    var before = add(r, OpCode.Load, Word, words[1], 0, 0);
+    add(r, OpCode.Store, 0, words[0], add(r, OpCode.Add, Word, add(r, OpCode.Load, Word, words[0], 0, 0), number(r, 1), 0), 0);
+    add(r, OpCode.Store, 0, words[1], add(r, OpCode.Add, Word, add(r, OpCode.Load, Word, words[1], 0, 0), before, 0), 0);
+    add(r, OpCode.Return, 0, 0, 0, 0);
+    run_finish(r);
+}
+// Reads four words behind its second address before it writes the sums with 1, 2, 3 and 4 behind the first one.
+fn write_four(r: RunRandom*): void {
+    run_begin(r, false);
+    var to = add(r, OpCode.Param, run_class_pointer(r, OpClass.U32), 0, 0, 0);
+    var from = add(r, OpCode.Param, run_class_pointer(r, OpClass.U32), 1, 0, 0);
+    var sums: u32[4] = default;
+    for (var i: u32 = 0 .. 4) { sums[i] = add(r, OpCode.Add, Word, add(r, OpCode.Load, Word, word_at(r, from, number(r, i)), 0, 0), number(r, i + 1), 0); }
+    for (var i: u32 = 0 .. 4) { add(r, OpCode.Store, 0, word_at(r, to, number(r, i)), sums[i], 0); }
+    add(r, OpCode.Return, 0, 0, 0, 0);
+    run_finish(r);
+}
+// Two addresses can be the same one in only some of the calls, and words can be written over those that
+// were just read. Whatever passes do with memory, both have to come out right, inside of their callers, too.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var r = &t.random;
+    r.rows = 128;
+    run_clear(r);
+    write_both(r);
+    write_four(r);
+    run_begin(r, true);
+    r.writer.frame_bytes = convert(u64, Words * 4);
+    var words = add(r, OpCode.Local, words_type(r), 0, 1, 0);
+    add(r, OpCode.Fill, 0, words, run_number(r, OpClass.U8, 1), run_number(r, OpClass.USize, convert(u64, Words * 4)));
+    // This is 1, but nobody knows it.
+    var one = add(r, OpCode.And, Word, add(r, OpCode.Load, Word, word_at(r, words, number(r, 0)), 0, 0), number(r, 3), 0);
+    for (var i: u32 = 0 .. 5) { add(r, OpCode.Store, 0, word_at(r, words, number(r, i)), number(r, 10 * (i + 1)), 0); }
+    for (var i: u32 = 0 .. 3) {
+        var both: u32[2] = {word_at(r, words, add(r, OpCode.Add, Word, one, number(r, i == 1 ? 5 : 1), 0)), word_at(r, words, number(r, 6))};
+        add(r, OpCode.Call, 0, run_callee(r, 0), body_list(&r.writer, &both[0], 2), 2);
+        add(r, OpCode.Print, 0, add(r, OpCode.Load, Word, both[0], 0, 0), 0, 0);
+    }
+    var ends: u32[2] = {word_at(r, words, number(r, 1)), word_at(r, words, number(r, 0))};
+    add(r, OpCode.Call, 0, run_callee(r, 1), body_list(&r.writer, &ends[0], 2), 2);
+    for (var i: u32 = 0 .. Words) { add(r, OpCode.Print, 0, add(r, OpCode.Load, Word, word_at(r, words, number(r, i)), 0, 0), 0, 0); }
+    var nothing = number(r, 0);
+    add(r, OpCode.Return, 0, body_list(&r.writer, &nothing, 1), 1, 0);
+    run_finish(r);
+    for (var level: u32 = 1 .. 3) {
+        var fault = optimized_same(t, level, 30000);
+        assert(fault == null, fault);
+        assert(calls == 2 - level, "Both of them are short enough for level 2, and one of them for level 1");
+    }
+}
+
+// An index below zero has the bits of its own type and leads back. One that is too large for an address of 4 bytes
+// comes around to the same place. Both find what was written there before, whether the words become values or not.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var r = &t.random;
+    r.rows = 128;
+    var classes: OpClass[5] = {OpClass.I8, OpClass.I16, OpClass.I32, OpClass.I64, OpClass.U32};
+    for (var way: u32 = 0 .. 2 * 2 * convert(u32, countof(classes))) {
+        var class = classes[way / 4]; var stays = way % 2 != 0; var bytes: u32 = way / 2 % 2 == 0 ? 8 : 4;
+        if class == OpClass.U32 && bytes == 8 { continue; }
+        t.target.pointer_bytes = bytes; r.pointer_bytes = bytes;
+        run_clear(r);
+        run_begin(r, true);
+        r.writer.frame_bytes = convert(u64, Words * 4);
+        var words = add(r, OpCode.Local, words_type(r), 0, 1, 0);
+        add(r, OpCode.Fill, 0, words, run_number(r, OpClass.U8, 1), run_number(r, OpClass.USize, convert(u64, Words * 4)));
+        var first = word_at(r, words, number(r, 0));
+        var some = add(r, OpCode.And, Word, add(r, OpCode.Load, Word, first, 0, 0), number(r, 3), 0);
+        add(r, OpCode.Store, 0, first, number(r, 5), 0);
+        // Two halves of a word back from the second one, or nearly all of the memory forward.
+        var halves = run_class_pointer(r, OpClass.U16);
+        var by = class == OpClass.U32 ? 2147483646 : 0 - convert(u64, 2) & run_mask(r, class);
+        var place = add(r, OpCode.Index, halves, add(r, OpCode.Bits, halves, word_at(r, words, number(r, 1)), 0, 0), run_number(r, class, by), 0);
+        add(r, OpCode.Store, 0, place, run_number(r, OpClass.U16, 7), 0);
+        add(r, OpCode.Print, 0, add(r, OpCode.Load, Word, first, 0, 0), 0, 0);
+        // Nobody knows which word this is, so then all of them stay in memory.
+        if stays { add(r, OpCode.Print, 0, add(r, OpCode.Load, Word, word_at(r, words, some), 0, 0), 0, 0); }
+        var nothing = number(r, 0);
+        add(r, OpCode.Return, 0, body_list(&r.writer, &nothing, 1), 1, 0);
+        run_finish(r);
+        for (var level: u32 = 1 .. 3) {
+            var fault = optimized_same(t, level, 30000);
+            assert(fault == null, fault);
+        }
+    }
+}
+
+// What stands behind a row in a loop comes before it in the next round. So a load at the beginning finds
+// what was stored at the end. And a Leave stays if it passes by one whose value only the next round needs.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var r = &t.random; var writer = &r.writer;
+    r.rows = 128;
+    var truth = convert(u16, OpClass.Bool);
+    run_clear(r);
+    run_begin(r, true);
+    writer.frame_bytes = convert(u64, Words * 4);
+    var words = add(r, OpCode.Local, words_type(r), 0, 1, 0);
+    add(r, OpCode.Fill, 0, words, run_number(r, OpClass.U8, 1), run_number(r, OpClass.USize, convert(u64, Words * 4)));
+    var first = word_at(r, words, number(r, 0));
+    var some = add(r, OpCode.And, Word, add(r, OpCode.Load, Word, first, 0, 0), number(r, 3), 0);
+    var start = number(r, 5);
+    var rounds = add(r, OpCode.Loop, 0, body_list(writer, &start, 1), 1, 0);
+    var value = add(r, OpCode.Param, Word, 0, 0, 0);
+    add(r, OpCode.Print, 0, value, 0, 0);
+    add(r, OpCode.Print, 0, add(r, OpCode.Load, Word, first, 0, 0), 0, 0);
+    add(r, OpCode.Store, 0, first, value, 0);
+    // The next one is 3 times as large if only the bits 1 and 4 are set, and otherwise larger by 1.
+    var choice = add(r, OpCode.Block, 0, 0, 0, 0);
+    add(r, OpCode.If, 0, add(r, OpCode.Ne, truth, add(r, OpCode.And, Word, value, number(r, 1), 0), number(r, 0), 0), 0, 0);
+    var inner = add(r, OpCode.Block, 0, 0, 0, 0);
+    add(r, OpCode.If, 0, add(r, OpCode.Ne, truth, add(r, OpCode.And, Word, value, number(r, 2), 0), number(r, 0), 0), 0, 0);
+    add(r, OpCode.Leave, 0, 0, 0, inner);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    add(r, OpCode.If, 0, add(r, OpCode.Ne, truth, add(r, OpCode.And, Word, value, number(r, 4), 0), number(r, 0), 0), 0, 0);
+    var larger = add(r, OpCode.Mul, Word, value, number(r, 3), 0);
+    add(r, OpCode.Leave, 0, body_list(writer, &larger, 1), 1, choice);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    var other = add(r, OpCode.Add, Word, value, number(r, 1), 0);
+    add(r, OpCode.Leave, 0, body_list(writer, &other, 1), 1, choice);
+    var next = add(r, OpCode.End, Word, 0, 1, 0);
+    add(r, OpCode.If, 0, add(r, OpCode.Gt, truth, value, number(r, 100), 0), 0, 0);
+    add(r, OpCode.Leave, 0, 0, 0, rounds);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    add(r, OpCode.Next, 0, body_list(writer, &next, 1), 1, rounds);
+    add(r, OpCode.End, 0, 0, 0, 0);
+    // Nobody knows which word this is, so all of them stay in memory. But that is known only here.
+    add(r, OpCode.Print, 0, add(r, OpCode.Load, Word, word_at(r, words, some), 0, 0), 0, 0);
+    var nothing = number(r, 0);
+    add(r, OpCode.Return, 0, body_list(writer, &nothing, 1), 1, 0);
+    run_finish(r);
+    for (var level: u32 = 1 .. 3) {
+        var fault = optimized_same(t, level, 30000);
+        assert(fault == null, fault);
+    }
+}
+
+// Asks whether an address is null, once for each of these types. The answer also counts what function 0 says.
+fn write_types(r: RunRandom*, first: u32, count: u32, calls_it: bool): void {
+    r.rows = 3 * count;
+    run_begin(r, false);
+    var data = add(r, OpCode.Param, run_class_pointer(r, OpClass.U32), 0, 0, 0);
+    var truth = convert(u16, OpClass.Bool);
+    var odd = run_number(r, OpClass.Bool, 0);
+    for (var i = first .. first + count) {
+        // Nobody looks at the struct, so it can be any address.
+        var record = body_symbol(&r.writer, bits(Entity*, convert(usize, 16 * (i + 1))));
+        var type = body_type(&r.writer, {class: OpClass.Pointer, scalar: OpClass.Struct, pointers: 1, symbol: record, bytes: 4, alignment: 4, ..default});
+        var asked = add(r, OpCode.Eq, truth, add(r, OpCode.Bits, type, data, 0, 0), body_constant(&r.writer, {type: type, kind: OpConstantKind.Number, ..default}), 0);
+        odd = add(r, OpCode.Ne, truth, odd, asked, 0);
+    }
+    if calls_it { odd = add(r, OpCode.Ne, truth, odd, add(r, OpCode.Call, truth, run_callee(r, 0), body_list(&r.writer, &data, 1), 1), 0); }
+    add(r, OpCode.Return, 0, body_list(&r.writer, &odd, 1), 1, 0);
+    run_finish(r);
+}
+
+// If a function would have more types with the rows of its callee than a body can number, the call stays.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    var r = &t.random;
+    var most = convert(u32, maxof(u16)) + 1 - OpTypeFirst; var small: u32 = 12;
+    for (var way: u32 = 0 .. 2) {
+        run_clear(r);
+        write_types(r, 0, small, false);
+        // It has two more, for the address that it gets and for the other function.
+        write_types(r, small, most - small - 8 * (1 - way), true);
+        run_begin(r, true);
+        r.writer.frame_bytes = 4;
+        var word = add(r, OpCode.Local, run_class_pointer(r, OpClass.U32), 0, 1, 0);
+        add(r, OpCode.Fill, 0, word, run_number(r, OpClass.U8, 1), run_number(r, OpClass.USize, 4));
+        add(r, OpCode.Print, 0, add(r, OpCode.Call, convert(u16, OpClass.Bool), run_callee(r, 1), body_list(&r.writer, &word, 1), 1), 0, 0);
+        var nothing = number(r, 0);
+        add(r, OpCode.Return, 0, body_list(&r.writer, &nothing, 1), 1, 0);
+        run_finish(r);
+        var fault = optimized_same(t, 2, 1000000);
+        assert(fault == null, fault);
+        assert(calls == 1 + way, "Only one of the two has room for the rows of its callee");
+    }
+}
+
+fn optimized_digest(program: OpProgram*): u64 {
+    var digest: u64 = 0;
+    foreach (var &function in &program.functions) { digest = digest * 3 + function.body.digest[0]; }
+    return digest;
+}
+// Whatever memory the budget refuses, the optimizer says so and gives everything back. It doesn't just do less.
+test() {
+    var t = &walks; defer walks_dispose(t);
+    walks_prepare(t);
+    t.random.random.seed(1, 3);
+    run_program(&t.random, 6, 60);
+    t.target.limits = optimize_limits(2);
+    var whole: u64 = 0; var refused: u32 = 0;
+    // The first time there is no budget.
+    for (var bytes: usize = 0;; bytes += 512) {
+        var budget: WorkBudget = default;
+        assert(bytes == 0 || work_budget_init(&budget, 1, bytes, 1), "a budget");
+        walks_program(t, false);
+        optimizer = {budget: bytes != 0 ? &budget : null, target: t.target, ..default};
+        var error = operation_optimize(&optimizer, &t.program);
+        var digest = optimized_digest(&t.program);
+        operation_optimizer_dispose(&optimizer);
+        assert(bytes == 0 || budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+        if bytes == 0 { assert(error == WorkBudgetError.None, "without a budget"); whole = digest; continue; }
+        if error == WorkBudgetError.None { assert(digest == whole, "the same as without a budget"); break; }
+        assert(error == WorkBudgetError.Capacity, "the reason");
+        refused++;
+    }
+    assert(refused > 30, "many places");
+}

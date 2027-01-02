@@ -203,6 +203,10 @@ roots retain archive members or permitted imports without creating exports.
 Repeat it for additional imports. The [guest test project](../scaffolding/tests/guest_wasm/project.tower)
 uses this form for `tower_trap` and adds `tower_print` only for the command
 fixture. `--allow-undefined-file=PATH` still reads a list of names from a file.
+An object marks the functions that its source declares with `export`, and the linker exports and keeps
+all of them. With `--only-named-exports` it does so only for those that `--export=`, `--export-if-defined=`
+or `--export-if-defined-list=FILE` names. `link_wasi` then writes all marked functions into `NAME.functions`. The
+compilers in the page are linked like that, with [this list](../playground/exports.txt).
 Response parsing is bounded and never executes shell text. Parallel relocation
 uses the same `WorkPool`, pinned world components and deterministic publication
 as browser byte-service requests.

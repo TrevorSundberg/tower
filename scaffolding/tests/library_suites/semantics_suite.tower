@@ -11,6 +11,7 @@ import ..compiler.semantic_iteration_test;
 import ..compiler.semantic_layout_test;
 import ..compiler.semantic_types_test;
 import ..compiler.semantic_values_test;
+import ..compiler.semantic_walk_test;
 import ..compiler.semantic_module_cases.callable.local_override_test;
 import ..compiler.semantic_module_cases.cleanup.main_test;
 import ..compiler.semantic_module_cases.diamond.main_test;

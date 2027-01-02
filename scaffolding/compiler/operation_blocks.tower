@@ -4,6 +4,7 @@ import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
 import operation_body;
+import operation_relation;
 import operation_types;
 
 // Writes a function with labels again with blocks and loops, because WebAssembly and shaders accept
@@ -41,6 +42,8 @@ struct OpBlocks {
     circles: work_vector(OpCircle); entries: work_vector(u32); waiting: work_vector(u32);
     jumps: work_vector(BodyJump);
     variables: work_vector(u32)[OpClassCount]; slots: work_vector(u32);
+    relation: OpRelation*;          // null if nobody asks what becomes of the rows.
+    entered: OpRelation;            // What became of them if a circle had several entries.
 }
 struct OpPart {
     label: u32;             // Its row, or the first row of a part without one. 0 for part 0.
@@ -66,6 +69,7 @@ fn operation_blocks_dispose(m: OpBlocks*): void {
     m.starts.dispose(); m.parts.dispose(); m.reached.dispose(); m.steps.dispose(); m.values.dispose();
     m.circles.dispose(); m.entries.dispose(); m.waiting.dispose(); m.jumps.dispose(); m.slots.dispose();
     foreach (var &variables in &m.variables) { variables.dispose(); }
+    relation_dispose(&m.entered);
 }
 
 fn operation_has_labels(body: Body*): bool {
@@ -76,15 +80,18 @@ fn operation_has_labels(body: Body*): bool {
 // Whether `output` has the function without labels now. If not, writer.error says why.
 fn operation_blocks(m: OpBlocks*, body: Body*, output: Body*): bool {
     var single: Body = default; defer body_dispose(&single);
+    var entered: OpRelation* = null;
+    m.writer.asked = null;
     body_begin(&m.writer, 0);   // It knows what the fields of each row hold.
     blocks_read(m, body);
     if blocks_fine(m) && m.graph.odd.length != 0 {
-        blocks_enter_once(m, body, &single);
+        if m.relation != null { entered = &m.entered; }
+        blocks_enter_once(m, body, &single, entered);
         body = &single;
         if blocks_fine(m) { blocks_read(m, body); }
     }
     if blocks_fine(m) { blocks_arrange(m); }
-    if blocks_fine(m) { blocks_write(m, body, output); }
+    if blocks_fine(m) { blocks_write(m, body, output, entered); }
     return blocks_fine(m);
 }
 fn blocks_fine(m: OpBlocks*): bool { return m.writer.error == WorkBudgetError.None; }
@@ -247,8 +254,8 @@ fn blocks_climb(heights: OpHeights*, up: u32*, block: u32, depth: u32): u32 {
     return block;
 }
 
-fn blocks_write(m: OpBlocks*, body: Body*, output: Body*): void {
-    blocks_begin(m, body);
+fn blocks_write(m: OpBlocks*, body: Body*, output: Body*, entered: OpRelation*): void {
+    blocks_begin(m, body, m.relation);
     m.steps.length = 0;
     blocks_step(m, {kind: OpStepKind.Part, part: 0, row: 0});
     while m.steps.length != 0 && blocks_fine(m) {
@@ -259,11 +266,24 @@ fn blocks_write(m: OpBlocks*, body: Body*, output: Body*): void {
         blocks_write_rows(m, body, step.part, step.row);
     }
     body_copy_end(&m.from);
+    blocks_relate(m, body, m.relation, entered);
     if blocks_fine(m) { m.writer.error = body_finish(&m.writer, output); }
+}
+// Notes what has become of each row. Only jumps, labels and what nobody reaches are not there any more.
+fn blocks_relate(m: OpBlocks*, body: Body*, relation: OpRelation*, before: OpRelation*): void {
+    if relation == null { return; }
+    relation_clear(relation);
+    relation_copy(relation, &m.writer, body, 0, null, before);
+    var part: usize = 0;
+    for (var row: u32 = 1; row < body.op_count && blocks_fine(m); row++) {
+        while part + 1 < m.parts.length && m.parts.data[part + 1].label <= row { part++; }
+        relation_note(relation, &m.writer, row, m.from.rows.data[row], m.graph.place.data[part] == NoBlock ? OpWhy.Unreached : OpWhy.Straight, OpWhy.Carried);
+    }
 }
 fn blocks_step(m: OpBlocks*, step: OpStep): void { blocks_push(m, &m.steps, step); }
 // First come the parameters and all variables, because every part can use them.
-fn blocks_begin(m: OpBlocks*, body: Body*): void {
+fn blocks_begin(m: OpBlocks*, body: Body*, relation: OpRelation*): void {
+    m.writer.asked = relation == null ? null : &relation.asked;
     body_begin(&m.writer, body.op_count);
     m.writer.frame_bytes = body.frame_bytes;
     body_copy_begin(&m.from, &m.writer, body);
@@ -281,7 +301,10 @@ fn blocks_open(m: OpBlocks*, body: Body*, number: u32): void {
         var first = part.behind;
         while first != NoBlock && m.parts.data[first].before != NoBlock { first = blocks_open_block(m, first, origin); }
         var list = body_list(&m.writer, m.from.rows.data + part.label + 1, part.values);
+        m.writer.asks = part.label;
         part.loop_row = body_add(&m.writer, {code: OpCode.Loop, a: list, b: part.values, ..default}, origin);
+        m.writer.asks = 0;
+        m.from.rows.data[part.label] = part.loop_row;
         for (var i: u32 = 1 .. part.values + 1) { body_copy_row(&m.from, part.label + i); }
         if first != NoBlock { m.parts.data[first].place = part.loop_row; blocks_step(m, {kind: OpStepKind.Part, part: first, row: 0}); }
         blocks_step(m, {kind: OpStepKind.End, part: first, row: 0});
@@ -346,7 +369,10 @@ fn blocks_go(m: OpBlocks*, body: Body*, number: u32, row: u32, label: u32): bool
     }
     var origin = body_copy_source(from, body.origins[row != 0 ? row : label]);
     var list = body_list(writer, m.values.data, target.values);
-    body_add(writer, {code: back ? OpCode.Next : OpCode.Leave, a: list, b: target.values, c: back ? target.loop_row : target.place, ..default}, origin);
+    writer.asks = row;
+    var leads = body_add(writer, {code: back ? OpCode.Next : OpCode.Leave, a: list, b: target.values, c: back ? target.loop_row : target.place, ..default}, origin);
+    writer.asks = 0;
+    if row != 0 { from.rows.data[row] = leads; }
     return false;
 }
 
@@ -406,11 +432,11 @@ fn blocks_find_circles(m: OpBlocks*): void {
     }
 }
 
-fn blocks_enter_once(m: OpBlocks*, body: Body*, output: Body*): void {
+fn blocks_enter_once(m: OpBlocks*, body: Body*, output: Body*, relation: OpRelation*): void {
     blocks_find_circles(m);
     if !blocks_fine(m) { return; }
     var from = &m.from; var writer = &m.writer;
-    blocks_begin(m, body);
+    blocks_begin(m, body, relation);
     blocks_add_variables(m, body);
     m.jumps.length = 0;
     for (var i: u32 = 0; i < m.parts.length && blocks_fine(m); i++) {
@@ -425,6 +451,7 @@ fn blocks_enter_once(m: OpBlocks*, body: Body*, output: Body*): void {
     foreach (var &circle in &m.circles) { blocks_write_entries(m, body, circle); }
     foreach (var &jump in &m.jumps) { body_target(writer, jump.row, m.circles.data[jump.label].label); }
     body_copy_end(from);
+    blocks_relate(m, body, relation, null);
     if blocks_fine(m) { writer.error = body_finish(writer, output); }
 }
 // Leads to an entry of a circle through its label. False if the jump can stay as it is.
@@ -439,7 +466,10 @@ fn blocks_enter(m: OpBlocks*, body: Body*, number: u32, row: u32, label: u32): b
         body_add(writer, {code: OpCode.Store, a: m.slots.data[target.slots + i], b: value, ..default}, origin);
     }
     var entry = blocks_number(writer, target.entry);
+    writer.asks = row;
     var jump = body_add(writer, {code: OpCode.Jump, a: body_list(writer, &entry, 1), b: 1, ..default}, origin);
+    writer.asks = 0;
+    if row != 0 && blocks_fine(m) { from.rows.data[row] = jump; }
     blocks_push(m, &m.jumps, init(BodyJump) {row: jump, label: target.circle - 1});
     return true;
 }

@@ -230,6 +230,9 @@ fn folder_checks(): void {
     make_folder("parent");
     assert(watch_again(&w));
     write_text("parent/input", original);
+    assert(watch_wait(&w, -1) == WatchStatus.Ready);
+    // The file in it is another one too, and somebody writes into it.
+    write_text("parent/input", changed);
     assert(watch_wait(&w, -1) == WatchStatus.Ready && watch_close(&w));
     remove_file("parent/input"); remove_folder("parent");
     remove_file("moved/input"); remove_folder("moved");

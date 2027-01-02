@@ -31,14 +31,14 @@ mkdir -p "$repo/build/linking"
 "$sdk/bin/llvm-ar" rcs "$repo/build/linking/wasm-fixture.a" "$repo/build/linking/wasm-fixture.o"
 # build-llvm.sh prepares this image with the final LLVM reactor in a paired build.
 if [[ $mode == llvm ]]; then
-  if [[ ! -s "$repo/build/browser-wasi/script_runtime.wasm" ]]; then
-    echo 'Paired LLVM build requires build/browser-wasi/script_runtime.wasm' >&2
+  if [[ ! -s "$repo/build/browser-wasi/script_recorder.wasm" ]]; then
+    echo 'Paired LLVM build requires build/browser-wasi/script_recorder.wasm' >&2
     exit 1
   fi
   exit 0
 fi
 wasm="$repo/build/browser-wasi"
 node "$repo/playground/scripts/prepare-script-image.mjs" "$wasm/script_program.json" "$wasm/tower.wasm" \
-  "$wasm/script_runtime.wasm" "$wasm/script_recorder.wasm" "$repo/build/browser-wasi-llvm/tower-llvm.wasm" \
+  "$wasm/script_recorder.wasm" "$repo/build/browser-wasi-llvm/tower-llvm.wasm" \
   "$repo/scaffolding/examples/editable_program" main.tower scripts/score.tower scripts/points.tower
 node "$repo/playground/scripts/prepare-landing-demos.mjs" "$wasm/landing_demos.json" "$wasm/tower.wasm"

@@ -1,0 +1,116 @@
+import tower;
+import .library.testing;
+import .library.libc;
+import wasm_bytes;
+import wasm_object_types;
+import wasm_rules;
+
+fn in_text(letter: u8, letters: u8*): bool {
+    for (var i: usize = 0; letters[i] != 0; i++) { if letters[i] == letter { return true; } }
+    return false;
+}
+
+// Each instruction is found by its number and by its name, and a line has only letters that exist.
+test() {
+    var table: WasmRules; wasm_rules(&table);
+    assert(table.count == WasmRuleCount, "every instruction");
+    for (var i: u32 = 0 .. table.count) {
+        var rule = &table.rules[i];
+        // Both kinds of select have one name.
+        var named = rule.code == 28 ? rule - 1 : rule;
+        assert(wasm_rule(&table, rule.code) == rule && wasm_rule_named(&table, rule.name) == named, "found again");
+        foreach (var letter in &rule.follows) { assert(letter == 0 || in_text(letter, "blLfsxgTMDEkcnmij48VSp0vhw"), "what follows"); }
+        foreach (var letter in &rule.takes) { assert(letter == 0 || in_text(letter, "ilfdvrat*"), "what it takes"); }
+        assert(rule.gives == 0 || in_text(rule.gives, "ilfdvrat*"), "what it gives");
+        assert(rule.sign == 0 || in_text(rule.sign, "!?<{="), "its sign");
+        assert(rule.feature < table.feature_count && rule.name.length > 1, "its feature and name");
+    }
+    var gaps: u32[9] = {6, 9, 22, 215, 255, 252 << 16 | 18, 253 << 16 | 154, 254 << 16 | 4, 253 << 16 | 276};
+    foreach (var code in &gaps) { assert(wasm_rule(&table, code) == null, "no such instruction"); }
+    assert(wasm_rule(&table, 251 << 16 | 40) == null && wasm_rule(&table, 250 << 16) == null && wasm_rule_named(&table, wasm_text_bytes("i32.sum")) == null, "nor these");
+    var add = wasm_rule_named(&table, wasm_text_bytes("i32.add"));
+    assert(add.code == 106 && add.takes[0] == *"i" && add.takes[1] == *"i" && add.takes[2] == 0 && add.gives == *"i", "a whole line");
+    assert(wasm_bytes_text(table.features[wasm_rule(&table, 254 << 16 | 78).feature], "atomics"), "the feature of a line");
+}
+
+// Writes bytes as digits, reads an instruction, and compares the numbers that follow it.
+fn reads(table: WasmRules*, digits: u8*, name: u8*, count: u32, first: u64, second: u64, third: u64): void {
+    var bytes: u8[40]; var length: usize = 0;
+    for (var i: usize = 0; digits[i] != 0;) {
+        if digits[i] == 32 { i++; continue; }
+        bytes[length++] = convert(u8, wasm_hex({data: digits + i, length: 2}));
+        i += 2;
+    }
+    var out: WasmInstruction;
+    var r: WasmReader = {bytes: {data: &bytes[0], length: length}, ..default};
+    wasm_read_instruction(table, &r, &out);
+    if r.error != WasmReadError.None || r.at != length || !wasm_bytes_text(out.rule.name, name) { puts(digits); }
+    assert(r.error == WasmReadError.None && r.at == length && wasm_bytes_text(out.rule.name, name), "the whole instruction and nothing more");
+    assert(out.count == count && (count < 1 || out.values[0] == first) && (count < 2 || out.values[1] == second) && (count < 3 || out.values[2] == third), "what follows it");
+    // It is refused if its end is missing.
+    for (var cut: usize = 0 .. length) {
+        r = {bytes: {data: &bytes[0], length: cut}, ..default};
+        wasm_read_instruction(table, &r, &out);
+        assert(r.error == WasmReadError.Truncated, "a part of an instruction");
+    }
+}
+test() {
+    var t: WasmRules; wasm_rules(&t);
+    reads(&t, "6a", "i32.add", 0, 0, 0, 0);
+    reads(&t, "41 80 7f", "i32.const", 1, 4294967168, 0, 0);
+    reads(&t, "42 80 80 80 80 70", "i64.const", 1, 18446744069414584320, 0, 0);
+    reads(&t, "43 00 00 80 3f", "f32.const", 1, 1065353216, 0, 0);
+    reads(&t, "44 00 00 00 00 00 00 f0 3f", "f64.const", 1, 4607182418800017408, 0, 0);
+    reads(&t, "02 40", "block", 1, 18446744073709551552, 0, 0);
+    reads(&t, "03 7f", "loop", 1, 18446744073709551615, 0, 0);
+    reads(&t, "04 90 01", "if", 1, 144, 0, 0);
+    reads(&t, "0c 02", "br", 1, 2, 0, 0);
+    reads(&t, "0e 02 01 00 03", "br_table", 3, 2, 2, 3);
+    reads(&t, "11 85 01 00", "call_indirect", 2, 133, 0, 0);
+    reads(&t, "1c 01 64 70", "select", 2, 1, 2, 0);
+    reads(&t, "1f 40 02 00 05 01 02 03", "try_table", 3, 18446744073709551552, 2, 3);
+    reads(&t, "20 80 01", "local.get", 1, 128, 0, 0);
+    reads(&t, "28 02 84 02", "i32.load", 3, 2, 0, 260);
+    reads(&t, "36 42 01 04", "i32.store", 3, 2, 1, 4);
+    reads(&t, "d0 70", "ref.null", 1, 18446744073709551600, 0, 0);
+    reads(&t, "fc 0a 00 00", "memory.copy", 2, 0, 0, 0);
+    reads(&t, "fc 07", "i64.trunc_sat_f64_u", 0, 0, 0, 0);
+    reads(&t, "fd 0c 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f", "v128.const", 1, 2, 0, 0);
+    reads(&t, "fd 15 0f", "i8x16.extract_lane_s", 1, 15, 0, 0);
+    reads(&t, "fd 54 00 10 03", "v128.load8_lane", 4, 0, 0, 16);
+    reads(&t, "fd 93 02", "i32x4.relaxed_dot_i8x16_i7x16_add_s", 0, 0, 0, 0);
+    reads(&t, "fe 03 00", "atomic.fence", 1, 0, 0, 0);
+    reads(&t, "fe 1e 02 00", "i32.atomic.rmw.add", 3, 2, 0, 0);
+    reads(&t, "fb 18 03 00 6e 6b", "br_on_cast", 4, 3, 0, 18446744073709551598);
+}
+
+// The numbers that stand in the source somewhere else are the same.
+fn same(table: WasmRules*, code: u32, name: u8*): void { assert(wasm_rule_named(table, wasm_text_bytes(name)) == wasm_rule(table, code), name); }
+test() {
+    var t: WasmRules; wasm_rules(&t);
+    same(&t, convert(u32, WasmOpcode.Unreachable), "unreachable"); same(&t, convert(u32, WasmOpcode.Block), "block");
+    same(&t, convert(u32, WasmOpcode.Loop), "loop"); same(&t, convert(u32, WasmOpcode.If), "if");
+    same(&t, convert(u32, WasmOpcode.Else), "else"); same(&t, convert(u32, WasmOpcode.End), "end");
+    same(&t, convert(u32, WasmOpcode.Branch), "br"); same(&t, convert(u32, WasmOpcode.BranchIf), "br_if");
+    same(&t, convert(u32, WasmOpcode.Call), "call"); same(&t, convert(u32, WasmOpcode.Drop), "drop");
+    same(&t, convert(u32, WasmOpcode.LocalGet), "local.get"); same(&t, convert(u32, WasmOpcode.GlobalGet), "global.get");
+    same(&t, convert(u32, WasmOpcode.GlobalSet), "global.set"); same(&t, convert(u32, WasmOpcode.I32Store), "i32.store");
+    same(&t, convert(u32, WasmOpcode.I32Const), "i32.const"); same(&t, convert(u32, WasmOpcode.I64Const), "i64.const");
+    same(&t, convert(u32, WasmOpcode.F32Const), "f32.const"); same(&t, convert(u32, WasmOpcode.F64Const), "f64.const");
+    same(&t, convert(u32, WasmOpcode.I32Eqz), "i32.eqz"); same(&t, convert(u32, WasmOpcode.I32Eq), "i32.eq");
+    same(&t, convert(u32, WasmOpcode.I32Add), "i32.add"); same(&t, convert(u32, WasmOpcode.RefNull), "ref.null");
+    same(&t, convert(u32, WasmOpcode.RefFunc), "ref.func"); same(&t, convert(u32, WasmOpcode.BranchTable), "br_table");
+    same(&t, convert(u32, WasmOpcode.Return), "return"); same(&t, convert(u32, WasmOpcode.CallIndirect), "call_indirect");
+    same(&t, convert(u32, WasmOpcode.Select), "select"); same(&t, convert(u32, WasmOpcode.LocalSet), "local.set");
+    same(&t, convert(u32, WasmOpcode.LocalTee), "local.tee"); same(&t, convert(u32, WasmOpcode.I64Eqz), "i64.eqz");
+    same(&t, convert(u32, WasmOpcode.I32And), "i32.and"); same(&t, convert(u32, WasmOpcode.F32Min), "f32.min");
+    same(&t, convert(u32, WasmOpcode.F32Max), "f32.max"); same(&t, convert(u32, WasmOpcode.F64Min), "f64.min");
+    same(&t, convert(u32, WasmOpcode.F64Max), "f64.max"); same(&t, convert(u32, WasmOpcode.I32Extend8), "i32.extend8_s");
+    same(&t, convert(u32, WasmOpcode.I32Extend16), "i32.extend16_s");
+    var bulk = convert(u32, WasmOpcode.BulkMemory) << 16; var atomic = convert(u32, WasmOpcode.Atomic) << 16;
+    same(&t, bulk | convert(u32, WasmBulkOpcode.MemoryInit), "memory.init"); same(&t, bulk | convert(u32, WasmBulkOpcode.DataDrop), "data.drop");
+    same(&t, bulk | convert(u32, WasmBulkOpcode.MemoryFill), "memory.fill"); same(&t, bulk | convert(u32, WasmBulkOpcode.MemoryCopy), "memory.copy");
+    same(&t, atomic | convert(u32, WasmAtomicOpcode.Notify), "memory.atomic.notify"); same(&t, atomic | convert(u32, WasmAtomicOpcode.Wait32), "memory.atomic.wait32");
+    same(&t, atomic | convert(u32, WasmAtomicOpcode.I32Load), "i32.atomic.load"); same(&t, atomic | convert(u32, WasmAtomicOpcode.I32Store), "i32.atomic.store");
+    same(&t, atomic | convert(u32, WasmAtomicOpcode.I32Add), "i32.atomic.rmw.add"); same(&t, atomic | convert(u32, WasmAtomicOpcode.I32CompareExchange), "i32.atomic.rmw.cmpxchg");
+}

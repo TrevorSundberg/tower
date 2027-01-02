@@ -57,9 +57,9 @@ fn fill_table(check: Check*, state: u8*): bool {
     all_rows(check);
     return true;
 }
-// The same for the files of another folder.
+// The same for the files of another folder. No step of this table runs, so its state can have any name.
 fn fill_table_from(check: Check*, files: u8*): bool {
-    if !common_values(check, "") { return false; }
+    if !common_values(check, "/state") { return false; }
     set(check, "repo", files); set(check, "scaffolding", "{repo}/scaffolding");
     all_rows(check);
     return true;

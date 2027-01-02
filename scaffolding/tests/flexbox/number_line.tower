@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import library.text_builder;
+
+extern fn puts(text: u8*): i32;
+
+// One line. Each {} of the pattern takes the next number.
+fn print_numbers(pattern: u8*, first: usize, second: usize, third: usize, fourth: usize): void {
+    var line: TextBuilder = default; defer line.dispose();
+    var numbers: usize[4] = {first, second, third, fourth};
+    line.format(pattern);
+    for (var i: usize = 0; line.pattern != null; i++) { line.value(numbers[i]); }
+    puts(line.c_text() ?? "No memory for a line of numbers");
+}

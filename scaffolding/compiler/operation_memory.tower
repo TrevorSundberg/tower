@@ -1,0 +1,263 @@
+import tower;
+import .library.hash_index;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_callees;
+import operation_types;
+import operation_values;
+import scalar_arithmetic;
+
+// What stands in memory, as far as the rows before tell it. So a load takes what was stored or loaded
+// last, and a store of what stands there already is left out.
+//
+// The state of memory is a number: the row that changed it last. A load belongs to the state in which
+// it was made, and a store to the one that it makes. Where ways meet that changed memory differently,
+// and where a loop begins that writes, the state gets a new number that belongs to no row. If a state
+// tells nothing about an address, the one before it may, as long as the row between them can't touch it.
+//
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/alias_analysis.rs AliasAnalysis::process_inst, LastStores::update idea
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/MemorySSA.cpp ClobberWalker idea
+struct Memory {
+    values: Values*;            // Set before the first function.
+    callees: Callees*;          // null if every call can do anything.
+    found: HashIndex;           // Loads and stores, by address, type and state.
+    before: work_vector(u32);   // For each row the state in front of it. For a Local, whether nobody else has its address.
+    open: work_vector(MemoryOpen);
+    state: u32;
+    merged: u32;                // The next state that belongs to no row.
+    // Counts.
+    taken: u32; dropped: u32;
+}
+// A { } that is open. It has the same place as in the values.
+struct MemoryOpen {
+    first: u32;         // The row that began it.
+    before: u32;        // The state in front of it. For each part of an If or Switch it is that again.
+    after: u32;         // The one at its end, if all ways agree so far.
+    ways: u32;
+    parts: bool;        // It has an Else or Case.
+}
+var MemoryMerged: u32 = 2147483648;
+var MemorySteps: u32 = 6;       // So many rows are passed by at most.
+
+fn memory_dispose(m: Memory*): void {
+    m.found.dispose();
+    work_vector_dispose(&m.before);
+    work_vector_dispose(&m.open);
+}
+// Begins a function with about this many rows, also for the door.
+fn memory_begin(m: Memory*, rows: usize): void {
+    value_begin(m.values, rows);
+    var writer = m.values.writer;
+    m.before.length = 0;
+    m.open.length = 0;
+    m.state = 0;
+    m.merged = MemoryMerged;
+    if writer.error == WorkBudgetError.None { writer.error = m.found.reset(writer.budget, convert(u32, rows / 4)); }
+    body_push(writer, &m.before, 0);
+}
+
+// The value of an operation, as from value_add. Every row of a pass that looks at memory goes through
+// here. A store that changes nothing gets no row, and then the result is 0.
+fn memory_add(m: Memory*, op: Op, origin: u32): u32 {
+    var v = m.values; var writer = v.writer;
+    if writer.error != WorkBudgetError.None { return 0; }
+    var plain = (op.code == OpCode.Load || op.code == OpCode.Store) && memory_plain(writer, op.c);
+    var type = op.code == OpCode.Store ? value_type(v, op.b) : op.type;
+    if plain {
+        var known = memory_known(m, op.a, type, writer.accesses.data[op.c].group);
+        if op.code == OpCode.Load && known != 0 { m.taken++; return known; }
+        if op.code == OpCode.Store && known == op.b { m.dropped++; return 0; }
+    }
+    var left = writer.left;
+    var rows = writer.ops.length;
+    var value = value_add(v, op, origin);
+    if writer.error != WorkBudgetError.None || writer.ops.length == rows { return value; }
+    memory_row(m, value, left);
+    if plain { memory_note(m, value, op.a, type, op.code == OpCode.Store ? value : m.state); }
+    return value;
+}
+// A loop in which something changes memory begins in a state that nobody knows.
+fn memory_loop_writes(m: Memory*): void { m.state = m.merged++; }
+// Only rows of this function have the address of this variable, and they use it in place.
+fn memory_hidden(m: Memory*, local: u32): void { if m.values.writer.error == WorkBudgetError.None { m.before.data[local] = 1; } }
+// Takes back this row and all behind it, as value_back does. None of them has changed memory.
+fn memory_back(m: Memory*, row: u32): void {
+    value_back(m.values, row);
+    if m.values.writer.error != WorkBudgetError.None { return; }
+    while m.open.length != 0 && m.open.data[m.open.length - 1].first >= row { m.open.length--; }
+    m.state = m.before.data[row];
+    m.before.length = row;
+}
+
+// An access with an order between threads is never left out.
+fn memory_plain(writer: BodyWriter*, access: u32): bool { return access == 0 || writer.accesses.data[access].order == OpOrder.None; }
+fn memory_hash(address: u32, type: u16, state: u32): u32 { return hash_pair(convert(u64, address) << 32 | convert(u64, state), convert(u64, type)); }
+fn memory_note(m: Memory*, row: u32, address: u32, type: u16, state: u32): void {
+    var writer = m.values.writer;
+    if writer.error != WorkBudgetError.None { return; }
+    var search = m.found.find(memory_hash(address, type, state));
+    loop {
+        var item = m.found.next(&search);
+        if item == 0 { break; }
+        // Its { } has ended, or this row would have its value. So nobody needs that one any more, and all
+        // searches stay short.
+        if memory_is_noted(m, item, address, type, state) { m.found.exchange(search, row); return; }
+    }
+    writer.error = m.found.add(writer.budget, search, row);
+}
+// Whether an entry of the index is about these bytes in this state. Rows that were taken back are still in
+// there, and may have become others.
+fn memory_is_noted(m: Memory*, item: u32, address: u32, type: u16, state: u32): bool {
+    var writer = m.values.writer;
+    if item >= writer.ops.length { return false; }
+    var row = &writer.ops.data[item];
+    var store = row.code == OpCode.Store;
+    return row.a == address && (store || row.code == OpCode.Load) && (store ? item : m.before.data[item]) == state && value_type(m.values, store ? row.b : item) == type;
+}
+// The value that a load of this type would give here, or 0. `group` is that of its OpAccess.
+fn memory_known(m: Memory*, address: u32, type: u16, group: u16): u32 {
+    var v = m.values; var writer = v.writer;
+    var state = m.state; var rows: MemoryRows;
+    for (var steps: u32 = 0; steps <= MemorySteps; steps++) {
+        var search = m.found.find(memory_hash(address, type, state));
+        loop {
+            var item = m.found.next(&search);
+            if item == 0 { break; }
+            if !memory_is_noted(m, item, address, type, state) { continue; }
+            var value = writer.ops.data[item].code == OpCode.Store ? writer.ops.data[item].b : item;
+            if value_usable(v, value) { return value; }
+        }
+        if state == 0 || state >= MemoryMerged { return 0; }
+        if steps == 0 { rows = {body: body_view(writer), callees: m.callees, hidden: m.before.data, pointer_bytes: v.target.pointer_bytes}; }
+        if !memory_apart(&rows, address, memory_bytes(&rows, type), group, state) { return 0; }
+        state = m.before.data[state];
+    }
+    return 0;
+}
+
+// Keeps the state, for a row that has just been written.
+fn memory_row(m: Memory*, row: u32, left: bool): void {
+    var writer = m.values.writer;
+    var op = &writer.ops.data[row];
+    body_push(writer, &m.before, op.code == OpCode.Local ? 0 : m.state);
+    if writer.error != WorkBudgetError.None { return; }
+    match op.code {
+        OpCode.Block | OpCode.Loop | OpCode.If | OpCode.Switch => { body_push(writer, &m.open, init(MemoryOpen) {first: row, before: m.state, after: 0, ways: 0, parts: false}); }
+        OpCode.Else | OpCode.Case => {
+            var part = &m.open.data[m.open.length - 1];
+            if !left { memory_arrives(m, part); }
+            part.parts = true;
+            m.state = part.before;
+        }
+        OpCode.End => {
+            var part = &m.open.data[m.open.length - 1];
+            if !left { memory_arrives(m, part); }
+            // The way around an If without an Else.
+            if writer.ops.data[part.first].code == OpCode.If && !part.parts { m.state = part.before; memory_arrives(m, part); }
+            m.state = part.after;
+            m.open.length--;
+        }
+        OpCode.Leave => { memory_arrives(m, &m.open.data[m.values.around.data[op.c]]); }
+        OpCode.Call => {
+            var callee = callee_of(m.callees, writer.constants.data, writer.symbols.data, op.a, CalleeEffects);
+            if callee.summary == null || (callee.summary.effects & (OpWrites | OpAllocates)) != 0 { m.state = row; }
+        }
+        OpCode.Load => { if callee_acquires(writer.accesses.data, op) { m.state = row; } }
+        OpCode.Store | OpCode.Copy | OpCode.Fill | OpCode.Allocate | OpCode.Reallocate | OpCode.Free | OpCode.StoreTexel | OpCode.Barrier => { m.state = row; }
+        // Other threads may have written anything before one of these.
+        OpCode.AtomicLoad | OpCode.AtomicStore | OpCode.AtomicAdd | OpCode.AtomicOr | OpCode.AtomicExchange | OpCode.AtomicCompareExchange => { m.state = row; }
+        _ => {}
+    }
+}
+fn memory_arrives(m: Memory*, part: MemoryOpen*): void {
+    if part.ways == 0 { part.after = m.state; } else if part.after != m.state { part.after = m.merged++; }
+    part.ways++;
+}
+
+// What the questions below need to know about a function, which can also be a view of a writer.
+struct MemoryRows {
+    body: Body;
+    callees: Callees*;
+    hidden: u32*;         // For each Local, whether nobody else has its address. Nobody asks for other rows.
+    pointer_bytes: u32;
+}
+fn memory_bytes(rows: MemoryRows*, type: u16): u64 { return convert(u64, operation_bytes(operation_class(rows.body.types, type), rows.pointer_bytes)); }
+
+// An address as a base and a number of bytes. An address that was computed from another one never
+// leads to another variable, as far as it may go. After too many steps the base is 0, and nothing is known.
+struct MemoryPlace { base: u32; known: bool; offset: u64; }
+var MemoryPlaceMost: u32 = 16;
+fn memory_place(body: Body*, address: u32): MemoryPlace {
+    var place: MemoryPlace = {base: address, known: true, offset: 0};
+    for (var steps: u32 = 0; (place.base & OpConstantBit) == 0; steps++) {
+        if steps == MemoryPlaceMost { return default; }
+        var op = &body.ops[place.base];
+        if op.code == OpCode.Field { place.offset += convert(u64, op.c); }
+        else if op.code == OpCode.Index || op.code == OpCode.Back {
+            var index = op.code == OpCode.Index && (op.b & OpConstantBit) != 0 ? body.constants[op.b & ~OpConstantBit] : default;
+            var size = op.type < OpTypeFirst ? 0 : body.types[op.type - OpTypeFirst].bytes;
+            var number = scalar_widen(operation_class(body.types, index.type), index.bits);
+            // Only steps forward. One back is a very large number then.
+            if index.kind != OpConstantKind.Number || index.type == 0 || number > MemoryFar || size > MemoryFar { place.known = false; } else { place.offset += number * size; }
+        } else if op.code != OpCode.Bits || (op.a & OpConstantBit) != 0 || operation_class(body.types, body.ops[op.a].type) != OpClass.Pointer { break; }
+        // So far, and no address of 4 bytes wraps around.
+        if place.offset > MemoryFar { place.known = false; place.offset = 0; }
+        place.base = op.a;
+    }
+    return place;
+}
+var MemoryFar: u64 = 2147483647;
+// Whether a row that changes memory leaves these bytes alone. `group` is that of the access that asks.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/BasicAliasAnalysis.cpp BasicAAResult::aliasCheck, BasicAAResult::aliasGEP idea
+//   Differs: only numbers that are known, and nothing follows from the types
+fn memory_apart(rows: MemoryRows*, address: u32, bytes: u64, group: u16, row: u32): bool {
+    var body = &rows.body;
+    var op = &body.ops[row];
+    var place = memory_place(body, address);
+    if op.code == OpCode.Call {
+        // Others reach the variable only through the addresses that they get here.
+        if !memory_is_hidden(rows, place.base) { return false; }
+        var callee = callee_of(rows.callees, body.constants, body.symbols, op.a, CalleeWrites);
+        for (var i: u32 = 0 .. op.c) {
+            var base = memory_place(body, body.list[op.b + i]).base;
+            if (base == place.base || base == 0) && callee_writes(&callee, i) { return false; }
+        }
+        return true;
+    }
+    if op.code == OpCode.Allocate || op.code == OpCode.StoreTexel { return true; }
+    if op.code != OpCode.Store && op.code != OpCode.Copy && op.code != OpCode.Fill { return memory_is_hidden(rows, place.base); }
+    if op.code == OpCode.Store && group != 0 && body.accesses[op.c].group != 0 && body.accesses[op.c].group != group { return true; }
+    var changed = op.code == OpCode.Store ? memory_bytes(rows, (op.b & OpConstantBit) != 0 ? body.constants[op.b & ~OpConstantBit].type : body.ops[op.b].type) : memory_length(body, op.c);
+    var other = memory_place(body, op.a);
+    if place.base == 0 || other.base == 0 { return false; }
+    if place.base != other.base { return memory_different(rows, place.base, other.base) || memory_different(rows, other.base, place.base); }
+    return changed != 0 && place.known && other.known && (place.offset + bytes <= other.offset || other.offset + changed <= place.offset);
+}
+fn memory_is_hidden(rows: MemoryRows*, base: u32): bool {
+    return (base & OpConstantBit) == 0 && rows.body.ops[base].code == OpCode.Local && rows.hidden[base] != 0;
+}
+// How many bytes a Copy or Fill changes. 0 if that isn't known.
+fn memory_length(body: Body*, count: u32): u64 {
+    if (count & OpConstantBit) == 0 { return 0; }
+    var constant = &body.constants[count & ~OpConstantBit];
+    return (constant.kind == OpConstantKind.Number || constant.kind == OpConstantKind.Size) && constant.bits <= MemoryFar ? constant.bits : 0;
+}
+// Whether the first of two bases is a variable that the other one never leads to.
+fn memory_different(rows: MemoryRows*, variable: u32, other: u32): bool {
+    var ops = rows.body.ops; var constants = rows.body.constants;
+    var made = (other & OpConstantBit) == 0 ? ops[other].code : OpCode.None;
+    if (variable & OpConstantBit) != 0 {
+        if constants[variable & ~OpConstantBit].kind != OpConstantKind.Variable { return false; }
+        if made == OpCode.Local || made == OpCode.Allocate || made == OpCode.Reallocate { return true; }
+        if (other & OpConstantBit) == 0 { return false; }
+        var kind = constants[other & ~OpConstantBit].kind;
+        return kind == OpConstantKind.Text || kind == OpConstantKind.Variable && constants[other & ~OpConstantBit].symbol != constants[variable & ~OpConstantBit].symbol;
+    }
+    if ops[variable].code != OpCode.Local { return false; }
+    // What the caller handed over is older than any variable of this call.
+    return (other & OpConstantBit) != 0 || made == OpCode.Local || made == OpCode.Allocate || made == OpCode.Reallocate
+        || made == OpCode.Param && ops[other].a + 1 == other || memory_is_hidden(rows, variable);
+}

@@ -420,6 +420,9 @@ fn sem_type_name(c: SemanticContext*, t: FoundationType*): u8* {
     return name;
 }
 
+// A function that says its frame consists of instructions, and they stay as they are.
+fn sem_exact(function: void*): bool { return function != null && sem_get(function).length != 0; }
+
 fn sem_number(c: SemanticContext*, value: u64, t: FoundationType*): u8* {
     var mask: u64 = semantic_mask(t);
     value = value & mask;
@@ -469,6 +472,10 @@ export fn sem_push_checked(c: SemanticContext*, v: vector(void*)*, n: void*): bo
         v.data[v.length++] = n;
         return true;
     }
+    return sem_push_growing(c, v, n);
+}
+
+fn sem_push_growing(c: SemanticContext*, v: vector(void*)*, n: void*): bool {
     var storage: WorkBuffer* = null;
     var budget: WorkBudget* = null;
     if v == &c.scan {
@@ -536,17 +543,24 @@ fn sem_has(v: vector(void*)*, n: void*): bool {
 // Neither scan calls semantic resolution or another scan while scratch is live.
 fn sem_scan_children(c: SemanticContext*, n: void*): void {
     var i = sem_child_count(n);
+    if i <= c.scan.capacity - c.scan.length {
+        while i != 0 {
+            i--;
+            c.scan.data[c.scan.length++] = bits(Entity*, n).children[i].entity;
+        }
+        return;
+    }
     while i != 0 {
         i--;
         if !sem_push_checked(c, &c.scan, sem_child(n, i)) { return; }
     }
 }
 
-fn sem_collect(c: SemanticContext*, n: void*, wanted: u8*): vector(void*)* {
-    return sem_collect_either(c, n, wanted, null);
+fn sem_collect(c: SemanticContext*, n: void*, wanted: Rule): vector(void*)* {
+    return sem_collect_either(c, n, wanted, wanted);
 }
 
-fn sem_collect_either(c: SemanticContext*, n: void*, wanted: u8*, other: u8*): vector(void*)* {
+fn sem_collect_either(c: SemanticContext*, n: void*, wanted: Rule, other: Rule): vector(void*)* {
     defer { c.scan.length = 0; }
     var result = sem_list(c);
     if result == null { return null; }
@@ -555,7 +569,8 @@ fn sem_collect_either(c: SemanticContext*, n: void*, wanted: u8*, other: u8*): v
     }
     var at: void* = null;
     while sem_ok(c) && stack_pop(&c.scan, &at) {
-        if sem_is(at, wanted) || other != null && sem_is(at, other) {
+        var rule = sem_rule(at);
+        if rule == wanted || rule == other {
             sem_push_checked(c, result, at);
         } else {
             sem_scan_children(c, at);
@@ -564,27 +579,33 @@ fn sem_collect_either(c: SemanticContext*, n: void*, wanted: u8*, other: u8*): v
     return sem_ok(c) ? result : null;
 }
 
+// The token that holds all of a node's text, or null. Most names and literals are one.
+fn sem_only_token(n: void*): ParserMatchData* {
+    loop {
+        var parsed = sem_match(n);
+        if parsed == null || parsed.rule == maxof(usize) { return parsed; }
+        if sem_child_count(n) != 1 { return null; }
+        n = sem_child(n, 0);
+    }
+}
+
 // Borrow until the next token query on this private context. Callers that retain
 // or decode text must use sem_tokens instead.
 fn sem_token_text(c: SemanticContext*, n: void*): u8* {
     if !sem_ok(c) { return null; }
     defer { c.scan.length = 0; }
     c.token_text.length = 0;
-    if n != null {
+    var only = sem_only_token(n);
+    if only != null {
+        if !sem_token_add(c, n, only) { return null; }
+    } else if n != null {
         if !sem_push_checked(c, &c.scan, n) { return null; }
     }
     var at: void* = null;
     while sem_ok(c) && stack_pop(&c.scan, &at) {
         var parsed = sem_match(at);
-        var is_token = parsed != null;
-        is_token &&= parsed.rule == maxof(usize);
-        if is_token {
-            if parsed.label.length >= maxof(usize) - c.token_text.length {
-                sem_scratch_error(c, n, WorkBudgetError.Invalid); return null;
-            }
-            if !sem_token_reserve(c, n, c.token_text.length + parsed.label.length + 1) { return null; }
-            copy(c.token_text.data + c.token_text.length, parsed.label.data, parsed.label.length);
-            c.token_text.length += parsed.label.length;
+        if parsed != null && parsed.rule == maxof(usize) {
+            if !sem_token_add(c, n, parsed) { return null; }
         } else {
             sem_scan_children(c, at);
         }
@@ -593,6 +614,17 @@ fn sem_token_text(c: SemanticContext*, n: void*): u8* {
     if !sem_token_reserve(c, n, c.token_text.length + 1) { return null; }
     c.token_text.data[c.token_text.length] = 0;
     return c.token_text.data;
+}
+
+fn sem_token_add(c: SemanticContext*, subject: void*, leaf: ParserMatchData*): bool {
+    var length = leaf.label.length;
+    if length >= maxof(usize) - c.token_text.length {
+        sem_scratch_error(c, subject, WorkBudgetError.Invalid); return false;
+    }
+    if !sem_token_reserve(c, subject, c.token_text.length + length + 1) { return false; }
+    copy(c.token_text.data + c.token_text.length, leaf.label.data, length);
+    c.token_text.length += length;
+    return true;
 }
 
 fn sem_token_reserve(c: SemanticContext*, subject: void*, needed: usize): bool {
@@ -607,6 +639,9 @@ fn sem_token_reserve(c: SemanticContext*, subject: void*, needed: usize): bool {
 }
 
 fn sem_tokens(c: SemanticContext*, n: void*): u8* {
+    if !sem_ok(c) { return null; }
+    var only = sem_only_token(n);
+    if only != null { return sem_text(c, only.label.data, only.label.length); }
     var text = sem_token_text(c, n);
     if text == null { return null; }
     // Identifier decoding mutates this owned copy, never the parsed token or
@@ -628,8 +663,8 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
     // Rich expressions can start with digits or '-'; that does not make the
     // whole expression an untyped literal. Only unwrap transparent/group nodes.
     loop {
-        var wrapper = sem_is(n, "TowerExpression") || sem_is(n, "TowerComma")
-        || sem_is(n, "CoreOperand") || sem_is(n, "CoreValue") || sem_is(n, "CoreCallArgument");
+        var wrapper = sem_is(n, Rule.TowerExpression) || sem_is(n, Rule.TowerComma)
+        || sem_is(n, Rule.CoreOperand) || sem_is(n, Rule.CoreValue) || sem_is(n, Rule.CoreCallArgument);
         if !wrapper {
             break;
         }
@@ -646,9 +681,9 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
             }
         }
     }
-    if sem_is(n, "TowerStorageFill") { return sem_member(n, "type") == null; }
-    if sem_is(n, "TowerInitializer") { return sem_member(n, "type") == null; }
-    if sem_is(n, "TowerExpression") || sem_is(n, "TowerComma") {
+    if sem_is(n, Rule.TowerStorageFill) { return sem_member(n, "type") == null; }
+    if sem_is(n, Rule.TowerInitializer) { return sem_member(n, "type") == null; }
+    if sem_is(n, Rule.TowerExpression) || sem_is(n, Rule.TowerComma) {
         var right = sem_member(n, "right");
         if right == null || sem_member(n, "left") != null {
             return false;
@@ -665,7 +700,7 @@ fn sem_literal(c: SemanticContext*, n: void*): bool {
 }
 
 fn sem_unwrap(n: void*): void* {
-    if sem_is(n, "Statement") && sem_child_count(n) == 1 {
+    if sem_is(n, Rule.Statement) && sem_child_count(n) == 1 {
         return sem_child(n, 0);
     }
     return n;
@@ -700,7 +735,7 @@ export fn sem_text_owners(t: SemanticTable*, text: u8*, owners: void**, limit: u
             owners[count] = entry.entity;
             count++;
         }
-        i = (i + 1) % t.capacity;
+        i = sem_place(t, i + 1);
     }
     return count;
 }
@@ -773,11 +808,14 @@ export fn sem_state(c: SemanticContext*, t: SemanticTable*, n: void*): SemanticE
     return sem_entry(c, t, null, n);
 }
 
+// Every tree of a file and every copy of a generic has its base at its top. A type inside such a
+// copy can have one as well, which is the same number.
 fn sem_source_base(c: SemanticContext*, n: void*): usize {
     loop {
         if n == null {
             break;
         }
+        for (var above = bits(Entity*, n).parent; above != null && sem_match(above) != null; above = above.parent) { n = above; }
         var found: SemanticEntry* = sem_find(c.source_bases, null, n);
         if found != null {
             return found.number;
@@ -936,7 +974,7 @@ fn sem_instantiation_use(c: SemanticContext*, n: void*, spelling: u8**): void* {
     var use = generic_origin(c.generics, n);
     if use == null || c.body_demands == null { return use; }
     var function = n;
-    while function != null && !sem_is(function, "CoreFunction") { function = sem_parent(function); }
+    while function != null && !sem_is(function, Rule.CoreFunction) { function = sem_parent(function); }
     if function != null {
         var demand = bits(SemanticBodyDemand*, entity_component_data(entity_component_get(function, c.body_demands)));
         // A staged type call can demand the body through an evaluation

@@ -8,9 +8,11 @@ import semantic_declarations;
 import foundation_tags;
 import semantic_context;
 import semantic_expressions;
+import semantic_regions;
 import semantic_statements;
 import semantic_check_builtins;
 import semantic_support;
+import semantic_table_probe;
 import semantic_types;
 import semantic_values;
 import semantic_flow;
@@ -134,6 +136,9 @@ fn sem_collect_names(c: SemanticContext*, roots: void**, count: usize, source_vo
                 // Token leaves store their spelling, not the label Identifier.
                 // Including other terminals is conservative and also supports
                 // local Identifier overrides without duplicating terminal rules.
+                // Most spellings are there already. One in quotes is another name without them.
+                if terminal.label.length != 0 && terminal.label.data[0] != b'`'
+                    && sem_has_spelling(introduced ? c.template_names : c.control_names, terminal.label.data, terminal.label.length) { continue; }
                 var name = sem_text(c, terminal.label.data, terminal.label.length);
                 if !sem_ok(c) { return; }
                 sem_decode_identifier(name);
@@ -399,12 +404,15 @@ fn sem_control_for_tail(c: SemanticContext*, n: void*, state: SemanticLoopCursor
 fn sem_control_for_begin(c: SemanticContext*, n: void*, depth: u32, state: SemanticLoopCursor*): bool {
     if !sem_control_for_scope(c, n, depth, state) { return false; }
     var initial = sem_child(sem_member(n, "initial"), 0);
-    if !sem_is(initial, ";") {
+    if !sem_spelled(initial, ";") {
         var flow = sem_statement(c, initial, depth + 1);
         sem_control_for_accept(c, n, initial, flow, state);
     }
     sem_control_for_tail(c, n, state);
-    return true;
+    if sem_ok(c) { return true; }
+    // Nobody looks at the body any more, so nobody will leave this scope.
+    c.scope = state.saved;
+    return false;
 }
 
 fn sem_control_for_finish(c: SemanticContext*, n: void*, state: SemanticLoopCursor*, flow: u32): u32 {
@@ -473,9 +481,9 @@ fn sem_control_for(c: SemanticContext*, n: void*, depth: u32): u32 {
     if !sem_control_for_begin(c, n, depth, &state) {
         return FlowNext;
     }
-    c.loops++;
+    sem_loop_open(c, n);
     var flow = sem_block(c, sem_member(n, "body"), depth + 2);
-    c.loops--;
+    sem_loop_close(c);
     return sem_control_for_finish(c, n, &state, flow);
 }
 

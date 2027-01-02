@@ -283,8 +283,8 @@ import library.optimization;
 `minsize` and `optsize`, as a clang `#pragma clang attribute` for
 `minsize` does for a file. A function marked `OptimizeSpeed` keeps the
 speed pipeline and one marked `OptimizeSize` keeps `optsize` only. The
-pass pipeline stays `default<O2>`. The default `--optimize speed` adds no
-attribute.
+list of passes stays the same, as [ordinary_passes.tower](../scaffolding/backend/ordinary_passes.tower)
+has it. The default `--optimize speed` adds no attribute.
 
 `tower --small-aggregates registers` passes small aggregates between
 internal functions as values. After optimization, a function that returns
@@ -389,6 +389,14 @@ extern fn wasi_exit(code: i32): void;
 The module name holds 1 to 64 nonzero bytes. Other targets have no import
 modules and ignore it; on a function with a body it is an error.
 
+A part of Tower's own runtime is a library that defines what every program
+calls. `--library --runtime` lets link names be `tower_allocate`,
+`tower_trap` and the other reserved ones. The function takes the place of the
+compiler's declaration, so the module's own `alloc` calls it too, and it must
+have the same types. An exported function without a link name stays inside the
+object, because another part of the runtime may contain the same helper. Add
+`--no-builtins` if the module defines `memcpy`, `memmove` or `memset`.
+
 ## LLVM intrinsics
 
 `library.link_name` also declares `[llvm_intrinsic("name")]` for a Tower
@@ -415,9 +423,12 @@ still needs a provider.
 
 The usual LLVM lowering replaces the body with one call of the named intrinsic,
 declared with the function's own parameter and result types, and always
-inlines it, so on wasm32 `saturate` is `i32.trunc_sat_f32_s`. The
-interpreters, compile-time evaluation and the other emitters run the body,
-which must give the same results. The name is the full mangled intrinsic
+inlines it, so on wasm32 `saturate` is `i32.trunc_sat_f32_s`. Some names,
+such as `llvm.sqrt.f32`, are one of [Tower's own instructions](tower-instructions.md).
+`compiler/operation_names.tower` lists them. Bytecode and everything else that
+comes from these instructions has one for each such call. `--interpret`,
+compile-time evaluation and the other emitters run the body, which must give
+the same results. The name is the full mangled intrinsic
 name of 1 to 64 bytes, and each parameter is one operand; an intrinsic with
 an immediate operand, or with a result of another type, needs a wrapper. An
 unknown name, or two functions with one name and different types, are

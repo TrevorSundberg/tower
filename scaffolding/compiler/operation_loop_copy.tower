@@ -1,0 +1,298 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_loops;
+import operation_memory;
+import operation_relation;
+import operation_types;
+import operation_values;
+
+// Writes a function again with what operation_loops has found in it. It reads the old rows once, in
+// their order, and every new row goes through the door.
+//
+// A loop whose head is written twice becomes this, if the head leaves to the end of the loop:
+//
+//     the head, with the first values
+//     if it leaves { break(results); } else {
+//         all that moves in front of the loop
+//         loop (params) {
+//             the rest of the round
+//             the head, with the next values
+//             if it leaves { break(results); }
+//             continue(next values);
+//         }
+//         break(results);
+//     }
+//
+// If the head leaves to another place, such as the end of the function, no second { } is needed. Where
+// several ways lead to the next round, each of them ends with the head, the If and the Next. If the head is
+// too long for that, the rest of the round stands in a block, and they all go to its end. What the head
+// computes for the rest of the round is a parameter of the new loop.
+//
+// A loop that becomes its rounds is a block. Its rows are read again for each round, without the If
+// that ends the last one. Of the last round only the rows up to there are left.
+//
+// If somebody asks what becomes of the rows, the head has numbers of its own at both places: as round 0
+// in front of the loop, and as all rounds after that at the end of each round, for each way to it. The
+// numbers of the loop itself say what the rest of a round has. When a loop becomes its rounds, all but the first one have
+// numbers of their own.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/LoopRotationUtils.cpp LoopRotate::rotateLoop idea
+//   Differs: the values of the head become parameters here, and not in a later step
+struct LoopCopy {
+    relation: OpRelation*;              // Set before. null if nobody asks what becomes of the rows.
+    loops: Loops*; memory: Memory*; writer: BodyWriter*;
+    copy: BodyCopy;
+    values: work_vector(u32);
+    kept: work_vector(u32);             // What the rows up to the end of the head have for the rest of the round.
+}
+
+fn loop_copy_dispose(c: LoopCopy*): void {
+    body_copy_dispose(&c.copy);
+    work_vector_dispose(&c.values); work_vector_dispose(&c.kept);
+}
+
+// After loops_find. All errors are in the writer.
+fn loops_write(c: LoopCopy*, l: Loops*, to: Memory*): void {
+    var body = &l.rows.body;
+    c.loops = l; c.memory = to; c.writer = to.values.writer;
+    c.writer.asked = c.relation == null ? null : &c.relation.asked;
+    memory_begin(to, body.op_count);
+    if c.writer.error == WorkBudgetError.None { c.writer.error = l.error; }
+    c.writer.frame_bytes = body.frame_bytes;
+    body_copy_begin(&c.copy, c.writer, body);
+    if c.relation != null { relation_clear(c.relation); relation_copy(c.relation, c.writer, body, 0, null, null); }
+    for (var row: u32 = 1; row < body.op_count && c.writer.error == WorkBudgetError.None;) { row = loop_copy_row(c, row); }
+    if c.writer.error == WorkBudgetError.None { body_copy_end(&c.copy); }
+}
+// Returns the next row to read.
+fn loop_copy_row(c: LoopCopy*, row: u32): u32 {
+    var l = c.loops; var body = c.copy.body;
+    var op = &body.ops[row];
+    if (l.homes.data[row] & LoopsMoves) != 0 { return loop_copy_stands(c, row); }
+    if op.code == OpCode.Loop { return loop_copy_begin(c, row, op); }
+    if op.code == OpCode.If && (l.homes.data[row] & LoopsCarries) != 0 {
+        var one = &l.loops.data[l.homes.data[row] & ~LoopsFlags];
+        loop_copy_straight(c, row);
+        if one.round == one.rounds { return row + 1; }
+        loop_copy_straight(c, op.c);
+        return op.c + 1;
+    }
+    if op.code == OpCode.End && body.ops[op.a].code == OpCode.If && (l.homes.data[op.a] & LoopsCarries) != 0 { return l.loops.data[l.homes.data[op.a] & ~LoopsFlags].end; }
+    var loop_row = op.code == OpCode.Next ? op.c : op.code == OpCode.End ? op.a : 0;
+    if loop_row != 0 && body.ops[loop_row].code == OpCode.Loop {
+        var found = &l.loops.data[l.homes.data[loop_row]];
+        if found.rounds != 0 && op.code == OpCode.Next {
+            loop_copy_straight(c, row);
+            loop_copy_values(c, found, op);
+            found.round++;
+            loop_copy_round(c, found, found.round, 0, 0, found.end);
+            loop_copy_begins(c, found);
+            return found.start;
+        }
+        if op.code == OpCode.End { c.copy.first = found.number; }
+        if found.head != 0 {
+            if op.code == OpCode.End { return loop_copy_end(c, row, op, found); }
+            loop_copy_next(c, row, op, found);
+            return row + 1;
+        }
+    }
+    loop_copy_plain(c, row);
+    return row + 1;
+}
+fn loop_copy_plain(c: LoopCopy*, row: u32): void {
+    var copy = &c.copy; var writer = c.writer;
+    var op = &copy.body.ops[row];
+    var traits = body_code_traits(writer, op.code);
+    var next: Op = {code: op.code, type: body_copy_type(copy, op.type), a: loop_copy_field(c, op, traits.a, op.a, op.b), b: loop_copy_field(c, op, traits.b, op.b, op.c), c: loop_copy_field(c, op, traits.c, op.c, 0)};
+    loop_copy_set(c, row, loop_copy_add(c, next, loop_copy_origin(c, row), row));
+    loop_copy_note(c, row);
+}
+// Writes a row in place of an old one. With 0, this pass needs it for itself.
+fn loop_copy_add(c: LoopCopy*, op: Op, origin: u32, old: u32): u32 {
+    c.writer.asks = old == 0 ? 0 : c.copy.first + old;
+    return memory_add(c.memory, op, origin);
+}
+// Notes which value an old row has now.
+fn loop_copy_note(c: LoopCopy*, row: u32): void {
+    if c.relation == null || c.writer.error != WorkBudgetError.None { return; }
+    var code = c.copy.body.ops[row].code;
+    var hands = code == OpCode.Param || code == OpCode.End || code == OpCode.Result;
+    relation_note(c.relation, c.writer, c.copy.first + row, c.copy.rows.data[row], OpWhy.Unneeded, hands ? OpWhy.Carried : OpWhy.Shared);
+}
+fn loop_copy_straight(c: LoopCopy*, row: u32): void { if c.relation != null { relation_note(c.relation, c.writer, c.copy.first + row, 0, OpWhy.Straight, OpWhy.Straight); } }
+// From here on, the rows in front of `end` have numbers of their own, for this round and every so many after it, if
+// this Next leads there. 0: any.
+fn loop_copy_round(c: LoopCopy*, found: LoopFound*, round: u32, every: u32, next: u32, end: u32): void {
+    if c.relation != null { c.copy.first = relation_round(c.relation, c.writer, found.first + 1, end, found.number + found.first, round, every, next == 0 ? 0 : found.number + next); }
+}
+// The parameters have their values for this round.
+fn loop_copy_begins(c: LoopCopy*, found: LoopFound*): void { for (var param = found.first + 1 .. found.start) { loop_copy_note(c, param); } }
+// What the rest of a round has of the values in the head. The others are gone.
+fn loop_copy_rest(c: LoopCopy*, found: LoopFound*): void {
+    var answer = c.copy.body.ops[found.test].a;
+    for (var row = found.start; row < found.head && c.relation != null;) {
+        var home = c.loops.homes.data[row];
+        if (home & LoopsMoves) != 0 { row = loop_copy_stands(c, row); continue; }
+        var value = (home & LoopsCarries) != 0 || row == answer ? loop_copy_now(c, row) : 0;
+        if c.copy.body.ops[row].type != 0 { relation_note(c.relation, c.writer, c.copy.first + row, value, OpWhy.Unneeded, OpWhy.Carried); }
+        row++;
+    }
+}
+// These rows are in front of a loop already. Returns the next one.
+fn loop_copy_stands(c: LoopCopy*, row: u32): u32 {
+    var behind = loops_behind(c.copy.body, row);
+    for (var at = row .. behind) { loop_copy_note(c, at); }
+    return behind;
+}
+// What a { } knows of its other rows is filled in by the writer. Only a Leave or a Next names one.
+fn loop_copy_field(c: LoopCopy*, op: Op*, holds: OpHolds, field: u32, count: u32): u32 {
+    if holds != OpHolds.Row { return body_copy_field(&c.copy, holds, field, count); }
+    return op.code == OpCode.Leave || op.code == OpCode.Next ? loop_copy_now(c, field) : 0;
+}
+fn loop_copy_set(c: LoopCopy*, row: u32, value: u32): void { if c.writer.error == WorkBudgetError.None { c.copy.rows.data[row] = value; } }
+fn loop_copy_now(c: LoopCopy*, row: u32): u32 { return c.writer.error == WorkBudgetError.None ? c.copy.rows.data[row] : 0; }
+fn loop_copy_origin(c: LoopCopy*, row: u32): u32 { return body_copy_source(&c.copy, c.copy.body.origins[row]); }
+fn loop_copy_type(c: LoopCopy*, row: u32): u16 { return body_copy_type(&c.copy, c.copy.body.ops[row].type); }
+// A row, and those that belong to it.
+fn loop_copy_moved(c: LoopCopy*, row: u32): void {
+    var behind = loops_behind(c.copy.body, row);
+    for (var at = row .. behind) { loop_copy_plain(c, at); }
+}
+
+// From here on the parameters have the values in this list.
+fn loop_copy_values(c: LoopCopy*, found: LoopFound*, op: Op*): void {
+    c.values.length = 0;
+    // All of them are read before the first one changes.
+    for (var i: u32 = 0 .. op.b) { body_push(c.writer, &c.values, body_copy_value(&c.copy, c.copy.body.list[op.a + i])); }
+    for (var i: u32 = 0 .. op.b) { loop_copy_set(c, found.first + 1 + i, c.writer.error == WorkBudgetError.None ? c.values.data[i] : 0); }
+}
+// A Loop or a Next, which takes the parameters along, and what the head has computed.
+fn loop_copy_go(c: LoopCopy*, found: LoopFound*, code: OpCode, to: u32, origin: u32, old: u32): void {
+    var writer = c.writer;
+    var first = convert(u32, writer.list.length);
+    for (var param = found.first + 1 .. found.start) { body_push(writer, &writer.list, loop_copy_now(c, param)); }
+    for (var at = found.carried.first; at != 0; at = c.loops.links.data[at]) { body_push(writer, &writer.list, loop_copy_now(c, at)); }
+    var count = convert(u32, writer.list.length) - first;
+    var row = loop_copy_add(c, {code: code, type: 0, a: count == 0 ? 0 : first, b: count, c: to}, origin, old);
+    if old == 0 { return; }
+    loop_copy_set(c, old, row);
+    // If the head stands in front of this, it is the next thing that comes, and may leave.
+    if found.head == 0 { loop_copy_note(c, old); } else { loop_copy_straight(c, old); }
+}
+
+fn loop_copy_begin(c: LoopCopy*, row: u32, op: Op*): u32 {
+    var l = c.loops; var body = c.copy.body;
+    var found = &l.loops.data[l.homes.data[row]];
+    var origin = loop_copy_origin(c, row);
+    found.around = 0; found.rest = 0; found.number = c.copy.first;
+    loop_copy_values(c, found, op);
+    if found.head != 0 {
+        loop_copy_head(c, found, 0, true);
+        if found.around != 0 { loop_copy_add(c, {code: OpCode.Else, ..default}, origin, 0); }
+    }
+    for (var at = found.moved.first; at != 0; at = l.links.data[at]) { loop_copy_moved(c, at); }
+    if found.rounds != 0 {
+        found.round = 0;
+        loop_copy_set(c, row, loop_copy_add(c, {code: OpCode.Block, ..default}, origin, row));
+        loop_copy_note(c, row);
+        loop_copy_begins(c, found);
+        return found.start;
+    }
+    loop_copy_go(c, found, OpCode.Loop, 0, origin, row);
+    if found.writes != found.writes_end { memory_loop_writes(c.memory); }
+    for (var i: u32 = 0 .. op.b) { loop_copy_param(c, row + 1 + i, i, origin, row + 1 + i); }
+    loop_copy_begins(c, found);
+    var number = op.b;
+    for (var at = found.carried.first; at != 0; at = l.links.data[at]) { loop_copy_param(c, at, number++, origin, 0); }
+    if found.head == 0 { return found.start; }
+    // The answer was no, or nobody would come here. It can be a value from outside, so that is true only in here.
+    var answer = body.ops[found.test].a;
+    if (answer & OpConstantBit) == 0 {
+        found.answer = loop_copy_now(c, answer);
+        loop_copy_set(c, answer, value_number(c.memory.values, loop_copy_type(c, answer), 0));
+    }
+    loop_copy_rest(c, found);
+    if found.split { found.rest = loop_copy_add(c, {code: OpCode.Block, ..default}, origin, 0); }
+    return found.head + 1;
+}
+fn loop_copy_param(c: LoopCopy*, row: u32, number: u32, origin: u32, old: u32): void {
+    loop_copy_set(c, row, loop_copy_add(c, {code: OpCode.Param, type: loop_copy_type(c, row), a: number, ..default}, origin, old));
+}
+// The head in front of the loop, or at the end of a round that ends with this Next. 0: all of them.
+fn loop_copy_head(c: LoopCopy*, found: LoopFound*, next: u32, front: bool): void {
+    var l = c.loops; var body = c.copy.body;
+    var way = &body.ops[found.head - 1];
+    var wraps = front && way.code == OpCode.Leave && way.c == found.first;
+    loop_copy_round(c, found, front ? 0 : 1, front ? 0 : 1, next, found.head + 1);
+    loop_copy_begins(c, found);
+    for (var row = found.start; row < found.head && c.writer.error == WorkBudgetError.None;) {
+        var home = l.homes.data[row];
+        if (home & LoopsMoves) != 0 {
+            // What moves out of this loop alone is written here, and only once.
+            if front && (home & ~LoopsFlags) + 1 == found.depth { loop_copy_moved(c, row); }
+            row = loop_copy_stands(c, row);
+            continue;
+        }
+        loop_copy_plain(c, row);
+        // Who leaves the loop here leaves this If.
+        if row == found.test && wraps { found.around = loop_copy_now(c, row); loop_copy_set(c, found.first, found.around); }
+        row++;
+    }
+    if wraps { loop_copy_straight(c, found.head); } else { loop_copy_plain(c, found.head); }
+    c.copy.first = found.number;
+}
+// The way to the next round of a loop whose head is at the end.
+fn loop_copy_next(c: LoopCopy*, row: u32, op: Op*, found: LoopFound*): void {
+    var origin = loop_copy_origin(c, row);
+    if found.rest != 0 {
+        loop_copy_set(c, row, loop_copy_add(c, {code: OpCode.Leave, type: 0, a: body_copy_field(&c.copy, OpHolds.List, op.a, op.b), b: op.b, c: found.rest}, origin, row));
+        loop_copy_note(c, row);
+        return;
+    }
+    // What comes behind this Next is another way through the same round.
+    c.kept.length = 0;
+    for (var at = found.first + 1 .. found.head) { body_push(c.writer, &c.kept, loop_copy_now(c, at)); }
+    loop_copy_values(c, found, op);
+    loop_copy_head(c, found, found.nexts == 1 ? 0 : row, false);
+    loop_copy_go(c, found, OpCode.Next, loop_copy_now(c, found.first), origin, row);
+    for (var at = found.first + 1 .. found.head) { if c.writer.error == WorkBudgetError.None { loop_copy_set(c, at, c.kept.data[at - found.first - 1]); } }
+}
+fn loop_copy_end(c: LoopCopy*, row: u32, op: Op*, found: LoopFound*): u32 {
+    var origin = loop_copy_origin(c, row);
+    if found.rest != 0 {
+        // All ways to the next round meet here.
+        var params = found.start - found.first - 1;
+        var end = loop_copy_add(c, {code: OpCode.End, type: params == 1 ? loop_copy_type(c, found.first + 1) : 0, a: 0, b: params, c: 0}, origin, 0);
+        for (var i: u32 = 0 .. params) {
+            var param = found.first + 1 + i;
+            loop_copy_set(c, param, params == 1 ? end : loop_copy_add(c, {code: OpCode.Result, type: loop_copy_type(c, param), a: i, ..default}, origin, 0));
+        }
+        loop_copy_head(c, found, 0, false);
+        loop_copy_go(c, found, OpCode.Next, loop_copy_now(c, found.first), origin, 0);
+    }
+    // So the parameters keep their names.
+    var first = loop_copy_now(c, found.first);
+    for (var param = found.first + 1 .. found.start) { loop_copy_set(c, param, first + param - found.first); }
+    loop_copy_close(c, row, op, origin, found.around == 0);
+    var answer = c.copy.body.ops[found.test].a;
+    if (answer & OpConstantBit) == 0 { loop_copy_set(c, answer, found.answer); }
+    if found.around != 0 {
+        var writer = c.writer;
+        var list = convert(u32, writer.list.length);
+        for (var i: u32 = 0 .. op.b) { body_push(writer, &writer.list, loop_copy_now(c, op.b == 1 ? row : row + 1 + i)); }
+        loop_copy_add(c, {code: OpCode.Leave, type: 0, a: op.b == 0 ? 0 : list, b: op.b, c: found.around}, origin, 0);
+        loop_copy_close(c, row, op, origin, true);
+    }
+    return row + 1 + (op.b > 1 ? op.b : 0);
+}
+// The end of a { } with the results of the old loop. The last one has them on every way.
+fn loop_copy_close(c: LoopCopy*, row: u32, op: Op*, origin: u32, last: bool): void {
+    for (var at = row .. row + 1 + (op.b > 1 ? op.b : 0)) {
+        var next: Op = at == row ? {code: OpCode.End, type: loop_copy_type(c, row), a: 0, b: op.b, c: 0} : {code: OpCode.Result, type: loop_copy_type(c, at), a: at - row - 1, ..default};
+        loop_copy_set(c, at, loop_copy_add(c, next, origin, last ? at : 0));
+        if last { loop_copy_note(c, at); }
+    }
+}

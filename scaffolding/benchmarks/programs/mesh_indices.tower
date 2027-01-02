@@ -1,0 +1,26 @@
+import tower;
+import ..tests.engines.common;
+import .intgine.mesh_indices.rebase;
+
+// Checks 4,097 indices of a mesh, of 16 and of 32 bits, and moves them to the place of its points
+// in a larger buffer. The input says how often. ../intgine/mesh_indices has the comparison
+// with Burst.
+var Indices: usize = 4097;
+fn work(rounds: u64, sum: Sum*): void {
+    var short = alloc(u16, Indices); var long = alloc(u32, Indices); var out = alloc(u32, Indices);
+    defer { free(short); free(long); free(out); }
+    fill(out, 0, Indices * sizeof(u32));
+    var points = convert(u32, hidden(3000));
+    for (var i: usize = 0 .. Indices) { var index = convert(u32, i * 7919) % points; short[i] = convert(u16, index); long[i] = index; }
+    for (var round: u64 = 0 .. rounds) {
+        var start = convert(u32, round) * 17;
+        var fine = mesh_rebase_u16(short, convert(i32, Indices), points, start, out, convert(i32, Indices));
+        sum.any(out[convert(usize, round) % Indices]);
+        fine += mesh_rebase_u32(long, convert(i32, Indices), points + 1, start + 5, out, convert(i32, Indices));
+        sum.any(out[convert(usize, round) % Indices]); sum.any(fine);
+    }
+    for (var i: usize = 0 .. Indices) { sum.any(out[i]); }
+}
+var result: Sum = default;
+work(number(), &result);
+show("mesh_indices", result.value);

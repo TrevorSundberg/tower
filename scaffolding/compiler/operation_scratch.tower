@@ -1,0 +1,820 @@
+import tower;
+import .library.integer_bits;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_callees;
+import operation_ranges;
+import operation_types;
+import scalar_arithmetic;
+
+// What a call does with memory that only it can see, and with the memory behind the addresses that it
+// gets. The optimizer tells the callers of a function. Temporal asks whether a call depends on nothing
+// but what it gets, so that it can be done again without anybody noticing.
+//
+// There are three questions about each byte. May the call read it before it has written it? May it write
+// it? Has it written it whenever it returns? This walk changes nothing. What it can't prove, it tells with
+// the first row that stands in the way.
+//
+// It goes once over the rows, in their order. What has been written for certain only grows during a call,
+// so the beginning of a loop knows no more than what was written in front of it. Where ways meet, only what
+// all of them have written is certain.
+//
+//     scratch(&s, body, callees, 8);
+//     foreach (var &owner in &s.owners) { ... }
+struct Scratch {
+    budget: WorkBudget*;                  // Set before the first function.
+    checks_indices: bool;                 // The same. An index into an array without a check has been proved to be inside then.
+    error: WorkBudgetError;
+    // The answers, until the next function.
+    owners: work_vector(ScratchOwner);    // In the order of their rows.
+    pieces: work_vector(ScratchPiece);
+    outside: ScratchStop;                 // The first row that uses any other memory, or does something else that can be noticed.
+    traps: u32;                           // The first row that can end the program with a message. An address that leads nowhere isn't counted.
+    places: work_vector(ScratchPlace);    // For each row where its address leads to.
+    // Where the walk is.
+    body: Body*; callees: Callees*; pointer_bytes: u32;
+    left: bool;                           // The row before never goes on.
+    refused: bool;                        // There are labels.
+    handed: u32;                          // The places of the last results, in `results`. Counts from 1.
+    marks: u32;
+    steps: usize;
+    open: work_vector(ScratchOpen);
+    loops: work_vector(u32);              // Those of them that are loops.
+    results: work_vector(ScratchPlace);
+    changes: work_vector(ScratchChange);
+    arrived: work_vector(ScratchArrived);
+    heads: work_vector(ScratchHead);
+    way: ScratchWay;
+    asks: bool[OpCodeCount];              // Rows that can have to do with an address, memory, a { } or a trap.
+}
+// A variable of the function, or what one of its parameters leads to.
+struct ScratchOwner {
+    row: u32;             // Its Local or Param.
+    bytes: u32;           // The size that its type has. Of a parameter only the caller knows more.
+    local: bool;
+    // The first row that gives its address to somebody else, or uses it in a way that nobody can follow. Without
+    // one, a variable belongs to this call alone. The address in a parameter is a value like any other, so this
+    // only matters for whoever wants to know what happens to a variable behind it.
+    stop: ScratchStop;
+    // Two more things that have to be right before its memory can be anywhere. Both are about the program, and
+    // nobody has to give up because of them: one can be tested when it runs, and the other one needs all bytes
+    // to be cleared in front of `first`.
+    leaves: u32;          // The first row whose access may lie outside of the variable.
+    unwritten: u32;       // The first row that may read a byte which the call has never written,
+    byte: u32;            // and the first such byte.
+    // The rows between which a variable without a stop is used. If a loop behind the first one uses it, that
+    // lasts until the end of the loop.
+    first: u32; last: u32;
+    // Lists of bytes. If nobody knows how far an access through a parameter is from its address, the list has
+    // one piece with all bytes, and that also means those in front of the address. Behind a stop, rows that
+    // use the address without saying so count as `outside`.
+    reads: u32;           // Of a parameter: what may be read before it was written.
+    writes: u32;          // What may be written.
+    wrote: u32;           // Of a parameter: what has been written whenever the function returns.
+    now: u32;             // What has been written for certain up to the place where the walk is.
+    returned: bool;       // `wrote` has been set.
+    given: bool;          // Of a parameter: its address is a result.
+    mark: u32;
+}
+struct ScratchStop { row: u32; why: ScratchWhy; }
+enum ScratchWhy: u8 {
+    None,
+    Called,       // Its address goes to a function of which nothing is known.
+    Kept,         // Its address goes to a function that may keep it or give it back.
+    Stored,       // Its address is written into memory.
+    Returned,     // Its address is a result.
+    Number,       // Its address becomes a number.
+    Compared,     // Its address is compared with another one.
+    Mixed,        // An address leads here or somewhere else.
+    Used,         // The row needs its address for something else.
+    Labels,       // Jumps lead through the function.
+    Memory,       // For `outside`: this memory belongs to nobody here.
+    Effect        // For `outside`: everybody can see this.
+}
+var ScratchWhyCount: u32 = convert(u32, ScratchWhy.Effect) + 1;
+fn scratch_text(why: ScratchWhy): u8* {
+    match why {
+        ScratchWhy.None => { return "nothing stands in the way"; }
+        ScratchWhy.Called => { return "its address goes to a function of which nothing is known"; }
+        ScratchWhy.Kept => { return "its address goes to a function that may keep it"; }
+        ScratchWhy.Stored => { return "its address is written into memory"; }
+        ScratchWhy.Returned => { return "its address is a result"; }
+        ScratchWhy.Number => { return "its address becomes a number"; }
+        ScratchWhy.Compared => { return "its address is compared with another one"; }
+        ScratchWhy.Mixed => { return "an address leads here or somewhere else"; }
+        ScratchWhy.Used => { return "its address is used in a way that nobody follows"; }
+        ScratchWhy.Labels => { return "jumps lead through the function"; }
+        ScratchWhy.Memory => { return "this memory is no variable of the call and not behind its addresses"; }
+        _ => { return "others can see this"; }
+    }
+}
+// Some bytes of an owner, from `first` up to `end`. A list stands in their order, and no two touch each
+// other. It never changes, so several can have the same rest. List 0 is empty.
+struct ScratchPiece { first: u32; end: u32; next: u32; count: u32; }      // `count`: so many pieces from here on.
+// The address in a row: whose bytes, and how far from their start at least and at most.
+struct ScratchPlace { owner: u32; low: u32; high: u32; }                  // `owner` counts from 1. 0: nobody here.
+var ScratchAnywhere: u32 = 4294967295;
+var ScratchFarthest: u32 = 2147483648;      // No offset or end that is known reaches this.
+var ScratchPiecesMost: u32 = 16;            // With more, a list becomes less exact.
+
+// A { } that is open.
+struct ScratchOpen {
+    first: u32;
+    changes: u32;      // So many changes were made in front of it.
+    arrived: u32;      // What is certain at its end, if all ways agree so far. A list in `arrived`.
+    ways: u32;         // So many lead there.
+    results: u32;      // Where the places of its results stand. Counts from 1.
+}
+struct ScratchChange { owner: u32; before: u32; }                 // What `now` of this owner was.
+struct ScratchArrived { owner: u32; now: u32; next: u32; }
+struct ScratchHead { row: u32; range: Range; }                    // What a parameter of a loop can be in any round.
+
+// Which conditions hold at a row. This is found on the way there, so the walk has one of these, and another one
+// looks ahead for the next round of a loop.
+struct ScratchWay {
+    parts: ScratchPart[ScratchPartsMost]; depth: u32;      // The { } that are open. Of deeper ones nothing is known.
+    facts: ScratchFact[ScratchPartsMost]; count: u32;      // The innermost ones come last.
+    left: bool;
+}
+struct ScratchPart { first: u32; count: u32; other: bool; came: u8; }     // `came`: who reaches its end. 1 the first part, 2 the one behind Else.
+struct ScratchFact { condition: u32; holds: bool; }
+var ScratchPartsMost: u32 = 32;
+
+fn scratch_dispose(s: Scratch*): void {
+    work_vector_dispose(&s.owners); work_vector_dispose(&s.pieces); work_vector_dispose(&s.places); work_vector_dispose(&s.open);
+    work_vector_dispose(&s.loops); work_vector_dispose(&s.results); work_vector_dispose(&s.changes); work_vector_dispose(&s.arrived);
+    work_vector_dispose(&s.heads);
+}
+fn scratch_prepare(s: Scratch*): void {
+    for (var i: u32 = 0 .. OpCodeCount) {
+        var facts = operation_facts(convert(OpCode, i));
+        var takes = facts.a.takes | facts.b.takes | facts.c.takes | facts.result;
+        s.asks[i] = (takes & OpTakesPointer) != 0 || facts.effects != 0 || facts.a.holds == OpHolds.List || facts.b.holds == OpHolds.List;
+    }
+}
+fn scratch_push(T: type, s: Scratch*, column: work_vector(T)*, element: T): u32 {
+    if s.error == WorkBudgetError.None && column.length == column.capacity { s.error = work_vector_reserve_result(column, s.budget, column.length + 1); }
+    if s.error != WorkBudgetError.None { return 0; }
+    column.data[column.length] = element;
+    column.length++;
+    return convert(u32, column.length - 1);
+}
+
+// The function has been checked, or comes from a pass. It can also be a view of a writer.
+fn scratch(s: Scratch*, body: Body*, callees: Callees*, pointer_bytes: u32): void {
+    if !s.asks[convert(u32, OpCode.End)] { scratch_prepare(s); }
+    if s.places.capacity > BodyKeptRows && s.places.capacity / 8 > body.op_count { scratch_dispose(s); }
+    s.body = body; s.callees = callees; s.pointer_bytes = pointer_bytes;
+    s.outside = default; s.traps = 0;
+    s.left = false; s.refused = false; s.handed = 0; s.marks = 0; s.steps = 1000 + 8 * convert(usize, body.op_count);
+    s.owners.length = 0; s.pieces.length = 0; s.open.length = 0; s.loops.length = 0; s.results.length = 0; s.changes.length = 0; s.arrived.length = 0;
+    s.heads.length = 0; s.way.depth = 0; s.way.count = 0; s.way.left = false;
+    s.error = work_vector_reserve_result(&s.places, s.budget, body.op_count);
+    if s.error != WorkBudgetError.None { return; }
+    s.places.length = body.op_count;
+    fill(s.places.data, 0, convert(usize, body.op_count) * sizeof(ScratchPlace));
+    // The entries with number 0.
+    scratch_push(s, &s.pieces, default); scratch_push(s, &s.arrived, default); scratch_push(s, &s.results, default);
+    for (var row: u32 = 1; row < body.op_count && s.error == WorkBudgetError.None && !s.refused; row++) {
+        var op = &body.ops[row];
+        if !s.asks[convert(u32, op.code)] { continue; }
+        scratch_row(s, row, op);
+        scratch_goes(&s.way, body.ops, row);
+    }
+}
+// Whether a call does the same whenever it gets the same values and finds the same bytes in `reads`, and
+// whether only the bytes in `writes` tell that it was done. Variables with `leaves` or `unwritten` have to be
+// tested and cleared for that. It may still end the program: see `traps`.
+fn scratch_alone(s: Scratch*): bool {
+    if s.error != WorkBudgetError.None || s.outside.row != 0 { return false; }
+    foreach (var &owner in &s.owners) { if owner.local && owner.stop.row != 0 { return false; } }
+    return true;
+}
+// Whether the memory of a variable can be anywhere without any precaution.
+fn scratch_private(owner: ScratchOwner*): bool { return owner.stop.row == 0 && owner.leaves == 0 && owner.unwritten == 0; }
+// What the callers of the function need to know of this walk. The optimizer knows the rest of a summary.
+fn scratch_summary(s: Scratch*, summary: FunctionSummary*): void {
+    summary.bytes.length = 0;
+    foreach (var &owner in &s.owners) {
+        if owner.local { break; }
+        // All parameters come first, and each has the row behind its number. If some row uses memory that belongs
+        // to nobody here, it may have taken a lost address for it.
+        var lost = owner.stop.row != 0 && s.outside.row != 0;
+        if lost { scratch_push(s, &summary.bytes, init(AddressBytes) {parameter: owner.row - 1, first: 0, bytes: 0, uses: AddressReads | AddressWrites}); }
+        scratch_tell(s, summary, owner.row - 1, lost ? 0 : owner.reads, lost ? 0 : owner.writes, owner.wrote);
+    }
+    summary.listed = s.error == WorkBudgetError.None;
+    summary.alone = scratch_alone(s);
+}
+// Three lists as one, cut wherever one of them begins or ends.
+fn scratch_tell(s: Scratch*, summary: FunctionSummary*, parameter: u32, reads: u32, writes: u32, wrote: u32): void {
+    var lists: u32[3] = {reads, writes, wrote};
+    var uses: u8[3] = {AddressReads, AddressWrites, AddressWrote};
+    // With any of the others, nobody has to know these few.
+    for (var i: u32 = 0 .. 2) {
+        if lists[i] == 0 || s.pieces.data[lists[i]].end != ScratchAnywhere { continue; }
+        scratch_push(s, &summary.bytes, init(AddressBytes) {parameter: parameter, first: 0, bytes: 0, uses: uses[i]});
+        lists[i] = 0;
+    }
+    var at: u32 = 0;
+    loop {
+        var end = ScratchAnywhere; var told: u8 = 0;
+        for (var i: u32 = 0 .. 3) {
+            while lists[i] != 0 && s.pieces.data[lists[i]].end <= at { lists[i] = s.pieces.data[lists[i]].next; }
+            if lists[i] == 0 { continue; }
+            var piece = s.pieces.data[lists[i]];
+            if piece.first <= at { told |= uses[i]; }
+            var next = piece.first <= at ? piece.end : piece.first;
+            if next < end { end = next; }
+        }
+        if end == ScratchAnywhere { return; }
+        if told != 0 { scratch_push(s, &summary.bytes, init(AddressBytes) {parameter: parameter, first: at, bytes: end - at, uses: told}); }
+        at = end;
+    }
+}
+
+fn scratch_row(s: Scratch*, row: u32, op: Op*): void {
+    match op.code {
+        OpCode.Param => { if row <= s.body.parameter_count && scratch_class(s, op.type) == OpClass.Pointer { scratch_owner(s, row, op.type, false); } }
+        OpCode.Local => { scratch_owner(s, row, op.type, true); }
+        OpCode.Result => { if s.handed != 0 { s.places.data[row] = s.results.data[s.handed + op.a]; } }
+        OpCode.Field => { scratch_moves(s, row, op.a, convert(i64, op.c), convert(i64, op.c)); }
+        OpCode.Index | OpCode.Back => { scratch_index(s, row, op); }
+        OpCode.Select => { s.places.data[row] = scratch_joined(s, row, op.b, scratch_place(s, op.b), op.c, scratch_place(s, op.c)); }
+        OpCode.Bits => {
+            var place = scratch_place(s, op.a);
+            if place.owner == 0 { return; }
+            if scratch_class(s, op.type) == OpClass.Pointer { s.places.data[row] = place; } else { scratch_stop(s, place.owner, row, ScratchWhy.Number); }
+        }
+        OpCode.Eq | OpCode.Ne => { scratch_compares(s, row, op); }
+        OpCode.Load => {
+            scratch_ordered(s, row, op.c);
+            scratch_read(s, row, op.a, scratch_place(s, op.a), scratch_size(s, op.type));
+        }
+        OpCode.Store => {
+            scratch_ordered(s, row, op.c);
+            scratch_stop(s, scratch_place(s, op.b).owner, row, ScratchWhy.Stored);
+            var bytes = scratch_size(s, scratch_type(s, op.b));
+            scratch_write(s, row, scratch_place(s, op.a), bytes, bytes);
+        }
+        OpCode.Copy | OpCode.Fill => {
+            var count = scratch_numbers(s, op.c);
+            var least = count.known && count.low > 0 ? convert(u32, count.low) : 0;
+            var most = count.known && count.high >= 0 ? convert(u32, count.high) : ScratchAnywhere;
+            if op.code == OpCode.Copy { scratch_read(s, row, op.b, scratch_place(s, op.b), most); }
+            scratch_write(s, row, scratch_place(s, op.a), least, most);
+        }
+        OpCode.Call => { scratch_call(s, row, op); }
+        OpCode.Block | OpCode.Loop | OpCode.If | OpCode.Switch => { scratch_begins(s, row, op); }
+        OpCode.Else | OpCode.Case => {
+            var open = &s.open.data[s.open.length - 1];
+            if !s.left { scratch_arrives(s, open); }
+            scratch_back(s, open.changes);
+            s.left = false;
+        }
+        OpCode.End => { scratch_ends(s, row, op); }
+        OpCode.Leave => {
+            scratch_leaves(s, row, op);
+            s.left = true;
+        }
+        OpCode.Next => {
+            for (var i: u32 = 0 .. op.b) { scratch_again(s, row, op.c + 1 + i, s.body.list[op.a + i]); }
+            s.left = true;
+        }
+        OpCode.Return => { scratch_returns(s, row, op); s.left = true; }
+        OpCode.Trap => { scratch_used(s, row, op.a); scratch_traps(s, row); s.left = true; }
+        OpCode.Label | OpCode.Jump => { scratch_refuses(s, row); }
+        OpCode.Div | OpCode.Rem | OpCode.Convert => { if s.traps == 0 && op.c == 0 && scratch_can_trap(s, op) { scratch_traps(s, row); } }
+        // Whatever else takes an address does something with it that others can see, or needs a graphics card.
+        _ => {
+            var shape = operation_shape(op.code);
+            for (var i: u32 = 0 .. operation_operands(&shape, op)) { scratch_used(s, row, *operation_operand(&shape, op, s.body.list, i)); }
+            if (shape.effects & OpTraps) != 0 { scratch_traps(s, row); }
+            if (shape.effects & OpLeaves) != 0 { s.left = true; }
+            scratch_notices(s, row, ScratchWhy.Effect);
+        }
+    }
+}
+
+fn scratch_class(s: Scratch*, type: u32): OpClass { return operation_class(s.body.types, type); }
+fn scratch_type(s: Scratch*, value: u32): u16 { return (value & OpConstantBit) != 0 ? s.body.constants[value & ~OpConstantBit].type : s.body.ops[value].type; }
+// How many bytes a value of this type takes.
+fn scratch_size(s: Scratch*, type: u16): u32 {
+    if type >= OpTypeFirst && s.body.types[type - OpTypeFirst].class != OpClass.Pointer { return scratch_bytes(s.body.types[type - OpTypeFirst].bytes); }
+    return operation_bytes(scratch_class(s, type), s.pointer_bytes);
+}
+fn scratch_bytes(bytes: u64): u32 { return bytes < convert(u64, ScratchFarthest) ? convert(u32, bytes) : ScratchAnywhere; }
+// The size of what an address of this type leads to. 0 if the type doesn't say.
+fn scratch_behind(s: Scratch*, type: u16): u64 { return type < OpTypeFirst ? 0 : s.body.types[type - OpTypeFirst].bytes; }
+fn scratch_place(s: Scratch*, value: u32): ScratchPlace { return (value & OpConstantBit) != 0 ? default : s.places.data[value]; }
+fn scratch_owner(s: Scratch*, row: u32, type: u16, local: bool): void {
+    var owner = scratch_push(s, &s.owners, init(ScratchOwner) {row: row, local: local, bytes: scratch_bytes(scratch_behind(s, type)), ..default});
+    s.places.data[row] = {owner: owner + 1, low: 0, high: 0};
+}
+
+// Only the first reason counts.
+fn scratch_stop(s: Scratch*, owner: u32, row: u32, why: ScratchWhy): void {
+    if owner == 0 || s.error != WorkBudgetError.None { return; }
+    var stop = &s.owners.data[owner - 1].stop;
+    if stop.row == 0 { *stop = {row: row, why: why}; }
+}
+fn scratch_notices(s: Scratch*, row: u32, why: ScratchWhy): void { if s.outside.row == 0 { s.outside = {row: row, why: why}; } }
+fn scratch_traps(s: Scratch*, row: u32): void { if s.traps == 0 { s.traps = row; } }
+fn scratch_used(s: Scratch*, row: u32, value: u32): void { scratch_stop(s, scratch_place(s, value).owner, row, ScratchWhy.Used); }
+// An access with an order tells other threads something.
+fn scratch_ordered(s: Scratch*, row: u32, access: u32): void { if access != 0 && s.body.accesses[access].order != OpOrder.None { scratch_notices(s, row, ScratchWhy.Effect); } }
+// Nobody knows in which order the rows of this function run.
+fn scratch_refuses(s: Scratch*, row: u32): void {
+    s.refused = true;
+    for (var i: u32 = 0 .. convert(u32, s.owners.length)) { scratch_stop(s, i + 1, row, ScratchWhy.Labels); s.owners.data[i].wrote = 0; }
+    scratch_notices(s, row, ScratchWhy.Labels);
+    scratch_traps(s, row);
+}
+
+// Addresses.
+fn scratch_moves(s: Scratch*, row: u32, from: u32, low: i64, high: i64): void {
+    var place = scratch_place(s, from);
+    if place.owner == 0 { return; }
+    if place.high != ScratchAnywhere {
+        low += convert(i64, place.low); high += convert(i64, place.high);
+        if low >= 0 && high < convert(i64, ScratchFarthest) { place.low = convert(u32, low); place.high = convert(u32, high); }
+        else { place.low = 0; place.high = ScratchAnywhere; }
+    }
+    s.places.data[row] = place;
+}
+fn scratch_index(s: Scratch*, row: u32, op: Op*): void {
+    var types = s.body.types;
+    var step = scratch_behind(s, op.type);
+    var count = op.code == OpCode.Index ? convert(u64, op.c) : 0;
+    var numbers = scratch_numbers(s, op.b);
+    if count != 0 && (!numbers.known || numbers.low < 0 || convert(u64, numbers.high) >= count) { scratch_traps(s, row); }
+    if scratch_place(s, op.a).owner == 0 { return; }
+    var array = scratch_type(s, op.a);
+    if count == 0 && s.checks_indices && op.code == OpCode.Index && step != 0 && array >= OpTypeFirst && types[array - OpTypeFirst].scalar == OpClass.Array && types[array - OpTypeFirst].pointers == 1 {
+        count = types[array - OpTypeFirst].bytes / step;
+    }
+    if count != 0 {
+        // It is inside, or the program has ended.
+        if !numbers.known || numbers.low < 0 { numbers.low = 0; }
+        if !numbers.known || convert(u64, numbers.high) >= count { numbers.high = bits(i64, count - 1); }
+        if numbers.low > numbers.high { numbers.low = numbers.high; }
+        numbers.known = count <= convert(u64, ScratchFarthest);
+    }
+    if !numbers.known || step >= convert(u64, ScratchFarthest) { numbers = {low: 0, high: convert(i64, ScratchFarthest), known: true}; step = 1; }
+    numbers.low *= bits(i64, step); numbers.high *= bits(i64, step);
+    if op.code == OpCode.Back { scratch_moves(s, row, op.a, 0 - numbers.high, 0 - numbers.low); } else { scratch_moves(s, row, op.a, numbers.low, numbers.high); }
+}
+// One of two addresses. If they have different owners, nobody knows any more whose bytes are used.
+fn scratch_joined(s: Scratch*, row: u32, value: u32, one: ScratchPlace, other_value: u32, other: ScratchPlace): ScratchPlace {
+    if one.owner == other.owner {
+        if other.low < one.low { one.low = other.low; }
+        if other.high > one.high { one.high = other.high; }
+        return one;
+    }
+    // Nothing is behind null.
+    if scratch_is_null(s, value) { return other; }
+    if scratch_is_null(s, other_value) { return one; }
+    scratch_stop(s, one.owner, row, ScratchWhy.Mixed);
+    scratch_stop(s, other.owner, row, ScratchWhy.Mixed);
+    return default;
+}
+fn scratch_is_null(s: Scratch*, value: u32): bool {
+    if (value & OpConstantBit) == 0 { return false; }
+    var constant = &s.body.constants[value & ~OpConstantBit];
+    return constant.kind == OpConstantKind.Number && constant.bits == 0;
+}
+fn scratch_compares(s: Scratch*, row: u32, op: Op*): void {
+    var one = scratch_place(s, op.a).owner; var other = scratch_place(s, op.b).owner;
+    if one == other || scratch_is_null(s, op.a) || scratch_is_null(s, op.b) { return; }
+    // Where a variable stands in memory is nobody's business. An address from outside is a value like any other.
+    if one != 0 && s.owners.data[one - 1].local { scratch_stop(s, one, row, ScratchWhy.Compared); }
+    if other != 0 && s.owners.data[other - 1].local { scratch_stop(s, other, row, ScratchWhy.Compared); }
+}
+
+fn scratch_goes(w: ScratchWay*, ops: Op*, row: u32): void {
+    var op = &ops[row];
+    match op.code {
+        OpCode.Block | OpCode.Loop | OpCode.If | OpCode.Switch => {
+            if w.depth < ScratchPartsMost {
+                w.parts[w.depth] = {first: row, count: w.count, ..default};
+                if op.code == OpCode.If { scratch_knows(w, op.a, true); }
+            }
+            w.depth++;
+            w.left = op.code == OpCode.Switch;
+        }
+        OpCode.Else | OpCode.Case => {
+            if w.depth <= ScratchPartsMost {
+                var part = &w.parts[w.depth - 1];
+                if !w.left { part.came |= part.other ? 2 : 1; }
+                part.other = true; w.count = part.count;
+                if op.code == OpCode.Else { scratch_knows(w, ops[part.first].a, false); }
+            }
+            w.left = false;
+        }
+        OpCode.End => {
+            w.depth--;
+            if w.depth >= ScratchPartsMost { w.left = false; return; }
+            var part = w.parts[w.depth]; var first = &ops[part.first];
+            if !w.left { part.came |= part.other ? 2 : 1; }
+            w.count = part.count; w.left = false;
+            if first.code != OpCode.If { w.left = part.came == 0; return; }
+            if first.b == 0 { part.came |= 2; }
+            // If one of the parts never gets here, the condition is known from now on.
+            if part.came == 0 { w.left = true; } else if part.came != 3 { scratch_knows(w, first.a, part.came == 1); }
+        }
+        OpCode.Leave => {
+            for (var i = w.depth < ScratchPartsMost ? w.depth : ScratchPartsMost; i != 0; i--) {
+                var part = &w.parts[i - 1];
+                if part.first == op.c { part.came |= part.other ? 2 : 1; }
+            }
+            w.left = true;
+        }
+        OpCode.Next | OpCode.Return | OpCode.Trap => { w.left = true; }
+        _ => {}
+    }
+}
+fn scratch_knows(w: ScratchWay*, condition: u32, holds: bool): void { if w.count < ScratchPartsMost { w.facts[w.count++] = {condition: condition, holds: holds}; } }
+
+// Numbers. They are looked up when somebody needs them: in the rows that they come from, a few at most, and in
+// the conditions that hold.
+struct ScratchNumbers { low: i64; high: i64; known: bool; }
+fn scratch_numbers(s: Scratch*, value: u32): ScratchNumbers {
+    var order = range_order_of(s.body.types, scratch_type(s, value), s.pointer_bytes);
+    if !order.exists { return default; }
+    var range = scratch_range(s, value, 4, s.way.count);
+    var numbers: ScratchNumbers = {low: bits(i64, range.low - order.sign), high: bits(i64, range.high - order.sign), known: true};
+    var most = convert(i64, ScratchFarthest);
+    numbers.known = (order.sign != 0 || range.high < convert(u64, ScratchFarthest)) && numbers.low > 0 - most && numbers.high < most;
+    return numbers;
+}
+// What a value can be where the first `facts` conditions hold.
+fn scratch_range(s: Scratch*, value: u32, steps: u32, facts: u32): Range {
+    var body = s.body;
+    var order = range_order_of(body.types, scratch_type(s, value), s.pointer_bytes);
+    var range: Range = {low: 0, high: order.mask};
+    if !order.exists { return range; }
+    if (value & OpConstantBit) != 0 {
+        var constant = &body.constants[value & ~OpConstantBit];
+        var number = constant.kind == OpConstantKind.Number || constant.kind == OpConstantKind.Size || constant.kind == OpConstantKind.Alignment;
+        return number ? range_one((constant.bits & order.mask) ^ order.sign) : range;
+    }
+    if steps == 0 || s.steps == 0 { return range; }
+    s.steps--;
+    var op = &body.ops[value];
+    if op.code == OpCode.Select {
+        range = range_both(scratch_learns(s, op.a, true, op.b, scratch_range(s, op.b, steps - 1, facts), facts),
+            scratch_learns(s, op.a, false, op.c, scratch_range(s, op.c, steps - 1, facts), facts));
+    } else if op.code == OpCode.Param && value > body.parameter_count { range = scratch_head(s, value); }
+    else if op.code == OpCode.Convert || scalar_has(op.code) {
+        var from = range_order_of(body.types, scratch_type(s, op.a), s.pointer_bytes);
+        if from.exists {
+            var a = scratch_range(s, op.a, steps - 1, facts);
+            range = op.code == OpCode.Convert ? range_converted(a, &from, &order, true) : range_operation(op.code, from.mask, from.sign, a, scratch_range(s, op.b, steps - 1, facts));
+        }
+    }
+    for (; facts != 0; facts--) { range = scratch_learns(s, s.way.facts[facts - 1].condition, s.way.facts[facts - 1].holds, value, range, facts - 1); }
+    return range;
+}
+// The numbers of `range` that are left for a value when this condition holds, or when it doesn't.
+fn scratch_learns(s: Scratch*, condition: u32, holds: bool, value: u32, range: Range, facts: u32): Range {
+    for (var steps: u32 = 0; steps < 4 && (condition & OpConstantBit) == 0; steps++) {
+        var op = &s.body.ops[condition];
+        // Both sides of an And hold if it does, and no side of an Or if it doesn't. The first one is looked at here.
+        if op.code == (holds ? OpCode.And : OpCode.Or) && scratch_class(s, op.type) == OpClass.Bool {
+            range = scratch_compared(s, op.b, holds, value, range, facts);
+            condition = op.a;
+            continue;
+        }
+        return scratch_compared(s, condition, holds, value, range, facts);
+    }
+    return range;
+}
+fn scratch_compared(s: Scratch*, condition: u32, holds: bool, value: u32, range: Range, facts: u32): Range {
+    if (condition & OpConstantBit) != 0 { return range; }
+    var op = &s.body.ops[condition];
+    if !range_compares(op.code) || op.a != value && op.b != value || op.a == op.b { return range; }
+    var order = range_order_of(s.body.types, scratch_type(s, value), s.pointer_bytes);
+    if !order.exists { return range; }
+    var code = holds ? op.code : range_inverse(op.code);
+    return op.a == value ? range_where(code, range, scratch_range(s, op.b, 1, facts)) : range_where(range_mirror(code), range, scratch_range(s, op.a, 1, facts));
+}
+// What a parameter of a loop can be in any round. Each one has to add the same number, and only while a comparison
+// with something from outside of the loop holds.
+fn scratch_head(s: Scratch*, parameter: u32): Range {
+    foreach (var &head in &s.heads) { if head.row == parameter { return head.range; } }
+    var body = s.body; var ops = body.ops; var first = parameter - 1 - ops[parameter].a;
+    var order = range_order_of(body.types, ops[parameter].type, s.pointer_bytes);
+    var all: Range = {low: 0, high: order.mask};
+    // It asks for itself while it is being looked for.
+    var number = scratch_push(s, &s.heads, init(ScratchHead) {row: parameter, range: all});
+    if s.error != WorkBudgetError.None || ops[first].code != OpCode.Loop { return all; }
+    var facts: u32 = 0;
+    for (var i: u32 = 0; i < s.way.depth && i < ScratchPartsMost; i++) { if s.way.parts[i].first == first { facts = s.way.parts[i].count; } }
+    var from = scratch_range(s, body.list[ops[first].a + ops[parameter].a], 2, facts);
+    var range = from; var step: u64 = 0; var rounds: u32 = 0; var unequal = false;
+    var way: ScratchWay = default;
+    for (var row = first .. ops[first].c) {
+        if s.steps == 0 { return all; }
+        s.steps--;
+        if ops[row].code == OpCode.Next && ops[row].c == first {
+            var value = body.list[ops[row].a + ops[parameter].a];
+            if value != parameter {
+                if (value & OpConstantBit) != 0 || ops[value].code != OpCode.Add || ops[value].a != parameter { return all; }
+                var by = scratch_range(s, ops[value].b, 0, 0);
+                if !range_single(by) || rounds != 0 && by.low != step { return all; }
+                step = by.low;
+                rounds++;
+                var again = all;
+                for (var i = way.count; i != 0; i--) {
+                    var condition = way.facts[i - 1].condition;
+                    if (condition & OpConstantBit) != 0 || !range_compares(ops[condition].code) { continue; }
+                    var compares = ops[condition];
+                    if compares.b == parameter { compares = {code: range_mirror(compares.code), a: compares.b, b: compares.a, ..compares}; }
+                    if compares.a != parameter || (compares.b & OpConstantBit) == 0 && compares.b >= first { continue; }
+                    var code = way.facts[i - 1].holds ? compares.code : range_inverse(compares.code);
+                    unequal = unequal || code == OpCode.Ne;
+                    again = range_steps(64 - leading_zeros_u64(order.mask), from, step ^ order.sign, code, scratch_range(s, compares.b, 2, facts));
+                    break;
+                }
+                range = range_both(range, again);
+            }
+        }
+        scratch_goes(&way, ops, row);
+    }
+    // To count to a number needs that no other round can pass it by.
+    if unequal && rounds > 1 { return all; }
+    s.heads.data[number].range = range;
+    return range;
+}
+fn scratch_can_trap(s: Scratch*, op: Op*): bool {
+    var types = s.body.types;
+    var from = range_order_of(types, scratch_type(s, op.a), s.pointer_bytes);
+    if op.code == OpCode.Convert {
+        var to = range_order_of(types, op.type, s.pointer_bytes);
+        // To a float or a bool every number fits. From a float to a number, hardly any.
+        if !to.exists || to.mask == 1 { return false; }
+        return !from.exists || !range_inside(scratch_range(s, op.a, 4, s.way.count), range_shared(&from, &to));
+    }
+    if !from.exists { return false; }
+    var by = scratch_range(s, op.b, 4, s.way.count);
+    // 0, and for a signed number -1, if it divides the smallest one.
+    return by.low <= from.sign && by.high >= from.sign || from.sign != 0 && by.low <= from.sign - 1 && by.high >= from.sign - 1 && scratch_range(s, op.a, 4, s.way.count).low == 0;
+}
+
+// Accesses.
+fn scratch_read(s: Scratch*, row: u32, value: u32, place: ScratchPlace, bytes: u32): void {
+    if bytes == 0 || s.error != WorkBudgetError.None { return; }
+    if place.owner == 0 {
+        // A text of the program is always the same.
+        if (value & OpConstantBit) == 0 || s.body.constants[value & ~OpConstantBit].kind != OpConstantKind.Text { scratch_notices(s, row, ScratchWhy.Memory); }
+        return;
+    }
+    var owner = &s.owners.data[place.owner - 1];
+    var end = scratch_reaches(s, row, owner, place, bytes);
+    if end == 0 { return; }
+    var first = place.low;
+    // Whatever was written before may not be where this reads.
+    if end == ScratchAnywhere && !owner.local { owner.reads = scratch_with(s, owner.reads, 0, end, false); return; }
+    if owner.local {
+        var missing = scratch_missing(s, owner.now, first, end);
+        if missing != end && owner.unwritten == 0 { owner.unwritten = row; owner.byte = missing; }
+        return;
+    }
+    while first < end {
+        var missing = scratch_missing(s, owner.now, first, end);
+        if missing == end { return; }
+        first = scratch_written_from(s, owner.now, missing, end);
+        owner.reads = scratch_with(s, owner.reads, missing, first, false);
+    }
+}
+// Writes at least and at most so many bytes from there on.
+fn scratch_write(s: Scratch*, row: u32, place: ScratchPlace, least: u32, most: u32): void {
+    if most == 0 || s.error != WorkBudgetError.None { return; }
+    if place.owner == 0 { scratch_notices(s, row, ScratchWhy.Memory); return; }
+    var owner = &s.owners.data[place.owner - 1];
+    var end = scratch_reaches(s, row, owner, place, most);
+    if end > place.low { owner.writes = scratch_with(s, owner.writes, end == ScratchAnywhere ? 0 : place.low, end, false); }
+    if least == 0 || least == ScratchAnywhere || place.low != place.high || owner.local && owner.stop.row != 0 || place.low + least >= ScratchFarthest { return; }
+    var now = scratch_with(s, owner.now, place.low, place.low + least, true);
+    if now != owner.now { scratch_changes(s, place.owner, now); }
+}
+// The end of the bytes that an access can touch, or 0 if nobody asks. An address that was computed from one never
+// leads to the bytes of another variable, however far it goes. So through a parameter it can be any byte, but it
+// isn't one of this call's own. And in a variable it is one of its bytes, or the program is wrong.
+fn scratch_reaches(s: Scratch*, row: u32, owner: ScratchOwner*, place: ScratchPlace, bytes: u32): u32 {
+    if owner.local && owner.stop.row != 0 { return 0; }
+    scratch_lives(s, owner, row);
+    var end = place.high != ScratchAnywhere && bytes < ScratchFarthest - place.high ? place.high + bytes : ScratchAnywhere;
+    if !owner.local || end <= owner.bytes { return end; }
+    if owner.leaves == 0 { owner.leaves = row; }
+    return owner.bytes;
+}
+fn scratch_lives(s: Scratch*, owner: ScratchOwner*, row: u32): void {
+    if owner.first == 0 { owner.first = row; }
+    // The first of the open loops that began behind it.
+    var low: usize = 0; var high = s.loops.length;
+    while low < high {
+        var middle = (low + high) / 2;
+        if s.loops.data[middle] > owner.first { high = middle; } else { low = middle + 1; }
+    }
+    var last = low < s.loops.length ? s.body.ops[s.loops.data[low]].c : row;
+    if last > owner.last { owner.last = last; }
+}
+
+// Calls. Its callees are finished, so each has a summary, or it can do anything.
+fn scratch_call(s: Scratch*, row: u32, op: Op*): void {
+    var body = s.body;
+    s.handed = 0;
+    var callee = callee_of(s.callees, body.constants, body.symbols, op.a, CalleeEffects | CalleeKeeps | CalleeBytes);
+    var summary = callee.summary;
+    if summary == null || (summary.effects & OpTraps) != 0 { scratch_traps(s, row); }
+    if summary == null || !summary.listed || !summary.alone { scratch_notices(s, row, ScratchWhy.Effect); }
+    for (var i: u32 = 0 .. op.c) {
+        var place = scratch_place(s, body.list[op.b + i]);
+        if place.owner == 0 { continue; }
+        if summary == null || !summary.listed { scratch_stop(s, place.owner, row, ScratchWhy.Called); }
+        else if callee_keeps(&callee, i) { scratch_stop(s, place.owner, row, ScratchWhy.Kept); }
+    }
+    if summary == null || !summary.listed { return; }
+    // It may have read everything before it wrote anything.
+    for (var pass: u32 = 0 .. 2) {
+        foreach (var &entry in &summary.bytes) {
+            if entry.parameter >= op.c || s.error != WorkBudgetError.None { continue; }
+            var value = body.list[op.b + entry.parameter];
+            var place = scratch_place(s, value);
+            var bytes = entry.bytes == 0 ? ScratchAnywhere : entry.bytes;
+            if place.owner != 0 { scratch_further(&place, entry.first); }
+            if pass == 0 { if (entry.uses & AddressReads) != 0 { scratch_read(s, row, value, place, bytes); } continue; }
+            if (entry.uses & (AddressWrites | AddressWrote)) == 0 { continue; }
+            scratch_write(s, row, place, (entry.uses & AddressWrote) != 0 ? bytes : 0, bytes);
+        }
+    }
+}
+fn scratch_further(place: ScratchPlace*, by: u32): void {
+    if place.high == ScratchAnywhere { return; }
+    if by >= ScratchFarthest - place.high { place.low = 0; place.high = ScratchAnywhere; return; }
+    place.low += by; place.high += by;
+}
+
+// The { }.
+fn scratch_begins(s: Scratch*, row: u32, op: Op*): void {
+    scratch_push(s, &s.open, init(ScratchOpen) {first: row, changes: convert(u32, s.changes.length), ..default});
+    if op.code == OpCode.Switch { s.left = true; }
+    if op.code != OpCode.Loop || s.error != WorkBudgetError.None { return; }
+    scratch_push(s, &s.loops, row);
+    for (var i: u32 = 0 .. op.b) {
+        var place = scratch_place(s, s.body.list[op.a + i]);
+        // The next round can have another address, of the same owner.
+        if place.owner != 0 { s.places.data[row + 1 + i] = {owner: place.owner, low: 0, high: ScratchAnywhere}; }
+    }
+}
+// What a round hands over to the next one.
+fn scratch_again(s: Scratch*, row: u32, parameter: u32, value: u32): void {
+    var place = scratch_place(s, value); var before = scratch_place(s, parameter);
+    if place.owner == before.owner || scratch_is_null(s, value) { return; }
+    scratch_stop(s, place.owner, row, ScratchWhy.Mixed);
+    scratch_stop(s, before.owner, row, ScratchWhy.Mixed);
+}
+fn scratch_leaves(s: Scratch*, row: u32, op: Op*): void {
+    // The open ones stand in the order of their rows.
+    var low: usize = 0; var high = s.open.length;
+    while high - low > 1 {
+        var middle = (low + high) / 2;
+        if s.open.data[middle].first <= op.c { low = middle; } else { high = middle; }
+    }
+    var open = &s.open.data[low]; var list = s.body.list + op.a;
+    if op.b != 0 && open.results == 0 {
+        open.results = convert(u32, s.results.length);
+        for (var i: u32 = 0 .. op.b) { scratch_push(s, &s.results, scratch_place(s, list[i])); }
+    } else if s.error == WorkBudgetError.None {
+        for (var i: u32 = 0 .. op.b) {
+            var result = &s.results.data[open.results + i];
+            // Who handed over the first ones doesn't matter here, so none of them counts as null.
+            *result = scratch_joined(s, row, 0, *result, list[i], scratch_place(s, list[i]));
+        }
+    }
+    scratch_arrives(s, open);
+}
+fn scratch_ends(s: Scratch*, row: u32, op: Op*): void {
+    if s.open.length == 0 { return; }
+    var open = s.open.data[s.open.length - 1]; var first = &s.body.ops[open.first];
+    if !s.left { scratch_arrives(s, &open); }
+    scratch_back(s, open.changes);
+    // Without an Else, one way leads around the rows and writes nothing.
+    var around = first.code == OpCode.If && first.b == 0;
+    if around { open.arrived = 0; open.ways++; }
+    for (var at = open.arrived; at != 0; at = s.arrived.data[at].next) { scratch_changes(s, s.arrived.data[at].owner, s.arrived.data[at].now); }
+    s.left = open.ways == 0;
+    s.open.length--;
+    if first.code == OpCode.Loop { s.loops.length--; }
+    s.handed = open.results;
+    if op.b == 1 && open.results != 0 { s.places.data[row] = s.results.data[open.results]; }
+}
+// A way leads from here to the end of this { }.
+fn scratch_arrives(s: Scratch*, open: ScratchOpen*): void {
+    if s.error != WorkBudgetError.None { return; }
+    open.ways++;
+    if open.ways == 1 {
+        s.marks++;
+        for (var i = convert(usize, open.changes); i < s.changes.length; i++) {
+            var number = s.changes.data[i].owner;
+            if s.owners.data[number - 1].mark == s.marks { continue; }
+            s.owners.data[number - 1].mark = s.marks;
+            open.arrived = scratch_push(s, &s.arrived, init(ScratchArrived) {owner: number, now: s.owners.data[number - 1].now, next: open.arrived});
+        }
+        return;
+    }
+    for (var at = open.arrived; at != 0; at = s.arrived.data[at].next) {
+        // Many ways out of many { } take too long. Then it is certain only what was so in front of this one.
+        if s.steps == 0 { open.arrived = 0; return; }
+        s.steps--;
+        var now = scratch_both(s, s.arrived.data[at].now, s.owners.data[s.arrived.data[at].owner - 1].now);
+        s.arrived.data[at].now = now;
+    }
+}
+fn scratch_changes(s: Scratch*, owner: u32, now: u32): void {
+    if s.error != WorkBudgetError.None { return; }
+    scratch_push(s, &s.changes, init(ScratchChange) {owner: owner, before: s.owners.data[owner - 1].now});
+    s.owners.data[owner - 1].now = now;
+}
+fn scratch_back(s: Scratch*, length: u32): void {
+    while s.changes.length > length {
+        s.changes.length--;
+        var change = s.changes.data[s.changes.length];
+        s.owners.data[change.owner - 1].now = change.before;
+    }
+}
+fn scratch_returns(s: Scratch*, row: u32, op: Op*): void {
+    for (var i: u32 = 0 .. op.b) {
+        var owner = scratch_place(s, s.body.list[op.a + i]).owner;
+        if owner == 0 { continue; }
+        // The caller had the address of a parameter before.
+        if s.owners.data[owner - 1].local { scratch_stop(s, owner, row, ScratchWhy.Returned); } else { s.owners.data[owner - 1].given = true; }
+    }
+    foreach (var &owner in &s.owners) {
+        if owner.local { break; }
+        owner.wrote = owner.returned ? scratch_both(s, owner.wrote, owner.now) : owner.now;
+        owner.returned = true;
+    }
+}
+
+// Lists of bytes.
+// The same list with some more bytes. If that is too many pieces, it gets less if only what is certain may
+// be in it, and else more.
+fn scratch_with(s: Scratch*, list: u32, first: u32, end: u32, certain: bool): u32 {
+    if s.error != WorkBudgetError.None { return 0; }
+    var pieces = s.pieces.data;
+    var before: u32[ScratchPiecesMost]; var kept: u32 = 0;
+    var at = list;
+    while at != 0 && pieces[at].end < first { before[kept++] = at; at = pieces[at].next; }
+    if at != 0 && pieces[at].first <= first && pieces[at].end >= end { return list; }
+    while at != 0 && pieces[at].first <= end {
+        if pieces[at].first < first { first = pieces[at].first; }
+        if pieces[at].end > end { end = pieces[at].end; }
+        at = pieces[at].next;
+    }
+    if kept + 1 + pieces[at].count > ScratchPiecesMost {
+        if certain { return list; }
+        // It fills the smaller gap.
+        if kept != 0 && (at == 0 || first - pieces[before[kept - 1]].end <= pieces[at].first - end) { kept--; first = pieces[before[kept]].first; }
+        else { end = pieces[at].end; at = pieces[at].next; }
+    }
+    at = scratch_piece(s, first, end, at);
+    while kept != 0 { kept--; var piece = s.pieces.data[before[kept]]; at = scratch_piece(s, piece.first, piece.end, at); }
+    return at;
+}
+fn scratch_piece(s: Scratch*, first: u32, end: u32, next: u32): u32 {
+    if s.error != WorkBudgetError.None { return 0; }
+    return scratch_push(s, &s.pieces, init(ScratchPiece) {first: first, end: end, next: next, count: s.pieces.data[next].count + 1});
+}
+// What is in both.
+fn scratch_both(s: Scratch*, one: u32, other: u32): u32 {
+    if one == other || one == 0 || other == 0 { return one == other ? one : 0; }
+    var pieces = s.pieces.data; var start = one;
+    var found: ScratchPiece[ScratchPiecesMost]; var count: u32 = 0;
+    while one != 0 && other != 0 && count < ScratchPiecesMost {
+        var a = pieces[one]; var b = pieces[other];
+        var first = a.first > b.first ? a.first : b.first;
+        var end = a.end < b.end ? a.end : b.end;
+        if first < end { found[count++] = {first: first, end: end, ..default}; }
+        if a.end <= b.end { one = a.next; }
+        if b.end <= a.end { other = b.next; }
+    }
+    var list: u32 = 0;
+    while count != 0 { count--; list = scratch_piece(s, found[count].first, found[count].end, list); }
+    return list;
+}
+// The first byte from `first` on that isn't in the list, or `end`.
+fn scratch_missing(s: Scratch*, list: u32, first: u32, end: u32): u32 {
+    var pieces = s.pieces.data;
+    for (; list != 0 && pieces[list].first <= first; list = pieces[list].next) { if pieces[list].end > first { first = pieces[list].end; } }
+    return first < end ? first : end;
+}
+// The first one behind `missing` that is, or `end`.
+fn scratch_written_from(s: Scratch*, list: u32, missing: u32, end: u32): u32 {
+    var pieces = s.pieces.data;
+    while list != 0 && pieces[list].first <= missing { list = pieces[list].next; }
+    return list != 0 && pieces[list].first < end ? pieces[list].first : end;
+}

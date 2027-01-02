@@ -770,7 +770,13 @@ fn bi_instruction(c: BackendImport*, instruction: void*, block: void*): void* {
     if selected {
         return bi_cast(c, a, scalar, true);
     }
-    var b = bi_value(c, LLVMGetOperand(instruction, 1));
+    var second = LLVMGetOperand(instruction, 1);
+    if op >= LLVMShiftLeftOpcode && op <= LLVMShiftRightSignedOpcode {
+        // Other constants get a variable, which would take longer than most shifts.
+        var fixed = LLVMGetValueKind(second) == LLVMConstantIntegerValueKind;
+        return bi_shift(c, op, a, fixed ? bi_const(c, scalar, LLVMConstIntGetZExtValue(second)) : bi_value(c, second), type);
+    }
+    var b = bi_value(c, second);
     selected = op == 42;
     if selected {
         return bi_compare(c, LLVMGetICmpPredicate(instruction), a, b, LLVMTypeOf(a_value));
@@ -779,11 +785,6 @@ fn bi_instruction(c: BackendImport*, instruction: void*, block: void*): void* {
     if selected {
         var no = bi_value(c, LLVMGetOperand(instruction, 2));
         return bi_select(c, a, b, no, scalar);
-    }
-    selected = op >= 20;
-    selected &&= op <= 22;
-    if selected {
-        return bi_shift(c, op, a, b, type);
     }
     var binary: u32 = 99;
     selected = op == 8;

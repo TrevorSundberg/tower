@@ -48,11 +48,11 @@ fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPa
         // Projections on a returned value do not describe the receiver.
         // A method may take its own implicit address. Keep the call as
         // the last step until method resolution decides that question.
-        if (sem_is(node, "CoreCall") || sem_is(node, "TowerInvoke"))
+        if (sem_is(node, Rule.CoreCall) || sem_is(node, Rule.TowerInvoke))
             && sem_attached_run(node) == null {
             if sem_method_shape(c, node) {
                 var receiver = sem_surface_unwrap(sem_member(sem_member(node, "name"), "base"));
-                if sem_is(receiver, "CoreLocation") {
+                if sem_is(receiver, Rule.CoreLocation) {
                     *path = {first: node, last: node, ..default};
                     node = receiver;
                     continue;
@@ -63,13 +63,13 @@ fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPa
         }
         // A store through *p has the same destination as p[0]. Keep the
         // address operation in *(&p) visible to the ordinary source scan.
-        if sem_is(node, "TowerExpression") && sem_member(node, "left") == null
+        if sem_is(node, Rule.TowerExpression) && sem_member(node, "left") == null
             && sem_member(node, "right") != null && sem_surface_operator(c, node, null) == "*" {
             sem_source_projection(path, node);
             node = sem_surface_unwrap(sem_member(node, "right"));
             continue;
         }
-        if sem_is(node, "CoreLoad") || sem_is(node, "CoreTarget") && sem_child_count(node) == 2 {
+        if sem_is(node, Rule.CoreLoad) || sem_is(node, Rule.CoreTarget) && sem_child_count(node) == 2 {
             sem_source_projection(path, node);
         }
         // The qualifier in module.p selects the binding itself.
@@ -79,7 +79,7 @@ fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPa
         }
         var base = sem_member(node, "base");
         if base != null {
-            if sem_is(node, "CoreLocation") && (sem_member(node, "field") != null || sem_member(node, "index") != null) {
+            if sem_is(node, Rule.CoreLocation) && (sem_member(node, "field") != null || sem_member(node, "index") != null) {
                 sem_source_projection(path, node);
             }
             node = sem_surface_unwrap(base);
@@ -106,28 +106,28 @@ fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPa
 fn sem_source_index(c: SemanticContext*, job: SemanticKnownWork*, path: SemanticProjectionPath*, operand: void*): void {
     if operand == null || !sem_ok(c) { return; }
     var number = sem_surface_unwrap(operand);
-    if !sem_is(number, "CoreLocation") { return; }
+    if !sem_is(number, Rule.CoreLocation) { return; }
     // Use the same local and module resolution as a written place. A
     // projection into a record or array is not a declaration reference.
     var projection: SemanticProjectionPath = default;
     var declaration = sem_source_place(c, number, &projection, null);
-    if projection.first != null || declaration == null || !sem_is(declaration, "CoreDeclare") { return; }
+    if projection.first != null || declaration == null || !sem_is(declaration, Rule.CoreDeclare) { return; }
     var value = sem_member(declaration, "value");
     if value == null { return; }
     value = sem_surface_unwrap(value);
-    if !sem_is(value, "CoreRequiredValue") || sem_attached_run(value) != null { return; }
+    if !sem_is(value, Rule.CoreRequiredValue) || sem_attached_run(value) != null { return; }
     var error = sem_projection_bind(path, &job.scratch, number, declaration);
     if error != WorkBudgetError.None { sem_scratch_error(c, number, error); }
 }
 
 fn sem_projection_choice(node: void*): bool {
-    return sem_is(node, "TowerExpression") && sem_attached_run(node) == null && sem_member(node, "condition") != null;
+    return sem_is(node, Rule.TowerExpression) && sem_attached_run(node) == null && sem_member(node, "condition") != null;
 }
 
 fn sem_source_indices(c: SemanticContext*, job: SemanticKnownWork*, path: SemanticProjectionPath*): void {
     var node = path.first;
     while node != null && node != path.last && sem_ok(c) {
-        if sem_is(node, "CoreLocation") {
+        if sem_is(node, Rule.CoreLocation) {
             var index = sem_member(node, "index");
             if index != null {
                 var choice = sem_surface_unwrap(index);
@@ -146,11 +146,11 @@ fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*, 
     var returned = false;
     var declaration = sem_source_place(c, place, &path, &returned);
     if returned { return; }
-    var method = path.last != null && sem_is(path.last, "CoreCall");
+    var method = path.last != null && sem_is(path.last, Rule.CoreCall);
     if declaration != null {
         if path.first != null {
             var value = sem_member(declaration, "value");
-            if value != null && sem_is(sem_surface_unwrap(value), "CoreRequiredValue") { sem_source_indices(c, job, &path); }
+            if value != null && sem_is(sem_surface_unwrap(value), Rule.CoreRequiredValue) { sem_source_indices(c, job, &path); }
             else if !method { path = default; }
         }
         if !sem_ok(c) { return; }
@@ -194,19 +194,21 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
     }
     // The capture's subtree belongs to the parser. Its declarations, writes
     // and address-taking operations have no effect on this lexical scope.
-    if sem_is(node, "CoreSyntaxCapture") { return; }
+    var form = sem_rule(node);
+    if form == Rule.CoreSyntaxCapture { return; }
     if depth > SourceBindingDepthLimit { job.binding_incomplete = true; return; }
-    var statement = sem_is(node, "Statement");
+    var statement = form == Rule.Statement;
     if statement { node = sem_unwrap(node); }
     if c.run_outputs != null {
         // The run result is keyed by the selected alternative, including
         // alternatives reached through a one-child Statement wrapper.
         node = sem_run_actual(c, node);
     }
+    form = sem_rule(node);
     // An early capture can request this proof before branch selection. Keep
     // declarations in both blocks available for nested stages. The joined
     // scan checks writes and escapes against the selected block alone.
-    if sem_is(node, "TowerConditionalDeclaration") {
+    if form == Rule.TowerConditionalDeclaration {
         var mutations = job.mutations.length;
         var incomplete = job.binding_incomplete;
         sem_source_scan(c, job, sem_member(node, "selection"), depth + 1);
@@ -215,31 +217,35 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
         return;
     }
     if statement {
-        if sem_function_syntax(node) { return; }
+        if sem_function_rule(form) { return; }
         // Pending runs contribute lexical captures now. The joined scan of
         // their checked output must validate all early captures before use
         // by the compiled program. Other extension forms remain conservative.
-        if !sem_is(node, "CoreBlock") && !sem_is(node, "CoreDeclare")
-            && !sem_is(node, "CoreIf") && !sem_is(node, "CoreLoop")
-            && !sem_is(node, "TowerFor") && !sem_is(node, "TowerForeach")
-            && !sem_is(node, "TowerDefer") && !sem_is(node, "CoreAssign")
-            && !sem_is(node, "TowerExpressionStatement") && !sem_is(node, "CoreCallStatement")
-            && !sem_is(node, "CoreReturn") && !sem_is(node, "CoreBreak")
-            && !sem_is(node, "CoreContinue") && !sem_is(node, "CoreStruct")
-            && !sem_is(node, "CoreEnum") && sem_run_handler(c, node) == null {
+        if form != Rule.CoreBlock && form != Rule.CoreDeclare
+            && form != Rule.CoreIf && form != Rule.CoreLoop
+            && form != Rule.TowerFor && form != Rule.TowerForeach
+            && form != Rule.TowerDefer && form != Rule.CoreAssign
+            && form != Rule.TowerExpressionStatement && form != Rule.CoreCallStatement
+            && form != Rule.CoreReturn && form != Rule.CoreBreak
+            && form != Rule.CoreContinue && form != Rule.CoreStruct
+            && form != Rule.CoreEnum && form != Rule.CoreLetRegion
+            && form != Rule.CoreNamedRegion && form != Rule.CoreCarryingLoop
+            && form != Rule.CoreSwitch && form != Rule.CoreYield
+            && form != Rule.CoreLabel && form != Rule.CoreFrame
+            && sem_run_handler(c, node) == null {
             job.binding_incomplete = true;
         }
     }
-    if sem_function_syntax(node) || sem_is(node, "TowerTest") { return; }
-    if sem_is(node, "CoreBlock") || sem_is(node, "TowerFor") || sem_is(node, "TowerForeach") {
+    if sem_function_rule(form) || form == Rule.TowerTest { return; }
+    if form == Rule.CoreBlock || form == Rule.TowerFor || form == Rule.TowerForeach {
         var previous = c.scope;
         c.scope = sem_scope(c, previous);
         if !sem_ok(c) { return; }
-        if sem_is(node, "TowerForeach") {
+        if form == Rule.TowerForeach {
             sem_source_scan(c, job, sem_member(node, "source"), depth + 1);
             sem_source_bind(c, node);
             sem_source_scan(c, job, sem_member(node, "body"), depth + 1);
-        } else if sem_is(node, "TowerFor") {
+        } else if form == Rule.TowerFor {
             sem_source_scan(c, job, sem_member(node, "initial"), depth + 1);
             sem_source_scan(c, job, sem_member(node, "condition"), depth + 1);
             sem_source_scan(c, job, sem_member(node, "step"), depth + 1);
@@ -252,7 +258,7 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
         c.scope = previous;
         return;
     }
-    if sem_is(node, "CoreDeclare") {
+    if form == Rule.CoreDeclare {
         // The module frame also owns lexical block/loop locals. Bind those
         // identities before scanning their uses, just as in a function body.
         // Top-level declarations retain module-qualified global resolution.
@@ -260,10 +266,10 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
         if !sem_ok(c) { return; }
         if !sem_known_record(c, job, node, job.source_ordinal++) { return; }
     }
-    if sem_is(node, "CoreAssign") { sem_source_write(c, job, sem_member(node, "target"), node, false); }
-    if sem_is(node, "CoreAddress") { sem_source_write(c, job, sem_member(node, "name"), node, true); }
+    if form == Rule.CoreAssign { sem_source_write(c, job, sem_member(node, "target"), node, false); }
+    if form == Rule.CoreAddress { sem_source_write(c, job, sem_member(node, "name"), node, true); }
     if sem_method_shape(c, node) && sem_attached_run(node) == null { sem_source_write(c, job, node, node, true); }
-    if sem_is(node, "TowerExpression") {
+    if form == Rule.TowerExpression {
         var left = sem_member(node, "left");
         var right = sem_member(node, "right");
         if left != null || right != null {
@@ -280,10 +286,10 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
     // then visit every remaining child in order, including extension syntax.
     // Containment parents are stable for the duration of this read-only scan.
     var entry = node;
-    if sem_is(node, "TowerComma") || sem_is(node, "TowerCapturedElements") {
+    if form == Rule.TowerComma || form == Rule.TowerCapturedElements {
         loop {
             var left = sem_member(entry, "left");
-            if left == null || left != sem_child(entry, 0) || !sem_is(left, sem_label(node)) { break; }
+            if left == null || left != sem_child(entry, 0) || !sem_is(left, form) { break; }
             entry = left;
         }
     }
@@ -321,11 +327,11 @@ fn semantic_source_binding_kernel(job: SemanticKnownWork*): void {
     context.scope = sem_scope(&context, null);
     if !sem_ok(&context) { return; }
     if job.owner != null {
-        var parameters = sem_collect(&context, sem_member(job.owner, "params"), "CoreParameter");
+        var parameters = sem_collect(&context, sem_member(job.owner, "params"), Rule.CoreParameter);
         if parameters == null { return; }
         // The constructor query needs the same write and escape proof as
         // an initializer. Register parameters without granting them a value.
-        var constructor = parameters.length != 0 && sem_is(job.owner, "CoreFunction")
+        var constructor = parameters.length != 0 && sem_is(job.owner, Rule.CoreFunction)
             && sem_tokens(&context, sem_member(job.owner, "type")) == "type";
         foreach(var parameter in parameters) {
             sem_source_bind(&context, parameter);
@@ -343,7 +349,7 @@ fn semantic_source_binding_kernel(job: SemanticKnownWork*): void {
 // A template can already have reserved a receiver check on this binding
 // before a specialization requests a proof for one of its own locals.
 fn sem_source_reserved_receiver(c: SemanticContext*, binding: SemanticSourceBinding*, call: void*): bool {
-    if call == null || !sem_is(call, "CoreCall") || c.generics == null { return false; }
+    if call == null || !sem_is(call, Rule.CoreCall) || c.generics == null { return false; }
     var source = generic_definition(c.generics, call);
     if source == call { return false; }
     var use = binding.projected;

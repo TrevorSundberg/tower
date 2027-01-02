@@ -37,6 +37,9 @@ extern fn exit(code: i32): void;
 fn driver_check(ok: bool, message: u8*): void {
     if !ok {
         driver_error("Driver test failed: ", message);
+        // The reason is mostly what the last program said.
+        var said: ByteBuffer = default;
+        if driver_read_file("driver stderr.txt", &said) && said.length != 0 { driver_error("The last program said: ", said.data); }
         exit(1);
     }
 }

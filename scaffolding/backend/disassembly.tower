@@ -1,42 +1,16 @@
-import target_api;
 import tower;
 import bindings;
-import isa;
-import object_code_types;
+import disassembly_types;
 import text;
-import .library.byte_span;
 import .library.vector;
-import .library.hex_text;
 
-// Shows the machine code of an object, a program or a WebAssembly module. Tower reads x64 and arm64
-// by its own tables. LLVM reads WebAssembly and the other processors, and it is asked for what a
-// table doesn't have, like AVX-512.
+// Shows the machine code of an object, a program or a WebAssembly module. LLVM reads WebAssembly here.
+// Everything else is the work of instructions_native.tower. That one stands alone, because a page that
+// only makes WebAssembly would load it for nothing (see targets_wasm.tower), and because the checked-in
+// compiler for Linux has no memory left for it in the unit that all compilers share.
 
-// In instructions_native.tower, and for a page without other processors in targets_wasm.tower.
-extern fn backend_instruction_table(triple: u8*, table: IsaTable*): IsaInstruction;
-extern fn backend_object_read(object: ObjectReader*, data: u8*, length: usize): bool;
-
-struct BackendLabel {
-    address: u64;
-    name: vector(u8);
-    priority: u32;
-}
-
-struct BackendDecoder {
-    triple: u8*;
-    llvm: void*;             // null until something needs it
-    asked: bool;             // whether LLVM has been asked for a disassembler
-    table: IsaTable;
-    read: IsaInstruction;    // null without a table
-    text: vector(u8);
-    data: u8*;
-    length: usize;
-    offset: usize;
-    end: usize;
-    failed: bool;
-    labels: vector(BackendLabel);    // the names of WebAssembly's functions, by their numbers
-}
-var BackendListingLimit: usize = 2097152;
+// False if nobody knows the processor.
+extern fn backend_native_listing(d: BackendDecoder*): bool;
 
 fn backend_label_index(d: BackendDecoder*, address: u64): usize {
     var first: usize = 0;
@@ -97,52 +71,6 @@ fn backend_label_name(d: BackendDecoder*, address: u64): u8* {
         return d.labels.data[index].name.data;
     }
     return null;
-}
-
-fn backend_hex(out: vector(u8)*, value: u64, digits: usize): void {
-    var text: HexDigits;
-    hex_unsigned(&text[0], value, digits);
-    backend_text(out, "0x");
-    backend_text_append(out, &text[0], digits);
-}
-
-fn backend_llvm_decoder(d: BackendDecoder*): bool {
-    if !d.asked {
-        d.asked = true;
-        backend_initialize_targets();
-        d.llvm = LLVMCreateDisasm(d.triple, null, 0, null, null);
-        // Constants in hexadecimal, and for x86 the syntax of Intel.
-        if d.llvm != null { LLVMSetDisasmOptions(d.llvm, backend_prefix(d.triple, "x86") ? 6 : 2); }
-    }
-    return d.llvm != null;
-}
-
-// Shows each instruction behind its address, and the names of its address on a line before it.
-fn backend_instructions(d: BackendDecoder*, code: ByteSpan, base: u64, names: CodeName*, count: usize): void {
-    var next: usize = 0; var offset: usize = 0;
-    while offset < code.length && d.text.length < BackendListingLimit {
-        var address = base + convert(u64, offset);
-        while next < count && names[next].address < address { next++; }
-        var label: CodeName* = null;
-        while next < count && names[next].address == address { label = names + next; next++; }
-        if label != null { backend_text_append(&d.text, label.name.data, label.name.length); backend_text(&d.text, ":\n"); }
-        backend_hex(&d.text, address, 8);
-        backend_text(&d.text, "  ");
-        var size: usize = 0;
-        if d.read != null { size = d.read(&d.table, code.data + offset, code.length - offset, &d.text); }
-        if size == 0 && backend_llvm_decoder(d) {
-            var line: u8[1024];
-            size = LLVMDisasmInstruction(d.llvm, code.data + offset, convert(u64, code.length - offset), address, &line[0], sizeof(decltype(line)));
-            if size != 0 { backend_text(&d.text, &line[0]); }
-        }
-        if size == 0 {
-            backend_text(&d.text, ".byte ");
-            backend_hex(&d.text, convert(u64, code.data[offset]), 2);
-            size = 1;
-        }
-        backend_text(&d.text, "\n");
-        offset += size;
-    }
 }
 
 fn backend_wasm_byte(d: BackendDecoder*): u8 {
@@ -373,6 +301,18 @@ fn backend_wasm_limits(d: BackendDecoder*): void {
     }
 }
 
+// Shows each instruction of a function behind its place in the file.
+fn backend_wasm_instructions(d: BackendDecoder*): void {
+    while d.offset < d.end && d.text.length < BackendListingLimit {
+        backend_hex(&d.text, convert(u64, d.offset), 8);
+        backend_text(&d.text, "  ");
+        var size = backend_llvm_instruction(d, d.data + d.offset, d.end - d.offset, convert(u64, d.offset));
+        if size == 0 { size = backend_lone_byte(d, d.data[d.offset]); }
+        backend_text(&d.text, "\n");
+        d.offset += size;
+    }
+}
+
 fn backend_wasm_disassembly(d: BackendDecoder*): void {
     if d.length < 8 {
         d.failed = true;
@@ -506,7 +446,7 @@ fn backend_wasm_disassembly(d: BackendDecoder*): void {
                     backend_text(&d.text, ">");
                 }
                 backend_text(&d.text, ":\n");
-                backend_instructions(d, {data: d.data + d.offset, length: d.end - d.offset}, convert(u64, d.offset), null, 0);
+                backend_wasm_instructions(d);
                 d.offset = d.end;
                 i++;
             }
@@ -518,58 +458,16 @@ fn backend_wasm_disassembly(d: BackendDecoder*): void {
 
 export fn backend_disassemble(data: u8*, length: usize, triple: u8*): BackendDecoder* {
     var d = alloc(BackendDecoder, 1);
-    var absent = d == null;
-    if absent {
-        return null;
-    }
-    *d = default;
-    d.data = data;
-    d.length = length;
-    d.end = length;
-    d.triple = triple;
-    d.read = backend_instruction_table(triple, &d.table);
-    absent = d.read == null && !backend_llvm_decoder(d);
-    if absent {
+    if d == null { return null; }
+    *d = {triple: triple, data: data, length: length, end: length, ..default};
+    var wasm = backend_prefix(triple, "wasm");
+    if wasm && backend_llvm_decoder(d) { backend_wasm_disassembly(d); }
+    else if wasm || !backend_native_listing(d) {
         backend_text(&d.text, "Disassembler unavailable for ");
         backend_text(&d.text, triple);
-        return d;
     }
-    var wasm = backend_prefix(triple, "wasm");
-    if wasm {
-        backend_wasm_disassembly(d);
-    }
-    else {
-        var object: ObjectReader = default; defer object_close(&object);
-        d.failed = !backend_object_read(&object, data, length);
-        if d.failed && !object.wrong {
-            d.failed = false;
-            backend_text(&d.text, "Disassembly requires a platform object or executable");
-        }
-        var first: usize = 0;
-        foreach (var &section in &object.sections) {
-            if d.failed || d.text.length >= BackendListingLimit { break; }
-            // The names are in the order of the sections.
-            while first < object.names.length && object.names.data[first].section < section.number { first++; }
-            var end = first;
-            while end < object.names.length && object.names.data[end].section == section.number { end++; }
-            backend_text(&d.text, "\n");
-            backend_text_append(&d.text, section.name.data, section.name.length);
-            backend_text(&d.text, ":\n");
-            backend_instructions(d, section.bytes, section.address, object.names.data + first, end - first);
-            first = end;
-        }
-    }
-    if d.failed {
-        if wasm {
-            backend_text(&d.text, "Invalid WebAssembly code section\n");
-        }
-        else {
-            backend_text(&d.text, "Invalid platform object section metadata\n");
-        }
-    }
-    if d.text.length >= BackendListingLimit {
-        backend_text(&d.text, "Disassembly display limited to 2 MiB.\n");
-    }
+    if d.failed { backend_text(&d.text, wasm ? "Invalid WebAssembly code section\n" : "Invalid platform object section metadata\n"); }
+    if d.text.length >= BackendListingLimit { backend_text(&d.text, "Disassembly display limited to 2 MiB.\n"); }
     if d.llvm != null { LLVMDisasmDispose(d.llvm); }
     d.llvm = null;
     return d;
@@ -591,6 +489,5 @@ export fn backend_disassembly_close(d: BackendDecoder*): void {
         vector_dispose(&(*label).name);
     }
     vector_dispose(&d.labels);
-    isa_dispose(&d.table);
     free(d);
 }

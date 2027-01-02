@@ -3,6 +3,7 @@ import .library.work_vector;
 import .library.work_vector_types;
 import .backend.linker_wasi;
 import .backend.codegen_types;
+import .backend.rows_object_types;
 import .compiler.frontend_revision_types;
 import .compiler.component_kinds;
 import driver_api;
@@ -60,6 +61,7 @@ struct DriverCompilation {
     timing: DriverTiming*;
     execution: ExecutionSession;
     backend: void*;
+    rows: RowsObject;        // What --backend tower has made instead.
     generated: ByteBuffer;
     text: u8*;
     length: usize;
@@ -146,6 +148,18 @@ fn driver_compile_ir(state: DriverCompilation*): bool {
     var raw = backend_raw(state.backend);
     var optimized = backend_optimized(state.backend);
     return driver_write_ir(options.raw, raw, strlen(raw), options.optimized, optimized, strlen(optimized));
+}
+
+extern fn operation_listing(root: void*, pointer_bytes: u32, workers: usize, budget: WorkBudget*, text: FormatResult*, place: usize*): u8*;
+
+// The instructions that the outputs without LLVM begin with, see docs/tower-instructions.md.
+fn driver_compile_instructions(state: DriverCompilation*, out: ByteBuffer*): bool {
+    var listing: FormatResult = default; defer format_dispose(&listing);
+    var place: usize = 0;
+    var reason = operation_listing(state.execution.program.root, state.width, 1, compiler_world_work_budget(state.request.world), &listing, &place);
+    if reason == null && bytes_assign_text(out, listing.text.data, listing.text.length) { return true; }
+    driver_compile_report(state, reason ?? "There is not enough memory for the text of the instructions", place);
+    return false;
 }
 
 extern fn driver_write_ir(raw_path: u8*, raw: u8*, raw_length: usize, optimized_path: u8*, optimized: u8*, optimized_length: usize): bool;
@@ -290,6 +304,7 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
         ok = bytes_assign_text(&text, image.text.data, image.text.length);
     } else {
         if driver_same(emit, "foundation") { ok = driver_compile_format(state, program.root, &text); }
+        else if driver_same(emit, "instructions") { ok = driver_compile_instructions(state, &text); }
         else {
             if driver_same(emit, "c") { c_emit(&text, &error, program.root, state.width, options.comments); }
             else { roku_emit(&text, &error, program.root, state.width, options.comments); }
@@ -326,6 +341,9 @@ fn driver_compile_interpret(state: DriverCompilation*): i32 {
         }
         execution.machine.checked_indexing = true;
     }
+    // A package that LLVM never saw is optimized by whoever runs it.
+    var unseen = state.packaged && state.profile == convert(u32, ExecutionProfile.Canonical);
+    execution.machine.level = unseen || options.backend == DriverBackend.Tower ? options.level : 0;
     if options.fast || state.packaged {
         if !driver_execution_fast(execution) {
             driver_compile_execution_report(state);
@@ -342,6 +360,7 @@ fn driver_compile_interpret(state: DriverCompilation*): i32 {
         if !driver_execution_flush(execution) && execution.write_output != null { break; }
     }
     driver_timing_mark(state.timing, options.timings, "execute");
+    driver_timing_level(options.timings && (options.fast || state.packaged), execution.machine.level);
     if execution.machine.failed || execution.error.length != 0 || execution.program.resource.error != WorkBudgetError.None {
         driver_compile_execution_report(state);
         return 1;
@@ -517,6 +536,37 @@ fn driver_dynamic_runtime_export(index: usize): u8* {
     return names[index];
 }
 
+extern fn compiler_world_worker_limit(world: void*): usize;
+
+// Makes the object without LLVM.
+fn driver_compile_rows(state: DriverCompilation*): bool {
+    var options = state.request.options;
+    var program = &state.execution.program;
+    if frontend_modules_script_count(state.request.modules) != 0 {
+        driver_error("--backend tower can't exchange modules of a running program yet. Use --backend llvm for dynamic imports.", ""); return false;
+    }
+    state.rows = {
+        root: program.root, functions: program.functions.data, count: program.functions.length, pointer_bytes: state.width,
+        target: options.target, workers: compiler_world_worker_limit(state.request.world), level: options.level, library: options.library, checks_indices: options.checked_indexing,
+        quiet: options.no_tower_imports, clean: options.numeric_semantics == NumericSemantics.Deterministic,
+        movable: options.movable, exports: !options.wasm_module && !options.wasm_linker_exports, features: options.target_features, ..default
+    };
+    // Each output has its own writer behind the same rows.
+    var made = driver_wasm(options.target) ? wasm_rows_object(&state.rows) : machine_rows_object(&state.rows);
+    if made { return true; }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var problem = state.rows.problem ?? sem_resource_message(state.rows.error);
+    if driver_text(&text, problem) && driver_text(&text, state.rows.subject) && host_text_terminate(&text) { problem = text.data; }
+    driver_compile_report(state, problem, state.rows.place);
+    return false;
+}
+// The object that was made, and the name that a function has in it.
+fn driver_object_bytes(state: DriverCompilation*): u8* { return state.rows.parts != null ? state.rows.file : backend_bytes(state.backend); }
+fn driver_object_size(state: DriverCompilation*): usize { return state.rows.parts != null ? state.rows.size : backend_size(state.backend); }
+fn driver_object_name(state: DriverCompilation*, function: usize): u8* {
+    return state.rows.parts != null ? rows_object_name(&state.rows, function) : backend_function_name(state.backend, function);
+}
+
 fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: DriverTestOracle*): i32 {
     if state.execution.program.resource.error != WorkBudgetError.None {
         driver_compile_execution_report(state);
@@ -571,8 +621,12 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     }
     var dynamic: DynamicPlan = default;
     defer dynamic_plan_dispose(&dynamic);
-    if binding == null && !backend_opcode_profile(options.profile) && !driver_dynamic_plan(state, &dynamic) { return 1; }
-    if !backend_lower_from(state.backend, entry, program.functions.data, program.functions.length, state.width,
+    var tower = options.backend == DriverBackend.Tower;
+    if tower {
+        if requested { driver_error("--backend tower can't put shaders into a program yet. Use --backend llvm.", ""); return 1; }
+        if !driver_compile_rows(state) { return 1; }
+    } else if binding == null && !backend_opcode_profile(options.profile) && !driver_dynamic_plan(state, &dynamic) { return 1; }
+    if !tower && !backend_lower_from(state.backend, entry, program.functions.data, program.functions.length, state.width,
         options.library || binding != null, binding) {
         driver_backend_failed(state);
         return 1;
@@ -588,7 +642,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         for (var i: usize = 1; i < program.functions.length; ++i) {
             var function = sem_get(program.functions.data[i]);
             if !function.exported || function.external { continue; }
-            var problem = driver_main_unused(options.target, backend_function_name(state.backend, i));
+            var problem = driver_main_unused(options.target, driver_object_name(state, i));
             if problem != null { driver_compile_report(state, problem, function.start); return 1; }
         }
     }
@@ -604,12 +658,12 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     // LLVM's text from before its optimizer needs neither that nor an object. Its optimized text needs no object.
     var raw = driver_same(options.emit, "llvm") && options.raw[0] == 0 && options.optimized[0] == 0;
     var text = driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
-    if !raw && !backend_optimize(state.backend, options.optimize) {
+    if !tower && !raw && !backend_optimize(state.backend, options.optimize) {
         driver_backend_failed(state);
         return 1;
     }
     var optimized = driver_clock();
-    if !text && !backend_emit(state.backend) {
+    if !tower && !text && !backend_emit(state.backend) {
         driver_backend_failed(state);
         return 1;
     }
@@ -655,7 +709,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         return 1;
     }
     if driver_same(options.emit, "object") {
-        return driver_write_result(output, backend_bytes(state.backend), backend_size(state.backend)) ? 0 : 1;
+        return driver_write_result(output, driver_object_bytes(state), driver_object_size(state)) ? 0 : 1;
     }
     if text {
         var written = driver_same(options.emit, "llvm") ? backend_raw(state.backend): backend_optimized(state.backend);
@@ -710,10 +764,10 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     while i < program.functions.length {
         var function = sem_get(program.functions.data[i]);
         if function.external {
-            driver_link_import(link, backend_function_name(state.backend, i));
+            driver_link_import(link, driver_object_name(state, i));
         }
         if function.exported {
-            var name = backend_function_name(state.backend, i);
+            var name = driver_object_name(state, i);
             if name[0] != 0 && (!options.wasm_module
                 || (!function.external && driver_wasm_export(state.request, function.start, name))) {
                 driver_link_export(link, name);
@@ -734,7 +788,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         }
     }
     if options.browser_kind != null { link.image = &browser.wasm; }
-    var status = driver_link_run(link, backend_bytes(state.backend), backend_size(state.backend));
+    var status = driver_link_run(link, driver_object_bytes(state), driver_object_size(state));
     if status == 0 && options.browser_kind != null && !driver_browser_write(&browser, options) { return 1; }
     if status == 0 && !driver_finish_output(&artifact_image, "Cannot publish linked target artifacts in ") { return 1; }
     if status == 0 && package.outputs.length != 0 && !driver_platform_publish_scripts(&package) { return 1; }
@@ -894,6 +948,7 @@ export fn driver_compile(options: DriverOptions*, resources: u8*, timing: Driver
     state.timing = timing;
     var result = options.test_mode == DriverTestMode.Run ? driver_compile_tests(&state) : driver_compile_run(&state);
     if !request.closes { return result; }
+    rows_object_dispose(&state.rows);
     driver_execution_close(&state.execution);
     if state.backend != null {
         backend_close(state.backend);
@@ -908,5 +963,6 @@ fn driver_text_suffix(emit: u8*): u8* {
     if driver_same(emit, "c") { return ".c"; }
     if driver_same(emit, "brightscript") { return ".brs"; }
     if driver_same(emit, "foundation") || driver_same(emit, "script-foundation") { return ".disassembled.tower"; }
+    if driver_same(emit, "instructions") { return ".instructions.tower"; }
     return null;
 }

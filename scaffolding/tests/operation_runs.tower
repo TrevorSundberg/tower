@@ -1,0 +1,755 @@
+import tower;
+import .compiler.foundation_memory;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.entity_types;
+import .library.random;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// Writes programs of rows that can run, for everybody who changes rows and has to show that a program
+// still does the same. Each of them prints what it computes. Every loop ends. Every access stays in a
+// variable that has been filled before, and only some divisions, conversions and indices trap. Each row
+// has a place of its own in the source, so a trap tells which row it was. The same seed gives the same
+// program on every computer.
+//
+//     var r: RunRandom = {budget: &budget, pointer_bytes: 8, ..default}; defer run_random_dispose(&r);
+//     r.random.seed(seed, 0);
+//     run_program(&r, 4, 60);      // four functions with about 60 rows each. The last one is the root.
+struct RunRandom {
+    budget: WorkBudget*;
+    pointer_bytes: u32;
+    random: Random;
+    // Some variables begin without all of their bytes. So a program may read what nobody has written.
+    leaves_out: bool;
+    // Addresses also go through { } and choices, and lead into the middle of variables.
+    moves_addresses: bool;
+    writer: BodyWriter;
+    functions: RunFunction[RunFunctionsMost]; count: u32;
+    message: FoundationNode;            // The text of a trap.
+    globals: FoundationNode;            // A variable of the module, at the start of the root's frame.
+    signature: FoundationNode;
+    shapes: Entity[RunShapeCount];      // Only their addresses count.
+    values: vector(u32);                // The rows whose values can be used now,
+    places: vector(RunPlace);           // and the variables.
+    open: vector(RunOpen);
+    rows: u32;                          // So many the function may have.
+    place: u32;                         // In the source.
+}
+var RunFunctionsMost: u32 = 8;
+struct RunFunction {
+    node: FoundationNode;
+    body: Body;
+    takes: RunTake[4]; take_count: u32;
+    gives: RunKinds;
+}
+struct RunTake { class: OpClass; shape: RunShape; }     // A value, or for Pointer the address of a variable.
+struct RunKinds { count: u32; classes: OpClass[3]; }
+// A variable, or what somebody else's address leads to.
+struct RunPlace { address: u32; shape: RunShape; fixed: bool; }
+// A { } that is open.
+struct RunOpen {
+    first: u32; code: OpCode;
+    gives: RunKinds; takes: RunKinds;
+    given: bool;        // A row hands the results over.
+    counter: u32;       // Of a loop: the number of the next round, or 0 if it stands in memory.
+}
+
+// What a variable can be. Each has cells, one for each number in it.
+enum RunShape: u8 { Number, Small, Truth, Signed, Long, Real, Pair, Mixed, Words, Pairs, Link }
+var RunShapeCount: u32 = convert(u32, RunShape.Link) + 1;
+struct RunCell { class: OpClass; offset: u32; }
+fn run_cells(shape: RunShape): u32 {
+    match shape {
+        RunShape.Pair => { return 3; }
+        RunShape.Mixed | RunShape.Words => { return 4; }
+        RunShape.Pairs => { return 9; }
+        RunShape.Link => { return 2; }
+        _ => { return 1; }
+    }
+}
+fn run_cell(shape: RunShape, i: u32): RunCell {
+    var pair: RunCell[3] = {{class: OpClass.U16, offset: 0}, {class: OpClass.U16, offset: 2}, {class: OpClass.U32, offset: 4}};
+    var mixed: RunCell[4] = {{class: OpClass.I32, offset: 0}, {class: OpClass.U8, offset: 4}, {class: OpClass.Bool, offset: 5}, {class: OpClass.I64, offset: 8}};
+    match shape {
+        RunShape.Number => { return {class: OpClass.U32, offset: 0}; }
+        RunShape.Small => { return {class: OpClass.U8, offset: 0}; }
+        RunShape.Truth => { return {class: OpClass.Bool, offset: 0}; }
+        RunShape.Signed => { return {class: OpClass.I32, offset: 0}; }
+        RunShape.Long => { return {class: OpClass.U64, offset: 0}; }
+        RunShape.Real => { return {class: OpClass.F32, offset: 0}; }
+        RunShape.Pair => { return pair[i]; }
+        RunShape.Mixed => { return mixed[i]; }
+        RunShape.Words => { return {class: OpClass.U32, offset: 4 * i}; }
+        RunShape.Pairs => { return {class: pair[i % 3].class, offset: 8 * (i / 3) + pair[i % 3].offset}; }
+        _ => { return {class: i == 0 ? OpClass.Pointer : OpClass.U32, offset: 8 * i}; }
+    }
+}
+struct RunSize { bytes: u32; alignment: u32; }
+fn run_size(shape: RunShape): RunSize {
+    match shape {
+        RunShape.Small | RunShape.Truth => { return {bytes: 1, alignment: 1}; }
+        RunShape.Number | RunShape.Signed | RunShape.Real => { return {bytes: 4, alignment: 4}; }
+        RunShape.Long => { return {bytes: 8, alignment: 8}; }
+        RunShape.Pair => { return {bytes: 8, alignment: 4}; }
+        RunShape.Words => { return {bytes: 16, alignment: 4}; }
+        RunShape.Pairs => { return {bytes: 24, alignment: 4}; }
+        _ => { return {bytes: 16, alignment: 8}; }
+    }
+}
+
+fn run_random_dispose(r: RunRandom*): void {
+    run_clear(r);
+    body_writer_dispose(&r.writer);
+    r.values.dispose(); r.places.dispose(); r.open.dispose();
+    r.message.name.dispose();
+}
+fn run_clear(r: RunRandom*): void {
+    foreach (var &function in &r.functions) { body_dispose(&function.body); function.node.parameters.dispose(); }
+    r.count = 0;
+}
+// The number that an entity has as a function, or the place of the module's variable.
+fn run_entity(node: FoundationNode*): Entity* { return bits(Entity*, node); }
+
+fn run_program(r: RunRandom*, functions: u32, rows: u32): void {
+    run_clear(r);
+    r.place = 1;
+    if r.message.name.length == 0 { var text = "stop"; for (var i: usize = 0 .. 4) { r.message.name.push(text[i]); } }
+    r.globals = {global: true, ..default};
+    for (var i: u32 = 0 .. functions) {
+        r.rows = rows / 2 + r.random.below(rows);
+        run_function(r, i + 1 == functions);
+    }
+}
+// A test can also write a program of its own, behind run_clear: the rows of each function between these two.
+fn run_begin(r: RunRandom*, root: bool): RunFunction* {
+    var function = &r.functions[r.count];
+    r.values.length = 0; r.places.length = 0; r.open.length = 0;
+    // The root is the first one for the model, and has no number. The others are counted from 1.
+    function.node = {kind: KFunction, type: {scalar: SVoid, pointer_bytes: r.pointer_bytes, ..default}, index: root ? 0 : convert(usize, r.count + 1), ..default};
+    r.signature.element = function.node.type;       // The model compares them if a row has chosen the function.
+    r.writer.budget = r.budget;
+    body_begin(&r.writer, r.rows);
+    return function;
+}
+fn run_finish(r: RunRandom*): void {
+    if body_finish(&r.writer, &r.functions[r.count].body) != WorkBudgetError.None { trap("The writer refuses a program of the test", 0); }
+    r.count++;
+}
+// The function with this number, as the target of a call.
+fn run_callee(r: RunRandom*, number: u32): u32 {
+    var writer = &r.writer;
+    var type = body_type(writer, {class: OpClass.Function, scalar: OpClass.Function, symbol: body_symbol(writer, run_entity(&r.signature)), bytes: convert(u64, r.pointer_bytes), alignment: r.pointer_bytes, ..default});
+    return body_constant(writer, {type: type, kind: OpConstantKind.Function, symbol: body_symbol(writer, run_entity(&r.functions[number].node)), ..default});
+}
+
+fn run_function(r: RunRandom*, root: bool): void {
+    var writer = &r.writer; var function = run_begin(r, root);
+    function.take_count = root ? 0 : r.random.below(5);
+    run_kinds(r, &function.gives);
+    if root { function.gives = {count: 1, classes: {OpClass.U32, OpClass.None, OpClass.None}}; }
+    for (var i: u32 = 0 .. function.take_count) {
+        var take = &function.takes[i];
+        if r.random.below(2) == 0 {
+            *take = {class: OpClass.Pointer, shape: run_shape(r)};
+            // Some types only say that it is an address.
+            var type = r.moves_addresses && r.random.below(4) == 0 ? convert(u16, OpClass.Pointer) : run_pointer(r, take.shape);
+            r.places.push(init(RunPlace) {address: run_add(r, {code: OpCode.Param, type: type, a: i, ..default}), shape: take.shape, fixed: false});
+        } else {
+            *take = {class: run_class(r), shape: RunShape.Number};
+            r.values.push(run_add(r, {code: OpCode.Param, type: convert(u16, take.class), a: i, ..default}));
+        }
+    }
+    foreach (var &place in &r.places) {
+        if run_type(r, place.address) == convert(u16, OpClass.Pointer) { place.address = run_add(r, {code: OpCode.Bits, type: run_pointer(r, place.shape), a: place.address, ..default}); }
+    }
+    var shared: RunPlace = {address: body_constant(writer, {type: run_pointer(r, RunShape.Pairs), kind: OpConstantKind.Variable, symbol: body_symbol(writer, run_entity(&r.globals)), ..default}), shape: RunShape.Pairs, fixed: false};
+    if root {
+        // The variables of the module stand at the start of its frame.
+        writer.frame_bytes = 32;
+        run_fill(r, shared);
+    }
+    if root || r.random.below(2) == 0 { r.places.push(shared); }
+    run_rows(r, root ? 30 : 12);
+    if !writer.left { foreach (var &place in &r.places) { if root || r.random.below(3) == 0 { run_print_all(r, place); } } run_return(r); }
+    run_finish(r);
+}
+
+// One more row, with a place of its own.
+fn run_add(r: RunRandom*, op: Op): u32 { r.place++; return body_add(&r.writer, op, body_source(&r.writer, {start: r.place, end: r.place + 1, ..default})); }
+fn run_value_add(r: RunRandom*, op: Op): u32 {
+    var row = run_add(r, op);
+    r.values.push(row);
+    return row;
+}
+fn run_type(r: RunRandom*, value: u32): u16 { return (value & OpConstantBit) != 0 ? r.writer.constants.data[value & ~OpConstantBit].type : r.writer.ops.data[value].type; }
+fn run_class_of(r: RunRandom*, value: u32): OpClass { return operation_class(r.writer.types.data, run_type(r, value)); }
+
+// Some classes come more often, so that values meet others of their kind.
+fn run_class(r: RunRandom*): OpClass {
+    var classes: OpClass[16] = {OpClass.U32, OpClass.U32, OpClass.U32, OpClass.U32, OpClass.Bool, OpClass.Bool, OpClass.I32, OpClass.I32, OpClass.U8, OpClass.U8, OpClass.I8, OpClass.U16, OpClass.I64, OpClass.U64, OpClass.USize, OpClass.F32};
+    return classes[r.random.below(16)];
+}
+fn run_shape(r: RunRandom*): RunShape { return convert(RunShape, r.random.below(RunShapeCount - 1)); }
+fn run_kinds(r: RunRandom*, kinds: RunKinds*): void {
+    kinds.count = r.random.below(4);
+    foreach (var &class in &kinds.classes) { *class = run_class(r); }
+}
+// The type of a value that is handed on. An address leads to a number then.
+fn run_kind(r: RunRandom*, class: OpClass): u16 { return class == OpClass.Pointer ? run_class_pointer(r, OpClass.U32) : convert(u16, class); }
+// The type of an address of such a variable, and of one of its cells.
+fn run_pointer(r: RunRandom*, shape: RunShape): u16 {
+    var size = run_size(shape);
+    if run_cells(shape) == 1 { return run_class_pointer(r, run_cell(shape, 0).class); }
+    var scalar = shape == RunShape.Words || shape == RunShape.Pairs ? OpClass.Array : OpClass.Struct;
+    return body_type(&r.writer, {class: OpClass.Pointer, scalar: scalar, pointers: 1, symbol: body_symbol(&r.writer, &r.shapes[convert(u32, shape)]), bytes: convert(u64, size.bytes), alignment: size.alignment, ..default});
+}
+fn run_class_pointer(r: RunRandom*, class: OpClass): u16 {
+    // A pointer leads to a number.
+    if class == OpClass.Pointer { return body_type(&r.writer, {class: class, scalar: OpClass.U32, pointers: 2, bytes: convert(u64, r.pointer_bytes), alignment: r.pointer_bytes, ..default}); }
+    var bytes = operation_bytes(class, r.pointer_bytes);
+    return body_type(&r.writer, {class: OpClass.Pointer, scalar: class, pointers: 1, bytes: convert(u64, bytes), alignment: bytes, ..default});
+}
+
+fn run_number(r: RunRandom*, class: OpClass, number: u64): u32 { return body_constant(&r.writer, {bits: number, type: convert(u16, class), kind: OpConstantKind.Number, ..default}); }
+fn run_whole(r: RunRandom*): OpClass { return convert(OpClass, convert(u32, OpClass.I8) + r.random.below(9)); }
+fn run_mask(r: RunRandom*, class: OpClass): u64 { return class == OpClass.Bool ? 1 : maxof(u64) >> convert(u64, 64 - 8 * operation_bytes(class, r.pointer_bytes)); }
+fn run_is_float(class: OpClass): bool { return class == OpClass.F32 || class == OpClass.F64; }
+fn run_constant(r: RunRandom*, class: OpClass): u32 {
+    var mask = run_mask(r, class);
+    if run_is_float(class) {
+        var floats: u64[5] = {0, 1065353216, 1073741824, 3221225472, 1056964608};    // 0, 1, 2, -2 and a half
+        return run_number(r, class, floats[r.random.below(5)]);
+    }
+    match r.random.below(6) {
+        0 => { return run_number(r, class, 0); }
+        1 => { return run_number(r, class, mask); }
+        2 => { return run_number(r, class, (mask >> 1) + convert(u64, r.random.below(2))); }
+        3 => { return run_number(r, class, convert(u64, 1) << convert(u64, r.random.below(8 * operation_bytes(class, r.pointer_bytes))) & mask); }
+        _ => { return run_number(r, class, convert(u64, r.random.below(7)) & mask); }
+    }
+}
+// Something with this class that is there already, or a number.
+fn run_value(r: RunRandom*, class: OpClass): u32 {
+    if class == OpClass.Pointer { return r.moves_addresses && r.random.below(2) == 0 ? run_moved(r) : run_target(r); }
+    for (var tries = r.values.length == 0 ? 0 : 2 + r.random.below(10); tries != 0; tries--) {
+        // The latest ones more often.
+        var count = convert(u32, r.values.length);
+        var near = r.random.below(2) == 0 && count > 6 ? count - 1 - r.random.below(6) : r.random.below(count);
+        if run_class_of(r, r.values.data[near]) == class { return r.values.data[near]; }
+    }
+    if r.random.below(3) != 0 { var loaded = run_load(r, class); if loaded != 0 { return loaded; } }
+    return r.random.below(3) == 0 ? run_constant(r, class) : run_compute(r, class);
+}
+// A new row with this class.
+fn run_compute(r: RunRandom*, class: OpClass): u32 {
+    var type = convert(u16, class);
+    if class == OpClass.Bool { return run_truth(r); }
+    var kind = r.random.below(12);
+    if kind == 0 { return run_value_add(r, {code: OpCode.Select, type: type, a: run_simple(r, OpClass.Bool), b: run_simple(r, class), c: run_simple(r, class)}); }
+    if kind == 1 { return run_convert(r, class); }
+    if kind == 2 && operation_bytes(class, r.pointer_bytes) == 4 {
+        var others: OpClass[3] = {OpClass.U32, OpClass.I32, OpClass.F32};
+        return run_value_add(r, {code: OpCode.Bits, type: type, a: run_simple(r, others[r.random.below(3)]), ..default});
+    }
+    var codes: OpCode[10] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Div, OpCode.Add, OpCode.And, OpCode.Or, OpCode.Xor, OpCode.ShiftLeft, OpCode.ShiftRight};
+    var code = codes[r.random.below(run_is_float(class) ? 5 : 10)];
+    if code == OpCode.Div && !run_is_float(class) && r.random.below(2) == 0 { code = OpCode.Rem; }
+    var left = run_simple(r, class); var right = run_simple(r, class);
+    // Most divisions have to work, or few programs would come to their end.
+    if (code == OpCode.Div || code == OpCode.Rem) && !run_is_float(class) && r.random.below(8) != 0 { right = run_number(r, class, 1 + convert(u64, r.random.below(9))); }
+    return run_value_add(r, {code: code, type: type, a: left, b: right, c: 0});
+}
+fn run_truth(r: RunRandom*): u32 {
+    var type = convert(u16, OpClass.Bool);
+    if r.random.below(5) == 0 {
+        var joins: OpCode[3] = {OpCode.And, OpCode.Or, OpCode.Xor};
+        return run_value_add(r, {code: joins[r.random.below(3)], type: type, a: run_simple(r, OpClass.Bool), b: run_simple(r, OpClass.Bool), c: 0});
+    }
+    var class = run_class(r);
+    var codes: OpCode[6] = {OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge};
+    return run_value_add(r, {code: codes[r.random.below(class == OpClass.Bool ? 2 : 6)], type: type, a: run_simple(r, class), b: run_simple(r, class), c: 0});
+}
+// The same as run_value, but nothing that needs more than one row.
+fn run_simple(r: RunRandom*, class: OpClass): u32 {
+    for (var tries: u32 = 0; tries < 6 && r.values.length != 0; tries++) {
+        var value = r.values.data[r.random.below(convert(u32, r.values.length))];
+        if run_class_of(r, value) == class { return value; }
+    }
+    if r.random.below(2) == 0 { var loaded = run_load(r, class); if loaded != 0 { return loaded; } }
+    return run_constant(r, class);
+}
+// Mostly to a type that has room for the number.
+fn run_convert(r: RunRandom*, class: OpClass): u32 {
+    var from = run_class(r);
+    var value = run_simple(r, from);
+    if !run_is_float(from) && from != OpClass.Bool && !run_is_float(class) && r.random.below(6) != 0 {
+        value = run_value_add(r, {code: OpCode.And, type: run_type(r, value), a: value, b: run_number(r, from, run_mask(r, class) >> 1 & run_mask(r, from) >> 1), c: 0});
+    } else if run_is_float(from) && !run_is_float(class) { return run_constant(r, class); }
+    return run_value_add(r, {code: OpCode.Convert, type: convert(u16, class), a: value, ..default});
+}
+
+// Variables.
+fn run_pick(r: RunRandom*, class: OpClass, writes: bool): RunPlace {
+    for (var tries: u32 = 0; tries < 8 && r.places.length != 0; tries++) {
+        var place = r.places.data[r.random.below(convert(u32, r.places.length))];
+        for (var i: u32 = 0 .. run_cells(place.shape)) { if run_cell(place.shape, i).class == class && (!writes || !place.fixed) { return place; } }
+    }
+    return default;
+}
+fn run_load(r: RunRandom*, class: OpClass): u32 {
+    var place = run_pick(r, class, false);
+    if place.address == 0 { return 0; }
+    var i = run_cell_of(r, place.shape, class);
+    return run_value_add(r, {code: OpCode.Load, type: convert(u16, class), a: run_address(r, place, i), ..default});
+}
+fn run_cell_of(r: RunRandom*, shape: RunShape, class: OpClass): u32 {
+    loop {
+        var i = r.random.below(run_cells(shape));
+        if run_cell(shape, i).class == class { return i; }
+    }
+}
+// The address of a cell. In an array it is sometimes another one of the same kind.
+fn run_address(r: RunRandom*, place: RunPlace, i: u32): u32 {
+    var cell = run_cell(place.shape, i);
+    if run_cells(place.shape) == 1 { return place.address; }
+    var type = run_class_pointer(r, cell.class);
+    if place.shape == RunShape.Words { return r.moves_addresses && r.random.below(2) == 0 ? run_plain_element(r, type, place.address, i) : run_element(r, type, place.address, i, 4); }
+    var address = place.address; var shape = place.shape;
+    if shape == RunShape.Pairs {
+        address = run_element(r, run_pointer(r, RunShape.Pair), address, i / 3, 3);
+        shape = RunShape.Pair;
+        i %= 3;
+    }
+    var size = run_size(shape);
+    var record = body_type(&r.writer, {class: OpClass.Struct, scalar: OpClass.Struct, symbol: body_symbol(&r.writer, &r.shapes[convert(u32, shape)]), bytes: convert(u64, size.bytes), alignment: size.alignment, ..default});
+    return run_add(r, {code: OpCode.Field, type: type, a: address, b: convert(u32, record) << 16 | i, c: run_cell(shape, i).offset});
+}
+// The address of an element. Sometimes the way leads past it first, and then back by a number below 0, which
+// can have fewer bits than an address. An address of 4 bytes also gets there by going on around all of them.
+fn run_element(r: RunRandom*, type: u16, array: u32, i: u32, count: u32): u32 {
+    if r.random.below(3) != 0 { return run_add(r, {code: OpCode.Index, type: type, a: array, b: run_index(r, i, count), c: count}); }
+    var far = r.random.below(count); var back = convert(i64, far) - convert(i64, i);
+    var there = run_add(r, {code: OpCode.Index, type: type, a: array, b: run_steps(r, convert(i64, far)), c: r.random.below(2) == 0 ? count : 0});
+    var bytes = r.writer.types.data[type - OpTypeFirst].bytes;
+    if r.random.below(4) == 0 {
+        // Back in steps of one or two bytes.
+        var unit = r.random.below(2) == 0 ? OpClass.U8 : OpClass.U16; var small = run_class_pointer(r, unit);
+        var steps = (0 - back) * convert(i64, bytes / convert(u64, operation_bytes(unit, r.pointer_bytes)));
+        var place = run_add(r, {code: OpCode.Index, type: small, a: run_add(r, {code: OpCode.Bits, type: small, a: there, ..default}), b: run_steps(r, steps), c: 0});
+        return run_add(r, {code: OpCode.Bits, type: type, a: place, ..default});
+    }
+    if r.pointer_bytes == 4 && r.random.below(3) == 0 { return run_add(r, {code: OpCode.Index, type: type, a: there, b: run_steps(r, convert(i64, 4294967296 / bytes) - back), c: 0}); }
+    if back >= 0 && r.random.below(4) == 0 { return run_add(r, {code: OpCode.Back, type: type, a: there, b: run_steps(r, back), c: 0}); }
+    if far == 0 || r.random.below(3) != 0 { return run_add(r, {code: OpCode.Index, type: type, a: there, b: run_steps(r, 0 - back), c: 0}); }
+    // 0 or -1, whatever the program has computed.
+    var class = convert(OpClass, convert(u32, OpClass.I8) + 2 * r.random.below(4)); var number = convert(u16, class);
+    var low = run_add(r, {code: OpCode.And, type: number, a: run_simple(r, class), b: run_number(r, class, 1), c: 0});
+    return run_add(r, {code: OpCode.Index, type: type, a: there, b: run_add(r, {code: OpCode.Sub, type: number, a: low, b: run_number(r, class, 1), c: 0}), c: 0});
+}
+// It needs no check if everybody can see that it is inside.
+fn run_plain_element(r: RunRandom*, type: u16, array: u32, i: u32): u32 {
+    var index = run_index(r, i, 4);
+    if (index & OpConstantBit) == 0 && r.writer.ops.data[index].code != OpCode.Rem { return run_add(r, {code: OpCode.Index, type: type, a: array, b: index, c: 4}); }
+    // Sometimes that is too far away to see.
+    if r.random.below(8) == 0 { for (var k: u32 = 0 .. 6) { index = run_add(r, {code: OpCode.Xor, type: run_type(r, index), a: index, b: run_number(r, run_class_of(r, index), 3), c: 0}); } }
+    return run_add(r, {code: OpCode.Index, type: type, a: array, b: index, c: 0});
+}
+fn run_index(r: RunRandom*, i: u32, count: u32): u32 {
+    if r.random.below(3) != 0 { return run_steps(r, convert(i64, i)); }
+    var class = run_whole(r); var type = convert(u16, class);
+    var value = run_simple(r, class);
+    if r.random.below(20) == 0 { return value; }
+    if operation_signed(class) { value = run_add(r, {code: OpCode.And, type: type, a: value, b: run_number(r, class, run_mask(r, class) >> 1), c: 0}); }
+    return run_add(r, {code: OpCode.Rem, type: type, a: value, b: run_number(r, class, convert(u64, count)), c: 0});
+}
+// A constant of any class that has this small number.
+fn run_steps(r: RunRandom*, steps: i64): u32 {
+    loop {
+        var class = run_whole(r); var signed = operation_signed(class); var mask = run_mask(r, class);
+        if steps < 0 ? signed : bits(u64, steps) <= (signed ? mask >> 1 : mask) { return run_number(r, class, bits(u64, steps) & mask); }
+    }
+}
+fn run_store(r: RunRandom*, place: RunPlace, i: u32, value: u32): void { run_add(r, {code: OpCode.Store, type: 0, a: run_address(r, place, i), b: value, c: 0}); }
+// The address of some number, to keep it in a variable.
+fn run_target(r: RunRandom*): u32 {
+    var place = run_pick(r, OpClass.U32, true);
+    if place.address == 0 { place = run_variable(r, RunShape.Number); }
+    return run_address(r, place, run_cell_of(r, place.shape, OpClass.U32));
+}
+// An address that somebody has handed over, or one of two.
+fn run_moved(r: RunRandom*): u32 {
+    for (var tries: u32 = 0; tries < 8 && r.values.length != 0; tries++) {
+        var value = r.values.data[r.random.below(convert(u32, r.values.length))];
+        if run_class_of(r, value) == OpClass.Pointer { return value; }
+    }
+    if r.random.below(2) == 0 { return run_target(r); }
+    var type = run_class_pointer(r, OpClass.U32);
+    return run_value_add(r, {code: OpCode.Select, type: type, a: run_simple(r, OpClass.Bool), b: run_target(r), c: run_target(r)});
+}
+// A new variable with something in it.
+fn run_variable(r: RunRandom*, shape: RunShape): RunPlace {
+    var size = run_size(shape);
+    var at = (convert(u32, r.writer.frame_bytes) + size.alignment - 1) / size.alignment * size.alignment;
+    r.writer.frame_bytes = convert(u64, at + size.bytes);
+    var place: RunPlace = {address: run_add(r, {code: OpCode.Local, type: run_pointer(r, shape), a: at, b: 1, c: 0}), shape: shape, fixed: false};
+    var stores = shape == RunShape.Link || r.random.below(3) != 0;
+    var less = r.leaves_out && shape != RunShape.Link && r.random.below(2) == 0;
+    // A store to an element of an array can go to another one.
+    if !less && (!stores || shape == RunShape.Words || shape == RunShape.Pairs) { run_fill(r, place); }
+    for (var i: u32 = 0; stores && i < run_cells(shape); i++) {
+        if !less || r.random.below(3) != 0 { run_store(r, place, i, run_value(r, run_cell(shape, i).class)); }
+    }
+    r.places.push(place);
+    return place;
+}
+fn run_fill(r: RunRandom*, place: RunPlace): void {
+    run_add(r, {code: OpCode.Fill, type: 0, a: place.address, b: run_number(r, OpClass.U8, convert(u64, r.random.below(2))), c: run_number(r, OpClass.USize, convert(u64, run_size(place.shape).bytes))});
+}
+fn run_print_all(r: RunRandom*, place: RunPlace*): void {
+    for (var i: u32 = 0 .. run_cells(place.shape)) {
+        var class = run_cell(place.shape, i).class;
+        if class != OpClass.Pointer { run_add(r, {code: OpCode.Print, a: run_add(r, {code: OpCode.Load, type: convert(u16, class), a: run_address(r, *place, i), ..default}), ..default}); }
+    }
+}
+
+fn run_rows(r: RunRandom*, count: u32): void { for (var i: u32 = 0; i < count && !r.writer.left && r.writer.ops.length < r.rows; i++) { run_statement(r); } }
+fn run_statement(r: RunRandom*): void {
+    var deep = r.open.length >= 5;
+    match r.random.below(25) {
+        0 | 1 | 2 | 3 | 4 | 5 => {
+            var class = run_class(r);
+            var place = run_pick(r, class, true);
+            if place.address != 0 { run_store(r, place, run_cell_of(r, place.shape, class), run_value(r, class)); } else { run_compute(r, class); }
+        }
+        6 | 7 => { run_compute(r, run_class(r)); }
+        8 => { run_add(r, {code: OpCode.Print, a: run_value(r, run_class(r)), ..default}); }
+        9 | 10 => { run_variable(r, r.random.below(8) == 0 ? RunShape.Link : run_shape(r)); }
+        11 | 12 | 13 => { if !deep { run_if(r); } }
+        14 | 15 => { if !deep { run_loop(r); } }
+        16 => { if !deep { if r.random.below(2) == 0 { run_switch(r); } else { run_block(r); } } }
+        17 | 18 => { run_call(r); }
+        19 => { run_maybe_leave(r); }
+        20 => { run_through(r); }
+        21 => { run_part_of(r); }
+        22 => { run_choice(r); }
+        23 => { run_atomic(r); }
+        _ => {
+            if r.places.length == 0 { return; }
+            var place = r.places.data[r.random.below(convert(u32, r.places.length))];
+            if place.fixed { return; }
+            // An address that is copied stands in memory, and then nobody knows where it leads.
+            if place.shape != RunShape.Link && r.random.below(2) == 0 { run_fill(r, place); return; }
+            foreach (var &other in &r.places) {
+                if other.shape != place.shape { continue; }
+                run_add(r, {code: OpCode.Copy, type: 0, a: place.address, b: other.address, c: run_number(r, OpClass.USize, convert(u64, run_size(place.shape).bytes))});
+                return;
+            }
+        }
+    }
+}
+// Writes through an address that stands in memory, or reads there.
+fn run_through(r: RunRandom*): void {
+    if r.moves_addresses && r.random.below(2) == 0 {
+        var moved = run_moved(r); var truth = convert(u16, OpClass.Bool);
+        if r.random.below(12) == 0 { run_value_add(r, {code: OpCode.Eq, type: truth, a: moved, b: run_moved(r), c: 0}); return; }
+        if r.random.below(12) == 0 {
+            // Where it stands is nobody's business, so only this may come out.
+            var number = run_add(r, {code: OpCode.Bits, type: convert(u16, OpClass.USize), a: moved, ..default});
+            run_value_add(r, {code: OpCode.Ne, type: truth, a: number, b: run_number(r, OpClass.USize, 0), c: 0});
+            return;
+        }
+        if r.random.below(2) == 0 { run_add(r, {code: OpCode.Store, type: 0, a: moved, b: run_value(r, OpClass.U32), c: 0}); }
+        else { run_value_add(r, {code: OpCode.Load, type: convert(u16, OpClass.U32), a: moved, ..default}); }
+        return;
+    }
+    var link = run_pick(r, OpClass.Pointer, false);
+    if link.address == 0 { link = run_variable(r, RunShape.Link); }
+    if r.random.below(3) == 0 { run_store(r, link, 0, run_target(r)); return; }
+    var address = run_add(r, {code: OpCode.Load, type: run_class_pointer(r, OpClass.U32), a: run_address(r, link, 0), ..default});
+    if r.random.below(2) == 0 { run_add(r, {code: OpCode.Store, type: 0, a: address, b: run_value(r, OpClass.U32), c: 0}); }
+    else { run_value_add(r, {code: OpCode.Load, type: convert(u16, OpClass.U32), a: address, ..default}); }
+}
+
+// Half of a number, as if it were a smaller one. So two accesses to one variable overlap.
+fn run_part_of(r: RunRandom*): void {
+    var place = run_pick(r, OpClass.U32, true);
+    if place.address == 0 { return; }
+    var type = run_class_pointer(r, OpClass.U16);
+    var half = run_add(r, {code: OpCode.Bits, type: type, a: run_address(r, place, run_cell_of(r, place.shape, OpClass.U32)), ..default});
+    if r.random.below(2) == 0 { half = run_add(r, {code: OpCode.Index, type: type, a: half, b: run_number(r, OpClass.USize, 1), c: 0}); }
+    if r.random.below(2) == 0 { run_add(r, {code: OpCode.Store, type: 0, a: half, b: run_value(r, OpClass.U16), c: 0}); }
+    else { run_value_add(r, {code: OpCode.Load, type: convert(u16, OpClass.U16), a: half, ..default}); }
+}
+// One step on a number that other threads could use, too.
+fn run_atomic(r: RunRandom*): void {
+    var classes: OpClass[3] = {OpClass.U32, OpClass.I32, OpClass.U64};
+    var class = classes[r.random.below(3)]; var type = convert(u16, class);
+    var place = run_pick(r, class, true);
+    if place.address == 0 { run_add(r, {code: OpCode.Relax, ..default}); return; }
+    var address = run_address(r, place, run_cell_of(r, place.shape, class)); var value = run_simple(r, class);
+    var codes: OpCode[3] = {OpCode.AtomicAdd, OpCode.AtomicOr, OpCode.AtomicExchange};
+    match r.random.below(6) {
+        0 => { run_value_add(r, {code: OpCode.AtomicLoad, type: type, a: address, ..default}); }
+        1 => { run_add(r, {code: OpCode.AtomicStore, a: address, b: value, ..default}); }
+        2 => { run_value_add(r, {code: OpCode.AtomicCompareExchange, type: type, a: address, b: value, c: run_simple(r, class)}); }
+        _ => { run_value_add(r, {code: codes[r.random.below(3)], type: type, a: address, b: value, c: 0}); }
+    }
+}
+// A single row under a condition, which most often has to stay there: a division is asked for only if it works.
+fn run_choice(r: RunRandom*): void {
+    var class = r.random.below(2) == 0 ? OpClass.U32 : OpClass.I32; var type = convert(u16, class);
+    var left = run_simple(r, class); var right = run_simple(r, class); var other = run_simple(r, class);
+    var asks = r.random.below(4) == 0 ? run_simple(r, OpClass.Bool) : run_add(r, {code: OpCode.Ne, type: convert(u16, OpClass.Bool), a: right, b: run_number(r, class, 0), c: 0});
+    var codes: OpCode[4] = {OpCode.Div, OpCode.Rem, OpCode.Rem, OpCode.Sub};
+    var place = run_pick(r, class, true);
+    var gives: RunKinds = {count: place.address == 0 || r.random.below(2) == 0 ? 1 : 0, classes: {class, OpClass.None, OpClass.None}};
+    run_open(r, {code: OpCode.If, a: asks, ..default}, gives);
+    var scope = run_scope(r);
+    var inner = run_add(r, {code: codes[r.random.below(4)], type: type, a: left, b: right, c: 0});
+    if gives.count == 0 { run_store(r, place, run_cell_of(r, place.shape, class), inner); run_scope_end(r, scope); run_end(r); return; }
+    run_give(r, inner);
+    run_add(r, {code: OpCode.Else, ..default});
+    run_give(r, other);
+    run_end(r);
+}
+// Leaves the innermost { } with this value.
+fn run_give(r: RunRandom*, value: u32): void {
+    var open = &r.open.data[r.open.length - 1];
+    open.given = true;
+    run_add(r, {code: OpCode.Leave, type: 0, a: body_list(&r.writer, &value, 1), b: 1, c: open.first});
+}
+
+// What is made inside of a { } can't be used behind it.
+struct RunScope { values: usize; places: usize; }
+fn run_scope(r: RunRandom*): RunScope { return {values: r.values.length, places: r.places.length}; }
+fn run_scope_end(r: RunRandom*, scope: RunScope): void { r.values.length = scope.values; r.places.length = scope.places; }
+fn run_list(r: RunRandom*, kinds: RunKinds*): u32 {
+    var values: u32[3];
+    for (var i: u32 = 0 .. kinds.count) { values[i] = run_value(r, kinds.classes[i]); }
+    return body_list(&r.writer, &values[0], kinds.count);
+}
+fn run_open(r: RunRandom*, op: Op, gives: RunKinds): u32 {
+    var first = run_add(r, op);
+    r.open.push(init(RunOpen) {first: first, code: op.code, gives: gives, ..default});
+    return first;
+}
+fn run_results(r: RunRandom*): RunKinds {
+    var kinds: RunKinds = default;
+    if r.random.below(3) == 0 { run_kinds(r, &kinds); }
+    if r.moves_addresses { foreach (var &class in &kinds.classes) { if r.random.below(3) == 0 { *class = OpClass.Pointer; } } }
+    return kinds;
+}
+fn run_leave(r: RunRandom*, place: usize): void {
+    var open = &r.open.data[place];
+    open.given = true;
+    var gives = open.gives; var first = open.first;
+    var list = run_list(r, &gives);
+    run_add(r, {code: OpCode.Leave, type: 0, a: list, b: gives.count, c: first});
+}
+fn run_next(r: RunRandom*, place: usize): void {
+    var open = r.open.data[place];
+    var values: u32[4]; var count: u32 = 0;
+    if open.counter != 0 { values[count++] = open.counter; }
+    for (var i: u32 = 0 .. open.takes.count) { values[count++] = run_value(r, open.takes.classes[i]); }
+    var list = body_list(&r.writer, &values[0], count);
+    run_add(r, {code: OpCode.Next, type: 0, a: list, b: count, c: open.first});
+}
+fn run_return(r: RunRandom*): void {
+    var gives = r.functions[r.count].gives;
+    var list = run_list(r, &gives);
+    run_add(r, {code: OpCode.Return, type: 0, a: list, b: gives.count, c: 0});
+}
+// Out of any { } around this place, to a next round, out of the function, or to the end of the program.
+fn run_away(r: RunRandom*): void {
+    var kind = r.random.below(12);
+    if kind == 0 { run_add(r, {code: OpCode.Trap, type: 0, a: body_constant(&r.writer, {type: run_class_pointer(r, OpClass.U8), kind: OpConstantKind.Text, symbol: body_symbol(&r.writer, run_entity(&r.message)), ..default}), b: run_number(r, OpClass.USize, convert(u64, r.place)), c: 0}); return; }
+    if kind < 3 || r.open.length == 0 { run_return(r); return; }
+    var place = convert(usize, r.random.below(convert(u32, r.open.length)));
+    if r.open.data[place].code == OpCode.Loop && r.random.below(2) == 0 { run_next(r, place); } else { run_leave(r, place); }
+}
+fn run_maybe_leave(r: RunRandom*): void {
+    run_add(r, {code: OpCode.If, a: run_value(r, OpClass.Bool), ..default});
+    var scope = run_scope(r);
+    if r.random.below(2) == 0 { run_add(r, {code: OpCode.Print, a: run_simple(r, OpClass.U32), ..default}); }
+    run_away(r);
+    run_scope_end(r, scope);
+    run_add(r, {code: OpCode.End, ..default});
+}
+// The end of a part. With results, something has to come out of it.
+fn run_part_end(r: RunRandom*, scope: RunScope): void {
+    if !r.writer.left && r.open.data[r.open.length - 1].gives.count != 0 { run_leave(r, r.open.length - 1); }
+    run_scope_end(r, scope);
+}
+fn run_end(r: RunRandom*): void {
+    var open = r.open.data[r.open.length - 1];
+    r.open.length--;
+    var count = open.given ? open.gives.count : 0;
+    var end = run_add(r, {code: OpCode.End, type: count == 1 ? run_kind(r, open.gives.classes[0]) : 0, a: 0, b: count, c: 0});
+    if count == 1 { r.values.push(end); return; }
+    for (var i: u32 = 0 .. count) { run_value_add(r, {code: OpCode.Result, type: run_kind(r, open.gives.classes[i]), a: i, ..default}); }
+}
+fn run_if(r: RunRandom*): void {
+    var gives = run_results(r);
+    run_open(r, {code: OpCode.If, a: run_value(r, OpClass.Bool), ..default}, gives);
+    var scope = run_scope(r);
+    run_rows(r, 1 + r.random.below(5));
+    run_part_end(r, scope);
+    if gives.count != 0 || r.random.below(2) == 0 {
+        run_add(r, {code: OpCode.Else, ..default});
+        // It can be the second part that never comes to its end.
+        var away = r.random.below(4) == 0;
+        run_rows(r, r.random.below(away ? 2 : 5));
+        if away && !r.writer.left { run_away(r); }
+        run_part_end(r, scope);
+    }
+    run_end(r);
+}
+fn run_block(r: RunRandom*): void {
+    run_open(r, {code: OpCode.Block, ..default}, run_results(r));
+    var scope = run_scope(r);
+    run_rows(r, 2 + r.random.below(6));
+    run_part_end(r, scope);
+    run_end(r);
+}
+fn run_switch(r: RunRandom*): void {
+    var class = run_class(r);
+    while run_is_float(class) { class = run_class(r); }
+    run_open(r, {code: OpCode.Switch, a: run_value(r, class), ..default}, run_results(r));
+    var scope = run_scope(r);
+    var number: u64 = 0;
+    var cases = 1 + r.random.below(3);
+    for (var i: u32 = 0; i <= cases; i++) {
+        var values: u32[2]; var count: u32 = 0;
+        while i != cases && count < 2 && number <= run_mask(r, class) && (count == 0 || r.random.below(2) == 0) { values[count++] = run_number(r, class, number); number++; }
+        // The last one stands for all others.
+        if i != cases && count == 0 { continue; }
+        run_add(r, {code: OpCode.Case, a: body_list(&r.writer, &values[0], count), b: count, ..default});
+        run_rows(r, r.random.below(4));
+        run_part_end(r, scope);
+    }
+    run_end(r);
+}
+// How a loop counts: always so much more or less, until this comparison with the limit is true.
+struct RunCount {
+    type: u16;
+    from: u32; limit: u32;
+    adds: OpCode; step: u32;
+    ends: OpCode;
+    late: bool;             // The comparison is about the number of the next round.
+}
+// Up to four rounds. The numbers have this class and go up or down, some of them over its end. Of one loop in
+// three nobody knows how many rounds it has.
+fn run_count(r: RunRandom*, class: OpClass): RunCount {
+    var mask = run_mask(r, class); var signed = operation_signed(class); var half = mask >> 1;
+    var down = r.random.below(2) == 0; var by: u64 = r.random.below(3) == 0 ? convert(u64, 2 + r.random.below(2)) : 1;
+    var more = down ? 0 - by : by;
+    var count: RunCount = {type: convert(u16, class), ends: OpCode.Eq, late: r.random.below(4) == 0, ..default};
+    count.adds = r.random.below(3) == 0 ? OpCode.Sub : OpCode.Add;
+    count.step = run_number(r, class, (count.adds == OpCode.Sub ? 0 - more : more) & mask);
+    var exact = r.random.below(3) == 0;
+    if by == 1 && r.random.below(3) == 0 {
+        // From 0 to a number up to 3, or from there to 0.
+        var number = run_value_add(r, {code: OpCode.And, type: count.type, a: run_simple(r, class), b: run_number(r, class, 3), c: 0});
+        var zero = run_number(r, class, 0);
+        count.from = down ? number : zero; count.limit = down ? zero : number;
+        if !exact { count.ends = down ? OpCode.Le : OpCode.Ge; }
+        count.late = false;
+        return count;
+    }
+    var rounds = convert(u64, r.random.below(5)); var from = convert(u64, r.random.below(3));
+    if exact { var ends: u64[3] = {0, half, mask}; from += ends[r.random.below(3)] - 1; }
+    else { if down { from += rounds * by; } if signed { from -= convert(u64, r.random.below(6)); } }
+    var limit = from + rounds * more;
+    if !exact {
+        // Another limit can end it in the same round.
+        if rounds != 0 { limit = down ? limit + convert(u64, r.random.below(convert(u32, by))) : limit - convert(u64, r.random.below(convert(u32, by))); }
+        count.ends = down ? OpCode.Le : OpCode.Ge;
+        if r.random.below(3) == 0 && (down || signed || limit != 0) { count.ends = down ? OpCode.Lt : OpCode.Gt; limit = down ? limit + 1 : limit - 1; }
+    }
+    count.from = run_number(r, class, (count.late ? from - more : from) & mask); count.limit = run_number(r, class, limit & mask);
+    return count;
+}
+fn run_count_next(r: RunRandom*, count: RunCount*, round: u32): u32 { return run_add(r, {code: count.adds, type: count.type, a: round, b: count.step, c: 0}); }
+fn run_count_ends(r: RunRandom*, count: RunCount*, number: u32): u32 {
+    var truth = convert(u16, OpClass.Bool);
+    if r.random.below(4) != 0 { return run_add(r, {code: count.ends, type: truth, a: number, b: count.limit, c: 0}); }
+    var other = count.ends;
+    match count.ends { OpCode.Lt => { other = OpCode.Gt; } OpCode.Le => { other = OpCode.Ge; } OpCode.Gt => { other = OpCode.Lt; } OpCode.Ge => { other = OpCode.Le; } _ => {} }
+    return run_add(r, {code: other, type: truth, a: count.limit, b: number, c: 0});
+}
+// The number of the round is a parameter, or stands in a variable, as the checked program has it.
+fn run_loop(r: RunRandom*): void {
+    if r.random.below(2) == 0 {
+        // A variable that nobody else changes.
+        var shapes: RunShape[4] = {RunShape.Number, RunShape.Small, RunShape.Signed, RunShape.Long};
+        var shape = shapes[r.random.below(4)];
+        var count = run_count(r, run_cell(shape, 0).class);
+        var gives = run_results(r);
+        var counter = run_variable(r, shape);
+        r.places.data[r.places.length - 1].fixed = true;
+        run_add(r, {code: OpCode.Store, type: 0, a: counter.address, b: count.from, c: 0});
+        run_open(r, {code: OpCode.Loop, ..default}, gives);
+        var scope = run_scope(r);
+        var round = run_value_add(r, {code: OpCode.Load, type: count.type, a: counter.address, ..default});
+        var next: u32 = count.late ? run_count_next(r, &count, round) : 0;
+        run_loop_test(r, run_count_ends(r, &count, count.late ? next : round));
+        if !count.late { next = run_count_next(r, &count, round); }
+        run_add(r, {code: OpCode.Store, type: 0, a: counter.address, b: next, c: 0});
+        run_loop_rest(r, scope);
+        return;
+    }
+    var count = run_count(r, run_whole(r));
+    var gives = run_results(r); var takes = run_results(r);
+    var values: u32[4]; values[0] = count.from;
+    for (var i: u32 = 0 .. takes.count) { values[1 + i] = run_value(r, takes.classes[i]); }
+    var list = body_list(&r.writer, &values[0], 1 + takes.count);
+    run_open(r, {code: OpCode.Loop, a: list, b: 1 + takes.count, ..default}, gives);
+    var scope = run_scope(r);
+    var round = run_value_add(r, {code: OpCode.Param, type: count.type, a: 0, ..default});
+    for (var i: u32 = 0 .. takes.count) { run_value_add(r, {code: OpCode.Param, type: run_kind(r, takes.classes[i]), a: 1 + i, ..default}); }
+    var open = &r.open.data[r.open.length - 1];
+    open.takes = takes;
+    open.counter = run_count_next(r, &count, round);
+    var next = open.counter;
+    run_loop_test(r, run_count_ends(r, &count, count.late ? next : round));
+    run_loop_rest(r, scope);
+}
+fn run_loop_test(r: RunRandom*, done: u32): void {
+    run_add(r, {code: OpCode.If, a: done, ..default});
+    var scope = run_scope(r);
+    run_leave(r, r.open.length - 1);
+    run_scope_end(r, scope);
+    run_add(r, {code: OpCode.End, ..default});
+}
+fn run_loop_rest(r: RunRandom*, scope: RunScope): void {
+    run_rows(r, 2 + r.random.below(6));
+    if !r.writer.left { run_next(r, r.open.length - 1); }
+    run_scope_end(r, scope);
+    run_end(r);
+}
+
+fn run_call(r: RunRandom*): void {
+    if r.count == 0 { return; }
+    var writer = &r.writer; var number = r.random.below(r.count);
+    var function = &r.functions[number];
+    var values: u32[4];
+    for (var i: u32 = 0 .. function.take_count) {
+        var take = function.takes[i];
+        if take.class != OpClass.Pointer { values[i] = run_value(r, take.class); continue; }
+        if r.moves_addresses && take.shape == RunShape.Number && r.random.below(2) == 0 { values[i] = run_value(r, OpClass.Pointer); continue; }
+        var found: u32 = 0;
+        foreach (var &place in &r.places) { if place.shape == take.shape && !place.fixed && (found == 0 || r.random.below(2) == 0) { found = place.address; } }
+        values[i] = found != 0 ? found : run_variable(r, take.shape).address;
+    }
+    var target = run_callee(r, number);
+    var list = body_list(writer, &values[0], function.take_count);
+    var gives = function.gives;
+    var call = run_add(r, {code: OpCode.Call, type: gives.count == 1 ? convert(u16, gives.classes[0]) : 0, a: target, b: list, c: function.take_count});
+    if gives.count == 1 { r.values.push(call); return; }
+    for (var i: u32 = 0 .. gives.count) { run_value_add(r, {code: OpCode.Result, type: convert(u16, gives.classes[i]), a: i, ..default}); }
+}

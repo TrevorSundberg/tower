@@ -1,0 +1,1055 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.float_bits;
+import .library.integer_bits;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import wasm_bytes;
+import wasm_object_types;
+import wasm_places;
+import wasm_rules;
+
+// Writes the WebAssembly of one function from its rows, as docs/webassembly-rows.md describes it. It
+// looks at nothing but this function, so each one can be a job. What depends on the rest of the
+// program stays open as a gap, and the object file fills it in. Each worker keeps a coder and uses it
+// for one function after the other.
+struct WasmCoder {
+    // Set these before a function: in `places` the budget and the size of a pointer.
+    places: WasmPlaces;
+    quiet: bool;      // A trap has no message, because the program doesn't know its host.
+    clean: bool;      // --numeric-semantics deterministic: a NaN from `+`, `-`, `*`, `/` or `convert` has Tower's own bits.
+    movable: bool;    // The program can lie anywhere in memory and in the table of functions.
+    // The instruction that a function from outside stands for, or Unreachable. Null if there is none.
+    own: function(WasmOpcode, void*);
+    // What comes out: the locals and the instructions of the last function.
+    code: work_vector(u8);
+    gaps: work_vector(WasmGap);
+    marks: work_vector(WasmMark);
+
+    open: work_vector(WasmPart);
+    notes: work_vector(u32);      // For each row, what code_look_ahead has found out. For a part that is open, its place in `open`.
+    lands: work_vector(u32);
+    targets: work_vector(u32);    // The case for each number of a switch.
+    depth: u32;                   // How many labels a jump can name here.
+    flow: WasmFlow;
+    calls: bool;                  // Other functions run in between. They need to know where the free part of the stack begins.
+    cleans: u32;                  // Whether an f32 (1) or an f64 (2) of this function can be a NaN that has to get these bits,
+    spare: u32[2];                // and the local for each of them.
+    stored: usize; stored_end: usize;   // The last local.set.
+    compared: usize;              // Behind the last comparison of whole numbers.
+    origin: u32;
+    // The instructions, by operation or class and by what kind of number they work on.
+    ready_for: u32;               // The size of a pointer for which they have been looked up.
+    numbers: u8[OpCodeCount * 6];
+    loads: u8[OpClassCount]; stores: u8[OpClassCount];
+    changes: u8[32]; same: u8[4];
+    saturates: u8[32];            // Like `changes`. These have another byte in front of them.
+    opposite: u8[256];
+}
+// Something that waits for the rest of the program. Its bytes are there and hold a 0.
+struct WasmGap {
+    at: u32;      // Its first byte in the code.
+    kind: WasmGapKind;
+    what: u32;
+    add: u64;     // So many bytes behind the address, or places behind the start of the function in the source.
+}
+enum WasmGapKind: u8 {
+    Call,         // The function that the call in row `what` names.
+    Runtime,      // A function of Tower's runtime, a WasmRuntime.
+    Signature,    // What the call in row `what` gives and takes.
+    Table,        // The table of functions.
+    Stack,        // The global with the end of the free part of the stack.
+    Base,         // The global with the place where this program begins in memory.
+    TableBase,    // The same for the table.
+    Address,      // The address of the text or variable that the constant `what` names.
+    Message,      // The address of a message, a WasmMessage.
+    Function,     // The place in the table of the function that the constant `what` names.
+    Type,         // The number of the type that the constant `what` names.
+    // A place in the function with the symbol `what`, or in this one for 0. It has 4 bytes, and the
+    // others have 5, or 10 for addresses of 64 bits.
+    Place
+}
+enum WasmRuntime: u32 { Print, PrintFloat, Trap, Allocate, Reallocate, Free }
+enum WasmMessage: u32 { Index, Zero, Overflow, Conversion, Null, Type }
+// From this byte on, the code comes from this entry of the function's sources.
+struct WasmMark { at: u32; source: u32; }
+
+// Whether the next instruction can be reached. WebAssembly knows that it can't be reached behind a
+// jump (Left), but not behind the end of a part that no way leads to (Lost).
+enum WasmFlow: u8 { Runs, Left, Lost }
+// A block, loop, if or switch that has begun. If it has no label, nothing in the code marks its end.
+struct WasmPart {
+    row: u32;
+    depth: u32;      // How many labels there were before it.
+    leave: u32;      // The label that leads behind its end, counted from the outside.
+    again: u32;      // The one of a loop that begins the next round.
+    reached: bool;   // Some way leads to its end.
+}
+var WasmNeedsLabel: u32 = 1;    // Something inside of this part jumps behind its end.
+var WasmFalls: u32 = 2;         // The next instruction is where this jump goes.
+var WasmNoLabel: u32 = 4294967295;   // A jump there ends the function.
+
+fn wasm_coder_dispose(w: WasmCoder*): void {
+    wasm_places_dispose(&w.places);
+    w.code.dispose(); w.gaps.dispose(); w.marks.dispose(); w.open.dispose(); w.notes.dispose(); w.lands.dispose(); w.targets.dispose();
+}
+fn wasm_message(message: WasmMessage): u8* {
+    if message == WasmMessage.Index { return "Array index is out of bounds"; }
+    if message == WasmMessage.Zero { return "Division by zero"; }
+    if message == WasmMessage.Overflow { return "Signed division overflow"; }
+    if message == WasmMessage.Conversion { return "Numeric conversion out of range; use bits for bit reinterpretation"; }
+    if message == WasmMessage.Null { return "Cannot call a null function"; }
+    return "Type construction requires compile-stage capability";
+}
+
+// Whether `code`, `gaps` and `marks` have the function now. If not, places.error says why.
+fn wasm_code(w: WasmCoder*, body: Body*): bool {
+    var p = &w.places;
+    if w.ready_for != p.pointer_bytes { code_prepare(w); }
+    w.code.length = 0; w.gaps.length = 0; w.marks.length = 0; w.open.length = 0;
+    w.depth = 0; w.flow = WasmFlow.Runs; w.stored_end = 0; w.compared = 0; w.origin = 0;
+    if !wasm_places(p, body) { return false; }
+    code_look_ahead(w);
+    if p.error == WorkBudgetError.None { code_begin(w); }
+    for (var row: u32 = 1; row < body.op_count && p.error == WorkBudgetError.None;) { row = code_row(w, row); }
+    if w.flow == WasmFlow.Lost { code_byte(w, WasmOpcode.Unreachable); }
+    code_byte(w, WasmOpcode.End);
+    return p.error == WorkBudgetError.None;
+}
+fn code_refuse(w: WasmCoder*): void { if w.places.error == WorkBudgetError.None { w.places.error = WorkBudgetError.Invalid; } }
+
+// The kinds of numbers that an instruction can work on. The last two are i32 and i64 without a sign.
+fn code_kind(w: WasmCoder*, class: OpClass): u32 {
+    var type = wasm_type_number(wasm_type(class, w.places.pointer_bytes));
+    return type > 1 || operation_signed(class) ? type : type + 4;
+}
+// Finds the instructions in the table. WebAssembly builds their names in the same way for all types.
+fn code_prepare(w: WasmCoder*): void {
+    var table = alloc(WasmRules, 1); defer free(table);
+    if table == null { w.places.error = WorkBudgetError.Memory; return; }
+    wasm_rules(table);
+    w.ready_for = w.places.pointer_bytes;
+    var types: u8*[6] = {"i32", "i64", "f32", "f64", "i32", "i64"};
+    // From OpCode.Add to OpCode.ShiftRight, then from OpCode.Abs to OpCode.TrailingZeros.
+    var names: u8*[26] = {"add", "sub", "mul", "div", "rem", "and", "or", "xor", "eq", "ne", "lt", "le", "gt", "ge", "shl", "shr",
+        "abs", "sqrt", "floor", "ceil", "trunc", "nearest", "rotl", "popcnt", "clz", "ctz"};
+    var code = convert(u32, OpCode.Add);
+    foreach (var name in &names) {
+        for (var kind: u32 = 0 .. 6) { w.numbers[code * 6 + kind] = code_named(table, types[kind], ".", name, "", kind < 4 ? "_s" : "_u"); }
+        code = code == convert(u32, OpCode.ShiftRight) ? convert(u32, OpCode.Abs) : code + 1;
+    }
+    for (var from: u32 = 0 .. 4) {
+        for (var to: u32 = 0 .. 4) {
+            if from == to { continue; }
+            var verb = from < 2 && to < 2 ? (to == 0 ? ".wrap_" : ".extend_") : to < 2 ? ".trunc_" : from < 2 ? ".convert_" : to == 2 ? ".demote_" : ".promote_";
+            w.changes[from * 8 + to * 2] = code_named(table, types[to], verb, types[from], "", "_s");
+            w.changes[from * 8 + to * 2 + 1] = code_named(table, types[to], verb, types[from], "", "_u");
+            w.saturates[from * 8 + to * 2] = code_named(table, types[to], ".trunc_sat_", types[from], "", "_s");
+            w.saturates[from * 8 + to * 2 + 1] = code_named(table, types[to], ".trunc_sat_", types[from], "", "_u");
+        }
+        w.same[from] = code_named(table, types[from], ".reinterpret_", types[from ^ 2], "", "");
+    }
+    for (var i = convert(u32, OpClass.Bool); i <= convert(u32, OpClass.Checked); i++) {
+        var class = convert(OpClass, i);
+        var type = wasm_type_number(wasm_type(class, w.places.pointer_bytes));
+        var bytes = operation_bytes(class, w.places.pointer_bytes);
+        var width = bytes == 1 ? "8" : bytes == 2 ? "16" : "";
+        w.loads[i] = code_named(table, types[type], ".load", width, "", operation_signed(class) ? "_s" : "_u");
+        w.stores[i] = code_named(table, types[type], ".store", width, "", "");
+    }
+    // `a < b` is false where `a >= b` is true, but not for a NaN.
+    var pairs: OpCode[6] = {OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Ge, OpCode.Gt, OpCode.Le};
+    for (var i: u32 = 0; i < 6; i += 2) {
+        for (var kind: u32 = 0 .. 6) {
+            if i != 0 && (kind == 2 || kind == 3) { continue; }
+            var one = w.numbers[convert(u32, pairs[i]) * 6 + kind]; var other = w.numbers[convert(u32, pairs[i + 1]) * 6 + kind];
+            w.opposite[one] = other; w.opposite[other] = one;
+        }
+    }
+}
+// The number of an instruction with this name, if need be with the last part, and without a byte that stands in front of it. 0 for none.
+fn code_named(table: WasmRules*, type: u8*, verb: u8*, rest: u8*, more: u8*, sign: u8*): u8 {
+    var name: u8[32]; var length: usize = 0;
+    var parts: u8*[5] = {type, verb, rest, more, sign};
+    var rule: WasmRule* = null;
+    for (var i: usize = 0 .. 5) {
+        for (var at: usize = 0; parts[i][at] != 0; at++) { name[length++] = parts[i][at]; }
+        if i >= 3 && rule == null { rule = wasm_rule_named(table, {data: &name[0], length: length}); }
+    }
+    return rule == null ? 0 : convert(u8, rule.code & 255);
+}
+
+// Bytes and numbers.
+
+fn code_put(w: WasmCoder*, byte: u8): void {
+    if w.code.length == w.code.capacity { wasm_push(&w.places, &w.code, byte); return; }
+    w.code.data[w.code.length++] = byte;
+}
+fn code_byte(w: WasmCoder*, instruction: WasmOpcode): void { code_put(w, convert(u8, instruction)); }
+fn code_number(w: WasmCoder*, value: u64): void {
+    while value >= 128 { code_put(w, convert(u8, value & 127) | 128); value >>= 7; }
+    code_put(w, convert(u8, value));
+}
+fn code_signed(w: WasmCoder*, value: i64): void {
+    while value < -64 || value >= 64 { code_put(w, convert(u8, bits(u64, value) & 127) | 128); value >>= 7; }
+    code_put(w, convert(u8, bits(u64, value) & 127));
+}
+// A constant of 32 bits, whatever its sign means.
+fn code_const(w: WasmCoder*, value: u32): void {
+    code_byte(w, WasmOpcode.I32Const);
+    code_signed(w, convert(i64, bits(i32, value)));
+}
+fn code_wide(w: WasmCoder*, value: u64): void {
+    code_byte(w, WasmOpcode.I64Const);
+    code_signed(w, bits(i64, value));
+}
+// A number that is as large as a pointer.
+fn code_word(w: WasmCoder*, value: u64): void {
+    if w.places.pointer_bytes == 8 { code_wide(w, value); } else { code_const(w, convert(u32, value & 4294967295)); }
+}
+fn code_word_op(w: WasmCoder*, code: OpCode): void { code_put(w, w.numbers[convert(u32, code) * 6 + (w.places.pointer_bytes == 8 ? 5 : 4)]); }
+fn code_add_word(w: WasmCoder*, value: u64): void {
+    if (w.places.pointer_bytes == 8 ? value : value & 4294967295) == 0 { return; }
+    code_word(w, value);
+    code_word_op(w, OpCode.Add);
+}
+
+fn code_gap(w: WasmCoder*, kind: WasmGapKind, what: u32, add: u64): void {
+    wasm_push(&w.places, &w.gaps, {at: convert(u32, w.code.length), kind: kind, what: what, add: add});
+    var long = w.places.pointer_bytes == 8 && (kind == WasmGapKind.Address || kind == WasmGapKind.Message || kind == WasmGapKind.Function);
+    for (var i = kind == WasmGapKind.Place ? 3 : long ? 9 : 4; i != 0; i--) { code_put(w, 128); }
+    code_put(w, 0);
+}
+// The address of something, or its place in the table.
+fn code_address(w: WasmCoder*, kind: WasmGapKind, what: u32, add: u64): void {
+    if w.movable {
+        code_byte(w, WasmOpcode.GlobalGet);
+        code_gap(w, kind == WasmGapKind.Function ? WasmGapKind.TableBase : WasmGapKind.Base, 0, 0);
+    }
+    code_byte(w, w.places.pointer_bytes == 8 ? WasmOpcode.I64Const : WasmOpcode.I32Const);
+    code_gap(w, kind, what, add);
+    if w.movable { code_word_op(w, OpCode.Add); }
+}
+fn code_runtime(w: WasmCoder*, function: WasmRuntime): void {
+    code_byte(w, WasmOpcode.Call);
+    code_gap(w, WasmGapKind.Runtime, convert(u32, function), 0);
+}
+
+// Values.
+
+fn code_get(w: WasmCoder*, local: u32): void {
+    if w.stored_end == w.code.length && w.stored_end != 0 {
+        // It has just been stored. The same bytes can store it and keep it.
+        var r: WasmReader = {bytes: {data: w.code.data, length: w.code.length}, at: w.stored + 1, ..default};
+        if wasm_read_index(&r) == local { w.code.data[w.stored] = convert(u8, WasmOpcode.LocalTee); w.stored_end = 0; return; }
+    }
+    code_byte(w, WasmOpcode.LocalGet);
+    code_number(w, local);
+}
+fn code_set(w: WasmCoder*, local: u32): void {
+    w.stored = w.code.length;
+    code_byte(w, WasmOpcode.LocalSet);
+    code_number(w, local);
+    w.stored_end = w.code.length;
+}
+fn code_value(w: WasmCoder*, value: u32): void {
+    if value >= OpConstantBit { code_constant(w, value & ~OpConstantBit); return; }
+    var place = w.places.places.data[value];
+    if place.where == WasmInFrame { code_get(w, w.places.frame); code_add_word(w, place.ready); return; }
+    if place.where == WasmInModule {
+        var start = value;
+        while start < OpConstantBit { start = w.places.body.ops[start].a; }
+        code_address(w, WasmGapKind.Address, start & ~OpConstantBit, w.places.body.constants[start & ~OpConstantBit].bits + place.ready);
+        return;
+    }
+    code_get(w, place.where - WasmLocal);
+}
+// The start of an address, and how many bytes the access has to add.
+fn code_start(w: WasmCoder*, value: u32): u64 {
+    var in_frame = value < OpConstantBit && w.places.places.data[value].where == WasmInFrame;
+    if !in_frame { code_value(w, value); return 0; }
+    code_get(w, w.places.frame);
+    return w.places.places.data[value].ready;
+}
+// The same for an address that the row has found on the stack or pushed.
+fn code_distance(w: WasmCoder*, value: u32): u64 {
+    return value < OpConstantBit && w.places.places.data[value].where == WasmInFrame ? w.places.places.data[value].ready : 0;
+}
+// Value number `operand` of those that the row `user` takes.
+fn code_operand(w: WasmCoder*, user: u32, operand: u32): void {
+    var op = &w.places.body.ops[user];
+    var value = w.places.taken[operand];
+    if operand == 0 && (op.code == OpCode.Load || op.code == OpCode.Store) { code_start(w, value); return; }
+    // In the next round this value is the same.
+    if op.code == OpCode.Next && value == op.c + 1 + operand { return; }
+    code_value(w, value);
+}
+fn code_constant(w: WasmCoder*, number: u32): void {
+    var constant = &w.places.body.constants[number];
+    var kind = constant.kind;
+    if kind == OpConstantKind.Text || kind == OpConstantKind.Variable { code_address(w, WasmGapKind.Address, number, constant.bits); return; }
+    if kind == OpConstantKind.Function || kind == OpConstantKind.Host || kind == OpConstantKind.Slot { code_address(w, WasmGapKind.Function, number, 0); return; }
+    if kind == OpConstantKind.Type { code_byte(w, WasmOpcode.I32Const); code_gap(w, WasmGapKind.Type, number, 0); return; }
+    var class = operation_class(w.places.body.types, constant.type);
+    var type = wasm_type(class, w.places.pointer_bytes);
+    if type == WasmValueType.I64 { code_wide(w, constant.bits); }
+    else if type == WasmValueType.I32 { code_const(w, convert(u32, wasm_extended(&w.places, constant) & 4294967295)); }
+    else { code_float(w, type == WasmValueType.F64, constant.bits); }
+}
+// What becomes of the value that the row has left on the stack.
+fn code_result(w: WasmCoder*, row: u32): void {
+    var where = w.places.places.data[row].where;
+    if where == WasmNowhere { code_byte(w, WasmOpcode.Drop); }
+    else if where >= WasmLocal { code_set(w, where - WasmLocal); }
+}
+// Stores the values on the stack as those of the rows from `first` on. The last one lies on top.
+fn code_hand_over(w: WasmCoder*, user: u32, first: u32, count: u32): void {
+    var op = &w.places.body.ops[user];
+    for (var i = count; i > 0;) {
+        i--;
+        if op.code == OpCode.Next && w.places.taken[i] == first + i { continue; }
+        code_result(w, first + i);
+    }
+}
+
+// What is known before the first instruction: which parts need a label, and which jumps go where the
+// program arrives anyway. `lands` has for each row the first one behind it that does something, when
+// the code just runs on from there. A jump without values counts as the place where it goes.
+fn code_look_ahead(w: WasmCoder*): void {
+    var p = &w.places; var body = p.body; var ops = body.ops;
+    wasm_empty(p, &w.notes); wasm_empty(p, &w.lands);
+    wasm_push(p, &w.lands, body.op_count);
+    w.calls = false; w.cleans = 0;
+    if p.error != WorkBudgetError.None { return; }
+    var notes = w.notes.data; var lands = w.lands.data;
+    var inner: u32 = 0;
+    for (var row = body.op_count; row > 1;) {
+        row--;
+        var op = &ops[row];
+        var code = op.code;
+        var outer = lands[row];
+        lands[row] = row;
+        w.cleans |= code_cleans(w, op);
+        if code == OpCode.None || code == OpCode.End && op.b == 0 { lands[row] = lands[row + 1]; }
+        if code == OpCode.End {
+            lands[op.a] = inner;   // Until the walk comes to this row.
+            inner = op.a;
+        } else if code == OpCode.Block || code == OpCode.Loop || code == OpCode.If || code == OpCode.Switch { inner = outer; }
+        else if code == OpCode.Else || code == OpCode.Case { lands[row] = lands[op.c]; }
+        else if code == OpCode.Leave || code == OpCode.Next || code == OpCode.Return {
+            var falls = false;
+            if op.b == 0 {
+                lands[row] = code == OpCode.Leave ? lands[ops[op.c].c] : code == OpCode.Next ? op.c : 0;
+                falls = lands[row] == lands[row + 1];
+            } else { falls = code == OpCode.Leave && op.c == inner; }
+            if falls { notes[row] |= WasmFalls; }
+            else if code == OpCode.Leave { notes[op.c] |= WasmNeedsLabel; }
+        } else if code == OpCode.Call || code == OpCode.Print || code == OpCode.Allocate || code == OpCode.Reallocate || code == OpCode.Free { w.calls = true; }
+    }
+}
+
+// The locals behind the parameters, in runs of one type, and the memory of the variables.
+// Upstream: llvm@23.1.8 llvm/lib/Target/WebAssembly/WebAssemblyFrameLowering.cpp WebAssemblyFrameLowering::needsSP, WebAssemblyFrameLowering::needsSPWriteback idea
+fn code_begin(w: WasmCoder*): void {
+    var p = &w.places; var body = p.body;
+    var locals = &p.locals;
+    for (var i: u32 = 0 .. 2) {
+        if (w.cleans >> i & 1) == 0 { continue; }
+        w.spare[i] = convert(u32, locals.length);
+        wasm_push(p, locals, i == 0 ? WasmValueType.F32 : WasmValueType.F64);
+    }
+    var runs: u32 = 0;
+    for (var i = convert(usize, body.parameter_count) .. locals.length) { if i == body.parameter_count || locals.data[i] != locals.data[i - 1] { runs++; } }
+    code_number(w, runs);
+    for (var i = convert(usize, body.parameter_count); i < locals.length;) {
+        var next = i;
+        while next < locals.length && locals.data[next] == locals.data[i] { next++; }
+        code_number(w, convert(u64, next - i));
+        code_put(w, convert(u8, locals.data[i]));
+        i = next;
+    }
+    if p.frame == WasmNoLocal { return; }
+    code_byte(w, WasmOpcode.GlobalGet); code_gap(w, WasmGapKind.Stack, 0, 0);
+    code_word(w, code_frame(body));
+    code_word_op(w, OpCode.Sub);
+    code_set(w, p.frame);
+    if !w.calls { return; }
+    code_get(w, p.frame);
+    code_byte(w, WasmOpcode.GlobalSet); code_gap(w, WasmGapKind.Stack, 0, 0);
+}
+// C wants the end of the stack at a multiple of 16.
+fn code_frame(body: Body*): u64 { return (body.frame_bytes + 15) & ~convert(u64, 15); }
+
+// Writes a row and returns the next one.
+fn code_row(w: WasmCoder*, row: u32): u32 {
+    var p = &w.places; var body = p.body;
+    var op = &body.ops[row];
+    var code = op.code;
+    var place = &p.places.data[row];
+    for (var i = place.early; i != 0; i = p.early.data[i].next) {
+        var early = &p.early.data[i];
+        code_mark(w, early.row);
+        wasm_taken(p, early.row);
+        code_operand(w, early.row, early.operand);
+    }
+    if code == OpCode.None || code == OpCode.Param || code == OpCode.Result || place.where == WasmInFrame || place.where == WasmInModule { return row + 1; }
+    code_mark(w, row);
+    var count = wasm_taken(p, row);
+    for (var i = place.ready & ~WasmSwapped .. count) { code_operand(w, row, i); }
+
+    var number = convert(u32, code);
+    if code == OpCode.Div || code == OpCode.Rem { code_divide(w, op); }
+    else if number >= convert(u32, OpCode.Add) && number <= convert(u32, OpCode.ShiftRight) { code_binary(w, op, (place.ready & WasmSwapped) != 0); }
+    else if number >= convert(u32, OpCode.Abs) && number <= convert(u32, OpCode.Nearest) {
+        code_put(w, w.numbers[number * 6 + code_kind(w, wasm_class(p, op.a))]);
+        code_clean(w, op);
+    } else if code == OpCode.Min || code == OpCode.Max { code_smaller(w, op); }
+    else if code == OpCode.RotateLeft { code_rotate(w, op); }
+    else if code == OpCode.CountOnes || code == OpCode.LeadingZeros || code == OpCode.TrailingZeros { code_count(w, op); }
+    else if code == OpCode.ReverseBytes || code == OpCode.ReverseBits { code_reverse(w, op, place.where); }
+    else if code == OpCode.Select { code_byte(w, WasmOpcode.Select); }
+    else if code == OpCode.Convert { code_convert(w, op); }
+    else if code == OpCode.TruncSat { code_saturate(w, op); }
+    else if code == OpCode.Bits { code_bits(w, op); }
+    else if code == OpCode.Field { code_add_word(w, op.c); }
+    else if code == OpCode.Index || code == OpCode.Back { code_index(w, op); }
+    else if code == OpCode.Load { code_access(w, &w.loads[0], operation_class(body.types, op.type), body.accesses[op.c], code_distance(w, op.a)); }
+    else if code == OpCode.Store { code_access(w, &w.stores[0], wasm_class(p, op.b), body.accesses[op.c], code_distance(w, op.a)); }
+    else if code == OpCode.Copy || code == OpCode.Fill { code_copy(w, op); }
+    else if code == OpCode.Allocate || code == OpCode.Reallocate {
+        code_word(w, body.types[op.type - OpTypeFirst].bytes);
+        code_runtime(w, code == OpCode.Allocate ? WasmRuntime.Allocate : WasmRuntime.Reallocate);
+    } else if code == OpCode.Free { code_runtime(w, WasmRuntime.Free); }
+    else if code == OpCode.Print { code_print(w, op); }
+    else if code == OpCode.Call { code_call(w, row, op); }
+    else if code == OpCode.MakeType { code_trap(w, WasmMessage.Type); }
+    else { return code_part(w, row, op); }
+    if op.type != 0 { code_result(w, row); }
+    return row + 1;
+}
+fn code_mark(w: WasmCoder*, row: u32): void {
+    var origin = w.places.body.origins[row];
+    if origin == w.origin { return; }
+    w.origin = origin;
+    wasm_push(&w.places, &w.marks, {at: convert(u32, w.code.length), source: origin});
+}
+
+// Ends the program with a message and the place in the source.
+fn code_trap(w: WasmCoder*, message: WasmMessage): void {
+    if !w.quiet {
+        code_address(w, WasmGapKind.Message, convert(u32, message), 0);
+        code_byte(w, w.places.pointer_bytes == 8 ? WasmOpcode.I64Const : WasmOpcode.I32Const);
+        code_gap(w, WasmGapKind.Place, w.places.body.sources[w.origin].function, w.places.body.sources[w.origin].start);
+        code_runtime(w, WasmRuntime.Trap);
+    }
+    code_byte(w, WasmOpcode.Unreachable);
+}
+// Only if the number on the stack is not 0.
+fn code_trap_if(w: WasmCoder*, message: WasmMessage): void {
+    code_byte(w, WasmOpcode.If); code_put(w, WasmEmptyBlock);
+    code_trap(w, message);
+    code_byte(w, WasmOpcode.End);
+}
+
+fn code_binary(w: WasmCoder*, op: Op*, swapped: bool): void {
+    var p = &w.places;
+    var class = wasm_class(p, op.a);
+    var code = op.code;
+    var kind = code_kind(w, class);
+    var float = kind == 2 || kind == 3;
+    if wasm_is_zero(p, op) { code_byte(w, kind == 1 || kind == 5 ? WasmOpcode.I64Eqz : WasmOpcode.I32Eqz); w.compared = w.code.length; return; }
+    if swapped {
+        if code == OpCode.Lt { code = OpCode.Gt; } else if code == OpCode.Gt { code = OpCode.Lt; }
+        else if code == OpCode.Le { code = OpCode.Ge; } else if code == OpCode.Ge { code = OpCode.Le; }
+    }
+    var bits = operation_bytes(class, p.pointer_bytes) * 8;
+    // WebAssembly counts modulo 32 or 64 itself.
+    if (code == OpCode.ShiftLeft || code == OpCode.ShiftRight) && bits < 32 && (op.b < OpConstantBit || p.body.constants[op.b & ~OpConstantBit].bits >= bits) {
+        code_const(w, bits - 1);
+        code_byte(w, WasmOpcode.I32And);
+    }
+    code_put(w, w.numbers[convert(u32, code) * 6 + kind]);
+    if convert(u32, code) >= convert(u32, OpCode.Eq) && convert(u32, code) <= convert(u32, OpCode.Ge) { w.compared = w.code.length; }
+    else if float { code_clean(w, op); }
+    else if code == OpCode.Add || code == OpCode.Sub || code == OpCode.Mul || code == OpCode.ShiftLeft { code_narrow(w, class); }
+}
+// Brings a number of 8 or 16 bits back into its range.
+fn code_narrow(w: WasmCoder*, class: OpClass): void {
+    if class == OpClass.I8 { code_byte(w, WasmOpcode.I32Extend8); }
+    else if class == OpClass.I16 { code_byte(w, WasmOpcode.I32Extend16); }
+    else if class == OpClass.U8 || class == OpClass.U16 { code_const(w, class == OpClass.U8 ? 255 : 65535); code_byte(w, WasmOpcode.I32And); }
+}
+// Only the bits of a narrow number, without those of its sign above them.
+fn code_without_sign(w: WasmCoder*, class: OpClass): void {
+    if class == OpClass.I8 { code_narrow(w, OpClass.U8); } else if class == OpClass.I16 { code_narrow(w, OpClass.U16); }
+}
+// Whether the row makes an f32 (1) or an f64 (2) that gets Tower's own bits if it is a NaN. What
+// library/number_instructions.tower describes always does.
+fn code_cleans(w: WasmCoder*, op: Op*): u32 {
+    var class = operation_class(w.places.body.types, op.type); var code = convert(u32, op.code);
+    if operation_takes(class) != OpTakesFloat { return 0; }
+    var cleans = code >= convert(u32, OpCode.Min) && code <= convert(u32, OpCode.Nearest) ? op.code != OpCode.Abs
+        : w.clean && (code >= convert(u32, OpCode.Add) && code <= convert(u32, OpCode.Div)
+            || op.code == OpCode.Convert && operation_takes(wasm_class(&w.places, op.a)) == OpTakesFloat);
+    return !cleans ? 0 : class == OpClass.F64 ? 2 : 1;
+}
+// A float that is not equal to itself is a NaN.
+fn code_clean(w: WasmCoder*, op: Op*): void {
+    var cleans = code_cleans(w, op);
+    if cleans == 0 { return; }
+    var wide = cleans == 2;
+    var local = w.spare[wide ? 1 : 0];
+    var nan = float_nan(float_layout(wide ? 64 : 32));
+    code_set(w, local); code_get(w, local);
+    code_float(w, wide, nan);
+    code_get(w, local); code_get(w, local);
+    code_put(w, w.numbers[convert(u32, OpCode.Eq) * 6 + (wide ? 3 : 2)]);
+    code_byte(w, WasmOpcode.Select);
+}
+fn code_divide(w: WasmCoder*, op: Op*): void {
+    var p = &w.places;
+    var class = wasm_class(p, op.a);
+    var kind = code_kind(w, class);
+    var again = wasm_again(p, op);
+    if kind != 2 && kind != 3 {
+        var wide = kind == 1 || kind == 5;
+        if op.b >= OpConstantBit && p.body.constants[op.b & ~OpConstantBit].bits == 0 { code_trap(w, WasmMessage.Zero); }
+        if (again & 2) != 0 && op.b < OpConstantBit {
+            code_value(w, op.b);
+            code_byte(w, wide ? WasmOpcode.I64Eqz : WasmOpcode.I32Eqz);
+            code_trap_if(w, WasmMessage.Zero);
+        }
+        if (again & 1) != 0 {
+            // Only the smallest number divided by -1 has no result.
+            var unused = 64 - operation_bytes(class, p.pointer_bytes) * 8;
+            code_value(w, op.a);
+            code_least(w, wide, bits(u64, bits(i64, convert(u64, 1) << 63) >> convert(i64, unused)));
+            code_put(w, w.numbers[convert(u32, OpCode.Eq) * 6 + kind]);
+            if op.b < OpConstantBit {
+                code_value(w, op.b);
+                code_least(w, wide, ~convert(u64, 0));
+                code_put(w, w.numbers[convert(u32, OpCode.Eq) * 6 + kind]);
+                code_byte(w, WasmOpcode.I32And);
+            }
+            code_trap_if(w, WasmMessage.Overflow);
+            code_value(w, op.a);
+        }
+        if (again & 2) != 0 { code_value(w, op.b); }
+    }
+    code_put(w, w.numbers[convert(u32, op.code) * 6 + kind]);
+    code_clean(w, op);
+}
+fn code_least(w: WasmCoder*, wide: bool, value: u64): void { if wide { code_wide(w, value); } else { code_const(w, convert(u32, value & 4294967295)); } }
+
+// Both numbers are in locals. A number is taken before a NaN, and -0 before 0 by `min`.
+fn code_smaller(w: WasmCoder*, op: Op*): void {
+    var class = wasm_class(&w.places, op.a);
+    var kind = code_kind(w, class);
+    var least = op.code == OpCode.Min;
+    if kind != 2 && kind != 3 {
+        code_value(w, op.a); code_value(w, op.b); code_value(w, op.a); code_value(w, op.b);
+        code_put(w, w.numbers[convert(u32, least ? OpCode.Lt : OpCode.Gt) * 6 + kind]);
+        code_byte(w, WasmOpcode.Select);
+        return;
+    }
+    var wide = kind == 3;
+    var equal = w.numbers[convert(u32, OpCode.Eq) * 6 + kind];
+    // a if b is a NaN, b if a is one, else what the instruction says.
+    code_value(w, op.a); code_value(w, op.b);
+    code_byte(w, wide ? (least ? WasmOpcode.F64Min : WasmOpcode.F64Max) : least ? WasmOpcode.F32Min : WasmOpcode.F32Max);
+    code_value(w, op.a); code_value(w, op.b); code_value(w, op.b); code_put(w, equal); code_byte(w, WasmOpcode.Select);
+    code_value(w, op.b); code_value(w, op.a); code_value(w, op.a); code_put(w, equal); code_byte(w, WasmOpcode.Select);
+    code_clean(w, op);
+}
+
+// A narrow number fills the 32 bits several times while it turns.
+fn code_rotate(w: WasmCoder*, op: Op*): void {
+    var class = wasm_class(&w.places, op.a);
+    var kind = code_kind(w, class);
+    var bytes = operation_bytes(class, w.places.pointer_bytes);
+    if bytes < 4 {
+        code_value(w, op.a);
+        code_without_sign(w, class);
+        code_const(w, bytes == 1 ? 16843009 : 65537);
+        code_put(w, w.numbers[convert(u32, OpCode.Mul) * 6 + kind]);
+        code_value(w, op.b);
+    }
+    code_put(w, w.numbers[convert(u32, OpCode.RotateLeft) * 6 + kind]);
+    code_narrow(w, class);
+}
+// Above a narrow number there are more zeros, and below a narrow 0 there must be a 1.
+fn code_count(w: WasmCoder*, op: Op*): void {
+    var p = &w.places;
+    var class = wasm_class(p, op.a);
+    var kind = code_kind(w, class);
+    var width = operation_bytes(class, p.pointer_bytes) * 8;
+    if op.code != OpCode.TrailingZeros { code_without_sign(w, class); }
+    else if width < 32 { code_const(w, convert(u32, 1) << width); code_put(w, w.numbers[convert(u32, OpCode.Or) * 6 + kind]); }
+    code_put(w, w.numbers[convert(u32, op.code) * 6 + kind]);
+    if op.code == OpCode.LeadingZeros && width < 32 { code_const(w, 32 - width); code_put(w, w.numbers[convert(u32, OpCode.Sub) * 6 + kind]); }
+    var to = code_kind(w, operation_class(p.body.types, op.type)) & 3;
+    if (kind & 3) != to { code_change(w, kind & 3, to, false); }
+}
+// Single bits or bytes change places with their neighbours, then pairs of them, and so on. The local
+// of the result has the number on the way.
+fn code_reverse(w: WasmCoder*, op: Op*, where: u32): void {
+    if where == WasmNowhere { return; }
+    var class = wasm_class(&w.places, op.a);
+    var width = operation_bytes(class, w.places.pointer_bytes) * 8;
+    var wide = width == 64; var kind: u32 = wide ? 5 : 4;
+    code_without_sign(w, class);
+    for (var part: u32 = op.code == OpCode.ReverseBits ? 1 : 8; part < width; part *= 2) {
+        code_set(w, where - WasmLocal);
+        code_get(w, where - WasmLocal); code_least(w, wide, part);
+        if part == (wide ? 32 : 16) { code_put(w, w.numbers[convert(u32, OpCode.RotateLeft) * 6 + kind]); continue; }
+        // 0x5555, 0x3333, 0x0f0f and so on.
+        var mask = low_bits_mask(width) / ((convert(u64, 1) << part) + 1);
+        code_put(w, w.numbers[convert(u32, OpCode.ShiftRight) * 6 + kind]);
+        code_least(w, wide, mask); code_put(w, w.numbers[convert(u32, OpCode.And) * 6 + kind]);
+        code_get(w, where - WasmLocal);
+        code_least(w, wide, mask); code_put(w, w.numbers[convert(u32, OpCode.And) * 6 + kind]);
+        code_least(w, wide, part); code_put(w, w.numbers[convert(u32, OpCode.ShiftLeft) * 6 + kind]);
+        code_put(w, w.numbers[convert(u32, OpCode.Or) * 6 + kind]);
+    }
+    if operation_signed(class) { code_narrow(w, class); }
+}
+
+// From one of the four types of WebAssembly to another one.
+fn code_change(w: WasmCoder*, from: u32, to: u32, signed: bool): void {
+    var number = from * 8 + to * 2;
+    code_put(w, w.changes[signed ? number : number + 1]);
+}
+// Gives a whole number the size of a pointer.
+fn code_as_word(w: WasmCoder*, class: OpClass): void {
+    var wide = operation_bytes(class, w.places.pointer_bytes) == 8;
+    if wide != (w.places.pointer_bytes == 8) { code_change(w, wide ? 1 : 0, wide ? 0 : 1, operation_signed(class)); }
+}
+// The same number in another type. If it can be out of range, it is in a local and is looked at first.
+fn code_convert(w: WasmCoder*, op: Op*): void {
+    var p = &w.places;
+    var from = wasm_class(p, op.a); var to = operation_class(p.body.types, op.type);
+    var from_kind = code_kind(w, from); var to_kind = code_kind(w, to);
+    var from_type = from_kind & 3; var to_type = to_kind & 3;
+    if to == OpClass.Bool {
+        if from == OpClass.Bool { return; }
+        if from_type < 2 { code_byte(w, from_type == 1 ? WasmOpcode.I64Eqz : WasmOpcode.I32Eqz); code_byte(w, WasmOpcode.I32Eqz); return; }
+        code_float(w, from_type == 3, 0);
+        code_put(w, w.numbers[convert(u32, OpCode.Ne) * 6 + from_kind]);
+        return;
+    }
+    if wasm_again(p, op) != 0 {
+        if from_type > 1 { code_float_range(w, op.a, from_type == 3, to); } else { code_range(w, op.a, from, to); }
+        code_value(w, op.a);
+    }
+    if from_type != to_type { code_change(w, from_type, to_type, operation_signed(from_type > 1 ? to : from)); }
+    code_clean(w, op);
+}
+// The nearest number of the other type. WebAssembly knows the ends of 32 and 64 bits. A NaN gives 0.
+fn code_saturate(w: WasmCoder*, op: Op*): void {
+    var from = code_kind(w, wasm_class(&w.places, op.a)); var to = operation_class(w.places.body.types, op.type);
+    var wide = from == 3;
+    var bytes = operation_bytes(to, w.places.pointer_bytes);
+    if bytes < 4 {
+        var most = low_bits_mask(operation_signed(to) ? bytes * 8 - 1 : bytes * 8);
+        code_whole(w, wide, convert(i64, most)); code_byte(w, wide ? WasmOpcode.F64Min : WasmOpcode.F32Min);
+        if operation_signed(to) { code_whole(w, wide, -convert(i64, most) - 1); code_byte(w, wide ? WasmOpcode.F64Max : WasmOpcode.F32Max); }
+    }
+    var number = from * 8 + (code_kind(w, to) & 3) * 2;
+    code_byte(w, WasmOpcode.BulkMemory); code_number(w, w.saturates[operation_signed(to) ? number : number + 1]);
+}
+fn code_whole(w: WasmCoder*, wide: bool, value: i64): void {
+    code_float(w, wide, wide ? bits(u64, convert(f64, value)) : convert(u64, bits(u32, convert(f32, value))));
+}
+fn code_float(w: WasmCoder*, wide: bool, raw: u64): void {
+    code_byte(w, wide ? WasmOpcode.F64Const : WasmOpcode.F32Const);
+    for (var i: u64 = 0; i < (wide ? 64 : 32); i += 8) { code_put(w, convert(u8, (raw >> i) & 255)); }
+}
+// Traps if the whole number is not one of the other class.
+fn code_range(w: WasmCoder*, value: u32, from: OpClass, to: OpClass): void {
+    var p = &w.places;
+    var from_bits = operation_bytes(from, p.pointer_bytes) * 8; var to_bits = operation_bytes(to, p.pointer_bytes) * 8;
+    var kind = code_kind(w, from);
+    var wide = kind == 1 || kind == 5;
+    // How far up the other class goes, and whether it also ends below.
+    var signed = operation_signed(from);
+    var largest = low_bits_mask(operation_signed(to) ? to_bits - 1 : to_bits);
+    var least = operation_signed(to) ? ~largest : 0;
+    var above = (signed ? from_bits - 1 : from_bits) > (operation_signed(to) ? to_bits - 1 : to_bits);
+    var below = signed && (!operation_signed(to) || from_bits > to_bits);
+    code_value(w, value);
+    if above && below {
+        // Both ends in one comparison.
+        if least != 0 { code_least(w, wide, ~least + 1); code_put(w, w.numbers[convert(u32, OpCode.Add) * 6 + kind]); }
+        code_least(w, wide, largest - least);
+        code_put(w, w.numbers[convert(u32, OpCode.Gt) * 6 + (wide ? 5 : 4)]);
+    } else {
+        code_least(w, wide, above ? largest : least);
+        code_put(w, w.numbers[convert(u32, above ? OpCode.Gt : OpCode.Lt) * 6 + kind]);
+    }
+    code_trap_if(w, WasmMessage.Conversion);
+}
+// Traps if the float without its fraction is no number of the class. -0.75 is one of u8, and -128.75 one of i8.
+fn code_float_range(w: WasmCoder*, value: u32, wide: bool, to: OpClass): void {
+    var layout = float_layout(wide ? 64 : 32);
+    var signed = operation_signed(to);
+    var exponent = operation_bytes(to, w.places.pointer_bytes) * 8 - (signed ? 1 : 0);
+    var upper = convert(u64, convert(u32, layout.bias) + exponent) << convert(u64, layout.fraction);
+    var lower = layout.sign | (convert(u64, layout.bias) << convert(u64, layout.fraction));
+    var over = OpCode.Gt;
+    if signed {
+        lower = layout.sign | upper;
+        if exponent <= convert(u32, layout.fraction) { lower += convert(u64, 1) << convert(u64, convert(u32, layout.fraction) - exponent); }
+        else { over = OpCode.Ge; }
+    }
+    var kind: u32 = wide ? 3 : 2;
+    code_value(w, value); code_float(w, wide, lower); code_put(w, w.numbers[convert(u32, over) * 6 + kind]);
+    code_value(w, value); code_float(w, wide, upper); code_put(w, w.numbers[convert(u32, OpCode.Lt) * 6 + kind]);
+    code_byte(w, WasmOpcode.I32And); code_byte(w, WasmOpcode.I32Eqz);
+    code_trap_if(w, WasmMessage.Conversion);
+}
+fn code_bits(w: WasmCoder*, op: Op*): void {
+    var from = wasm_class(&w.places, op.a); var to = operation_class(w.places.body.types, op.type);
+    var from_type = code_kind(w, from) & 3; var to_type = code_kind(w, to) & 3;
+    if from_type != to_type { code_put(w, w.same[to_type]); }
+    else if operation_signed(from) != operation_signed(to) { code_narrow(w, to); }
+}
+
+// An address some elements behind or before another one.
+fn code_index(w: WasmCoder*, op: Op*): void {
+    var p = &w.places;
+    var back = op.code == OpCode.Back;
+    var size = p.body.types[op.type - OpTypeFirst].bytes;
+    if op.b >= OpConstantBit {
+        var index = wasm_extended(p, &p.body.constants[op.b & ~OpConstantBit]);
+        if !back && op.c != 0 && index >= op.c { code_trap(w, WasmMessage.Index); }
+        code_add_word(w, back ? 0 - index * size : index * size);
+        return;
+    }
+    var class = wasm_class(p, op.b);
+    var wide = operation_bytes(class, p.pointer_bytes) == 8;
+    if !back && op.c != 0 {
+        // A number below 0 looks large without its sign.
+        code_value(w, op.b);
+        code_least(w, wide, op.c);
+        code_put(w, w.numbers[convert(u32, OpCode.Ge) * 6 + (wide ? 5 : 4)]);
+        code_trap_if(w, WasmMessage.Index);
+        code_value(w, op.b);
+    }
+    code_as_word(w, class);
+    if size != 1 {
+        var power = size != 0 && (size & (size - 1)) == 0;
+        code_word(w, power ? trailing_zeros(size) : size);
+        code_word_op(w, power ? OpCode.ShiftLeft : OpCode.Mul);
+    }
+    code_word_op(w, back ? OpCode.Sub : OpCode.Add);
+}
+
+// A load or store. The address is on the stack, and the rest of it stands in the instruction. That
+// takes no larger alignment than its own size.
+fn code_access(w: WasmCoder*, instructions: u8*, class: OpClass, access: OpAccess, distance: u64): void {
+    if access.order != OpOrder.None { code_refuse(w); return; }
+    code_put(w, instructions[convert(u32, class)]);
+    var natural = trailing_zeros(operation_bytes(class, w.places.pointer_bytes));
+    code_number(w, access.alignment < natural ? access.alignment : natural);
+    code_number(w, distance);
+}
+// WebAssembly's own instructions stop the program if the address leads nowhere, even for 0 bytes.
+// Few bytes are moved one number at a time: first all are read, then all are written.
+fn code_copy(w: WasmCoder*, op: Op*): void {
+    var p = &w.places;
+    var copies = op.code == OpCode.Copy;
+    var length = wasm_known(p, op.c);
+    if length == 0 { return; }
+    if wasm_again(p, op) != 0 && length != WasmUnknown {
+        var classes: OpClass[4] = {OpClass.U64, OpClass.U32, OpClass.U16, OpClass.U8};
+        var sizes: u64[8]; var count: u32 = 0;
+        for (var left = length; left != 0; count++) {
+            sizes[count] = 8;
+            while sizes[count] > left { sizes[count] /= 2; }
+            left -= sizes[count];
+        }
+        var at: u64 = 0;
+        for (var i: u32 = 0 .. count) {
+            var class = classes[3 - trailing_zeros(sizes[i])];
+            code_start(w, op.a);
+            if copies { code_access(w, &w.loads[0], class, default, code_start(w, op.b) + at); }
+            else {
+                var pattern = ((wasm_known(p, op.b) & 255) * 72340172838076673) & low_bits_mask(convert(u32, sizes[i]) * 8);
+                code_least(w, sizes[i] == 8, pattern);
+            }
+            at += sizes[i];
+        }
+        while count != 0 {
+            count--; at -= sizes[count];
+            code_access(w, &w.stores[0], classes[3 - trailing_zeros(sizes[count])], default, code_distance(w, op.a) + at);
+        }
+        return;
+    }
+    if length == WasmUnknown {
+        code_value(w, op.c);
+        if p.pointer_bytes == 8 { code_byte(w, WasmOpcode.I64Eqz); code_byte(w, WasmOpcode.I32Eqz); }
+        code_byte(w, WasmOpcode.If); code_put(w, WasmEmptyBlock);
+        code_value(w, op.a); code_value(w, op.b); code_value(w, op.c);
+    }
+    code_byte(w, WasmOpcode.BulkMemory);
+    code_number(w, convert(u64, copies ? WasmBulkOpcode.MemoryCopy : WasmBulkOpcode.MemoryFill));
+    code_put(w, 0);
+    if copies { code_put(w, 0); }
+    if length == WasmUnknown { code_byte(w, WasmOpcode.End); }
+}
+
+fn code_print(w: WasmCoder*, op: Op*): void {
+    var p = &w.places;
+    var class = wasm_class(p, op.a);
+    var type = code_kind(w, class) & 3;
+    if type > 1 {
+        code_value(w, op.a);
+        code_put(w, w.same[type - 2]);
+        if type == 2 { code_change(w, 0, 1, false); }
+        code_const(w, type == 2 ? 32 : 64);
+        code_runtime(w, WasmRuntime.PrintFloat);
+        return;
+    }
+    // Pointers are printed as addresses.
+    var scalars: u32[OpClassCount] = {SVoid, SBool, SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize, SF32, SF64, SVoid, SFunction, SType, SSyntax, SChecked, SStruct, SArray};
+    code_const(w, scalars[convert(u32, class)]);
+    code_value(w, op.a);
+    code_without_sign(w, class);
+    if type == 0 { code_change(w, 0, 1, false); }
+    code_const(w, p.pointer_bytes);
+    code_runtime(w, WasmRuntime.Print);
+}
+
+fn code_call(w: WasmCoder*, row: u32, op: Op*): void {
+    var body = w.places.body; var ops = body.ops;
+    var target = op.a < OpConstantBit ? null : &body.constants[op.a & ~OpConstantBit];
+    if target != null && target.kind == OpConstantKind.Host && w.own != null {
+        var instruction = w.own(body.symbols[target.symbol]);
+        if instruction != WasmOpcode.Unreachable {
+            // Its first argument is the number of the memory. That is always 0 and lies below the result.
+            if op.c == 0 || wasm_known(&w.places, body.list[op.b]) != 0 { code_refuse(w); return; }
+            code_byte(w, instruction); code_number(w, 0); code_byte(w, WasmOpcode.I32Add);
+            return;
+        }
+    }
+    if target != null && target.kind != OpConstantKind.Number {
+        code_byte(w, WasmOpcode.Call);
+        code_gap(w, WasmGapKind.Call, row, 0);
+    } else {
+        code_value(w, op.a);
+        code_byte(w, w.places.pointer_bytes == 8 ? WasmOpcode.I64Eqz : WasmOpcode.I32Eqz);
+        code_trap_if(w, WasmMessage.Null);
+        code_value(w, op.a);
+        if w.places.pointer_bytes == 8 { code_change(w, 1, 0, true); }
+        code_byte(w, WasmOpcode.CallIndirect);
+        code_gap(w, WasmGapKind.Signature, row, 0);
+        code_gap(w, WasmGapKind.Table, 0, 0);
+    }
+    var count: u32 = 0;
+    while row + 1 + count < body.op_count && ops[row + 1 + count].code == OpCode.Result { count++; }
+    code_hand_over(w, row, row + 1, count);
+}
+
+// Blocks, loops, choices and jumps. Returns the row that follows, because small parts are written at once.
+fn code_part(w: WasmCoder*, row: u32, op: Op*): u32 {
+    var ops = w.places.body.ops;
+    var code = op.code;
+    if code == OpCode.Leave || code == OpCode.Next || code == OpCode.Return {
+        var falls = (w.notes.data[row] & WasmFalls) != 0;
+        if code == OpCode.Leave && op.b > 1 { code_hand_over(w, row, ops[op.c].c + 1, op.b); }
+        if code == OpCode.Next { code_hand_over(w, row, op.c + 1, op.b); }
+        if code == OpCode.Return && !falls {
+            if w.places.frame != WasmNoLocal && w.calls {
+                code_get(w, w.places.frame);
+                code_add_word(w, code_frame(w.places.body));
+                code_byte(w, WasmOpcode.GlobalSet); code_gap(w, WasmGapKind.Stack, 0, 0);
+            }
+            if row + 1 != w.places.body.op_count { code_byte(w, WasmOpcode.Return); }
+            w.flow = WasmFlow.Left;
+        } else if !falls { code_byte(w, WasmOpcode.Branch); code_number(w, code_label(w, row)); w.flow = WasmFlow.Left; }
+        return row + 1;
+    }
+    if code == OpCode.Trap {
+        if w.quiet { code_byte(w, WasmOpcode.Unreachable); w.flow = WasmFlow.Left; return row + 1; }
+        // The place has the size of a pointer, whatever its type is.
+        code_as_word(w, wasm_class(&w.places, op.b));
+        code_runtime(w, WasmRuntime.Trap);
+        code_byte(w, WasmOpcode.Unreachable);
+        w.flow = WasmFlow.Left;
+        return row + 1;
+    }
+    if code == OpCode.Else || code == OpCode.Case || code == OpCode.End { return code_divide_part(w, row, op); }
+    if code != OpCode.Block && code != OpCode.Loop && code != OpCode.If && code != OpCode.Switch { code_refuse(w); return row + 1; }
+    var part: WasmPart = {row: row, depth: w.depth, leave: WasmNoLabel, again: WasmNoLabel, reached: false};
+    var labeled = (w.notes.data[row] & WasmNeedsLabel) != 0;
+    w.notes.data[row] = convert(u32, w.open.length);
+    var type = code_type(w, op.c);
+    if code == OpCode.If {
+        if !labeled {
+            // A part that only jumps is a jump with a condition. The other one needs no end then.
+            if code_only_jumps(w, row + 1, op.b != 0 ? op.b : op.c) {
+                code_jump_if(w, row + 1);
+                if op.b == 0 { return op.c + 1; }
+                wasm_push(&w.places, &w.open, part);
+                return op.b + 1;
+            }
+            if op.b != 0 && code_only_jumps(w, op.b + 1, op.c) {
+                code_negate(w);
+                code_jump_if(w, op.b + 1);
+                wasm_push(&w.places, &w.open, part);
+                return row + 1;
+            }
+        }
+        part.leave = code_open(w, WasmOpcode.If, type);
+    } else if code == OpCode.Loop {
+        code_hand_over(w, row, row + 1, op.b);
+        if labeled { part.leave = code_open(w, WasmOpcode.Block, type); }
+        part.again = code_open(w, WasmOpcode.Loop, type);
+    } else if code == OpCode.Switch {
+        part.leave = code_open(w, WasmOpcode.Block, type);
+        code_switch(w, row, op);
+        w.flow = WasmFlow.Left;
+    } else if labeled { part.leave = code_open(w, WasmOpcode.Block, type); }
+    wasm_push(&w.places, &w.open, part);
+    return row + 1;
+}
+// What the part that ends in this row leaves on the stack.
+fn code_type(w: WasmCoder*, end: u32): u8 {
+    var type = w.places.body.ops[end].type;
+    return type == 0 ? WasmEmptyBlock : convert(u8, wasm_type(operation_class(w.places.body.types, type), w.places.pointer_bytes));
+}
+// Begins a part and returns its label.
+fn code_open(w: WasmCoder*, instruction: WasmOpcode, type: u8): u32 {
+    code_byte(w, instruction); code_put(w, type);
+    return w.depth++;
+}
+// What a jump calls its label: how many others have begun since.
+fn code_label(w: WasmCoder*, row: u32): u32 {
+    var op = &w.places.body.ops[row];
+    if op.code == OpCode.Return { return w.depth; }
+    var part = &w.open.data[w.notes.data[op.c]];
+    if op.code == OpCode.Leave { part.reached = true; }
+    return w.depth - 1 - (op.code == OpCode.Leave ? part.leave : part.again);
+}
+// Whether the part from `row` up to `end` is nothing but a jump.
+fn code_only_jumps(w: WasmCoder*, row: u32, end: u32): bool {
+    var op = &w.places.body.ops[row];
+    if row + 1 != end || op.b != 0 || (w.notes.data[row] & WasmFalls) != 0 { return false; }
+    return op.code == OpCode.Leave || op.code == OpCode.Next || op.code == OpCode.Return && (w.places.frame == WasmNoLocal || !w.calls);
+}
+fn code_jump_if(w: WasmCoder*, row: u32): void {
+    code_mark(w, row);
+    code_byte(w, WasmOpcode.BranchIf);
+    code_number(w, code_label(w, row));
+}
+// Turns the condition on the stack around.
+fn code_negate(w: WasmCoder*): void {
+    if w.compared == w.code.length && w.compared != 0 {
+        var last = &w.code.data[w.compared - 1];
+        if *last == convert(u8, WasmOpcode.I32Eqz) {
+            w.code.length--;
+            for (var i = w.marks.length; i != 0 && w.marks.data[i - 1].at > w.code.length; i--) { w.marks.data[i - 1].at--; }
+            return;
+        }
+        if w.opposite[*last] != 0 { *last = w.opposite[*last]; return; }
+    }
+    code_byte(w, WasmOpcode.I32Eqz);
+}
+
+fn code_divide_part(w: WasmCoder*, row: u32, op: Op*): u32 {
+    var ops = w.places.body.ops;
+    var part = &w.open.data[w.open.length - 1];
+    var labels = w.depth != part.depth;
+    if w.flow == WasmFlow.Runs { part.reached = true; }
+    if op.code == OpCode.Else {
+        // The second half was only a jump, and is written.
+        if !labels { return op.c; }
+        if w.flow == WasmFlow.Lost && ops[op.c].type != 0 { code_byte(w, WasmOpcode.Unreachable); }
+        code_byte(w, WasmOpcode.Else);
+        w.flow = WasmFlow.Runs;
+        return row + 1;
+    }
+    if op.code == OpCode.Case {
+        if w.flow == WasmFlow.Runs { code_byte(w, WasmOpcode.Branch); code_number(w, w.depth - 1 - part.leave); }
+        code_byte(w, WasmOpcode.End);
+        w.depth--;
+        w.flow = WasmFlow.Runs;
+        return row + 1;
+    }
+    if ops[op.a].code == OpCode.If && ops[op.a].b == 0 { part.reached = true; }
+    if labels {
+        if w.flow == WasmFlow.Lost && op.type != 0 { code_byte(w, WasmOpcode.Unreachable); }
+        for (; w.depth != part.depth; w.depth--) { code_byte(w, WasmOpcode.End); }
+        w.flow = WasmFlow.Lost;
+    }
+    if part.reached { w.flow = WasmFlow.Runs; }
+    w.open.length--;
+    if op.type != 0 { code_result(w, row); }
+    return row + 1;
+}
+
+// A label for each case, the first one innermost, and the jump to one of them.
+fn code_switch(w: WasmCoder*, row: u32, op: Op*): void {
+    var p = &w.places; var body = p.body; var ops = body.ops;
+    var class = wasm_class(p, op.a);
+    var wide = operation_bytes(class, p.pointer_bytes) == 8;
+    var kind = code_kind(w, class);
+    // Numbers are compared by how far they are from the smallest one of their type.
+    var start = operation_signed(class) ? convert(u64, 1) << 63 : 0;
+    var least = maxof(u64); var most: u64 = 0; var count: u64 = 0; var cases: u32 = 0;
+    for (var part = row + 1; ops[part].code == OpCode.Case; part = ops[part].c) {
+        code_open(w, WasmOpcode.Block, WasmEmptyBlock);
+        cases++;
+        for (var i: u32 = 0 .. ops[part].b) {
+            var number = wasm_extended(p, &body.constants[body.list[ops[part].a + i] & ~OpConstantBit]) ^ start;
+            if number < least { least = number; }
+            if number > most { most = number; }
+            count++;
+        }
+    }
+    // An entry of a table has one byte, and a comparison seven. A table can begin at 0 for free.
+    if count != 0 && (least ^ start) < 4 && (most ^ start) >= (least ^ start) { least = start; }
+    if count > 2 && most - least < count * 8 {
+        var range = convert(u32, most - least) + 1;
+        w.targets.length = 0;
+        for (var i: u32 = 0 .. range) { wasm_push(p, &w.targets, cases - 1); }
+        if p.error != WorkBudgetError.None { return; }
+        var number: u32 = 0;
+        for (var part = row + 1; ops[part].code == OpCode.Case; part = ops[part].c) {
+            for (var i: u32 = 0 .. ops[part].b) {
+                w.targets.data[convert(usize, (wasm_extended(p, &body.constants[body.list[ops[part].a + i] & ~OpConstantBit]) ^ start) - least)] = number;
+            }
+            number++;
+        }
+        code_value(w, op.a);
+        if least != start { code_least(w, wide, least ^ start); code_put(w, w.numbers[convert(u32, OpCode.Sub) * 6 + kind]); }
+        if wide {
+            // Its upper half must not get lost.
+            code_wide(w, range - 1);
+            code_put(w, w.numbers[convert(u32, OpCode.Gt) * 6 + 5]);
+            code_byte(w, WasmOpcode.BranchIf); code_number(w, cases - 1);
+            code_value(w, op.a);
+            if least != start { code_wide(w, least ^ start); code_put(w, w.numbers[convert(u32, OpCode.Sub) * 6 + kind]); }
+            code_change(w, 1, 0, true);
+        }
+        code_byte(w, WasmOpcode.BranchTable);
+        code_number(w, range);
+        foreach (var target in &w.targets) { code_number(w, target); }
+        code_number(w, cases - 1);
+        return;
+    }
+    var number: u32 = 0;
+    for (var part = row + 1; ops[part].code == OpCode.Case; part = ops[part].c) {
+        for (var i: u32 = 0 .. ops[part].b) {
+            code_value(w, op.a);
+            code_constant(w, body.list[ops[part].a + i] & ~OpConstantBit);
+            code_put(w, w.numbers[convert(u32, OpCode.Eq) * 6 + kind]);
+            code_byte(w, WasmOpcode.BranchIf); code_number(w, number);
+        }
+        number++;
+    }
+    code_byte(w, WasmOpcode.Branch); code_number(w, cases - 1);
+}

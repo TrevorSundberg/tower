@@ -1,0 +1,76 @@
+import tower;
+
+// What a function is when it has become machine code: what the walk over its rows hands to the object
+// file. docs/machine-code-rows.md says what each part does with it.
+
+// There is one for each function of the program of rows, in the same order. All places count from its
+// first byte, so nothing in here changes when the function is put somewhere else.
+struct MachineFunction {
+    code: u8*; bytes: u32;                  // Null for a function from outside.
+    notes: MachineNote*; note_count: u32;   // What the code names from outside, in the order of the places.
+    marks: MachineMark*; mark_count: u32;   // Where in the source the instructions come from.
+    steps: MachineFrameStep*; step_count: u32;   // How its frame comes and goes. None for a function without one.
+}
+
+// Something that lies outside of the function, and how an instruction holds it.
+struct MachineNote {
+    at: u32;               // x64: where its 4 bytes begin. arm64: where the instruction begins.
+    after: u8;             // x64: so many bytes of the instruction follow them.
+    size: u8;              // arm64: how many bytes a load or store takes. 0 for any other instruction.
+    what: MachineOutside; link: MachineLink;
+    number: u32;
+    offset: i64;           // So many bytes behind its start.
+}
+enum MachineOutside: u8 {
+    Constant,              // A function, variable or text. `number` is the constant of the rows.
+    Runtime,               // A function of the runtime. `number` is a MachineRuntime.
+    Message,               // The text of a trap. `number` is a MachineMessage.
+    Type,                  // The number of a type that is used as a value. `number` is the constant.
+    Place                  // A place in the source, `offset` behind the start of this function.
+}
+enum MachineLink: u8 {
+    Call,                  // A call. The linker may lead it over some code of its own.
+    Distance,              // x64: how far it is from the end of the instruction,
+    Table,                 // or how far a place is where the linker puts its address.
+    Page, Low,             // arm64: its page, and where in the page it begins.
+    TablePage, TableLow,   // The same for the place with its address.
+    Number,                // x64: a number that is no address. The object file writes it itself.
+    NumberLow, NumberHigh  // arm64: each half of such a number, in 16 bits.
+}
+
+// From this byte on, the code comes from this entry of the function's `sources`.
+struct MachineMark { at: u32; source: u32; }
+
+// What the stack looks like from this byte on, which is the first one behind the instruction that
+// changes it. When a function begins, nothing is saved, and what belongs to the caller begins 8 bytes
+// above the stack register on x64, behind the address to return to, and right at it on arm64. The tables
+// come from these steps with which Windows, a debugger or a C++ program finds the caller of a function.
+struct MachineFrameStep { at: u32; kind: MachineFrameKind; register: u8; amount: u32; }
+enum MachineFrameKind: u8 {
+    Base,                  // What belongs to the caller begins `amount` bytes above this register.
+    Saved,                 // What the caller had in this register lies `amount` bytes below that.
+    Gone,                  // Everything is as at the first byte again: in front of the last instruction.
+    Again                  // More code follows. Everything is as it was before the first step that took something back.
+}
+// Registers for whole numbers and addresses have their own numbers, and those for floats begin here.
+var MachineFloats: u32 = 32;
+
+enum MachineSystem: u8 { Linux, Windows, MacOS }
+
+enum MachineRuntime: u32 { Print, PrintFloat, Trap, Allocate, Reallocate, Free, Move, Fill }
+var MachineRuntimeCount: u32 = convert(u32, MachineRuntime.Fill) + 1;
+fn machine_runtime_name(function: MachineRuntime): u8* {
+    var names: u8*[MachineRuntimeCount] = {"tower_print", "tower_strict_float_print", "tower_trap", "tower_allocate", "tower_reallocate", "tower_deallocate", "memmove", "memset"};
+    return names[convert(u32, function)];
+}
+enum MachineMessage: u32 { Index, Zero, Overflow, Conversion, Null, Type, Atomic }
+var MachineMessageCount: u32 = convert(u32, MachineMessage.Atomic) + 1;
+fn machine_message(message: MachineMessage): u8* {
+    if message == MachineMessage.Index { return "Array index is out of bounds"; }
+    if message == MachineMessage.Zero { return "Division by zero"; }
+    if message == MachineMessage.Overflow { return "Signed division overflow"; }
+    if message == MachineMessage.Conversion { return "Numeric conversion out of range; use bits for bit reinterpretation"; }
+    if message == MachineMessage.Null { return "Cannot call a null function"; }
+    if message == MachineMessage.Atomic { return "Atomic word requires a non-null aligned address"; }
+    return "Type construction requires compile-stage capability";
+}

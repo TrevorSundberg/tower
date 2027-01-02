@@ -1,0 +1,149 @@
+import tower;
+import operation_body;
+import operation_callees;
+import operation_look;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// Decides which calls are replaced by the rows of their callee. A small callee always is, because its
+// rows are hardly more than the call. A larger one is read with the arguments of this call. What they
+// compute or decide would be gone in the caller, and so would loads and stores of its variable, if that
+// can then become values. The rest must not be too much.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/InlineCost.cpp CallAnalyzer::simplifyInstruction, CallAnalyzer::visitLoad, CallAnalyzer::disableSROA idea
+// Upstream: llvm@23.1.8 llvm/include/llvm/Analysis/InlineCost.h TotalAllocaSizeRecursiveCaller idea
+struct InlineReader {
+    l: Look*; body: Body*;
+    known: InlineKnown[InlineRead]; numbers: u64[InlineRead];   // For each row what is known of its value: the number, or whose place it is.
+    reached: bool[InlineRead];   // For the first row of a { }, whether a way leads to its end.
+    saved: u32[InlinePlaces];    // So many loads and stores go if the variable of this argument becomes values.
+    work: u32;                   // So many rows stay.
+    left: bool;                  // The row before never goes on.
+}
+enum InlineKnown: u8 { Nothing, Number, Place }
+var InlineRead: u32 = 256;       // Longer functions are not read.
+var InlinePlaces: u32 = 8;       // Only these arguments can be variables.
+var InlineCall: u32 = 5;         // What a call in the callee costs, in rows.
+var InlineFrame: u64 = 1024;     // So large the variables of a caller may become. It can call itself again and again.
+
+// The caller may grow up to a limit.
+fn inline_replaces(l: Look*, op: Op*, callee: Callee*): bool {
+    var limits = &l.target.limits;
+    var size = callee.summary.size;
+    if size > limits.inline_small && limits.inline_rows == 0 || size >= InlineRead { callee_used(l.callees, callee, CalleeSize); return false; }
+    callee_used(l.callees, callee, CalleeRows);
+    if callee.body.frame_bytes != 0 && callee.body.frame_bytes + l.frame > InlineFrame { return false; }
+    if l.rows.length + size > convert(usize, l.functions.data[0].body.op_count) * limits.grow_times + limits.grow_rows { return false; }
+    return size <= limits.inline_small || size <= limits.inline_rows || inline_work(l, op, callee.body) <= limits.inline_rows;
+}
+// How many rows of the callee stay if they stand here. maxof(u32) if nothing is known about the arguments.
+fn inline_work(l: Look*, op: Op*, body: Body*): u32 {
+    if body.op_count > InlineRead { return maxof(u32); }
+    var reader: InlineReader = {l: l, body: body, ..default}; var r = &reader;
+    var any = false;
+    for (var i: u32 = 0 .. op.c) {
+        var value = l.body.list[op.b + i];
+        if look_number(l, value, &r.numbers[1 + i]) { r.known[1 + i] = InlineKnown.Number; any = true; continue; }
+        var place = look_address(l, value);
+        if i >= InlinePlaces || place.number == 0 || place.offset == LookAnywhere || l.variables.data[place.number - 1].stays { continue; }
+        r.known[1 + i] = InlineKnown.Place; r.numbers[1 + i] = convert(u64, i); any = true;
+    }
+    if !any { return maxof(u32); }
+    for (var row = 1 + body.parameter_count; row < body.op_count && r.work <= l.target.limits.inline_rows;) { row = inline_row(r, row, &body.ops[row]); }
+    return r.work;
+}
+// Returns the next row that runs with these arguments.
+fn inline_row(r: InlineReader*, row: u32, op: Op*): u32 {
+    var ops = r.body.ops; var number: u64 = 0;
+    var ends = op.code == OpCode.Else || op.code == OpCode.Case || op.code == OpCode.End;
+    var begins = op.code == OpCode.If || op.code == OpCode.Loop || op.code == OpCode.Block || op.code == OpCode.Switch;
+    if r.left && !ends { return begins ? op.c + 1 : row + 1; }
+    match op.code {
+        OpCode.If | OpCode.Switch => {
+            var known = inline_number(r, op.a, &number);
+            if !known { r.work++; r.left = op.code == OpCode.Switch; return row + 1; }
+            r.known[row] = InlineKnown.Number;
+            if op.code == OpCode.If { return number != 0 ? row + 1 : op.b != 0 ? op.b + 1 : op.c; }
+            var part = row + 1;
+            while ops[part].b != 0 && !look_has(r.body, &ops[part], number) { part = ops[part].c; }
+            return part + 1;
+        }
+        // The part in front runs into these two. If it is the only one that runs, the others are passed by.
+        OpCode.Else | OpCode.Case => {
+            var end = op.c;
+            while ops[end].code == OpCode.Case { end = ops[end].c; }
+            var first = ops[end].a;
+            if r.known[first] == InlineKnown.Number { return end; }
+            if !r.left { r.reached[first] = true; }
+            r.left = false;
+        }
+        OpCode.End => {
+            var around = ops[op.a].code == OpCode.If && ops[op.a].b == 0 && r.known[op.a] != InlineKnown.Number;
+            r.left = r.left && !around && !r.reached[op.a];
+        }
+        OpCode.Block | OpCode.Result | OpCode.Param | OpCode.Local => {}
+        OpCode.Load | OpCode.Store | OpCode.Fill => {
+            if op.code == OpCode.Store { inline_spoils(r, op.b); }
+            var place = inline_place(r, op.a);
+            if place == 0 || op.code == OpCode.Fill && !(inline_number(r, op.b, &number) && inline_number(r, op.c, &number)) { inline_spoils(r, op.a); r.work++; }
+            else { r.saved[place - 1]++; }
+        }
+        OpCode.Field => { inline_moves(r, row, op, true); }
+        OpCode.Index => { inline_moves(r, row, op, inline_number(r, op.b, &number)); }
+        OpCode.Bits => { inline_moves(r, row, op, operation_class(r.body.types, op.type) == OpClass.Pointer); }
+        OpCode.Convert | OpCode.Select => { if !inline_computes(r, row, op) { inline_stays(r, op); } }
+        _ => { if !scalar_has(op.code) || !inline_computes(r, row, op) { inline_stays(r, op); } }
+    }
+    return row + 1;
+}
+// An address that was made from another one stays one of the same variable, if it is known where it leads.
+fn inline_moves(r: InlineReader*, row: u32, op: Op*, known: bool): void {
+    var place = inline_place(r, op.a);
+    if place == 0 || !known { inline_spoils(r, op.a); r.work++; return; }
+    r.known[row] = InlineKnown.Place; r.numbers[row] = convert(u64, place - 1);
+}
+fn inline_stays(r: InlineReader*, op: Op*): void {
+    var shape = &r.l.shapes[convert(u32, op.code)];
+    var count = operation_operands(shape, op);
+    for (var i: u32 = 0 .. count) { inline_spoils(r, *operation_operand(shape, op, r.body.list, i)); }
+    if op.code == OpCode.Leave { r.reached[op.c] = true; }
+    if (shape.effects & OpLeaves) != 0 { r.left = true; }
+    if op.code == OpCode.Call { r.work += InlineCall; } else if op.code != OpCode.Leave && op.code != OpCode.Return { r.work++; }
+}
+// Whether the value is a number with these arguments.
+fn inline_computes(r: InlineReader*, row: u32, op: Op*): bool {
+    var a: u64 = 0; var b: u64 = 0; var body = r.body; var bytes = r.l.target.pointer_bytes;
+    var from = (op.a & OpConstantBit) != 0 ? body.constants[op.a & ~OpConstantBit].type : body.ops[op.a].type;
+    if op.code == OpCode.Convert {
+        if !inline_number(r, op.a, &a) || scalar_convert(operation_class(body.types, from), operation_class(body.types, op.type), bytes, a, &r.numbers[row]) != ScalarFault.None { return false; }
+    } else if op.code == OpCode.Select {
+        if !inline_number(r, op.a, &a) { return false; }
+        var chosen = a != 0 ? op.b : op.c;
+        if !inline_number(r, chosen, &r.numbers[row]) { inline_spoils(r, op.b); inline_spoils(r, op.c); return true; }
+    } else {
+        // The address of a variable is never null.
+        if (op.code == OpCode.Eq || op.code == OpCode.Ne) && inline_place(r, op.a) != 0 && inline_number(r, op.b, &b) && b == 0 { r.numbers[row] = convert(u64, op.code == OpCode.Ne); }
+        else if !inline_number(r, op.a, &a) || !inline_number(r, op.b, &b) || scalar_binary(op.code, operation_class(body.types, from), bytes, a, b, &r.numbers[row]) != ScalarFault.None { return false; }
+    }
+    r.known[row] = InlineKnown.Number;
+    return true;
+}
+fn inline_number(r: InlineReader*, value: u32, number: u64*): bool {
+    if (value & OpConstantBit) == 0 { *number = r.numbers[value]; return r.known[value] == InlineKnown.Number; }
+    var constant = &r.body.constants[value & ~OpConstantBit];
+    *number = constant.bits;
+    return constant.kind == OpConstantKind.Number;
+}
+// The number of the argument whose variable this address leads to, from 1 on, or 0.
+fn inline_place(r: InlineReader*, value: u32): u32 {
+    return (value & OpConstantBit) == 0 && r.known[value] == InlineKnown.Place ? convert(u32, r.numbers[value]) + 1 : 0;
+}
+// This use keeps the variable in memory, and with it all its loads and stores.
+fn inline_spoils(r: InlineReader*, value: u32): void {
+    var place = inline_place(r, value);
+    if place == 0 { return; }
+    r.work += r.saved[place - 1];
+    r.saved[place - 1] = 0;
+    for (var row: u32 = 1 .. r.body.op_count) { if r.known[row] == InlineKnown.Place && r.numbers[row] == convert(u64, place - 1) { r.known[row] = InlineKnown.Nothing; } }
+}

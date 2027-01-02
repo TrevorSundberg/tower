@@ -1,0 +1,302 @@
+import tower;
+import .library.hash_index;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_ranges;
+import operation_rules;
+import operation_rules_typed;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// The door through which every pass writes its rows. An operation on numbers alone is computed. A
+// rule may turn it into a simpler one. If the same was computed before, that row is taken. Only then
+// it becomes a new row.
+//
+// A value can be used where the { } in which it was written is still open. So each row remembers the
+// beginning of the { } around it. This takes the place of a tree of dominators, because the rows
+// stand in its order already.
+//
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/egraph/mod.rs OptimizeCtx::insert_pure_enode, OptimizeCtx::optimize_pure_enode idea
+//   Differs: one value for each operation at once, and no graph of equal ones
+struct Values {
+    // Set before the first function.
+    writer: BodyWriter*;
+    target: OpTarget*;
+    table: RuleTable*;
+    ranges: Ranges*;             // null where nobody wants to pay for them.
+    rules: RuleRun;
+    found: HashIndex;            // Rows without effects, by what they compute.
+    around: work_vector(u32);    // For each row the beginning of the { } around it, or 0. For a beginning its depth.
+    open: work_vector(ValueOpen);
+    flags: u8[OpCodeCount];
+}
+// A { } that is open.
+struct ValueOpen {
+    first: u32;       // The row that began it.
+    row: u32;         // The same, or its latest Else or Case.
+    condition: u32;   // Of an If, else 0.
+    mark: u32;        // What was known in front of it.
+    arrives: bool;    // Whether a way leads to its end from the part that is written now,
+    before: bool;     // and whether one did from a part before.
+}
+
+var ValueFound: u8 = 1;      // It has a value and no effect, so an equal one can take its place.
+var ValueChecks: u8 = 2;     // c only says what has to be tested first.
+var ValueBegins: u8 = 4;
+var ValueDivides: u8 = 8;
+
+fn value_dispose(v: Values*): void {
+    v.found.dispose();
+    work_vector_dispose(&v.around);
+    work_vector_dispose(&v.open);
+}
+fn value_flags(v: Values*): void {
+    for (var i: u32 = 0 .. OpCodeCount) {
+        var facts = operation_facts(convert(OpCode, i));
+        // Two variables are never the same one, so a Local is not among them.
+        if facts.gives != OpGives.Nothing && facts.a.holds == OpHolds.Value && (facts.effects & ~OpTraps) == 0 { v.flags[i] = ValueFound; }
+    }
+    var checks: OpCode[4] = {OpCode.Div, OpCode.Rem, OpCode.Convert, OpCode.Index};
+    var begins: OpCode[4] = {OpCode.Block, OpCode.Loop, OpCode.If, OpCode.Switch};
+    for (var i: usize = 0 .. 4) { v.flags[convert(u32, checks[i])] |= ValueChecks; v.flags[convert(u32, begins[i])] = ValueBegins; }
+    v.flags[convert(u32, OpCode.Else)] = ValueDivides;
+    v.flags[convert(u32, OpCode.Case)] = ValueDivides;
+}
+
+// Begins a function with about this many rows. All errors are in the writer.
+fn value_begin(v: Values*, rows: usize): void {
+    var writer = v.writer;
+    if v.flags[convert(u32, OpCode.If)] == 0 { value_flags(v); }
+    body_begin(writer, rows);
+    v.rules.table = v.table; v.rules.writer = writer; v.rules.target = v.target;
+    v.around.length = 0;
+    v.open.length = 0;
+    if writer.error == WorkBudgetError.None { writer.error = v.found.reset(writer.budget, convert(u32, rows / 2)); }
+    body_push(writer, &v.around, 0);
+    if v.ranges != null { range_begin(v.ranges, writer, v.target); }
+}
+
+fn value_number(v: Values*, type: u16, number: u64): u32 { return body_constant(v.writer, {bits: number, type: type, kind: OpConstantKind.Number, ..default}); }
+fn value_type(v: Values*, value: u32): u16 { return rule_type_of(&v.rules, value); }
+
+// Whether a value can still be used at this place.
+fn value_usable(v: Values*, value: u32): bool {
+    if (value & OpConstantBit) != 0 { return true; }
+    var beginning = v.around.data[value];
+    if beginning == 0 { return true; }
+    var depth = v.around.data[beginning];
+    return depth < v.open.length && v.open.data[depth].row == beginning;
+}
+// Whether that is still so behind the end of the innermost { }.
+fn value_lasts(v: Values*, value: u32): bool {
+    if (value & OpConstantBit) != 0 || v.around.data[value] == 0 { return true; }
+    return v.around.data[v.around.data[value]] + 1 < v.open.length && value_usable(v, value);
+}
+// The number that a value has to be at this place, or else the value itself.
+fn value_known(v: Values*, value: u32): u32 {
+    if v.ranges == null || (value & OpConstantBit) != 0 || v.writer.error != WorkBudgetError.None { return value; }
+    var range = range_of(v.ranges, value);
+    if !range_single(range) { return value; }
+    var type = value_type(v, value);
+    return value_number(v, type, range.low ^ range_order(v.ranges, type).sign);
+}
+
+// The value of an operation. Every new row goes through here, also those without a value.
+fn value_add(v: Values*, op: Op, origin: u32): u32 {
+    var writer = v.writer; var r = v.ranges;
+    if writer.error != WorkBudgetError.None { return 0; }
+    var range: Range = default;
+    if (v.flags[convert(u32, op.code)] & ValueFound) == 0 {
+        if r != null { range = range_row(r, &op); }
+        return value_row(v, &op, origin, range);
+    }
+    var learned = r != null && r.older.length != 0;
+    if learned { op.a = value_known(v, op.a); if op.code == OpCode.Select || range_compares(op.code) { op.b = value_known(v, op.b); } }
+    var value = rules_apply(&v.rules, &op);
+    if value != 0 || writer.error != WorkBudgetError.None { return value; }
+    if (v.flags[convert(u32, op.code)] & ValueChecks) != 0 && op.code != OpCode.Index && value_never_traps(writer.types.data, writer.constants.data, &op, value_type(v, op.a), v.target.pointer_bytes) { op.c = 1; }
+    if r != null {
+        var traps = v.target.traps && value_can_trap(r, &op);
+        range = range_row(r, &op);
+        if learned && !range_single(range) && range_compares(op.code) { range = value_compared(v, &op); }
+        if range_single(range) && !traps { return value_number(v, op.type, range.low ^ range_order(r, op.type).sign); }
+    }
+    var search: HashSearch; var gone = false;
+    value = value_search(v, &op, &search, &gone);
+    if value != 0 { return learned ? value_known(v, value) : value; }
+    value = value_row(v, &op, origin, range);
+    if writer.error != WorkBudgetError.None { return 0; }
+    if gone { v.found.exchange(search, value); } else { writer.error = v.found.add(writer.budget, search, value); }
+    return value;
+}
+
+// What the search goes by. Of a row that only says what has to be tested first, c is left out.
+fn value_last(v: Values*, op: Op*): u64 { return (v.flags[convert(u32, op.code)] & ValueChecks) != 0 ? convert(u64, op.b) : bits(u64*, op)[1]; }
+fn value_hash(v: Values*, op: Op*): u32 { return hash_pair(bits(u64*, op)[0], value_last(v, op)); }
+// A row with this operation that can be used here, or 0. Then `gone` says that the search stands at one
+// that nobody can use any more, because its { } has ended or because it was taken back. The new row
+// takes its place, so all searches stay short.
+fn value_search(v: Values*, op: Op*, search: HashSearch*, gone: bool*): u32 {
+    var free: HashSearch = default;
+    *search = v.found.find(value_hash(v, op));
+    loop {
+        var item = v.found.next(search);
+        if item == 0 { if *gone { *search = free; } return 0; }
+        // Rows that were taken back are still in the index, and may have become others.
+        var there = item < v.writer.ops.length ? &v.writer.ops.data[item] : null;
+        if there == null || bits(u64*, there)[0] != bits(u64*, op)[0] || value_last(v, there) != value_last(v, op) {
+            if !*gone && (there == null || value_hash(v, there) != search.hash) { *gone = true; free = *search; }
+            continue;
+        }
+        if !value_usable(v, item) { *gone = true; return 0; }
+        if op.code != OpCode.Index || op.c == there.c { return item; }
+        // An index that was tested against a larger number, or not at all, doesn't say enough. Where
+        // nothing traps, another limit gives another address.
+        if v.target.traps && there.c != 0 && (op.c == 0 || there.c < op.c) { return item; }
+    }
+}
+
+// Whether a Div, Rem or Convert never ends the program, wherever it stands. Without this, only what is
+// known at one place can tell. `type` is that of its first value.
+fn value_never_traps(types: OpType*, constants: OpConstant*, op: Op*, type: u16, pointer_bytes: u32): bool {
+    var class = operation_class(types, type);
+    if op.code == OpCode.Convert {
+        var to = operation_class(types, op.type);
+        return to == OpClass.Bool || rule_float(to) || class_holds(to, class, pointer_bytes);
+    }
+    if rule_float(class) { return true; }
+    if (op.b & OpConstantBit) == 0 { return false; }
+    var divisor = &constants[op.b & ~OpConstantBit];
+    return divisor.kind == OpConstantKind.Number && divisor.bits != 0 && (!operation_signed(class) || divisor.bits != scalar_mask(operation_bytes(class, pointer_bytes)));
+}
+// Whether the work of this row can also be done where the program would not have done it.
+fn value_harmless(v: Values*, op: Op*): bool {
+    var flags = v.flags[convert(u32, op.code)];
+    if (flags & ValueFound) == 0 { return false; }
+    if (flags & ValueChecks) == 0 || !v.target.traps { return true; }
+    return op.code == OpCode.Index ? op.c == 0 : value_never_traps(v.writer.types.data, v.writer.constants.data, op, value_type(v, op.a), v.target.pointer_bytes);
+}
+
+// Whether the operation can end the program where it stands. If not, it is noted in the row.
+fn value_can_trap(r: Ranges*, op: Op*): bool {
+    if op.code == OpCode.Index {
+        if op.c == 0 { return false; }
+        var order = range_order(r, range_value_type(r, op.b));
+        var range = range_of(r, op.b);
+        if range.low >= order.sign && range.high - order.sign < convert(u64, op.c) { op.c = 0; }
+        return op.c != 0;
+    }
+    if op.code != OpCode.Div && op.code != OpCode.Rem && op.code != OpCode.Convert || op.c != 0 { return false; }
+    var order = range_order(r, range_value_type(r, op.a));
+    var a = range_of(r, op.a);
+    if !order.exists { return true; }
+    if op.code == OpCode.Convert {
+        var to = range_order(r, op.type);
+        op.c = convert(u32, range_inside(a, range_shared(&order, &to)));
+        return op.c == 0;
+    }
+    var b = range_of(r, op.b);
+    // 0 has the number of the sign bit in a range, and -1 the one before it.
+    var zero = b.low <= order.sign && b.high >= order.sign;
+    var overflow = order.sign != 0 && a.low == 0 && b.low < order.sign && b.high >= order.sign - 1;
+    op.c = convert(u32, !zero && !overflow);
+    return op.c == 0;
+}
+
+// Of two values, one is less, equal or greater, or one of them is a NaN. For which of these a
+// comparison is true.
+var ValueLess: u32 = 1;
+var ValueEqual: u32 = 2;
+var ValueGreater: u32 = 4;
+var ValueNaN: u32 = 8;
+fn value_allows(code: OpCode): u32 {
+    match code {
+        OpCode.Eq => { return ValueEqual; }
+        OpCode.Ne => { return ValueLess | ValueGreater | ValueNaN; }
+        OpCode.Lt => { return ValueLess; }
+        OpCode.Le => { return ValueLess | ValueEqual; }
+        OpCode.Gt => { return ValueGreater; }
+        _ => { return ValueGreater | ValueEqual; }
+    }
+}
+// The answer of a comparison, as far as others of the same two values are known here. In
+// `if i < n { ... i >= n ... }` the second one is false.
+fn value_compared(v: Values*, op: Op*): Range {
+    var codes: OpCode[6] = {OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge};
+    var left = ValueLess | ValueEqual | ValueGreater;
+    if !range_order(v.ranges, value_type(v, op.a)).exists { left |= ValueNaN; }
+    foreach (var code in &codes) {
+        var other: Op = {code: code, type: op.type, a: op.a, b: op.b, c: 0};
+        rules_order(v.table, &other, false);
+        var search: HashSearch; var gone = false;
+        var row = value_search(v, &other, &search, &gone);
+        if row == 0 { continue; }
+        var range = range_of(v.ranges, row);
+        if range_single(range) { left &= range.low != 0 ? value_allows(code) : ~value_allows(code); }
+    }
+    var wanted = value_allows(op.code);
+    return {low: convert(u64, (left & ~wanted) == 0), high: convert(u64, (left & wanted) != 0 || (left & ~wanted) == 0)};
+}
+
+// Writes the row, and keeps the { } and what is known in them.
+fn value_row(v: Values*, op: Op*, origin: u32, range: Range): u32 {
+    var writer = v.writer; var r = v.ranges;
+    var flags = v.flags[convert(u32, op.code)];
+    var left = writer.left;
+    // Labels have become blocks before.
+    if op.code == OpCode.Label || op.code == OpCode.Jump { writer.error = WorkBudgetError.Invalid; }
+    var row = body_add(writer, *op, origin);
+    if writer.error != WorkBudgetError.None { return 0; }
+    var depth = convert(u32, v.open.length);
+    if (flags & ValueDivides) != 0 {
+        var part = &v.open.data[depth - 1];
+        if !left { part.arrives = true; }
+        part.before ||= part.arrives;
+        part.arrives = false;
+        part.row = row;
+        body_push(writer, &v.around, depth - 1);
+        if r == null { return row; }
+        range_back(r, part.mark);
+        range_put(r, row, range);
+        if part.condition != 0 { range_learn(r, part.condition, false); }
+        return row;
+    }
+    if op.code == OpCode.End {
+        var part = v.open.data[depth - 1];
+        v.open.length--;
+        body_push(writer, &v.around, depth == 1 ? 0 : v.open.data[depth - 2].row);
+        if r == null { return row; }
+        range_back(r, part.mark);
+        range_put(r, row, range);
+        if part.condition == 0 { return row; }
+        // Behind an If from which only one of its two ways leads on, the condition is known.
+        if !left { part.arrives = true; }
+        var alone = part.row == part.first;
+        var first = alone ? part.arrives : part.before;
+        if first != (alone || part.arrives) { range_learn(r, part.condition, first); }
+        return row;
+    }
+    var begins = (flags & ValueBegins) != 0;
+    body_push(writer, &v.around, begins ? depth : depth == 0 ? 0 : v.open.data[depth - 1].row);
+    if r != null { range_put(r, row, range); }
+    if begins {
+        var condition = op.code == OpCode.If ? op.a : 0;
+        body_push(writer, &v.open, init(ValueOpen) {first: row, row: row, condition: condition, mark: r == null ? 0 : range_mark(r), ..default});
+        if r != null && condition != 0 { range_learn(r, condition, true); }
+    }
+    if op.code == OpCode.Leave && writer.error == WorkBudgetError.None { v.open.data[v.around.data[op.c]].arrives = true; }
+    return row;
+}
+
+// Takes back the { } that begins with this row and is still open, such as an If that turns into a Select.
+fn value_back(v: Values*, row: u32): void {
+    while v.open.length != 0 && v.open.data[v.open.length - 1].first >= row {
+        v.open.length--;
+        if v.ranges != null { range_back(v.ranges, v.open.data[v.open.length].mark); }
+    }
+    body_cut(v.writer, row);
+    if v.writer.error == WorkBudgetError.None { v.around.length = row; }
+}

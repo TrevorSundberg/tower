@@ -166,7 +166,7 @@ fn package_reactor(sources: ProjectSources*, json: JsonWriter*, output: u8*, nam
     json_begin_object(json, JsonLayout.Compact);
     json_put_name(json, "arguments");
     json_begin_array(json, JsonLayout.Compact);
-    var start = "tower-wasm-ld --no-entry --export-memory --stack-first --threads=1";
+    var start = "tower-wasm-ld --no-entry --export-memory --only-named-exports --stack-first --threads=1";
     if !tool_shell_words(start, text_length(start), &memory)
         || !wasi_memory_options(&memory, wasi_memory(WasiReactor.Llvm)) { return false; }
     foreach (var &word in &memory) { json_put(json, word.data); }

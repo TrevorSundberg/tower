@@ -1,0 +1,33 @@
+import tower;
+import library_entry;
+import .library.testing;
+
+fn place_number(image: u8*, at: usize, value: usize): void { *bits(u32*, image + at) = convert(u32, value); }
+fn place_name(image: u8*, at: usize, name: u8*): void { for (var i: usize = 0; i == 0 || name[i - 1] != 0; i++) { image[at + 2 + i] = name[i]; } }
+fn place_library(image: u8*, at: usize, names: usize, entries: usize): void {
+    place_number(image, at, names);
+    place_number(image, at + 12, 600);
+    place_number(image, at + 16, entries);
+}
+
+// Three libraries: one with the function first, a number and second, one without names, and one with third.
+test() {
+    var words: usize[80] = default;
+    var image = bits(u8*, &words[0]);
+    place_number(image, 60, 64);
+    place_number(image, 64 + 144, 256);
+    place_library(image, 256, 400, 480);
+    place_library(image, 276, 0, 512);
+    place_library(image, 296, 440, 520);
+    var names = bits(usize*, image + 400);
+    names[0] = 560; names[1] = (convert(usize, 1) << 63) + 570; names[2] = 570;
+    bits(usize*, image + 440)[0] = 580;
+    place_name(image, 560, "first"); place_name(image, 570, "second"); place_name(image, 580, "third");
+    var place = bits(usize, image);
+    assert(library_entry(place, "first") == &words[60], "The first function of the first library");
+    assert(library_entry(place, "second") == &words[62], "The one behind a function with a number");
+    assert(library_entry(place, "third") == &words[65], "The one in the last library");
+    assert(library_entry(place, "fourth") == null && library_entry(place, "thir") == null, "No function of that name");
+    place_number(image, 64 + 144, 0);
+    assert(library_entry(place, "first") == null, "An image that needs no other library");
+}

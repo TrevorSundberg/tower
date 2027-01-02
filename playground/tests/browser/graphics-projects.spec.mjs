@@ -173,7 +173,7 @@ test('each kind of shader, draw, copy and readback gives its known picture or by
     await replace(await read('../../../scaffolding/tests/gpu_timestamps/timed_indirect.tower', 'utf8') + '\nrecord_timed_indirect();\n');
     // Without them the provider says so and measures nothing.
     await useRunner('interpreter');
-    await run('timestamps', timestamps ? /^3 vertices · 720 × 450 · 4 timestamps (\d+ ){4}ns/ : /WebGPU device lacks timestamp-query/);
+    await run('timestamps', timestamps ? /^3 vertices · 720 × 450 · 4 timestamps (\d+ ){4}ns/ : /WebGPU device lacks the timestamp-query feature/);
     if (!timestamps) return;
     const ticks = (await output.innerText()).match(/timestamps (.*) ns/)[1].split(' ').map(BigInt);
     for (let i = 1; i < ticks.length; ++i) expect(ticks[i] >= ticks[i - 1], 'timestamp ' + i + ' follows ' + (i - 1)).toBe(true);

@@ -218,7 +218,7 @@ fn compiler_project_reactor(whole: CompilerProjectPackage*, name: u8*, build: u8
     if !tool_join(&path, build, binary) { return false; }
     var module = compiler_project_input(&inputs, path.data);
     if module == null || !compiler_project_exports(module, &exports) { return false; }
-    var baseline = "tower-wasm-ld --no-entry --export-memory --stack-first";
+    var baseline = "tower-wasm-ld --no-entry --export-memory --only-named-exports --stack-first";
     if !tool_shell_words(baseline, strlen(baseline), &arguments)
         || !wasi_recipe_number(&arguments, "--threads=", CompilerProjectLinkThreads)
         || !wasi_memory_options(&arguments, wasi_memory(WasiReactor.Llvm))

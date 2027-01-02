@@ -75,3 +75,28 @@ test() {
     assert(span_equal(provider_name("x86_64-pc-windows-msvc"), "ProviderWindowsX64Msvc") && span_equal(provider_name("wasm32-unknown-unknown"), "ProviderBrowserWebIDL"));
     assert(span_equal(provider_name("x86_64-pc-linux-gnu"), "ProviderLinuxX64Gnu") && span_equal(provider_name("x86_64-apple-macos11"), "ProviderMacX64"));
 }
+
+// Only a step that compares with a program of LLVM may name one.
+test() {
+    var check = table(CheckSystem.Windows);
+    set(&check, "llvm", "/w/llvm"); set(&check, "first", "/w/first/tower.exe");
+    step(&check, {name: "c/compared", run: "/w/llvm/bin/clang.exe x.c", silent: true, ..default});
+    step(&check, {name: "linkers/by LLD", run: "{llvm}/bin/lld-link{exe} x.o", silent: true, ..default});
+    step(&check, {name: "library", run: "/w/tower.exe x.tower --link {llvm}/bin/LLVM-C.dll --link {llvm}/lib/LLVM-C.lib", with: "PATH={llvm}/bin", silent: true, ..default});
+    programs_of_llvm(&check);
+    assert(check.faults.length == 0);
+    step(&check, {name: "core/one.o", run: "{llvm}/bin/clang{exe} -c one.ll", silent: true, ..default});
+    step(&check, {name: "core/c/one.a", run: "{llvm}/bin/llvm-ar{exe} rcs one.a", silent: true, ..default});
+    step(&check, {name: "linkers/made with opt", run: "x '{llvm}/bin/opt a.ll;y'", silent: true, ..default});
+    step(&check, {name: "core/given", run: "{first} x.tower --cc {llvm}/bin/clang.exe", silent: true, ..default});
+    step(&check, {name: "core/searched", run: "/w/tower.exe x.tower --cc clang", silent: true, ..default});
+    step(&check, {name: "core/told", run: "x", with: "LINKER={llvm}/bin/ld.lld", silent: true, ..default});
+    programs_of_llvm(&check);
+    var wanted: u8*[6] = {"core/one.o: Tower itself has to do what this step asks of clang\n", "core/c/one.a: Tower itself has to do what this step asks of llvm-ar\n",
+        "linkers/made with opt: Tower itself has to do what this step asks of opt\n", "core/given: Tower itself has to do what this step asks of clang\n",
+        "core/searched: Tower itself has to do what this step asks of clang\n", "core/told: Tower itself has to do what this step asks of ld.lld\n"};
+    foreach (var line in &wanted) { assert(has_fault(&check, line)); }
+    var faults = span_lines({data: check.faults.data, length: check.faults.length}); var count: usize = 0;
+    foreach (var &line in &faults) { if line.length != 0 { count++; } }
+    assert(count == countof(wanted));
+}

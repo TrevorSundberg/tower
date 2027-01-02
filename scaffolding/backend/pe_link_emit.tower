@@ -30,11 +30,14 @@ fn pe_emit_headers(link: PeLink*): bool {
     elf_put(out, header + convert(u64, PeObjectAt.Optional), PeHalf, PeOptionalBytes);
     elf_put(out, header + convert(u64, PeObjectAt.Flags), PeHalf, link.dll ? PeExecutableLarge | PeLibrary : PeExecutableLarge);
     elf_put(out, optional + convert(u64, PeOptionalAt.Magic), PeHalf, PeMagic64);
-    var entry = pe_link_lookup(link, link.entry);
-    if entry == null || entry.section <= 0 || (link.objects.data[entry.object].object.sections.data[convert(usize, entry.section - 1)].flags & PeExecute) == 0 {
-        return pe_fail(&link.error, PeError.Unsupported, link.entry, 0);
+    // Windows calls the entry of a DLL when it loads it. Without one, the DLL only offers functions.
+    if link.entry.length != 0 {
+        var entry = pe_link_lookup(link, link.entry);
+        if entry == null || entry.section <= 0 || (link.objects.data[entry.object].object.sections.data[convert(usize, entry.section - 1)].flags & PeExecute) == 0 {
+            return pe_fail(&link.error, PeError.Unsupported, link.entry, 0);
+        }
+        elf_put(out, optional + convert(u64, PeOptionalAt.Entry), PeWord, entry.rva);
     }
-    elf_put(out, optional + convert(u64, PeOptionalAt.Entry), PeWord, entry.rva);
     elf_put(out, optional + convert(u64, PeOptionalAt.Code), PeWord, link.sections.data[convert(usize, link.text_index)].rva);
     elf_put(out, optional + convert(u64, PeOptionalAt.ImageBase), PeAddress, PeImageBase);
     elf_put(out, optional + convert(u64, PeOptionalAt.SectionAlign), PeWord, PePage);

@@ -1,0 +1,433 @@
+import tower;
+import library.testing;
+import .library.random;
+import .library.vector;
+import .tests.machine_calls;
+import .tests.machine_frames;
+import coff_object_write;
+import machine_parts;
+import machine_types;
+import machine_unwind;
+
+// Every table must find the caller, wherever a function is stopped. A small processor runs the instructions
+// that matter for that. In front of each one the tables are read as the systems read them, and what they
+// find must be what the registers of the caller had when the function began.
+
+// Registers have the numbers of machine_types.tower. Addresses count from the lowest byte of the stack.
+struct Processor { registers: u64[64]; first: u64; arm64: bool; windows: bool; }
+var stack: u64[200000]; var StackTop: u64 = 1599936; var ReturnPlace: u64 = 5000;
+// Every function gets other values, so one that an earlier function has left on the stack is never the right one.
+var tried: u64;
+fn processor_start(p: Processor*, arm64: bool): void {
+    tried++;
+    *p = {arm64: arm64, first: tried * 10000, ..default};
+    for (var i: u64 = 0 .. 64) { p.registers[i] = p.first + i; }
+    if arm64 { p.registers[Arm64Stack] = StackTop; p.registers[30] = ReturnPlace; } else { p.registers[X64Stack] = StackTop; *p.word(StackTop) = ReturnPlace; }
+}
+fn Processor_word(p: Processor*, at: u64): u64* {
+    assert(at % 8 == 0 && at / 8 < countof(stack), "no word of the stack begins there");
+    return &stack[at / 8];
+}
+fn stack_of(p: Processor*): u32 { return p.arm64 ? Arm64Stack : X64Stack; }
+
+// What one instruction does to the stack and to registers of the caller. Everything else doesn't count.
+fn processor_x64(p: Processor*, at: u8*): void {
+    var r = &p.registers[0]; var sp = X64Stack; var high: u32 = 0;
+    if at[0] == 65 || at[0] == 68 || at[0] == 69 || at[0] == 76 { high = 8; }
+    if at[0] == 65 || at[0] == 68 || at[0] == 69 { at += 1; }
+    if at[0] >= 80 && at[0] < 88 { r[sp] -= 8; *p.word(r[sp]) = r[at[0] - 80 + high]; return; }
+    if at[0] >= 88 && at[0] < 96 { r[at[0] - 88 + high] = *p.word(r[sp]); r[sp] += 8; return; }
+    if at[0] == 195 { r[sp] += 8; return; }
+    if at[0] >= 184 && at[0] < 192 { r[at[0] - 184 + high] = machine_load(at + 1, 4); return; }
+    if at[0] == 72 && (at[1] == 131 || at[1] == 129) && (at[2] == 236 || at[2] == 196) {
+        var room = machine_load(at + 3, at[1] == 131 ? 1 : 4);
+        if at[2] == 236 { r[sp] -= room; } else { r[sp] += room; }
+        return;
+    }
+    // Moves of a whole register to and from the stack: REX.W 89 or 8b, and movaps.
+    var float = at[0] == 15 && (at[1] == 40 || at[1] == 41);
+    if (float || (at[0] == 72 || at[0] == 76) && (at[1] == 137 || at[1] == 139)) && (at[2] & 199) == 132 && at[3] == 36 {
+        var register = (convert(u32, at[2]) >> 3 & 7) + high + (float ? MachineFloats : 0); var place = p.word(r[sp] + machine_load(at + 4, 4));
+        if at[1] == 137 || at[1] == 41 { *place = r[register]; } else { r[register] = *place; }
+        return;
+    }
+    if at[0] == 72 && at[1] == 141 && at[2] == 108 && at[3] == 36 { r[5] = r[sp] + at[4]; return; }
+    if at[0] == 72 && at[1] == 141 && (at[2] == 101 || at[2] == 165) { r[sp] = r[5] + machine_load(at + 3, at[2] == 101 ? 1 : 4); return; }
+    // xorps of a register with itself
+    if at[0] == 15 && at[1] == 87 { r[MachineFloats + (at[2] & 7) + high] = 0; return; }
+    // lea r12, [rip + ...]
+    if at[0] == 76 && at[1] == 141 && at[2] == 37 { r[12] = 1; }
+}
+fn processor_arm64(p: Processor*, at: u8*): void {
+    var r = &p.registers[0]; var word = convert(u32, machine_load(at, 4)); var top = word >> 24;
+    var to = word & 31; var from = word >> 5 & 31;
+    if (top == 209 || top == 145) && (to == 31 || to >= 19) {
+        var number = convert(u64, word >> 10 & 4095) << ((word >> 22 & 1) * 12);
+        r[to] = top == 209 ? r[from] - number : r[from] + number;
+        return;
+    }
+    if word >> 23 == 165 && to >= 19 { r[to] = word >> 5 & 65535; return; }
+    if word >> 8 == 3080420 { r[MachineFloats + to] = 0; return; }          // movi with 0
+    if (word >> 24 & 159) == 144 && to >= 19 { r[to] = 1; return; }
+    if from != Arm64Stack { return; }
+    var pair = word >> 25 == 84 || word >> 25 == 54; var far = top == 249 || top == 253;
+    if !pair && !far && top != 248 && top != 252 { return; }
+    var float: u32 = (word >> 26 & 1) != 0 ? MachineFloats : 0; var load = (word >> 22 & 1) != 0;
+    var steps = far ? convert(i64, word >> 10 & 4095) * 8 : pair ? bits(i64, convert(u64, word) << 42) >> 57 << 3 : bits(i64, convert(u64, word) << 43) >> 55;
+    var behind = !far && (pair ? (word >> 23 & 3) == 1 : (word >> 10 & 3) == 1);
+    var place = behind ? r[31] : r[31] + bits(u64, steps);
+    for (var i: u32 = 0 .. pair ? 2 : 1) {
+        var register = (i == 0 ? to : word >> 10 & 31) + float;
+        if load { r[register] = *p.word(place + i * 8); } else { *p.word(place + i * 8) = r[register]; }
+    }
+    if behind { r[31] += bits(u64, steps); } else if !far && !(pair && (word >> 23 & 3) == 2) { r[31] = place; }
+}
+
+// Linux and, for some functions, macOS: a small program that says for each place what is where.
+struct DwarfState { register: u64; amount: u64; saved: u64[96]; known: bool[96]; }
+fn take_number(at: u8**): u64 {
+    var value: u64 = 0;
+    for (var shift: u32 = 0; ; shift += 7) {
+        var byte = (*at)[0];
+        *at += 1;
+        value |= convert(u64, byte & 127) << shift;
+        if byte < 128 { return value; }
+    }
+}
+fn take_bytes(at: u8**, count: u32): u64 { var value = machine_load(*at, count); *at += count; return value; }
+fn dwarf_run(s: DwarfState*, at: u8*, bytes: u64, stop: u64, factor: u64): void {
+    var before: DwarfState = default; var place: u64 = 0; var end = at + bytes;
+    while at != end {
+        var code = take_bytes(&at, 1); var low = code & 63;
+        if code >> 6 == 1 { place += low * factor; }
+        else if code >> 6 == 2 { s.saved[low] = take_number(&at); s.known[low] = true; }
+        else if code >> 6 == 3 { s.known[low] = false; }
+        else if low >= 2 && low <= 4 { place += take_bytes(&at, convert(u32, 1) << convert(u32, low - 2)) * factor; }
+        else if low == 5 { var register = take_number(&at); s.saved[register] = take_number(&at); s.known[register] = true; }
+        else if low == 6 { s.known[take_number(&at)] = false; }
+        else if low == 10 { before = *s; }
+        else if low == 11 { *s = before; }
+        else if low == 12 { s.register = take_number(&at); s.amount = take_number(&at); }
+        else if low == 13 { s.register = take_number(&at); }
+        else if low == 14 { s.amount = take_number(&at); }
+        else { assert(low == 0, "a step that nobody knows"); }
+        if place > stop { return; }
+    }
+}
+// The same register in both numberings.
+fn from_dwarf(arm64: bool, number: u32): u32 {
+    if arm64 { return number < 64 ? number : number - 64 + MachineFloats; }
+    var first: u32[8] = {0, 2, 1, 3, 6, 7, 5, 4};
+    return number < 8 ? first[number] : number < 17 ? number : number - 17 + MachineFloats;
+}
+fn dwarf_find(p: Processor*, table: u8*, width: u32, bytes: u32, stop: u32): u64 {
+    var s: DwarfState = default; var common = machine_load(table, 4) + 4; var entry = table + common;
+    assert(machine_load(table + 4, 4) == 0 && machine_load(entry + 4, 4) == common + 4, "an entry doesn't find what all have in common");
+    assert(table[8] == 1 && table[9] == b'z' && table[10] == b'R' && table[11] == 0 && table[13] == 120 && table[15] == 1, "an unknown form");
+    assert(table[16] == (width == 4 ? 27 : 16) && machine_load(entry + 8 + width, width) == bytes && entry[8 + width * 2] == 0, "a wrong function");
+    dwarf_run(&s, table + 17, common - 17, 0, table[12]);
+    var start = 9 + convert(u64, width) * 2;
+    dwarf_run(&s, entry + start, machine_load(entry, 4) + 4 - start, stop, table[12]);
+    var found = *p; var base = p.registers[from_dwarf(p.arm64, convert(u32, s.register))] + s.amount; var back: u64 = p.registers[30];
+    for (var i: u32 = 0 .. 96) {
+        if !s.known[i] { continue; }
+        var value = *p.word(base - s.saved[i] * 8);
+        if i == table[14] { back = value; }
+        if p.arm64 || i != 16 { found.registers[from_dwarf(p.arm64, i)] = value; }
+    }
+    found.registers[stack_of(p)] = base;
+    *p = found;
+    return back;
+}
+
+// Windows on x64. It sees in the instructions whether the function is just ending.
+fn windows_ends(p: Processor*, at: u8*): bool {
+    var length: u64 = 0;
+    if at[0] == 72 && (at[1] == 131 || at[1] == 129) && at[2] == 196 { length = at[1] == 131 ? 4 : 7; }
+    else if at[0] == 72 && at[1] == 141 && (at[2] == 101 || at[2] == 165) { length = at[2] == 101 ? 4 : 7; }
+    var next = length;
+    while at[next] >= 88 && at[next] < 96 || at[next] == 65 && at[next + 1] >= 88 && at[next + 1] < 96 { next += at[next] == 65 ? 2 : 1; }
+    if at[next] != 195 { return false; }
+    if length != 0 { processor_x64(p, at); }
+    while length != next { processor_x64(p, at + length); length += at[length] == 65 ? 2 : 1; }
+    return true;
+}
+fn windows_find(p: Processor*, table: u8*, code: u8*, stop: u32): u64 {
+    var r = &p.registers[0]; var sp = X64Stack;
+    var base_register = table[3] & 15; var up = convert(u64, table[3] >> 4) * 16; var base = r[sp];
+    assert(table[0] == 1 && table[1] <= 255, "an unknown form");
+    if stop < table[1] || !windows_ends(p, code + stop) {
+        for (var pass = 0 .. 2) {
+            for (var i: u32 = 0; i < table[2];) {
+                var slot = convert(u32, machine_load(table + 4 + i * 2, 2)); var step = slot >> 8 & 15; seen[SeenX64 + step] = true; var detail = slot >> 12; var more = table + 6 + i * 2;
+                i += step == 1 ? detail == 0 ? 2 : 3 : step == 4 || step == 8 ? 2 : step == 5 || step == 9 ? 3 : 1;
+                if (slot & 255) > stop { continue; }
+                // The registers lie above the stack register as it is behind the start.
+                if pass == 0 { if step == 3 { base = r[base_register] - up; } continue; }
+                match step {
+                    0 => { r[detail] = *p.word(r[sp]); r[sp] += 8; }
+                    1 => { r[sp] += detail == 0 ? machine_load(more, 2) * 8 : machine_load(more, 4); }
+                    2 => { r[sp] += detail * 8 + 8; }
+                    3 => { r[sp] = r[base_register] - up; }
+                    4 => { r[detail] = *p.word(base + machine_load(more, 2) * 8); }
+                    5 => { r[detail] = *p.word(base + machine_load(more, 4)); }
+                    8 => { r[detail + MachineFloats] = *p.word(base + machine_load(more, 2) * 16); }
+                    9 => { r[detail + MachineFloats] = *p.word(base + machine_load(more, 4)); }
+                    _ => { assert(false, "a step that nobody knows"); }
+                }
+            }
+        }
+    }
+    r[sp] += 8;
+    return *p.word(r[sp] - 8);
+}
+
+// Windows on arm64. Each instruction of the start and of an end has one code.
+fn code_bytes(code: u8): u32 { return code == 224 ? 4 : code == 226 || code >= 192 && code < 224 ? 2 : 1; }
+fn codes_until_end(codes: u8*): u32 { var count: u32 = 0; while codes[0] != 228 { codes += code_bytes(codes[0]); count++; } return count; }
+fn windows_arm64_find(p: Processor*, table: u8*, bytes: u32, stop: u32): u64 {
+    var head = convert(u32, machine_load(table, 4)); var ends = head >> 22 & 31; var words = head >> 27; var next = table + 4;
+    assert((head & 262143) * 4 == bytes && (head >> 18 & 15) == 0, "a wrong function");
+    if ends == 0 && words == 0 { ends = convert(u32, machine_load(next, 2)); words = next[2]; next += 4; }
+    var codes = next + ends * 4; var from = codes; var place = stop / 4; var done: u32 = 0;
+    var length = codes_until_end(codes);
+    if place < length { done = length - place; }
+    for (var i: u32 = 0 .. ends) {
+        var scope = convert(u32, machine_load(next + i * 4, 4)); var begin = scope & 262143; var own = codes + (scope >> 22);
+        assert((scope >> 22) < words * 4, "an end has no codes");
+        if place >= begin && place <= begin + codes_until_end(own) { from = own; done = place - begin; }
+    }
+    for (var i: u32 = 0 .. done) { from += code_bytes(from[0]); }
+    var r = &p.registers[0];
+    while from[0] != 228 {
+        var code = convert(u32, from[0]); var both = code << 8 | from[1];
+        seen[code] = true;
+        // First the registers, and how many of them, and where they lie. Then how far the stack register moves.
+        var register: u32 = 0; var count: u64 = 0; var steps = both & 63; var moves = false; var second: u32 = 0;
+        if code < 32 { r[31] += code * 16; }
+        else if code < 64 { register = 19; count = 2; steps = code & 31; moves = true; }
+        else if code < 192 { register = 29; count = 2; steps = code & 63; moves = code >= 128; if moves { steps++; } }
+        else if code < 200 { r[31] += (both & 2047) * 16; }
+        else if code < 208 { register = 19 + (both >> 6 & 15); count = 2; moves = code >= 204; if moves { steps++; } }
+        else if code < 212 { register = 19 + (both >> 6 & 15); count = 1; }
+        else if code < 214 { register = 19 + (both >> 5 & 15); count = 1; steps = (both & 31) + 1; moves = true; }
+        else if code < 216 { register = 19 + (both >> 6 & 7) * 2; count = 2; second = 30; }
+        else if code < 220 { register = MachineFloats + 8 + (both >> 6 & 7); count = 2; moves = code >= 218; if moves { steps++; } }
+        else if code < 222 { register = MachineFloats + 8 + (both >> 6 & 7); count = 1; }
+        else if code == 222 { register = MachineFloats + 8 + (both >> 5 & 7); count = 1; steps = (both & 31) + 1; moves = true; }
+        else if code == 224 { r[31] += (convert(u64, from[1]) << 16 | convert(u64, from[2]) << 8 | from[3]) * 16; }
+        else if code == 225 { r[31] = r[29]; }
+        else if code == 226 { r[31] = r[29] - convert(u64, from[1]) * 8; }
+        else { assert(code == 227, "a code that nobody knows"); }
+        var at = moves ? r[31] : r[31] + steps * 8;
+        if count != 0 { r[register] = *p.word(at); }
+        if count == 2 { r[second != 0 ? second : register + 1] = *p.word(at + 8); }
+        if moves { r[31] += steps * 8; }
+        from += code_bytes(from[0]);
+    }
+    return r[30];
+}
+
+// The short form of macOS, which is only for places where the whole frame is there.
+fn compact_find(p: Processor*, code: u32): u64 {
+    var r = &p.registers[0];
+    if !p.arm64 { assert(code >> 24 == 2, "an unknown form"); r[4] += (code >> 16 & 255) * 8; return *p.word(r[4] - 8); }
+    if code >> 24 == 2 { r[31] += (code >> 12 & 4095) * 16; return r[30]; }
+    assert(code == 67108864, "an unknown form");
+    var record = r[29];
+    r[31] = record + 16; r[29] = *p.word(record);
+    return *p.word(record + 8);
+}
+
+// Forms that the small program doesn't have. The frame of the first one is so large that every number needs its
+// longest form. The second one ends at two places, which look the same.
+fn rare_x64(c: MachineCalls*): void {
+    var rsp = X64Stack; var xmm7 = MachineFloats + 7;
+    c.now = 1;
+    c.put("4157"); c.base(rsp, 16); c.saved(15, 16);                        // push r15
+    c.put("56"); c.base(rsp, 24); c.saved(6, 24);                           // push rsi
+    c.put("57"); c.base(rsp, 32); c.saved(7, 32);                           // push rdi
+    c.put("4881ece8c81000"); c.base(rsp, 1100040);                          // sub rsp, 1100008
+    c.put("4c89ac24c0270900"); c.saved(13, 500040);                         // mov [rsp + 600000], r13
+    c.put("0f29bc24d0c81000"); c.saved(xmm7, 56);                           // movaps [rsp + 1099984], xmm7
+    c.put("41bd05000000"); c.put("be06000000"); c.put("bf07000000");        // mov r13d, 5; mov esi, 6; mov edi, 7
+    c.put("0f28bc24d0c81000");                                              // movaps xmm7, [rsp + 1099984]
+    c.put("4c8bac24c0270900");                                              // mov r13, [rsp + 600000]
+    c.put("4881c4e8c81000"); c.base(rsp, 32);                               // add rsp, 1100008
+    c.put("5f"); c.base(rsp, 24);                                           // pop rdi
+    c.put("5e"); c.base(rsp, 16);                                           // pop rsi
+    c.put("415f"); c.gone();                                                // pop r15
+    c.put("c3");                                                            // ret
+    c.now = 2;
+    c.put("4156"); c.base(rsp, 16); c.saved(14, 16);                        // push r14
+    c.put("4883ec20"); c.base(rsp, 48);                                     // sub rsp, 32
+    c.put("41be05000000");                                                  // mov r14d, 5
+    c.put("7507");                                                          // jne the second half
+    for (var half = 0 .. 2) {
+        c.put("4883c420"); c.base(rsp, 16);                                 // add rsp, 32
+        c.put("415e"); c.gone();                                            // pop r14
+        c.put("c3");                                                        // ret
+        if half == 0 { c.again(); c.put("41be06000000"); }                  // mov r14d, 6
+    }
+    c.now = 3;
+    c.put("4883ec28"); c.base(rsp, 48);                                     // sub rsp, 40
+    c.put("7505");                                                          // jne the second half
+    for (var half = 0 .. 2) {
+        c.put("4883c428"); c.gone();                                        // add rsp, 40
+        c.put("c3");                                                        // ret
+        if half == 0 { c.again(); }
+    }
+}
+fn rare_arm64(c: MachineCalls*): void {
+    var sp = Arm64Stack; var d8 = MachineFloats + 8;
+    c.now = 1;
+    c.word("a9ba53f3"); c.base(sp, 96); c.saved(19, 96); c.saved(20, 88);   // stp x19, x20, [sp, #-96]!
+    c.word("a9017bf5"); c.saved(21, 80); c.saved(30, 72);                   // stp x21, x30, [sp, #16]
+    c.word("f90013f6"); c.saved(22, 64);                                    // str x22, [sp, #32]
+    c.word("6d0327e8"); c.saved(d8, 48); c.saved(d8 + 1, 40);               // stp d8, d9, [sp, #48]
+    c.word("fd0023ea"); c.saved(d8 + 2, 32);                                // str d10, [sp, #64]
+    c.word("d11003ff"); c.base(sp, 1120);                                   // sub sp, sp, #1024
+    c.word("d14043ff"); c.base(sp, 66656);                                  // sub sp, sp, #65536
+    c.word("52800033"); c.word("52800056");                                 // mov w19, #1; mov w22, #2
+    c.word("35000120");                                                     // cbnz w0, the second half
+    for (var half = 0 .. 2) {
+        c.word("914043ff"); c.base(sp, 1120);                               // add sp, sp, #65536
+        c.word("911003ff"); c.base(sp, 96);                                 // add sp, sp, #1024
+        c.word("fd4023ea");                                                 // ldr d10, [sp, #64]
+        c.word("6d4327e8");                                                 // ldp d8, d9, [sp, #48]
+        c.word("f94013f6");                                                 // ldr x22, [sp, #32]
+        c.word("a9417bf5");                                                 // ldp x21, x30, [sp, #16]
+        c.word("a8c653f3"); c.gone();                                       // ldp x19, x20, [sp], #96
+        c.word("d65f03c0");                                                 // ret
+        if half == 0 { c.again(); c.word("52800075"); }                     // mov w21, #3
+    }
+    c.now = 2;
+    c.word("f81f0ff3"); c.base(sp, 16); c.saved(19, 16);                    // str x19, [sp, #-16]!
+    c.word("6dbe27e8"); c.base(sp, 48); c.saved(d8, 48); c.saved(d8 + 1, 40);   // stp d8, d9, [sp, #-32]!
+    c.word("fc1f0fea"); c.base(sp, 64); c.saved(d8 + 2, 64);                // str d10, [sp, #-16]!
+    c.word("a9bf7bfd"); c.base(sp, 80); c.saved(29, 80); c.saved(30, 72);   // stp x29, x30, [sp, #-16]!
+    c.word("910003fd"); c.base(29, 80);                                     // mov x29, sp
+    c.word("d103c3ff");                                                     // sub sp, sp, #240
+    c.word("52800093");                                                     // mov w19, #4
+    c.word("910003bf"); c.base(sp, 80);                                     // mov sp, x29
+    c.word("a8c17bfd"); c.base(sp, 64);                                     // ldp x29, x30, [sp], #16
+    c.word("fc4107ea"); c.base(sp, 48);                                     // ldr d10, [sp], #16
+    c.word("6cc227e8"); c.base(sp, 16);                                     // ldp d8, d9, [sp], #32
+    c.word("f84107f3"); c.gone();                                           // ldr x19, [sp], #16
+    c.word("d65f03c0");                                                     // ret
+    c.now = 3;
+    c.word("d100c3ff"); c.base(sp, 48);                                     // sub sp, sp, #48
+    c.word("35000060");                                                     // cbnz w0, the second half
+    for (var half = 0 .. 2) {
+        c.word("9100c3ff"); c.gone();                                       // add sp, sp, #48
+        c.word("d65f03c0");                                                 // ret
+        if half == 0 { c.again(); }
+    }
+}
+
+// Which steps of Windows a table has had: on arm64 the first byte of each code, and behind them those of x64.
+var SeenX64: u32 = 256;
+var seen: bool[272];
+// Many functions with frames that chance has made.
+test() {
+    var random: Random; random.seed(2027, 1);
+    seen = default;
+    for (var i = 0 .. 300) {
+        var c: MachineCalls = default; defer machine_calls_dispose(&c);
+        var arm64 = i % 2 == 1; var system = i % 4 < 2 ? MachineSystem.Linux : MachineSystem.Windows; var counts: Counts = default;
+        for (var k = 0 .. 5) { c.now = convert(u32, k) + 1; if arm64 { random_frame_arm64(&c, &random); } else { random_frame_x64(&c, &random); } }
+        c.copies = 1; machine_calls_functions(&c);
+        for (var k = 0 .. 5) { try_function(&c.functions.data[k], &c.starts[k], arm64, system, &counts); }
+    }
+    var steps: u8[8] = {0, 1, 2, 3, 4, 5, 8, 9};
+    foreach (var step in &steps) { assert(seen[SeenX64 + step], "no frame had this step"); }
+    // For each form on arm64 the first code and the one behind the last.
+    var forms: u8[2][16] = {{0, 32}, {64, 128}, {128, 192}, {192, 200}, {200, 204}, {204, 208}, {208, 212}, {212, 214}, {214, 216}, {216, 218}, {218, 220}, {220, 222}, {222, 223},
+        {224, 225}, {225, 226}, {226, 227}};
+    foreach (var &form in &forms) {
+        var found = false;
+        for (var code = (*form)[0] .. (*form)[1]) { found ||= seen[code]; }
+        assert(found, "no frame had this form");
+    }
+}
+
+// Windows has no words for these two: a register at no multiple of 8, and an instruction for two registers
+// that don't follow each other.
+fn strange_x64(c: MachineCalls*): void {
+    c.now = 1;
+    c.put("4883ec28"); c.base(X64Stack, 48);                                // sub rsp, 40
+    c.put("48895c2414"); c.saved(3, 28);                                    // mov [rsp + 20], rbx
+    c.put("488b5c2414");                                                    // mov rbx, [rsp + 20]
+    c.put("4883c428"); c.gone();                                            // add rsp, 40
+    c.put("c3");                                                            // ret
+}
+fn strange_arm64(c: MachineCalls*): void {
+    c.now = 1;
+    c.word("d10083ff"); c.base(Arm64Stack, 32);                             // sub sp, sp, #32
+    c.word("a90157f3"); c.saved(19, 16); c.saved(21, 8);                    // stp x19, x21, [sp, #16]
+    c.word("a94157f3");                                                     // ldp x19, x21, [sp, #16]
+    c.word("910083ff"); c.gone();                                           // add sp, sp, #32
+    c.word("d65f03c0");                                                     // ret
+}
+
+// A function gives these back as they were. Windows has more of them on x64.
+fn is_kept(p: Processor*, register: u32): bool {
+    var float = register >= MachineFloats;
+    if p.arm64 { return float ? register >= MachineFloats + 8 && register < MachineFloats + 16 : register >= 19 && register < 30; }
+    if float { return p.windows && register >= MachineFloats + 6 && register < MachineFloats + 16; }
+    if register == 6 || register == 7 { return p.windows; }
+    return register == 3 || register == 5 || register >= 12 && register < 16;
+}
+fn right_caller(p: Processor*, back: u64): void {
+    assert(back == ReturnPlace, "a wrong place to go on");
+    assert(p.registers[stack_of(p)] == StackTop + (p.arm64 ? 0 : 8), "a wrong stack");
+    for (var i: u32 = 0 .. 64) { assert(!is_kept(p, i) || p.registers[i] == p.first + i, "a wrong register"); }
+}
+// How many instructions had a table of each kind.
+struct Counts { instructions: u32; windows: u32; compact: u32; }
+fn try_function(f: MachineFunction*, starts: vector(u32)*, arm64: bool, system: MachineSystem, counts: Counts*): void {
+    var dwarf: u8[2048]; var wide: u8[2048]; var windows: u8[2048];
+    var b: FrameBytes = {at: &dwarf[0], ..default}; dwarf_common(&b, arm64, 4); dwarf_entry(&b, f, arm64, 4, DwarfCommonBytes, 0, 0);
+    b = {at: &wide[0], ..default}; dwarf_common(&b, arm64, 8); dwarf_entry(&b, f, arm64, 8, DwarfCommonBytes, 0, 0);
+    b = {at: &windows[0], ..default};
+    assert(coff_entry(&b, f, arm64), "Windows has no table for it");
+    var compact = compact_frame(f, arm64); var begun = frame_start_steps(f, arm64);
+    var p: Processor; var jump: Processor = default; var trial: Processor;
+    processor_start(&p, arm64);
+    p.windows = system == MachineSystem.Windows;
+    foreach (var at in starts) {
+        trial = p; right_caller(&trial, dwarf_find(&trial, &dwarf[0], 4, f.bytes, at));
+        trial = p; right_caller(&trial, dwarf_find(&trial, &wide[0], 8, f.bytes, at));
+        counts.instructions++;
+        if f.step_count != 0 {
+            trial = p; right_caller(&trial, arm64 ? windows_arm64_find(&trial, &windows[0], f.bytes, at) : windows_find(&trial, &windows[0], f.code, at));
+            counts.windows++;
+        }
+        var passed: u32 = 0;
+        while passed < f.step_count && f.steps[passed].at <= at { passed++; }
+        if passed == begun && compact != compact_more(arm64) { trial = p; right_caller(&trial, compact_find(&trial, compact)); counts.compact++; }
+        // Where the function jumps over one of its ends, it goes on as it was there.
+        var code = f.code + at;
+        if arm64 ? code[3] == 53 : code[0] == 117 { jump = p; }
+        if arm64 { processor_arm64(&p, code); } else { processor_x64(&p, code); }
+        if arm64 ? machine_load(code, 4) == 3596551104 : code[0] == 195 { right_caller(&p, arm64 ? p.registers[30] : *p.word(p.registers[X64Stack] - 8)); p = jump; }
+    }
+}
+test() {
+    for (var i = 0 .. 4) {
+        var c: MachineCalls = default; defer machine_calls_dispose(&c);
+        var arm64 = i % 2 == 1; var system = i < 2 ? MachineSystem.Linux : MachineSystem.Windows; var counts: Counts = default;
+        if i < 2 { machine_calls(&c, system, arm64, 1); } else { if arm64 { rare_arm64(&c); } else { rare_x64(&c); } c.copies = 1; machine_calls_functions(&c); }
+        for (var k = 0 .. 6) { if c.functions.data[k].code != null { try_function(&c.functions.data[k], &c.starts[k], arm64, system, &counts); } }
+        assert(counts.instructions > 25 && counts.windows > 25 && (i >= 2 || counts.compact > 3), "too few instructions were tried");
+    }
+}
+test() {
+    for (var i = 0 .. 2) {
+        var c: MachineCalls = default; defer machine_calls_dispose(&c);
+        if i == 0 { strange_x64(&c); } else { strange_arm64(&c); }
+        c.copies = 1; machine_calls_functions(&c);
+        var room: u8[2048]; var b: FrameBytes = {at: &room[0], ..default};
+        assert(!coff_entry(&b, &c.functions.data[0], i == 1), "a table says something wrong about this frame");
+    }
+}

@@ -1,25 +1,21 @@
 import {TowerWASI} from './wasi-host.mjs';
-import {compilerWorkerError, compilerHeap} from './compiler-threads.mjs';
+import {compilerWorkerError, compilerCheck} from './compiler-threads.mjs';
 import {compilerThreadPort} from './compiler-worker-group.mjs';
 
-let instance, status, failures, heap, slot, callback;
+let instance, status, failures, slot, callback;
 const unsupported = () => { throw new Error('Compiler kernel attempted a coordinator-only host operation'); };
 async function message(data, post) {
   try {
     if (data.initialize) {
-      ({status, failures, heap, slot} = data);
-      const check = () => {
-        if (!Atomics.load(heap, 1)) return;
-        const error = compilerWorkerError(status, failures); if (error) throw error;
-      };
+      ({status, failures, slot} = data);
+      const check = () => { const error = compilerWorkerError(status, failures); if (error) throw error; };
       const wasi = new TowerWASI();
       instance = await WebAssembly.instantiate(data.module, {
         env: {memory:data.memory, work_host_available: () => 1, work_host_capacity: () => 1,
           work_host_pool_capacity: () => 1,
           work_host_thread_started:unsupported, work_host_thread_joined:unsupported,
           work_host_entry: () => callback, tw_foreign_call:unsupported,
-          work_host_time: () => BigInt(Date.now()) * 1000000n,
-          ...compilerHeap(data.memory, heap, check)},
+          work_host_time: () => BigInt(Date.now()) * 1000000n, work_host_check: compilerCheck(data.memory, check)},
         wasi_snapshot_preview1: wasi.wasiImport,
         wasi: {'thread-spawn':unsupported}, tower_host:{call:unsupported},
       });
@@ -42,7 +38,8 @@ async function message(data, post) {
       const size = failures.length / status.length;
       failures.set(bytes.subarray(0, size - 1), slot * size);
       Atomics.store(status, slot, 3); Atomics.notify(status, slot);
-      Atomics.store(heap, 1, 1); Atomics.notify(heap, 0);
+      // Now Tower's threads ask for this error as soon as they use the heap or wait.
+      instance?.exports.work_thread_failed();
     }
     post({error:error.stack || error.message});
   }

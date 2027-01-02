@@ -6,6 +6,8 @@ import .library.work_vector;
 import .library.work_budget_types;
 
 import interpreter_types;
+import component_kinds;
+import .library.entity_types;
 
 // Remaining host callbacks and existing shared type queries only.
 // FoundationNode and FoundationType are composed from foundation_nodes.tower.
@@ -76,28 +78,9 @@ fn im_call_type_equal(a: FoundationType*, b: FoundationType*): bool {
     return semantic_width(a) == semantic_width(b);
 }
 
+// Each node has a pointer to its data at hand, and a checked program keeps them where they are.
 fn im_node(node: void*): FoundationNode* {
-    return sem_get(node);
-}
-
-// Direct-mapped memoization of component lookup, scoped to an immutable checked
-// program. Collisions are checked with the full entity key, never trusted hashes.
-// ix_init admits and initializes this storage before any executable lookup.
-fn im_cached_node(m: IMState*, node: void*): FoundationNode* {
-    var key = convert(u64, bits(usize, node));
-    var hash = key / 16;
-    var high = key / 4096;
-    hash = hash ^ high;
-    hash &= convert(u64, m.node_cache.length - 1);
-    var index = convert(usize, hash);
-    var entry = &m.node_cache.data[index];
-    if entry.key == key {
-        return bits(FoundationNode*, convert(usize, entry.value));
-    }
-    var value = sem_get(node);
-    entry.key = key;
-    entry.value = convert(u64, bits(usize, value));
-    return value;
+    return node == null ? null : bits(FoundationNode*, bits(Entity*, node).near[NearFoundation]);
 }
 
 fn im_binding(node: void*): void* {

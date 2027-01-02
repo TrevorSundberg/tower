@@ -74,6 +74,8 @@ export fn sem_defer_clone(c: SemanticContext*, parent: void*, original: void*, c
     fill(&value.locals, 0, sizeof(vector(void*)));
     fill(&value.parameters, 0, sizeof(vector(void*)));
     fill(&value.attributes, 0, sizeof(vector(void*)));
+    // A copy of a cut is only an empty block, so the copy of what stands behind it counts.
+    if value.kind == KBlock { value.op = 0; value.binding = null; }
     if !sem_defer_copy_text(c, original, &value.name, &source.name)
         || !sem_defer_copy_text(c, original, &value.comments, &source.comments) { return null; }
     sem_evaluation_clone(c, original, entity);
@@ -178,6 +180,7 @@ fn sem_defer_hygiene(c: SemanticContext*): void {
 
 struct SemanticDeferCursor {
     deferred: void*;
+    region: SemanticRegion*;
     loops: usize;
     locals: usize;
     frame_size: usize;
@@ -197,10 +200,12 @@ fn sem_defer_begin(c: SemanticContext*, n: void*, depth: u32, state: SemanticDef
     c.has_defer = true;
     var function = sem_get(c.current);
     state.deferred = c.deferred;
+    state.region = c.region;
     state.loops = c.loops;
     state.locals = function.locals.length;
     state.frame_size = function.frame_size;
     c.deferred = null;
+    c.region = null;
     c.loops = 0;
     c.deferring++;
     return true;
@@ -210,6 +215,7 @@ fn sem_defer_finish(c: SemanticContext*, n: void*, state: SemanticDeferCursor*, 
     c.deferring--;
     c.loops = state.loops;
     c.deferred = state.deferred;
+    c.region = state.region;
     // The checked prototype is metadata, not an executable local allocation.
     // Each emitted cleanup owns fresh declarations and frame slots.
     var function = sem_get(c.current);

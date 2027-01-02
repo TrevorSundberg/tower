@@ -83,6 +83,12 @@ export fn lex_table_set_alphabet(table: LexerTable*, values: u32*, count: usize)
         var bytes = count *sizeof(u32);
         copy(table.alphabet.data, values, bytes);
         table.alphabet.length = count;
+        table.ascii = default;
+        for (var column = 0 .. count - 1) {
+            for (var each = convert(usize, values[column]); each < convert(usize, values[column + 1]) && each < countof(table.ascii); each++) {
+                table.ascii[each] = convert(u8, column + 1);
+            }
+        }
     }
     return ok;
 }
@@ -172,27 +178,26 @@ export fn lex_table_match(table: LexerTable*, source: u8*, length: usize, start:
     var position = start;
     var longest: usize = 0;
     var state: usize = 0;
-    loop {
-        var done = position >= length;
-        if done {
-            return longest;
+    if table.accepting.length == 0 { return 0; }
+    var columns = table.alphabet.length - 1;
+    while position < length {
+        var byte = convert(usize, source[position]);
+        var bytes: usize = 1;
+        var next: i32;
+        if byte < countof(table.ascii) {
+            var column = convert(usize, table.ascii[byte]);
+            if column == 0 { return longest; }
+            next = table.transitions.data[state * columns + column - 1];
+        } else {
+            var scalar: u32;
+            bytes = tower_utf8_decode(source + position, length - position, &scalar);
+            if bytes == 0 { return longest; }
+            next = lex_table_step(table, state, scalar);
         }
-        var scalar: u32;
-        var begin = source + position;
-        var remaining = length -position;
-        var bytes = tower_utf8_decode(begin, remaining, &scalar);
-        if bytes == 0 {
-            return longest;
-        }
-        var next = lex_table_step(table, state, scalar);
-        done = next < 0;
-        if done {
-            return longest;
-        }
-        state = next;
-        position = position + bytes;
-        if table.accepting.data[state] != 0 {
-            longest = position - start;
-        }
+        if next < 0 { return longest; }
+        state = convert(usize, next);
+        position += bytes;
+        if table.accepting.data[state] != 0 { longest = position - start; }
     }
+    return longest;
 }

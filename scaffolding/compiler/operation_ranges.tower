@@ -114,6 +114,7 @@ fn range_operation(code: OpCode, mask: u64, sign: u64, a: Range, b: Range): Rang
         }
         OpCode.Min => { return {low: a.low < b.low ? a.low : b.low, high: a.high < b.high ? a.high : b.high}; }
         OpCode.Max => { return {low: a.low > b.low ? a.low : b.low, high: a.high > b.high ? a.high : b.high}; }
+        OpCode.RotateLeft => { return {low: 0, high: mask}; }
         _ => {}
     }
     // The others go up and down with their operands, as long as neither changes its sign.
@@ -313,11 +314,11 @@ fn range_put(r: Ranges*, row: u32, range: Range): void {
 
 // How the numbers of a type stand in order.
 struct RangeOrder { mask: u64; sign: u64; exists: bool; }
-fn range_order(r: Ranges*, type: u16): RangeOrder {
-    var types = r.writer.types.data;
+fn range_order(r: Ranges*, type: u16): RangeOrder { return range_order_of(r.writer.types.data, type, r.target.pointer_bytes); }
+fn range_order_of(types: OpType*, type: u16, pointer_bytes: u32): RangeOrder {
     var class = operation_class(types, type);
     if class == OpClass.Bool { return {mask: 1, sign: 0, exists: true}; }
-    var bytes = operation_bytes(class, r.target.pointer_bytes);
+    var bytes = operation_bytes(class, pointer_bytes);
     if bytes == 0 || class == OpClass.F32 || class == OpClass.F64 || type >= OpTypeFirst && types[type - OpTypeFirst].lanes != 0 {
         return {mask: maxof(u64), sign: 0, exists: false};
     }

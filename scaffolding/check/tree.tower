@@ -62,12 +62,17 @@ struct Place {
     copy_to: u8*;
     renew: bool;
     stop: bool;
-    stopped: bool;              // somebody has ended it, see stop_check
+    until: u64;                 // when it has to have ended, or 0
+    stopped: bool;              // somebody has ended it, see stop_check, or its time was over
 }
 
-// A list in Git that the check makes, and the step that makes it. See area_engines.tower.
-var RenewedStep: u8* = "engines/generated_code.tsv";
-var RenewedList: u8* = "/scaffolding/check/generated_code.tsv";
+// The lists in Git that the check makes: the step that makes one, and its place. See area_engines.tower.
+struct RenewedList { step: u8*; path: u8*; }
+var RenewedLists: usize = 2;
+fn renewed_list(number: usize): RenewedList {
+    if number == 0 { return {step: "engines/generated_code.tsv", path: "/scaffolding/check/generated_code.tsv"}; }
+    return {step: "engines/benchmarks.tsv", path: "/scaffolding/check/benchmarks.tsv"};
+}
 
 struct GitRun { process: ChildProcess; output: u8*; errors: u8*; }
 
@@ -158,6 +163,14 @@ fn find_repository(folder: u8*, top: ByteBuffer*): u8* {
         trim_lines(top);
     }
     return repository;
+}
+// The whole number of a tree, from any name that Git knows: a commit, too, or the beginning of a number.
+fn find_tree(name: u8*, tree: ByteBuffer*): bool {
+    var full = plain_text(name, "^{tree}"); var scratch = scratch_file(); defer { free(full); free(scratch); }
+    var words: u8*[6] = {"git", "rev-parse", "--verify", "--quiet", full, null}; var options: ProcessOptions = default;
+    if run_captured(&words[0], &options, scratch, tree) != 0 { say_line("Git knows no such tree or commit: ", name, ""); return false; }
+    trim_lines(tree);
+    return true;
 }
 fn scratch_file(): u8* {
     var folder = getenv_or("TEMP", getenv_or("TMPDIR", "/tmp"));
@@ -488,8 +501,7 @@ fn own_program(check: Check*, name: u8*, folder: u8*): void {
     set(check, "place", folder);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{first} {scaffolding}/check/{program}.tower -o {place}/{program}{exe} --foundation {scaffolding}/foundation.tower");
-    line.text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {place}/{program}.d");
-    if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
+    line.text(" --providers {scaffolding}/host/{tool-targets}.tower --depfile {place}/{program}.d");
     step(check, {name: "{program} program", run: check_copy(line.span()), makes: "{place}/{program}{exe}", depfile: "{place}/{program}.d", ..default});
 }
 // Fills the table with the rows of the files under test, which a program of their own prints. It is
@@ -515,6 +527,12 @@ fn own_table(check: Check*, state: u8*, tree: u8*): i32 {
     return 2;
 }
 
+// At least one.
+fn seconds_left(until: u64): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    var now = clock_now();
+    return check_copy(line.value(until > now + Second ? (until - now) / Second : 1).span());
+}
 fn whole_check(place: Place*): bool { return place.names.length == 0 && !place.list && !place.times; }
 // The first whole check can take long and need much room, so it says that before it begins.
 fn say_first_check(place: Place*, whole: u8*): void {
@@ -557,6 +575,8 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(u8*, 
     var self = plain_text(own.data, "/check.exe");
     if !file_exists(self) { self = plain_text(own.data, place.system == CheckSystem.Windows ? "/program.exe" : "/program"); }
     var status = make_programs(place.state, tree.data, self);
+    place.stopped = status == 3;
+    if place.stopped { say_line("Stopped before its first step", "", ""); }
     if status != 0 { return status == 1 ? TreeVerdict.Failed : TreeVerdict.Stopped; }
 
     // The rest is up to the check program of these files.
@@ -569,6 +589,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(u8*, 
     if place.list { add_text(&words, "--list"); }
     if place.times { add_text(&words, "--times"); }
     if place.copy != null { add_text(&words, "--take"); add_text(&words, place.copy); }
+    if place.until != 0 { add_text(&words, "--seconds"); add_text(&words, seconds_left(place.until)); }
     foreach (var name in &place.names) { add_text(&words, name); }
     add_text(&words, null);
     var inner: ChildProcess = default;
@@ -711,11 +732,11 @@ fn say_times(engine: Engine*, names: vector(u8*)*): i32 {
     return 0;
 }
 // The part that the check program of the files under test does, started by run_check:
-// --inside STATE TREE [--fresh] [--strict] [--no-cards] [--list] [--times] [--take MADE] [NAME...]
+// --inside STATE TREE [--fresh] [--strict] [--no-cards] [--list] [--times] [--take MADE] [--seconds N] [NAME...]
 fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32 {
     var opened: Opened = default;
     var state = words.data[1]; var tree = words.data[2];
-    var list = false; var times = false; var strictly = false;
+    var list = false; var times = false; var strictly = false; var began = clock_now();
     var names: vector(u8*) = default;
     for (var i: usize = 3 .. words.length) {
         if words.data[i] == "--fresh" { opened.engine.judge.fresh = true; }
@@ -724,6 +745,7 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
         else if words.data[i] == "--list" { list = true; }
         else if words.data[i] == "--times" { times = true; }
         else if words.data[i] == "--take" && i + 1 < words.length { i++; opened.engine.taken = words.data[i]; }
+        else if words.data[i] == "--seconds" && i + 1 < words.length { i++; opened.engine.until = began + convert(u64, atoi(words.data[i])) * Second; }
         else { add_text(&names, words.data[i]); }
     }
     if !know_files(state, tree) { return 2; }
@@ -739,8 +761,13 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
     if status != 2 && !files_kept(state, &opened.engine) { opened.engine.spoiled = true; status = 1; results_drop(&opened.results); }
     if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
     if status == 2 { return 2; }
+    // Whoever asks for such a step wants to read what it found out, such as a table of times.
+    foreach (var &trial in &opened.engine.judge.trials) {
+        if trial.stage != Stage.Passed || !trial.plan.row.always || !runs_when_asked(trial.plan.row.name) { continue; }
+        var output = output_path(&opened.engine.judge, trial); say_file(output); free(output);
+    }
     say_summary(&opened.engine);
-    if opened.engine.ran != 0 { clean_common(&opened.engine.judge.shared, shared_limit(state), dropped); }
+    if opened.engine.ran != 0 { clean_common(&opened.engine.judge.shared, shared_limit(state), dropped); clean_gone(state); }
     if !strictly || status != 0 { return status; }
     var strict: Strict = default;
     status = run_strictly(&strict, &opened.engine, &names);
@@ -798,7 +825,6 @@ fn start_compiler(words: vector(u8*)*): i32 {
     }
     filled_words(&check, null, "{first}", "", &all);
     for (var i: usize = 1 .. words.length) { add_text(&all, words.data[i]); }
-    filled_words(&check, null, check.system == CheckSystem.Windows ? "--cc {clang} --link {first-folder}/lib/kernel32.lib" : "--cc {clang}", "", &all);
     add_text(&all, null);
     if !environment.inherit() || !environment.change(plain_text("PATH=", step_path(&check)))
         || (check.system != CheckSystem.Windows && !environment.change(value_of(&check, "first-needs"))) { no_memory(); }
@@ -808,10 +834,15 @@ fn start_compiler(words: vector(u8*)*): i32 {
     return compiler.status;
 }
 
-// Puts the list into the clone.
-fn list_renewed(place: Place*, clone: u8*): bool {
+// Puts the lists into the clone.
+fn lists_renewed(place: Place*, clone: u8*): bool {
+    var fine = true;
+    for (var i: usize = 0 .. RenewedLists) { var list = renewed_list(i); fine = list_renewed(place, clone, &list) && fine; }
+    return fine;
+}
+fn list_renewed(place: Place*, clone: u8*, list: RenewedList*): bool {
     var new: ByteBuffer = default; var old: ByteBuffer = default; defer { bytes_dispose(&new); bytes_dispose(&old); }
-    var made = plain_text(place_path(place, "/build/"), RenewedStep); var path = plain_text(clone, RenewedList);
+    var made = plain_text(place_path(place, "/build/"), list.step); var path = plain_text(clone, list.path);
     var error = file_read_all(made, 1 << 30, &new);
     if error == 0 && file_read_all(path, 1 << 30, &old) == 0 && bytes_compare(new.data, new.length, old.data, old.length) == 0 { say_line("This list is up to date: ", path, ""); return true; }
     if error == 0 { error = file_write_atomic(path, new.data, new.length); }
@@ -823,7 +854,7 @@ fn list_renewed(place: Place*, clone: u8*): bool {
 fn check_files(words: vector(u8*)*): i32 {
     if words.length > 1 && words.data[0] == "--program" { return start_compiler(words); }
     var place: Place = default;
-    var tree: ByteBuffer = default;
+    var tree: ByteBuffer = default; var wanted: u8* = null;
     for (var i: usize = 0 .. words.length) {
         var word = words.data[i];
         if word == "--fresh" { place.fresh = true; }
@@ -831,17 +862,19 @@ fn check_files(words: vector(u8*)*): i32 {
         else if word == "--no-cards" { place.no_cards = true; }
         else if word == "--list" { place.list = true; }
         else if word == "--times" { place.times = true; }
-        else if word == "--renew" { place.renew = true; add_text(&place.names, RenewedStep); }
+        else if word == "--renew" { place.renew = true; for (var list: usize = 0 .. RenewedLists) { add_text(&place.names, renewed_list(list).step); } }
         else if word == "--stop" { place.stop = true; }
         else if word == "--tree" && i + 1 < words.length {
             i++;
-            if !bytes_append(&tree, words.data[i], strlen(words.data[i]) + 1) { no_memory(); }
-            tree.length--;
+            wanted = words.data[i];
         } else if word == "--copy" && i + 1 < words.length && cut_name(words.data[i + 1], &place.copy_to) {
             i++;
             place.copy = words.data[i];
+        } else if word == "--minutes" && i + 1 < words.length && atoi(words.data[i + 1]) > 0 {
+            i++;
+            place.until = clock_now() + convert(u64, atoi(words.data[i])) * 60 * Second;
         } else if word[0] == b'-' {
-            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--no-cards] [--list] [--times] [--renew] [--stop] [--tree ID] [--copy MADE=FOLDER] [NAME...]");
+            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--no-cards] [--list] [--times] [--renew] [--stop] [--tree ID] [--minutes N] [--copy MADE=FOLDER] [NAME...]");
             return 2;
         } else { add_text(&place.names, word); }
     }
@@ -850,10 +883,11 @@ fn check_files(words: vector(u8*)*): i32 {
     var clone: ByteBuffer = default;
     place.repository = find_repository(null, &clone);
     if place.repository == null { say_line("Start this in a clone of the repository", "", ""); return 2; }
+    if wanted != null && !find_tree(wanted, &tree) { return 2; }
     if place.copy != null && !nobody_works_in(place.copy_to) { say_line("--copy replaces a whole folder. So this one has to be missing, empty or ignored by Git: ", place.copy_to, ""); return 2; }
     if place.stop { return stop_check(&place, clone.data, &tree); }
     match run_check(&place, clone.data, &tree, null, null) {
-        TreeVerdict.Passed => { return !place.renew || list_renewed(&place, clone.data) ? 0 : 2; }
+        TreeVerdict.Passed => { return !place.renew || lists_renewed(&place, clone.data) ? 0 : 2; }
         TreeVerdict.Failed => { return 1; }
         _ => { return place.stopped ? 3 : 2; }
     }

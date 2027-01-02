@@ -1,0 +1,37 @@
+import tower;
+import library.number_instructions;
+
+// What the functions of library/number_instructions.tower give, as bits. Who reads the instructions of this
+// program computes them in another way.
+fn show(x: f32): void { print(bits(u32, x)); }
+fn wide(x: f64): void { print(bits(u64, x)); }
+var none = bits(f32, 2143289345); var negative_none = bits(f32, 4290772999);
+var wide_none = bits(f64, 18444492273895866375); var zero: f32 = 0; var below: f32 = -zero;
+
+// Numbers of every kind. A NaN is never taken, and of two zeros it counts which one.
+print(min(3, 7)); print(max(3, 7)); print(min(-3, 7)); print(max(i8, -128, -127));
+var large: u32 = 4294967295; var one: u32 = 1; print(min(large, one)); print(max(large, one));
+var least: i64 = -9223372036854775807; print(min(least, 5)); print(max(u64, 18446744073709551615, 0));
+show(min(f32, zero, below)); show(min(f32, below, zero)); show(max(f32, zero, below)); show(max(f32, below, zero));
+show(min(f32, none, 1.5)); show(min(f32, 1.5, none)); show(max(f32, negative_none, -1.5)); show(min(f32, none, negative_none)); show(max(f32, 2.5, -7.0));
+wide(min(f64, wide_none, 1.5)); wide(max(f64, 2.5, 1.0e300)); wide(min(f64, -2.5, 1.0e300));
+
+show(abs(f32, -1.5)); show(abs(f32, negative_none)); show(abs(f32, below)); wide(abs(f64, -1.0e300)); wide(abs(f64, wide_none));
+show(sqrt(f32, 2.0)); show(sqrt(f32, below)); show(sqrt(f32, -1.0)); show(sqrt(f32, none)); wide(sqrt(f64, 2.0)); wide(sqrt(f64, 1.0e300));
+var some: f32[9] = {0.5, 1.5, 2.5, -0.5, -1.5, -2.25, 8388609.0, 0.0, -1.0e30};
+for (var i: usize = 0 .. countof(some)) { var x = some[i]; show(floor(f32, x)); show(ceil(f32, x)); show(trunc(f32, x)); show(nearest(f32, x)); }
+show(floor(f32, negative_none)); wide(floor(f64, -1.25)); wide(ceil(f64, 1.25)); wide(trunc(f64, -1.75)); wide(nearest(f64, 4503599627370497.5)); wide(nearest(f64, 3.5));
+
+print(trunc_sat(i8, f32, 300.0)); print(trunc_sat(i8, f32, -300.0)); print(trunc_sat(u8, f32, 255.9)); print(trunc_sat(u8, f32, -5.0)); print(trunc_sat(i16, f64, -32768.5));
+print(trunc_sat(i32, f32, none)); print(trunc_sat(i32, f32, 2147483648.0)); print(trunc_sat(i32, f32, -2147483648.0)); print(trunc_sat(i32, f64, -7.9));
+print(trunc_sat(u32, f32, 4294967296.0)); print(trunc_sat(u32, f64, 4294967295.5)); print(trunc_sat(u16, f64, wide_none));
+print(trunc_sat(i64, f64, 1.0e30)); print(trunc_sat(i64, f32, -1.0e30)); print(trunc_sat(u64, f64, 18446744073709549568.0)); print(trunc_sat(u64, f64, 1.0e30)); print(trunc_sat(u64, f32, 7.5));
+
+// The bits of whole numbers. A count has the type that the call names first.
+print(count_ones(i32, u32, 305419896)); print(count_ones(u64, i64, -1)); print(count_ones(u8, u16, 0));
+print(leading_zeros(i32, u32, 1)); print(leading_zeros(u32, i8, -1)); print(leading_zeros(u8, i16, 255)); print(leading_zeros(u64, u64, 0));
+print(trailing_zeros(i32, u32, 80)); print(trailing_zeros(i8, i64, least - 1)); print(trailing_zeros(u16, u8, 0));
+print(rotate_left(u8, 129, 1)); print(rotate_left(i8, -127, 9)); print(rotate_left(u16, 4660, 4)); print(rotate_left(u16, 4660, 0)); print(rotate_left(i16, 4660, -4));
+print(rotate_left(u32, 305419896, 8)); print(rotate_left(i32, minof(i32), 1)); print(rotate_left(u64, 81985529216486895, 32)); print(rotate_left(i64, 1, -1));
+print(reverse_bytes(u8, 18)); print(reverse_bytes(i16, -2)); print(reverse_bytes(u32, 305419896)); print(reverse_bytes(u64, 81985529216486895));
+print(reverse_bits(u8, 18)); print(reverse_bits(i8, 1)); print(reverse_bits(u16, 4660)); print(reverse_bits(i32, 1)); print(reverse_bits(u32, 305419896)); print(reverse_bits(u64, 81985529216486895));

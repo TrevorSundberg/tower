@@ -186,8 +186,8 @@ export fn runtime_test_state(context: void*, module: void*): bool {
     return true;
 }
 
-// A word that starts as 0 in every program with this module. The function `name` returns its address.
-export fn runtime_word_state(context: void*, module: void*, name: u8*, storage: u8*): bool {
+// Words that start as 0 in every program with this module. The function `name` returns the address of the first.
+export fn runtime_word_state(context: void*, module: void*, name: u8*, storage: u8*, count: u32): bool {
     var width = LLVMPointerSize(LLVMGetModuleDataLayout(module));
     var integer = LLVMInt32TypeInContext(context);
     if width == 8 { integer = LLVMInt64TypeInContext(context); }
@@ -201,11 +201,12 @@ export fn runtime_word_state(context: void*, module: void*, name: u8*, storage: 
     if function == null { function = LLVMAddFunction(module, name, signature); }
     else { function = runtime_platform_declaration(module, name, signature); }
     if function == null { return false; }
-    // The object has this word. Nothing changes for variables that are written in Tower.
-    var global = LLVMAddGlobal(module, integer, storage);
+    // The object has these words. Nothing changes for variables that are written in Tower.
+    var words = LLVMArrayType2(integer, convert(u64, count));
+    var global = LLVMAddGlobal(module, words, storage);
     LLVMSetLinkage(global, RuntimePrivateLinkage);
     LLVMSetAlignment(global, width);
-    LLVMSetInitializer(global, LLVMConstNull(integer));
+    LLVMSetInitializer(global, LLVMConstNull(words));
     runtime_platform_return(context, function, global);
     return true;
 }

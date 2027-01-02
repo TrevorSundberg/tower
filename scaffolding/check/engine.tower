@@ -55,6 +55,7 @@ struct Engine {
     threads: u32;               // to keep busy at most
     stop: u8*;                  // when this file exists, the check shall end soon. See look_at_stop
     heard: ByteBuffer;          // what that file said when it was last read
+    until: u64;                 // when the check has to have ended, or 0. See end_late
     work: vector(Work);         // one for each trial of the judge, in the same order
     queue: vector(usize);       // steps that have to run and wait for room
     running: vector(usize);
@@ -138,6 +139,8 @@ fn count_notes(engine: Engine*, notes: u8*): void {
 // How long a second try waits for memory before it starts with less.
 var MemoryPatience: u64 = 300000000000;
 enum Room: u32 { Enough, NoMemory, None, Taken }    // Taken: another step has something that it needs for itself
+// Small, and soon over.
+fn is_brief(engine: Engine*, work: Work*): bool { return work.memory <= engine.computer.memory / 200 && work.time <= 10 * Second; }
 // Whether there are threads and memory for one more step. One step always runs, and only its
 // second try waits until other programs have given memory back.
 fn room_for(engine: Engine*, work: Work*): Room {
@@ -148,13 +151,13 @@ fn room_for(engine: Engine*, work: Work*): Room {
         return work.trial.stage != Stage.Failed || memory <= engine.computer.free_memory || clock_now() - work.trial.ended >= MemoryPatience ? Room.Enough : Room.NoMemory;
     }
     var alone = work.plan.row.alone;
-    // A small step that is soon over may use what the running ones have not taken yet. Otherwise a few browsers
-    // that will need much keep thousands of small steps waiting.
-    var brief = work.memory <= engine.computer.memory / 200 && work.time <= 10 * Second;
+    // A brief step may use what the others have not taken yet. Otherwise a few browsers that will need much keep
+    // thousands of small steps waiting. What brief ones will take counts, because many of them may start at once.
+    var brief = is_brief(engine, work);
     foreach (var index in &engine.running) {
         var other = &engine.work.data[index];
         threads += other.threads;
-        if !brief && other.memory > other.trial.used.memory { memory += other.memory - other.trial.used.memory; }
+        if other.memory > other.trial.used.memory && (!brief || is_brief(engine, other)) { memory += other.memory - other.trial.used.memory; }
         if alone != null && other.plan.row.alone != null && span_equal(alone, other.plan.row.alone) { return Room.Taken; }
     }
     if threads > engine.threads { return Room.None; }
@@ -179,7 +182,7 @@ fn next_step(engine: Engine*): usize {
     var none = engine.queue.length; var first = none; var best = none; var small = none;
     for (var i: usize = 0 .. none) {
         var work = &engine.work.data[engine.queue.data[i]];
-        if work.repeats { continue; }
+        if work.repeats || too_long(engine, work) { continue; }
         // Once in a round at most. Otherwise the last of many would be asked about when the first one is due again.
         if work.elsewhere != 0 && (work.asked >= engine.round || clock_now() - work.asked < Second / 4) { continue; }
         if first == none || sooner(engine, work, queued(engine, first)) { first = i; }
@@ -190,6 +193,12 @@ fn next_step(engine: Engine*): usize {
     return first != none && room_for(engine, queued(engine, first)) == Room.NoMemory ? small : best;
 }
 fn queued(engine: Engine*, place: usize): Work* { return &engine.work.data[engine.queue.data[place]]; }
+// Whether a step takes longer than this check still has.
+fn too_long(engine: Engine*, work: Work*): bool { return engine.until != 0 && clock_now() + work.time > engine.until; }
+fn nothing_fits(engine: Engine*): bool {
+    foreach (var index in &engine.queue) { if !too_long(engine, &engine.work.data[index]) { return false; } }
+    return true;
+}
 
 // Locks a step, so that the other clones wait for its result instead of running it too. False
 // if one of them runs it now.
@@ -599,6 +608,16 @@ fn end_steps(engine: Engine*, long: bool): void {
     }
     if ended.buffer.length != 0 { say(engine, ended.span()); }
 }
+// The time that --minutes gave is over. What still runs ends, as if it had never begun.
+fn end_late(engine: Engine*): void {
+    engine.stopped = true;
+    foreach (var index in &engine.running) {
+        var work = &engine.work.data[index];
+        if work.unwanted || work.trial.trouble != null { continue; }
+        work.unwanted = true;
+        stop_trial(work.trial, "the time is over");
+    }
+}
 fn say_move(engine: Engine*, length: usize): void {
     var line: TextBuilder = default; defer line.dispose();
     var left: u64 = 0; var repeated: u64 = 0;
@@ -616,9 +635,11 @@ fn run_queue(engine: Engine*): i32 {
             asked = clock_now();
             look_at_stop(engine);
         }
+        if engine.until != 0 && clock_now() >= engine.until { end_late(engine); }
         var ran = engine.ran;
         engine.round = clock_now();
         while !engine.stopped && start_steps(engine) {}
+        if engine.running.length == 0 && engine.queue.length != 0 && nothing_fits(engine) { engine.stopped = true; }
         if engine.running.length == 0 && (engine.stopped || engine.queue.length == 0) { break; }
         // Here nothing runs only if nothing could start.
         offer_passed(engine, false);
@@ -666,5 +687,14 @@ fn say_summary(engine: Engine*): void {
     line.text(". ");
     seconds(&line, clock_now() - engine.began).text(".");
     say_left(engine, &line);
+    say(engine, line.span());
+    say_late(engine);
+}
+// What a check that had to end in time says last.
+fn say_late(engine: Engine*): void {
+    if engine.until == 0 || !engine.stopped { return; }
+    var line: TextBuilder = default; defer line.dispose();
+    var left = engine.wanted - engine.judge.passed - engine.failures.length - engine.blocked;
+    line.format("Its time is over, and {} {} left. What has passed counts, and the next check goes on from there.").value(convert(u64, left)).text(left == 1 ? "step is" : "steps are");
     say(engine, line.span());
 }

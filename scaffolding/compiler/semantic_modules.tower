@@ -28,6 +28,8 @@ struct SemanticModuleLink {
     cyclic: bool;
     test_role: ModuleTestRole;
     revision: FrontendRevision*;
+    // For a scope: one more than its place in the context's import_scopes.
+    place: usize;
 }
 
 struct SemanticImportLink {
@@ -57,8 +59,21 @@ extern fn frontend_module_root_grammar(module: void*, index: usize): FrontendRev
 extern fn frontend_revision_retain(revision: FrontendRevision*): FrontendRevision*;
 extern fn frontend_revision_release(revision: FrontendRevision*): void;
 
+extern fn generic_origin_kinds(context: void*): u64;
+extern fn entity_kinds(kind: void*): u64;
+extern fn entity_above(node: void*, kinds: u64): void*;
+
+// What can end or redirect the way from a node to its module.
+fn sem_owner_kinds(c: SemanticContext*): u64 {
+    return entity_kinds(c.program.modules.owner_kind) | (c.generics == null ? 0 : generic_origin_kinds(c.generics));
+}
+
 fn sem_syntax_revision(c: SemanticContext*, node: void*): FrontendRevision* {
-    while node != null && c.program.modules != null {
+    if c.program.modules == null { return null; }
+    var kinds = sem_owner_kinds(c);
+    loop {
+        node = entity_above(node, kinds);
+        if node == null { return null; }
         var link = bits(SemanticModuleLink*, entity_component_data(entity_component_get(node, c.program.modules.owner_kind)));
         if link != null && link.revision != null { return link.revision; }
         if c.generics != null {
@@ -67,7 +82,6 @@ fn sem_syntax_revision(c: SemanticContext*, node: void*): FrontendRevision* {
         }
         node = sem_parent(node);
     }
-    return null;
 }
 
 extern fn frontend_module_name(module: void*): u8*;
@@ -282,7 +296,10 @@ fn sem_owner(c: SemanticContext*, node: void*): void* {
     if registry == null {
         return null;
     }
-    while node != null {
+    var kinds = sem_owner_kinds(c);
+    loop {
+        node = entity_above(node, kinds);
+        if node == null { return null; }
         var component = entity_component_get(node, registry.owner_kind);
         var link = bits(SemanticModuleLink*, entity_component_data(component));
         if link != null {
@@ -297,7 +314,6 @@ fn sem_owner(c: SemanticContext*, node: void*): void* {
         }
         node = sem_parent(node);
     }
-    return null;
 }
 
 fn sem_test_role(c: SemanticContext*, node: void*): ModuleTestRole {
@@ -440,6 +456,84 @@ fn sem_open_target(c: SemanticContext*, owner: void*, index: usize, name: u8*): 
     var link = sem_import_link(c, edge);
     if link == null || (link.selection != null && (name == null || !sem_import_selects(link, name))) { return null; }
     return link.module;
+}
+
+// Lists the imports of every module, and the modules that its plain imports lead to. A type such as
+// usize is often several modules away from its use. Made once, before the first worker starts. A
+// scope or an import that comes later isn't here, and a reader then asks the scope's children.
+fn sem_import_index(c: SemanticContext*): void {
+    var registry = c.program.modules;
+    if !sem_ok(c) || registry == null { return; }
+    var count = sem_child_count(registry.scopes);
+    var total: usize = 0;
+    for (var i = 0 .. count) { total += sem_child_count(sem_child(registry.scopes, i)); }
+    if count == 0 || total == 0 || count > 65536 || total > 16777216 { return; }
+    var words = (count + 63) / 64;
+    var scopes = bits(SemanticImportScope*, sem_allocate(c, count * sizeof(SemanticImportScope)));
+    var edges = bits(SemanticImportEdge*, sem_allocate(c, total * sizeof(SemanticImportEdge)));
+    var reach = bits(u64*, sem_allocate(c, count * words * sizeof(u64)));
+    if !sem_ok(c) { return; }
+    fill(reach, 0, count * words * sizeof(u64));
+    for (var i = 0 .. count) {
+        var scope = sem_child(registry.scopes, i);
+        sem_scope_link(c, scope).place = i + 1;
+        scopes[i] = { scope: scope, edges: edges, count: sem_child_count(scope), reach: reach + i * words };
+        edges += scopes[i].count;
+        for (var j = 0 .. scopes[i].count) {
+            var link = sem_import_link(c, sem_child(scope, j));
+            scopes[i].edges[j] = { module: link == null ? null : link.module, link: link,
+                open: link != null && sem_import_alias(scope, j)[0] == 0 };
+        }
+    }
+    for (var i = 0 .. total) {
+        var module = scopes[0].edges[i].module;
+        var link = module == null ? null : sem_scope_link(c, module);
+        if module != null && (link == null || link.place == 0 || link.place > count || scopes[link.place - 1].scope != module) { return; }
+    }
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var i = 0 .. count) {
+            var own = scopes[i].reach;
+            for (var j = 0 .. scopes[i].count) {
+                var edge = &scopes[i].edges[j];
+                if !edge.open || edge.module == null || bits(SemanticImportLink*, edge.link).selection != null { continue; }
+                var place = sem_scope_link(c, edge.module).place - 1;
+                for (var word = 0 .. words) {
+                    var bit = word == place / 64 ? convert(u64, 1) << convert(u64, place % 64) : 0;
+                    var next = own[word] | bit | scopes[place].reach[word];
+                    changed ||= next != own[word];
+                    own[word] = next;
+                }
+            }
+        }
+    }
+    c.import_scopes = scopes;
+    c.import_scope_count = count;
+}
+
+fn sem_scope_link(c: SemanticContext*, scope: void*): SemanticModuleLink* {
+    return bits(SemanticModuleLink*, entity_component_data(entity_component_get(scope, c.program.modules.owner_kind)));
+}
+
+fn sem_import_scope(c: SemanticContext*, owner: void*): SemanticImportScope* {
+    if c.import_scopes == null || owner == null { return null; }
+    var link = sem_scope_link(c, owner);
+    if link == null || link.place == 0 || link.place > c.import_scope_count { return null; }
+    var scope = &c.import_scopes[link.place - 1];
+    return scope.scope == owner && scope.count == sem_child_count(owner) ? scope : null;
+}
+
+// The module behind one import, if it declares the name and the import lets it through.
+fn sem_open_owner(c: SemanticContext*, owner: void*, scope: SemanticImportScope*, index: usize, name: u8*, owners: SemanticNameOwners*): void* {
+    if scope == null {
+        var target = sem_open_target(c, owner, index, name);
+        return target != null && sem_name_owned_by(owners, target) ? target : null;
+    }
+    var edge = &scope.edges[index];
+    if !edge.open || edge.module == null || !sem_name_owned_by(owners, edge.module) { return null; }
+    var link = bits(SemanticImportLink*, edge.link);
+    return link.selection == null || sem_import_selects(link, name) ? edge.module : null;
 }
 
 // A misspelled name's suggestion: the visible name with the fewest edits,
@@ -587,7 +681,7 @@ fn sem_written_import(c: SemanticContext*, source: void*, target: void*): u8* {
         var declaration = sem_member(tree, "name") != null ? tree : sem_child(tree, 0);
         var name = sem_member(declaration, "name");
         var syntax = bits(SyntaxNode*, compiler_node_get(declaration, CompilerSyntax));
-        if name != null && (sem_is(name, "ImportName") || syntax != null && syntax.literal) { return sem_tokens(c, name); }
+        if name != null && (sem_is(name, Rule.ImportName) || syntax != null && syntax.literal) { return sem_tokens(c, name); }
     }
     return null;
 }
@@ -805,9 +899,10 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
     var owners: SemanticNameOwners = default;
     sem_name_owners_add(&owners, table, name);
     var count = owners.count == 0 ? 0 : sem_child_count(owner);
+    var scope = count == 0 ? null : sem_import_scope(c, owner);
     for (var i = 0 .. count) {
-        var target = sem_open_target(c, owner, i, name);
-        if target != null && sem_name_owned_by(&owners, target) {
+        var target = sem_open_owner(c, owner, scope, i, name, &owners);
+        if target != null {
             var candidate = sem_owned(table, target, name);
             if candidate != null {
                 var different = found != null;
@@ -820,7 +915,17 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
             }
         }
     }
-    if found == null && table == c.types && owners.count != 0 {
+    var searched = found != null;
+    if !searched && table == c.types && owners.count == 1 && scope != null {
+        // Only one module declares the name. Nothing can hide it on the way there.
+        var target = sem_import_scope(c, owners.modules[0]);
+        if target != null {
+            var place = (bits(usize, target) - bits(usize, c.import_scopes)) / sizeof(SemanticImportScope);
+            if (scope.reach[place / 64] & convert(u64, 1) << convert(u64, place % 64)) != 0 { found = sem_owned(table, target.scope, name); }
+            searched = true;
+        }
+    }
+    if !searched && table == c.types && owners.count != 0 {
         // Type-only prelude modules compose through ordinary unaliased imports.
         // Each scope's own binding wins; visited scopes bound cyclic imports.
         var pending_values: vector(void*) = default;
@@ -916,9 +1021,10 @@ fn sem_callable_visible(c: SemanticContext*, table: SemanticTable*, node: void*,
     var found: void* = null;
     var i: usize = 0;
     var count = owners.count == 0 ? 0 : sem_child_count(owner);
+    var scope = count == 0 ? null : sem_import_scope(c, owner);
     for(; i < count; i++) {
-        var dependency = sem_open_target(c, owner, i, name);
-        if dependency != null && sem_name_owned_by(&owners, dependency) {
+        var dependency = sem_open_owner(c, owner, scope, i, name, &owners);
+        if dependency != null {
             var candidate = sem_callable_owned(c, dependency, name);
             present = candidate != null;
             if present {
@@ -974,7 +1080,10 @@ fn sem_resolve_binding(c: SemanticContext*, table: SemanticTable*, node: void*, 
     return sem_visible(c, table, node, owner, spelling);
 }
 
+// Most names stand alone. Only one before a dot needs the module that it is in.
 fn sem_namespace(c: SemanticContext*, node: void*): void* {
+    var name = sem_name_node(node);
+    if sem_member(name, "base") == null || sem_member(name, "field") == null { return null; }
     return sem_namespace_from(c, node, sem_owner(c, node), null);
 }
 

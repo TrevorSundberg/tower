@@ -15,7 +15,7 @@ import used_files;
 //     program(check, "regex/suite", "regex/suite regex/engine core/memory");     // {build}/regex/suite{exe}
 //     native_tests(check, "regex/engine", "tests/regex_test.tower", 12, "core/utf8");
 //     module_tests(check, "regex/words", "library/words_test.tower", "3 tests passed");
-//     modules_tests(check, "regex/parts", "library", "words lines", "");         // words_test.tower and lines_test.tower
+//     joined_tests(check, {name: "regex/parts", ..default}, "library.words_test library.lines_test", "--no-optimize", null);
 //     tool(check, "regex/words", "tools/words.tower");               // {build}/regex/words{exe}
 //
 // A list of parts holds:
@@ -82,17 +82,7 @@ fn module_unit(check: Check*, unit: BuildPart): void {
         return;
     }
     compile_unit(check, unit, unit.runtime || unit.plain ? "llvm" : "llvm-optimized", "{unit}.unbound.ll");
-    bind_unit(check, unit.names);
-    var line: TextBuilder = default; defer line.dispose();
-    // With -target alone, Clang adds the version of an installed Visual C++ to the triple.
-    line.text("{clang} -target {triple} -Xclang -triple -Xclang {triple} ").text(unit.plain ? "-O0" : "-O2");
-    // Without this, Clang writes the time into an object for Windows.
-    if span_contains(value_of(check, "triple"), "windows") { line.text(" -mno-incremental-linker-compatible"); }
-    // Without this, Clang calls functions of libgcc for atomic operations.
-    if target_arm64(check) && target_system(check) == CheckSystem.Linux { line.text(" -mno-outline-atomics"); }
-    if unit.runtime { line.text(" -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all"); }
-    line.text(" -c {build}/{unit}.ll -o {build}/{unit}.o");
-    step(check, {name: "{unit}.o", run: line_text(&line), makes: "{unit}.o", ..default});
+    bind_unit(check, unit.names, unit.plain ? "0" : unit.runtime ? "runtime" : "2");
 }
 // The first compiler with the language of this tree in its memory. It writes that into a file once, and then
 // everything that compiles with it starts from there. {tower} has such a file in its folder: docs/modules.md.
@@ -149,14 +139,30 @@ fn runtime_unit(check: Check*, name: u8*, source: u8*, names: u8*): void {
     module_unit(check, {name: name, source: source, names: names, runtime: true, ..default});
 }
 
-// {build}/{unit}.unbound.ll with other names, as {build}/{unit}.ll.
-fn bind_unit(check: Check*, names: u8*): void {
+// The module `from` once more, without the optimizer. It comes from the LLVM text that the first compilation writes, so that nothing is
+// read and checked twice.
+fn unit_copy(check: Check*, name: u8*, from: u8*): void {
+    var found = part_of(check, name, from);
+    if found == null { return; }
+    var original = *found;
+    unit_text(check, name, original);
+    var copy = add_part(check, {name: placed(check, name), source: original.source, plain: true, ..default});
+    set(check, "original", original.name); set(check, "unit", copy.name);
+    bind_text(check, "text/{original}.ll", "", "0");
+}
+
+// {build}/{unit}.unbound.ll with other names, as an object of this kind. Without one, as text in {build}/{unit}.ll.
+fn bind_unit(check: Check*, names: u8*, object: u8*): void { bind_text(check, "{unit}.unbound.ll", names, object); }
+fn bind_text(check: Check*, text: u8*, names: u8*, object: u8*): void {
     var name = filled(check, null, "{unit}");
     binder(check);
     set(check, "unit", name);
+    set(check, "unit-text", text);
+    set(check, "unit-bound", object == null ? "{unit}.ll" : "{unit}.o");
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{build}/core/runtime-bind{exe} {build}/{unit}.unbound.ll {build}/{unit}.ll ").text(names);
-    step(check, {name: "{unit}.ll", run: line_text(&line), makes: "{unit}.ll", ..default});
+    line.text("{build}/core/runtime-bind{exe} {build}/{unit-text} {build}/{unit-bound} ");
+    if object != null { line.text("--object ").text(object).text(" "); }
+    step(check, {name: "{unit-bound}", run: line_text(line.text(names)), makes: "{unit-bound}", ..default});
 }
 // The program that gives functions their real names. It runs on this computer, also when
 // {triple} is another target.
@@ -180,12 +186,19 @@ fn archive(check: Check*, name: u8*, parts: u8*): void {
     var found = library_units(check, step_name, parts, &units);
     add_part(check, {name: name, parts: parts, empty: !found, ..default});
     if !found { return; }
-    // On Windows a library keeps the names of its files as they are given. The ones below
-    // {build} are the same in every clone, and so all of them can use it.
-    line.text(span_contains(value_of(check, "triple"), "windows") ? "{llvm}/bin/lld-link{exe} /lib /nologo /out:{archive}.a"
-        : "{llvm}/bin/llvm-ar{exe} rcs {archive}.a").text(units.span());
-    if !bytes_replace_all(&line.buffer, " {build}/", " ", null) { no_memory(); }
-    step(check, {name: step_name, run: line_text(&line), folder: "{build}", reads: line_text(&units), makes: "{archive}.a", ..default});
+    archiver(check);
+    line.text("{build}/core/archive{exe} {build}/{archive}.a").text(units.span());
+    step(check, {name: step_name, run: line_text(&line), makes: "{archive}.a", ..default});
+}
+// The program that packs libraries. Like the binder, it runs on this computer.
+fn archiver(check: Check*): void {
+    var before = place_now(check);
+    build_here(check);
+    if !has_part(check, "core/archive") {
+        add_part(check, {name: "core/archive", source: "tools/archive.tower", ..default});
+        fast_tool(check, "core/archive", "tools/archive.tower");
+    }
+    build_in(check, before);
 }
 // Adds the files of the modules in a list to the text. False if there is none.
 fn library_units(check: Check*, step: u8*, parts: u8*, line: TextBuilder*): bool {
@@ -293,23 +306,23 @@ fn posix_llvm(check: Check*, line: TextBuilder*, before: u8*): void {
 fn module_tests(check: Check*, name: u8*, file: u8*, shows: u8*): void {
     native_test_step(check, {name: name, shows: shows, ..default}, file, "--no-optimize", null);
 }
-// The same for several modules of one folder, as one program: what they share is compiled once.
-// `system` names modules of host/ for the functions that some of them only declare.
+// The tests of several files as one program: what they share is compiled once, and that is most of the work. `files` are
+// the modules with the tests, as an import names them, and others that they need. All get the folder and the environment
+// of `row` and the same `parts`, see native_tests. Two that define the same function for a library need two programs.
 // The program's text lies apart from everything else. A compiler first looks beside it for what it imports, such as
 // upstream/lock_test.tower, and on Linux the folder {build}/upstream has a program with the name upstream.
-fn modules_tests(check: Check*, name: u8*, folder: u8*, modules: u8*, system: u8*): void {
-    set_file_name(check, "suite", name);
+fn joined_tests(check: Check*, row: Step, files: u8*, options: u8*, parts: u8*): void {
+    set_file_name(check, "suite", row.name);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{check} do write {build}/modules/{suite}.tower '");
-    add_imports(&line, "host", system, "");
-    add_imports(&line, folder, modules, "_test");
+    var names: vector(u8*) = default; defer vector_dispose(&names);
+    list_words(check, row.name, files, &names);
+    foreach (var name in &names) { line.text("import ").text(name).text("; "); }
     step(check, {name: "{suite}.tower", run: line_text(line.text("'")), makes: "modules/{suite}.tower", ..default});
-    native_test_step(check, {name: name, shows: " tests passed for", ..default}, "{build}/modules/{suite}.tower",
-        "--no-optimize --test-suffix _ci_test.tower --foundation {scaffolding}/foundation.tower", null);
-}
-fn add_imports(out: TextBuilder*, folder: u8*, modules: u8*, ending: u8*): void {
-    var names = span_split(modules, " ");
-    foreach (var &name in &names) { if name.length != 0 { out.text("import ").text(folder).text(".").text(*name).text(ending).text("; "); } }
+    line.clear();
+    line.text("--test-suffix _ci_test.tower --foundation {scaffolding}/foundation.tower ").text(options);
+    row.shows = " tests passed for";
+    native_test_step(check, row, "{build}/modules/{suite}.tower", line_text(&line), parts);
 }
 
 // A program without a window and without the C library, as {build}/NAME{exe}. The statements
@@ -323,8 +336,7 @@ fn built_tool(check: Check*, name: u8*, source: u8*, options: u8*): void {
     set(check, "tool-source", source);
     var line: TextBuilder = default; defer line.dispose();
     line.text(first_with_language(check)).text(" {scaffolding}/{tool-source} -o {build}/{tool}{exe} --foundation {scaffolding}/foundation.tower");
-    line.text(options).text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {build}/{tool}.d");
-    if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
+    line.text(options).text(" --providers {scaffolding}/host/{tool-targets}.tower --depfile {build}/{tool}.d");
     step(check, {name: "{tool} (program)", run: line_text(&line), makes: "{tool}{exe}", depfile: "{build}/{tool}.d", ..default});
 }
 
@@ -527,7 +539,7 @@ fn unit_text(check: Check*, step: u8*, part: BuildPart): void {
     if !step_more(check, row, "--raw-ir {build}/{raw-text}", "{raw-text}") { compile_unit(check, part, "llvm", "{raw-text}"); }
     if part.names == null { return; }
     set(check, "unit", "text/{unit}");
-    bind_unit(check, part.names);
+    bind_unit(check, part.names, null);
 }
 // The program that adds the calls, and our own checkers.
 fn instrumenter(check: Check*): void {

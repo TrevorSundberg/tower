@@ -74,7 +74,7 @@ fn limits(): i32 {
         line.text(names.span()).text(". A function can return the value, or the caller can keep it.\n");
     }
     if line.span().length != 0 { return say(line.c_text() ?? "The library has too much for bootstrap/linux-x64/tower"); }
-    line.format("bootstrap/linux-x64/tower takes this library: {} of {} functions and structs from templates, and no variable that it refuses").value(made).value(Most);
+    line.format("bootstrap/linux-x64/tower takes this library. It has {} functions and structs from templates, and {} more may come. It has no variable that is refused").value(made).value(Most - Reserve - made);
     say(line.c_text() ?? "");
     return 0;
 }

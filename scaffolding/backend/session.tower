@@ -3,6 +3,7 @@ import link_types;
 import context;
 import codegen_types;
 import disassembly;
+import disassembly_types;
 import import_module;
 import linker_wasi;
 import linker;
@@ -546,7 +547,10 @@ fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**
     next = backend_session_clock();
     s.times[4] = next - started;
     started = next;
-    if emit == null { s.decoder = backend_disassemble(backend_session_bytes(s), backend_session_size(s), s.target.data); }
+    // The object of a processor says what each call and address means. The program doesn't any more, and
+    // it also has the functions of the runtime.
+    var program = backend_prefix(s.target.data, "wasm");
+    if emit == null { s.decoder = backend_disassemble(program ? backend_session_bytes(s) : backend_bytes(s.backend), program ? backend_session_size(s) : backend_size(s.backend), s.target.data); }
     next = backend_session_clock();
     s.times[5] = next - started;
     backend_session_report(s, functions, count, emit);

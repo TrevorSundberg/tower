@@ -220,6 +220,11 @@ fn sem_known_storage_publish(result: SemanticKnownWork*): void {
             value.items.dispose();
             value.items = update.items;
             update.items = default;
+            // A label knows its place among the statements, and a jump continues there.
+            for (var at = 0 .. value.items.length) {
+                var item = sem_get(value.items.data[at]);
+                if item.kind == KLabel { item.index = at; }
+            }
         }
         if update.replace_locals {
             value.locals.dispose();

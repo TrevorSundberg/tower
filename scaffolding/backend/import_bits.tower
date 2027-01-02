@@ -33,7 +33,7 @@ fn bi_population(c: BackendImport*, value: void*, width: u32, scalar: u32): void
     for (var size: u32 = 1; size < width; size *= 2) {
         var groups = bi_groups(width, size);
         var low = bi_number(c, OAnd, value, groups, scalar);
-        var high = bi_number(c, OAnd, bi_number(c, ODiv, value, bi_pow2(size), scalar), groups, scalar);
+        var high = bi_number(c, OAnd, bi_move(c, OShiftRight, value, size, scalar), groups, scalar);
         value = bi_binary(c, OAdd, low, high, scalar);
     }
     return value;
@@ -42,7 +42,7 @@ fn bi_population(c: BackendImport*, value: void*, width: u32, scalar: u32): void
 // The number of zeros above the highest one. Every bit below that one is set first.
 fn bi_leading_zeros(c: BackendImport*, value: void*, width: u32, scalar: u32): void* {
     for (var size: u32 = 1; size < width; size *= 2) {
-        value = bi_binary(c, OOr, value, bi_number(c, ODiv, value, bi_pow2(size), scalar), scalar);
+        value = bi_binary(c, OOr, value, bi_move(c, OShiftRight, value, size, scalar), scalar);
     }
     return bi_binary(c, OSub, bi_const(c, scalar, convert(u64, width)), bi_population(c, value, width, scalar), scalar);
 }
@@ -60,11 +60,11 @@ fn bi_reversed(c: BackendImport*, value: void*, width: u32, scalar: u32, size: u
     var whole = bi_scalar_width(scalar);
     for (; size < whole; size *= 2) {
         var groups = bi_groups(whole, size);
-        var low = bi_number(c, OMul, bi_number(c, OAnd, value, groups, scalar), bi_pow2(size), scalar);
-        var high = bi_number(c, OAnd, bi_number(c, ODiv, value, bi_pow2(size), scalar), groups, scalar);
+        var low = bi_move(c, OShiftLeft, bi_number(c, OAnd, value, groups, scalar), size, scalar);
+        var high = bi_number(c, OAnd, bi_move(c, OShiftRight, value, size, scalar), groups, scalar);
         value = bi_binary(c, OOr, low, high, scalar);
     }
-    return whole == width ? value : bi_number(c, ODiv, value, bi_pow2(whole - width), scalar);
+    return bi_move(c, OShiftRight, value, whole - width, scalar);
 }
 
 // The upper half of two integers side by side, moved up by the count, or the lower half moved down.
@@ -77,18 +77,20 @@ fn bi_funnel_shift(c: BackendImport*, instruction: void*, left: bool, width: u32
         var count = convert(u32, LLVMConstIntGetZExtValue(moved) % convert(u64, width));
         if count == 0 { return left ? upper : lower; }
         if !left { count = width - count; }
-        upper = bi_number(c, OMul, upper, bi_pow2(count), scalar);
-        lower = bi_number(c, ODiv, lower, bi_pow2(width - count), scalar);
+        upper = bi_move(c, OShiftLeft, upper, count, scalar);
+        lower = bi_move(c, OShiftRight, lower, width - count, scalar);
         return bi_mask(c, bi_binary(c, OOr, upper, lower, scalar), type);
     }
     // The other half moves in two steps, so that a count of 0 leaves nothing of it.
-    var count = bi_number(c, ORem, bi_value(c, moved), convert(u64, width), scalar);
+    // For most widths the remainder is the low bits.
+    var low_bits = (width & width - 1) == 0;
+    var count = bi_number(c, low_bits ? OAnd : ORem, bi_value(c, moved), convert(u64, low_bits ? width - 1 : width), scalar);
     var rest = bi_binary(c, OSub, bi_const(c, scalar, convert(u64, width) - 1), count, scalar);
     if left {
         upper = bi_shift(c, LLVMShiftLeftOpcode, upper, count, type);
-        lower = bi_shift(c, LLVMShiftRightOpcode, bi_number(c, ODiv, lower, 2, scalar), rest, type);
+        lower = bi_shift(c, LLVMShiftRightOpcode, bi_move(c, OShiftRight, lower, 1, scalar), rest, type);
     } else {
-        upper = bi_shift(c, LLVMShiftLeftOpcode, bi_mask(c, bi_number(c, OMul, upper, 2, scalar), type), rest, type);
+        upper = bi_shift(c, LLVMShiftLeftOpcode, bi_mask(c, bi_move(c, OShiftLeft, upper, 1, scalar), type), rest, type);
         lower = bi_shift(c, LLVMShiftRightOpcode, lower, count, type);
     }
     return bi_binary(c, OOr, upper, lower, scalar);

@@ -1,0 +1,313 @@
+import tower;
+import .backend.machine_object;
+import .backend.machine_parts;
+import .backend.machine_types;
+import .backend.machine_unwind;
+import .backend.object_symbols;
+import .compiler.compiler_kernel;
+import .library.decimal_text;
+import .library.hex_text;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// A small program in machine code for the tests of object files, written by hand for both processors.
+// Its functions call each other, and each one keeps its frame in another way. Together they name
+// everything in every way that there is. machine_calls_checks.tower is the rest of the program.
+
+enum CallsSymbol: u32 { None, ThreeCalls, Saver, Plain, Pointed, Places, LookAround, Number, Text, Pointers, Zeros, Count }
+// This constant of each function is a type, and it has this number.
+var CallsType: u32 = 11; var CallsTypeNumber: u32 = 70000;
+var CallsFunctions: u32 = 6;
+// Where `pointed` begins in the source, and how far behind that its trap is.
+var CallsPlace: u32 = 90000; var CallsTrap: i64 = 210;
+
+struct MachineCalls {
+    budget: WorkBudget; symbols: ObjectSymbols; object: MachineObject;
+    copies: u32;    // So many times the program has all of this. Only the first copy can be linked.
+    functions: vector(MachineFunction); places: vector(u32);
+    code: vector(u8)[6]; notes: vector(MachineNote)[6]; steps: vector(MachineFrameStep)[6];
+    starts: vector(u32)[6];     // Where each instruction begins.
+    now: u32;       // The function that gets the next instruction.
+}
+
+fn machine_calls_dispose(c: MachineCalls*): void {
+    machine_object_dispose(&c.object);
+    // Only what this file fills. object_symbols_dispose would need the compiler's types as well.
+    var o = &c.symbols; o.symbols.dispose(); o.texts.dispose(); o.data.dispose(); o.references.dispose(); o.constants.dispose(); o.starts.dispose();
+    work_budget_dispose(&c.budget);
+    for (var i = 0 .. 6) { vector_dispose(&c.code[i]); vector_dispose(&c.notes[i]); vector_dispose(&c.steps[i]); vector_dispose(&c.starts[i]); }
+    vector_dispose(&c.functions); vector_dispose(&c.places);
+}
+
+// The next instruction. The functions below say more about it.
+fn MachineCalls_put(c: MachineCalls*, hex: u8*): void {
+    vector_push(&c.starts[c.now - 1], c.here());
+    for (var i: usize = 0; hex[i] != 0; i += 2) { c.put_byte(hex + i); }
+}
+// The same for arm64, where the bytes of an instruction are one number.
+fn MachineCalls_word(c: MachineCalls*, hex: u8*): void { vector_push(&c.starts[c.now - 1], c.here()); for (var i: usize = 4; i != 0; i--) { c.put_byte(hex + i * 2 - 2); } }
+fn MachineCalls_put_byte(c: MachineCalls*, hex: u8*): void { vector_push(&c.code[c.now - 1], convert(u8, hex_value(hex[0]) * 16 + hex_value(hex[1]))); }
+fn MachineCalls_here(c: MachineCalls*): u32 { return convert(u32, c.code[c.now - 1].length); }
+fn MachineCalls_step(c: MachineCalls*, kind: MachineFrameKind, register: u32, amount: u32): void {
+    vector_push(&c.steps[c.now - 1], {at: c.here(), kind: kind, register: convert(u8, register), amount: amount});
+}
+fn MachineCalls_base(c: MachineCalls*, register: u32, amount: u32): void { c.step(MachineFrameKind.Base, register, amount); }
+fn MachineCalls_saved(c: MachineCalls*, register: u32, amount: u32): void { c.step(MachineFrameKind.Saved, register, amount); }
+// Everything is as at the start now. More follows behind the last instruction.
+fn MachineCalls_gone(c: MachineCalls*): void { c.step(MachineFrameKind.Gone, 0, 0); }
+fn MachineCalls_again(c: MachineCalls*): void { c.step(MachineFrameKind.Again, 0, 0); }
+fn MachineCalls_note(c: MachineCalls*, note: MachineNote): void {
+    note.at = c.here() - 4 - note.after;
+    vector_push(&c.notes[c.now - 1], note);
+}
+fn MachineCalls_names(c: MachineCalls*, link: MachineLink, symbol: CallsSymbol, offset: i64, after: u32): void {
+    c.note({what: MachineOutside.Constant, link: link, number: convert(u32, symbol), offset: offset, after: convert(u8, after), ..default});
+}
+// The same for a load or store of arm64 with so many bytes.
+fn MachineCalls_loads(c: MachineCalls*, symbol: CallsSymbol, offset: i64, size: u32): void {
+    c.note({what: MachineOutside.Constant, link: MachineLink.Low, number: convert(u32, symbol), offset: offset, size: convert(u8, size), ..default});
+}
+fn MachineCalls_calls(c: MachineCalls*, symbol: CallsSymbol): void { c.names(MachineLink.Call, symbol, 0, 0); }
+fn MachineCalls_trap(c: MachineCalls*): void { c.note({what: MachineOutside.Runtime, link: MachineLink.Call, number: convert(u32, MachineRuntime.Trap), ..default}); }
+fn MachineCalls_message(c: MachineCalls*, link: MachineLink): void { c.note({what: MachineOutside.Message, link: link, number: convert(u32, MachineMessage.Zero), ..default}); }
+fn MachineCalls_place(c: MachineCalls*, link: MachineLink): void { c.note({what: MachineOutside.Place, link: link, offset: CallsTrap, ..default}); }
+fn MachineCalls_type(c: MachineCalls*, link: MachineLink): void { c.note({what: MachineOutside.Type, link: link, number: CallsType, ..default}); }
+
+fn machine_calls_x64(c: MachineCalls*, windows: bool): void {
+    var rsp = X64Stack; var rbx: u32 = 3; var rbp: u32 = 5; var r12: u32 = 12; var xmm6 = MachineFloats + 6;
+    c.now = 1;      // three_calls saves two registers and gives them values of its own.
+    c.put("53"); c.base(rsp, 16); c.saved(rbx, 16);                         // push rbx
+    c.put("4154"); c.base(rsp, 24); c.saved(r12, 24);                       // push r12
+    c.put("4883ec28"); c.base(rsp, 64);                                     // sub rsp, 40
+    c.put("bb4d000000");                                                    // mov ebx, 77
+    c.put("41bc58000000");                                                  // mov r12d, 88
+    c.put("e800000000"); c.calls(CallsSymbol.Saver);                        // call saver
+    c.put("030500000000"); c.names(MachineLink.Distance, CallsSymbol.Number, 0, 0);     // add eax, [number]
+    c.put("4883c428"); c.base(rsp, 24);                                     // add rsp, 40
+    c.put("415c"); c.base(rsp, 16);                                         // pop r12
+    c.put("5b"); c.gone();                                                  // pop rbx
+    c.put("c3");                                                            // ret
+
+    c.now = 2;      // saver has a large frame and stores registers in it.
+    c.put("53"); c.base(rsp, 16); c.saved(rbx, 16);                         // push rbx
+    c.put("4881ec20100000"); c.base(rsp, 4144);                             // sub rsp, 4128
+    c.put("4c89a42400100000"); c.saved(r12, 48);                            // mov [rsp + 4096], r12
+    c.put("0f29b424e00f0000"); c.saved(xmm6, 80);                           // movaps [rsp + 4064], xmm6
+    c.put("89842400080000");                                                // mov [rsp + 2048], eax
+    c.put("bb28000000");                                                    // mov ebx, 40
+    c.put("4c8d2500000000"); c.names(MachineLink.Distance, CallsSymbol.Plain, 0, 0);    // lea r12, [plain]
+    c.put("41ffd4");                                                        // call r12
+    c.put("01d8");                                                          // add eax, ebx
+    c.put("0f28b424e00f0000");                                              // movaps xmm6, [rsp + 4064]
+    c.put("4c8ba42400100000");                                              // mov r12, [rsp + 4096]
+    c.put("4881c420100000"); c.base(rsp, 16);                               // add rsp, 4128
+    c.put("5b"); c.gone();                                                  // pop rbx
+    c.put("c3");                                                            // ret
+
+    c.now = 3;      // plain is like most functions.
+    c.put("4883ec28"); c.base(rsp, 48);                                     // sub rsp, 40
+    c.put("e800000000"); c.calls(CallsSymbol.Pointed);                      // call pointed
+    c.put("4883c428"); c.gone();                                            // add rsp, 40
+    c.put("c3");                                                            // ret
+
+    c.now = 4;      // pointed finds its frame with a register of its own. Behind its end it has a trap.
+    c.put("55"); c.base(rsp, 16); c.saved(rbp, 16);                         // push rbp
+    c.put("4883ec30"); c.base(rsp, 64);                                     // sub rsp, 48
+    c.put("488d6c2420"); c.base(rbp, 32);                                   // lea rbp, [rsp + 32]
+    c.put("c7050000000007000000"); c.names(MachineLink.Distance, CallsSymbol.Zeros, 0, 4);      // mov dword [zeros], 7
+    c.put("66c705000000000800"); c.names(MachineLink.Distance, CallsSymbol.Zeros, 4, 2);        // mov word [zeros + 4], 8
+    c.put("c6050000000009"); c.names(MachineLink.Distance, CallsSymbol.Zeros, 6, 1);            // mov byte [zeros + 6], 9
+    c.put("e800000000"); c.calls(CallsSymbol.LookAround);                   // call look_around
+    if !windows {
+        c.put("488b0500000000"); c.names(MachineLink.Table, CallsSymbol.LookAround, 0, 0);      // mov rax, [where its address is]
+        c.put("ffd0");                                                      // call rax
+    }
+    c.put("488d0500000000"); c.names(MachineLink.Distance, CallsSymbol.LookAround, 0, 0);       // lea rax, [look_around]
+    c.put("ffd0");                                                          // call rax
+    c.put("85c0");                                                          // test eax, eax
+    c.put("752d");                                                          // jne the trap
+    c.put("488b0500000000"); c.names(MachineLink.Distance, CallsSymbol.Pointers, 32, 0);        // mov rax, [pointers + 32]
+    c.put("0fb600");                                                        // movzx eax, byte [rax]
+    c.put("030500000000"); c.names(MachineLink.Distance, CallsSymbol.Zeros, 0, 0);              // add eax, [zeros]
+    c.put("0fb70d00000000"); c.names(MachineLink.Distance, CallsSymbol.Zeros, 4, 0);            // movzx ecx, word [zeros + 4]
+    c.put("01c8");                                                          // add eax, ecx
+    c.put("0fb60d00000000"); c.names(MachineLink.Distance, CallsSymbol.Zeros, 6, 0);            // movzx ecx, byte [zeros + 6]
+    c.put("01c8");                                                          // add eax, ecx
+    c.put("0500000000"); c.type(MachineLink.Number);                        // add eax, the type
+    c.put("488d6510");                                                      // lea rsp, [rbp + 16]
+    c.put("5d"); c.gone();                                                  // pop rbp
+    c.put("c3"); c.again();                                                 // ret
+    c.put("e800000000"); c.calls(CallsSymbol.LookAround);                   // call look_around
+    c.put("488d3d00000000"); c.message(MachineLink.Distance);               // lea rdi, [message]
+    c.put("488d0d00000000"); c.message(MachineLink.Distance);               // lea rcx, [message]
+    c.put("be00000000"); c.place(MachineLink.Number);                       // mov esi, the place
+    c.put("ba00000000"); c.place(MachineLink.Number);                       // mov edx, the place
+    c.put("e800000000"); c.trap();                                          // call tower_trap
+    c.put("0f0b");                                                          // ud2
+
+    c.now = 5;      // three_places has no frame.
+    c.put("488d0500000000"); c.names(MachineLink.Distance, CallsSymbol.Pointers, 0, 0);         // lea rax, [pointers]
+    c.put("c3");                                                            // ret
+}
+
+fn machine_calls_arm64(c: MachineCalls*, windows: bool): void {
+    var sp = Arm64Stack; var d8 = MachineFloats + 8;
+    c.now = 1;      // three_calls saves two registers and gives them values of its own.
+    c.word("d10103ff"); c.base(sp, 64);                                     // sub sp, sp, #64
+    c.word("a9037bfd"); c.saved(29, 16); c.saved(30, 8);                    // stp x29, x30, [sp, #48]
+    c.word("9100c3fd"); c.base(29, 16);                                     // add x29, sp, #48
+    c.word("a90253f3"); c.saved(19, 32); c.saved(20, 24);                   // stp x19, x20, [sp, #32]
+    c.word("528009b3");                                                     // mov w19, #77
+    c.word("52800b14");                                                     // mov w20, #88
+    c.word("94000000"); c.calls(CallsSymbol.Saver);                         // bl saver
+    c.word("90000008"); c.names(MachineLink.Page, CallsSymbol.Number, 0, 0);        // adrp x8, number
+    c.word("b9400108"); c.loads(CallsSymbol.Number, 0, 4);                  // ldr w8, [x8, number]
+    c.word("0b080000");                                                     // add w0, w0, w8
+    c.word("a94253f3");                                                     // ldp x19, x20, [sp, #32]
+    c.word("a9437bfd"); c.base(sp, 64);                                     // ldp x29, x30, [sp, #48]
+    c.word("910103ff"); c.gone();                                           // add sp, sp, #64
+    c.word("d65f03c0");                                                     // ret
+
+    c.now = 2;      // saver has a large frame and a float register in it.
+    c.word("a9bd7bfd"); c.base(sp, 48); c.saved(29, 48); c.saved(30, 40);   // stp x29, x30, [sp, #-48]!
+    c.word("a90153f3"); c.saved(19, 32); c.saved(20, 24);                   // stp x19, x20, [sp, #16]
+    c.word("fd0013e8"); c.saved(d8, 16);                                    // str d8, [sp, #32]
+    c.word("d14023ff"); c.base(sp, 32816);                                  // sub sp, sp, #8, lsl #12
+    c.word("52800513");                                                     // mov w19, #40
+    c.word("90000014"); c.names(MachineLink.Page, CallsSymbol.Plain, 0, 0); // adrp x20, plain
+    c.word("91000294"); c.names(MachineLink.Low, CallsSymbol.Plain, 0, 0);  // add x20, x20, plain
+    c.word("d63f0280");                                                     // blr x20
+    c.word("0b130000");                                                     // add w0, w0, w19
+    c.word("914023ff"); c.base(sp, 48);                                     // add sp, sp, #8, lsl #12
+    c.word("fd4013e8");                                                     // ldr d8, [sp, #32]
+    c.word("a94153f3");                                                     // ldp x19, x20, [sp, #16]
+    c.word("a8c37bfd"); c.gone();                                           // ldp x29, x30, [sp], #48
+    c.word("d65f03c0");                                                     // ret
+
+    c.now = 3;      // plain is like most functions.
+    c.word("d10083ff"); c.base(sp, 32);                                     // sub sp, sp, #32
+    c.word("f9000ffe"); c.saved(30, 8);                                     // str x30, [sp, #24]
+    c.word("94000000"); c.calls(CallsSymbol.Pointed);                       // bl pointed
+    c.word("f9400ffe");                                                     // ldr x30, [sp, #24]
+    c.word("910083ff"); c.gone();                                           // add sp, sp, #32
+    c.word("d65f03c0");                                                     // ret
+
+    c.now = 4;      // pointed finds its frame with a register of its own. Behind its end it has a trap.
+    c.word("a9bf7bfd"); c.base(sp, 16); c.saved(29, 16); c.saved(30, 8);    // stp x29, x30, [sp, #-16]!
+    c.word("910003fd"); c.base(29, 16);                                     // mov x29, sp
+    c.word("528000e9");                                                     // mov w9, #7
+    c.word("90000008"); c.names(MachineLink.Page, CallsSymbol.Zeros, 0, 0); // adrp x8, zeros
+    c.word("b9000109"); c.loads(CallsSymbol.Zeros, 0, 4);                   // str w9, [x8, zeros]
+    c.word("52800109");                                                     // mov w9, #8
+    c.word("90000008"); c.names(MachineLink.Page, CallsSymbol.Zeros, 4, 0); // adrp x8, zeros + 4
+    c.word("79000109"); c.loads(CallsSymbol.Zeros, 4, 2);                   // strh w9, [x8, zeros + 4]
+    c.word("52800129");                                                     // mov w9, #9
+    c.word("90000008"); c.names(MachineLink.Page, CallsSymbol.Zeros, 6, 0); // adrp x8, zeros + 6
+    c.word("39000109"); c.loads(CallsSymbol.Zeros, 6, 1);                   // strb w9, [x8, zeros + 6]
+    c.word("94000000"); c.calls(CallsSymbol.LookAround);                    // bl look_around
+    if !windows {
+        c.word("90000008"); c.names(MachineLink.TablePage, CallsSymbol.LookAround, 0, 0);       // adrp x8, where its address is
+        c.word("f9400108"); c.names(MachineLink.TableLow, CallsSymbol.LookAround, 0, 0);        // ldr x8, [x8, where its address is]
+        c.word("d63f0100");                                                 // blr x8
+    }
+    c.word("90000008"); c.names(MachineLink.Page, CallsSymbol.LookAround, 0, 0);    // adrp x8, look_around
+    c.word("91000108"); c.names(MachineLink.Low, CallsSymbol.LookAround, 0, 0);     // add x8, x8, look_around
+    c.word("d63f0100");                                                     // blr x8
+    c.word("35000220");                                                     // cbnz w0, the trap
+    c.word("90000008"); c.names(MachineLink.Page, CallsSymbol.Pointers, 32, 0);     // adrp x8, pointers + 32
+    c.word("f9400108"); c.loads(CallsSymbol.Pointers, 32, 8);               // ldr x8, [x8, pointers + 32]
+    c.word("39400100");                                                     // ldrb w0, [x8]
+    c.word("90000008"); c.names(MachineLink.Page, CallsSymbol.Zeros, 0, 0); // adrp x8, zeros
+    c.word("3dc00100"); c.loads(CallsSymbol.Zeros, 0, 16);                  // ldr q0, [x8, zeros]
+    c.word("0e043c09");                                                     // mov w9, v0.s[0]
+    c.word("0b090000");                                                     // add w0, w0, w9
+    c.word("0e0a3c09");                                                     // umov w9, v0.h[2]
+    c.word("0b090000");                                                     // add w0, w0, w9
+    c.word("0e0d3c09");                                                     // umov w9, v0.b[6]
+    c.word("0b090000");                                                     // add w0, w0, w9
+    c.word("52800009"); c.type(MachineLink.NumberLow);                      // movz w9, the type
+    c.word("72a00009"); c.type(MachineLink.NumberHigh);                     // movk w9, the type, lsl #16
+    c.word("0b090000");                                                     // add w0, w0, w9
+    c.word("a8c17bfd"); c.gone();                                           // ldp x29, x30, [sp], #16
+    c.word("d65f03c0"); c.again();                                          // ret
+    c.word("94000000"); c.calls(CallsSymbol.LookAround);                    // bl look_around
+    c.word("90000000"); c.message(MachineLink.Page);                        // adrp x0, message
+    c.word("91000000"); c.message(MachineLink.Low);                         // add x0, x0, message
+    c.word("52800001"); c.place(MachineLink.NumberLow);                     // movz w1, the place
+    c.word("72a00001"); c.place(MachineLink.NumberHigh);                    // movk w1, the place, lsl #16
+    c.word("94000000"); c.trap();                                           // bl tower_trap
+    c.word("d4200020");                                                     // brk #1
+
+    c.now = 5;      // three_places has no frame.
+    c.word("90000000"); c.names(MachineLink.Page, CallsSymbol.Pointers, 0, 0);      // adrp x0, pointers
+    c.word("91000000"); c.names(MachineLink.Low, CallsSymbol.Pointers, 0, 0);       // add x0, x0, pointers
+    c.word("d65f03c0");                                                     // ret
+}
+
+fn machine_calls_symbol(c: MachineCalls*, copy: u32, name: u8*, symbol: ObjectSymbol, text: u8*, bytes: usize): void {
+    var o = &c.symbols; var number: u8[16] = default;
+    if copy != 0 { decimal_unsigned(&number[0], copy); }
+    symbol.name = name[0] == 0 ? 0 : object_text(o, name, &number[0]);
+    symbol.start = convert(u32, o.data.length); symbol.size = convert(u64, bytes); symbol.first = convert(u32, o.references.length) - symbol.count;
+    if symbol.alignment == 0 { symbol.alignment = 1; }
+    for (var i: usize = 0; (symbol.flags & (ObjectFunction | ObjectZeros)) == 0 && i < bytes; i++) { object_push(o, &o.data, text == null ? 0 : text[i]); }
+    object_add(o, symbol);
+}
+// The number of a symbol. All functions come first, as the object file wants it.
+fn machine_calls_number(c: MachineCalls*, copy: u32, symbol: u32): u32 {
+    return symbol == 0 ? 0 : symbol <= CallsFunctions ? copy * CallsFunctions + symbol : c.copies * CallsFunctions + copy * (CallsType - 1 - CallsFunctions) + symbol - CallsFunctions;
+}
+fn machine_calls_symbols(c: MachineCalls*): void {
+    var o = &c.symbols;
+    object_push(o, &o.texts, 0);
+    object_push(o, &o.symbols, init(ObjectSymbol) {..default});
+    var inside = ObjectFunction | ObjectPrivate; var data = ObjectPrivate;
+    for (var copy: u32 = 0 .. c.copies) {
+        machine_calls_symbol(c, copy, "three_calls", {flags: ObjectFunction, ..default}, null, 0);
+        machine_calls_symbol(c, copy, "tower.fn.saver", {flags: inside, ..default}, null, 0);
+        machine_calls_symbol(c, copy, "tower.fn.plain", {flags: inside, ..default}, null, 0);
+        machine_calls_symbol(c, copy, "tower.fn.pointed", {flags: inside, ..default}, null, 0);
+        machine_calls_symbol(c, copy, "three_places", {flags: ObjectFunction | ObjectExported, ..default}, null, 0);
+        machine_calls_symbol(c, copy, "look_around", {flags: ObjectFunction | ObjectOutside, ..default}, null, 0);
+    }
+    for (var copy: u32 = 0 .. c.copies) {
+        var number: u8[4] = {232, 3, 0, 0};     // 1000
+        machine_calls_symbol(c, copy, "tower.global.number", {flags: data | ObjectConstant, alignment: 4, ..default}, &number[0], 4);
+        machine_calls_symbol(c, copy, "", {flags: data | ObjectConstant, ..default}, "Text", 5);
+        for (var i: u32 = 0 .. 5) {
+            var symbol = i == 4 ? convert(u32, CallsSymbol.Text) : i + 1;
+            object_push(o, &o.references, {at: i * 8, symbol: machine_calls_number(c, copy, symbol), add: i == 4 ? 1 : 0});
+        }
+        machine_calls_symbol(c, copy, "tower.global.pointers", {flags: data, alignment: 8, count: 5, ..default}, null, 40);
+        machine_calls_symbol(c, copy, "tower.global.zeros", {flags: data | ObjectZeros, alignment: 16, ..default}, null, 16);
+    }
+    for (var copy: u32 = 0 .. c.copies) {
+        // Each function of this copy finds the symbol with a number as the constant with that number.
+        for (var i: u32 = 0 .. CallsFunctions) { object_push(o, &o.starts, copy * (CallsType + 1)); }
+        for (var i: u32 = 0 .. CallsType) { object_push(o, &o.constants, machine_calls_number(c, copy, i)); }
+        object_push(o, &o.constants, CallsTypeNumber);
+    }
+}
+// What the walk over the rows would hand over. The last function comes from outside.
+fn machine_calls_functions(c: MachineCalls*): void {
+    for (var i: u32 = 0 .. c.copies * CallsFunctions) {
+        var k = i % CallsFunctions;
+        vector_push(&c.functions, {code: c.code[k].data, bytes: convert(u32, c.code[k].length), notes: c.notes[k].data, note_count: convert(u32, c.notes[k].length),
+            steps: c.steps[k].data, step_count: convert(u32, c.steps[k].length), ..default});
+        vector_push(&c.places, CallsPlace);
+    }
+}
+// For a pool of threads that writes the file.
+fn machine_calls_kernel(payload: void*): void { machine_object_kernel(bits(MachineObjectLane*, bits(CompilerKernel*, payload).payload)); }
+fn machine_calls(c: MachineCalls*, system: MachineSystem, arm64: bool, copies: u32): void {
+    *c = {copies: copies, ..default};
+    work_budget_init(&c.budget, 1, maxof(usize), 1);
+    c.symbols.budget = &c.budget; c.symbols.pointer_bytes = 8;
+    machine_calls_symbols(c);
+    if arm64 { machine_calls_arm64(c, system == MachineSystem.Windows); } else { machine_calls_x64(c, system == MachineSystem.Windows); }
+    machine_calls_functions(c);
+    c.object = {budget: &c.budget, kind: CompilerKernelKind.CompileUnit, system: system, arm64: arm64, symbols: &c.symbols, functions: c.functions.data, places: c.places.data, ..default};
+}

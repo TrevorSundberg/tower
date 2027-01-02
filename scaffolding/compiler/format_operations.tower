@@ -1,0 +1,745 @@
+import tower;
+import component_kinds;
+import format_storage;
+import format_types;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_build;
+import operation_foundation_type;
+import operation_program;
+import operation_types;
+import .library.byte_span;
+import .library.hash_index;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn compiler_node_get(node: void*, kind: u32): void*;
+// The formatter's. Who imports its modules gets the frontend, too.
+extern fn format_text(f: FormatEngine*, text: u8*): void;
+extern fn format_write(f: FormatEngine*, bytes: u8*, count: usize): void;
+extern fn format_char(f: FormatEngine*, byte: u8): void;
+extern fn format_repeat(f: FormatEngine*, byte: u8, count: usize): void;
+extern fn format_unsigned(f: FormatEngine*, value: u64): void;
+extern fn format_identifier(f: FormatEngine*, name: vector(u8)*): void;
+extern fn format_quote(f: FormatEngine*, value: vector(u8)*): void;
+extern fn format_type(f: FormatEngine*, t: FoundationType*): void;
+extern fn format_number(f: FormatEngine*, n: FoundationNode*): void;
+extern fn format_expression(f: FormatEngine*, entity: void*): void;
+extern fn format_statement(f: FormatEngine*, entity: void*): void;
+extern fn format_dispose(result: FormatResult*): void;
+extern fn semantic_enum(type: FoundationType*): bool;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
+
+// Writes the rows of a program as Foundation. The compiler reads the text like any other, and makes
+// the same rows from it:
+//
+//     var text: OpText = {program: &rows, ..default};
+//     if operation_text(&text) { ... text.result.text ... }
+//     operation_text_dispose(&text);
+//
+// Each row with a value is one `let`. Its name is that of its variable in the source, or `v` and the
+// number of the row. Foundation has no nested expressions, so a value that needs another type first,
+// or a number that nothing gives a type, has a line of its own in front of the row: `v12a` for the
+// first operand of row 12. Such a line makes no row. The rows have to follow the rules, see
+// operation_check.tower.
+struct OpText {
+    program: OpProgram*;    // Set before.
+    // What the text has no form for, and the row of which function. Without a problem,
+    // result.resource_error tells why there is no text.
+    problem: u8*; row: u32; function: void*;
+    result: FormatResult;
+    format: FormatEngine;
+    node: FoundationNode*; body: Body*;
+    names: work_vector(u32);      // For each row, see text_find_names.
+    claimed: work_vector(u32);    // For each place in the names of the source, whether a row has that name.
+    open: work_vector(TextOpen);
+    words: work_vector(ByteSpan);  // What no value can be called, because it means something else.
+    meanings: HashIndex;
+    // The program can have functions like `select` and `index` itself. So those of text_library are called with
+    // this name of their module in front, which nothing else has.
+    modules: work_vector(u8)[TextModules];
+    facts: OpFacts[OpCodeCount]; shapes: OpShape[OpCodeCount];
+}
+// A block, loop, if or switch that has not ended. `around` is the loop that a plain `break` leaves
+// here, or 0. `parts` says whether a switch had a case already, and `named` whether its constants are
+// members of an enum.
+struct TextOpen { row: u32; around: u32; parts: bool; named: bool; }
+
+// What the text needs in the place of an operand.
+struct TextWant {
+    type: FoundationType;   // Void for any type.
+    place: TextPlace;
+    bare: bool;             // Nothing there gives a number its type.
+}
+// Any text with that value, the name of a pointer, or the name of a pointer or a variable.
+enum TextPlace: u8 { Value, Pointer, Variable }
+
+fn operation_text_dispose(t: OpText*): void {
+    format_dispose(&t.result);
+    t.names.dispose(); t.claimed.dispose(); t.open.dispose(); t.words.dispose(); t.meanings.dispose();
+    for (var i: u32 = 0 .. TextModules) { t.modules[i].dispose(); }
+}
+
+fn operation_text(t: OpText*): bool {
+    var root = t.program.functions.data[0].entity;
+    var items = &sem_get(root).items;
+    var f = &t.format;
+    format_storage_begin(&t.result, t.program.budget);
+    *f = {result: &t.result, type_scope: root, ..default};
+    text_prepare(t, items);
+    format_text(f, "import foundation_syntax;\n");
+    for (var i: u32 = 0 .. TextModules) {
+        if !text_calls_module(t, i) { continue; }
+        format_text(f, "import library."); format_text(f, text_library(i)); format_text(f, " as "); text_module(t, i); format_text(f, ";\n");
+    }
+    // All types come first, so that functions can use their names.
+    for (var i: usize = 0 .. items.length) {
+        if sem_get(items.data[i]).kind != KType { continue; }
+        format_text(f, "\n");
+        format_statement(f, items.data[i]);
+        f.type_prefix = i + 1;
+    }
+    f.type_prefix = items.length;
+    // The variables of the module lie in the frame of the code outside of all functions.
+    var bytes = convert(usize, t.program.functions.data[0].body.frame_bytes);
+    foreach (var item in items) {
+        if !text_of_module(item) { continue; }
+        var end = sem_get(item).byte_offset + semantic_size(&sem_get(item).type);
+        if end > bytes { bytes = end; }
+    }
+    if bytes != 0 || t.program.functions.data[0].body.op_count > 1 { format_text(f, "\nvar frame("); format_unsigned(f, convert(u64, bytes)); format_text(f, ");\n"); }
+    foreach (var item in items) {
+        if !text_of_module(item) { continue; }
+        var n = sem_get(item);
+        format_text(f, "\n"); text_attributes(t, n);
+        format_text(f, "var "); format_identifier(f, &n.name); format_text(f, ": "); format_type(f, &n.type);
+        format_text(f, " place("); format_unsigned(f, convert(u64, n.byte_offset)); format_text(f, ");\n");
+    }
+    foreach (var item in items) {
+        var n = sem_get(item);
+        if n.kind == KFunction && n.index < t.program.places.length && t.program.places.data[n.index] != 0 {
+            text_function(t, item, operation_program_body(t.program, item));
+        }
+    }
+    text_function(t, root, t.program.functions.data[0].body);
+    return !text_failed(t);
+}
+fn text_of_module(item: void*): bool {
+    var n = sem_get(item);
+    return n.kind == KDeclare && n.global && (build_from_source(item) || compiler_node_get(item, CompilerStagedStorage) != null);
+}
+// The modules with the functions for instructions that have no sign of their own.
+var TextModules: u32 = 3;
+fn text_library(i: u32): u8* { return i == 0 ? "instructions" : i == 1 ? "number_instructions" : "atomic_instructions"; }
+// In which one the function for an instruction is. TextModules if the text calls none for it.
+fn text_called(op: Op*): u32 {
+    if convert(u32, op.code) >= convert(u32, OpCode.AtomicLoad) && convert(u32, op.code) <= convert(u32, OpCode.Relax) { return 2; }
+    if op.code == OpCode.Select || op.code == OpCode.Index && op.c != 0 { return 0; }
+    // Tower's signs for these take no bool.
+    if op.code == OpCode.And || op.code == OpCode.Or || op.code == OpCode.Xor { return convert(u32, op.type) == convert(u32, OpClass.Bool) ? 0 : TextModules; }
+    return op.code == OpCode.TruncSat || convert(u32, op.code) >= convert(u32, OpCode.Min) && convert(u32, op.code) <= convert(u32, OpCode.ReverseBits) ? 1 : TextModules;
+}
+// Its result can have another type than its number, so a call says both.
+fn text_says_types(code: OpCode): bool { return code == OpCode.TruncSat || code == OpCode.CountOnes || code == OpCode.LeadingZeros || code == OpCode.TrailingZeros; }
+fn text_calls_module(t: OpText*, i: u32): bool {
+    foreach (var &function in &t.program.functions) {
+        var body = function.body;
+        for (var row: u32 = 1; body != null && row < body.op_count; row++) {
+            if text_called(&body.ops[row]) == i { return true; }
+        }
+    }
+    return false;
+}
+fn text_failed(t: OpText*): bool { return t.problem != null || t.result.failed; }
+fn text_problem(t: OpText*, problem: u8*): void { if !text_failed(t) { t.problem = problem; } }
+fn text_push(T: type, t: OpText*, column: work_vector(T)*, element: T): void {
+    if !text_failed(t) { format_storage_fail(&t.result, column.push_result(t.program.budget, element)); }
+}
+fn text_zeros(t: OpText*, column: work_vector(u32)*, count: usize): void {
+    if !text_failed(t) { format_storage_fail(&t.result, column.reserve_result(t.program.budget, count)); }
+    if text_failed(t) { return; }
+    column.length = count;
+    if count != 0 { fill(column.data, 0, count * sizeof(u32)); }
+}
+
+fn text_prepare(t: OpText*, items: vector(void*)*): void {
+    for (var i: u32 = 0 .. OpCodeCount) { t.facts[i] = operation_facts(convert(OpCode, i)); }
+    operation_shapes(&t.shapes[0]);
+    var words = span_split("fn if as var let else loop true null skip when break false parse token yield return struct extern export switch replace continue expected import init enum place frame align select index label jump trap type_value print alloc realloc free copy fill sizeof alignof convert bits integer_type float_type pointer_type array_type type_type boolean_type empty_type address_type function type_layout operand_layout", " ");
+    foreach (var &word in &words) { text_mean(t, *word); }
+    foreach (var item in items) {
+        var n = sem_get(item);
+        text_mean(t, {data: n.name.data, length: n.name.length});
+    }
+    for (var i: u32 = 0 .. TextModules) {
+        var name = &t.modules[i]; var library: ByteSpan = text_library(i);
+        for (var k: usize = 0 .. library.length) { text_push(t, name, library.data[k]); }
+        while !text_failed(t) && text_means(t, {data: name.data, length: name.length}) { text_push(t, name, b'_'); }
+        text_mean(t, {data: name.data, length: name.length});
+    }
+}
+fn text_module(t: OpText*, i: u32): void { format_write(&t.format, t.modules[i].data, t.modules[i].length); }
+fn text_mean(t: OpText*, word: ByteSpan): void {
+    if word.length == 0 || text_means(t, word) { return; }
+    text_push(t, &t.words, word);
+    if !text_failed(t) { format_storage_fail(&t.result, t.meanings.add(t.program.budget, t.meanings.find(body_text_hash(word)), convert(u32, t.words.length))); }
+}
+fn text_means(t: OpText*, word: ByteSpan): bool {
+    var search = t.meanings.find(body_text_hash(word));
+    loop {
+        var item = t.meanings.next(&search);
+        if item == 0 { return false; }
+        if span_equal(t.words.data[item - 1], word) { return true; }
+    }
+}
+
+fn text_function(t: OpText*, entity: void*, body: Body*): void {
+    if text_failed(t) { return; }
+    var f = &t.format;
+    var n = sem_get(entity);
+    t.function = entity; t.node = n; t.body = body; t.row = 0;
+    if body != null { text_find_names(t); text_find_regions(t); }
+    format_text(f, "\n");
+    if n.kind == KFunction { text_header(t, n); }
+    if body == null { format_text(f, ";\n"); return; }
+    format_text(f, "{\n");
+    t.result.depth = 1;
+    for (t.row = body.parameter_count + 1; t.row < body.op_count && !text_failed(t); t.row++) { text_row(t, t.row); }
+    t.result.depth = 0;
+    format_text(f, "}\n");
+}
+fn text_header(t: OpText*, n: FoundationNode*): void {
+    var f = &t.format;
+    text_attributes(t, n);
+    format_text(f, t.body == null ? "extern fn " : n.exported ? "export fn " : "fn ");
+    format_identifier(f, &n.name);
+    format_text(f, "(");
+    for (var i: usize = 0 .. n.parameters.length) {
+        var parameter = sem_get(n.parameters.data[i]);
+        if i != 0 { format_text(f, ", "); }
+        if t.body == null { format_identifier(f, &parameter.name); } else { text_name(t, convert(u32, i) + 1); }
+        format_text(f, ": "); format_type(f, &parameter.type);
+    }
+    format_text(f, "): "); format_type(f, &n.type);
+    if t.body == null { return; }
+    format_text(f, " frame("); format_unsigned(f, t.body.frame_bytes); format_text(f, ") ");
+}
+fn text_attributes(t: OpText*, n: FoundationNode*): void {
+    foreach (var attribute in &n.attributes) { format_text(&t.format, "["); format_expression(&t.format, attribute); format_text(&t.format, "]\n"); }
+}
+
+// A row keeps the name of the source if no row before it has the same one, and if it has no digit.
+// Else the number of the row follows, so that no two rows have the same name. In `names` stands twice
+// the place of the name, plus 2, and plus 1 if it is the whole name.
+fn text_find_names(t: OpText*): void {
+    var body = t.body;
+    text_zeros(t, &t.names, body.op_count); text_zeros(t, &t.claimed, body.text_count);
+    if text_failed(t) { return; }
+    for (var i: u32 = 0 .. body.name_count) {
+        var name = body.names[i];
+        if t.names.data[name.row] != 0 { continue; }
+        var word = text_source_name(body, name.text);
+        var whole = word.length != 0 && t.claimed.data[name.text] == 0 && body.text[name.text + word.length] == 0 && !text_means(t, word);
+        var letters = word.length != 0;
+        for (var k: usize = 0 .. word.length) {
+            if text_letter(word.data[k]) { continue; }
+            whole = false;
+            letters &&= k != 0 && word.data[k] >= b'0' && word.data[k] <= b'9';
+        }
+        if !letters { continue; }
+        t.claimed.data[name.text] = 1;
+        t.names.data[name.row] = name.text * 2 + (whole ? 3 : 2);
+    }
+}
+fn text_letter(c: u8): bool { return c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c == b'_'; }
+// Without the module that the checker adds to a name.
+fn text_source_name(body: Body*, place: u32): ByteSpan {
+    var text = body.text + place;
+    var length: usize = 0;
+    while text[length] != 0 && text[length] != b'@' { length++; }
+    return {data: text, length: length};
+}
+fn text_name(t: OpText*, row: u32): void {
+    var begin = t.result.text.length;
+    var name = t.names.data[row];
+    if name == 0 { format_text(&t.format, "v"); text_number_name(t, begin, row, 0); return; }
+    var word = text_source_name(t.body, name / 2 - 1);
+    format_write(&t.format, word.data, word.length);
+    if name % 2 != 0 { return; }
+    format_text(&t.format, "_"); text_number_name(t, begin, row, 0);
+}
+// Ends a name that begins at `begin` with the number of a row, and with letters for its operand
+// `place`, counted from 1.
+fn text_number_name(t: OpText*, begin: usize, row: u32, place: u32): void {
+    var f = &t.format;
+    format_unsigned(f, convert(u64, row));
+    while place != 0 { place--; format_char(f, b'a' + convert(u8, place % 26)); place /= 26; }
+    while !t.result.failed && text_means(t, {data: t.result.text.data + begin, length: t.result.text.length - begin}) { format_text(f, "_"); }
+}
+fn text_operand_name(t: OpText*, row: u32, i: u32): void {
+    var begin = t.result.text.length;
+    format_text(&t.format, "v"); text_number_name(t, begin, row, i + 1);
+}
+// Of a label, or of a block, loop, if or switch.
+fn text_row_name(t: OpText*, row: u32): void {
+    var begin = t.result.text.length;
+    format_text(&t.format, t.facts[convert(u32, t.body.ops[row].code)].name); format_text(&t.format, "_");
+    text_number_name(t, begin, row, 0);
+}
+
+// Those that something leaves by their name. In `names` stands 1 for them.
+fn text_find_regions(t: OpText*): void {
+    t.open.length = 0;
+    for (var row: u32 = 1; row < t.body.op_count && !text_failed(t); row++) {
+        var op = &t.body.ops[row];
+        if op.code == OpCode.Block { t.names.data[row] = 1; }
+        if op.code == OpCode.Block || op.code == OpCode.Loop || op.code == OpCode.If || op.code == OpCode.Switch { text_open(t, row); }
+        if op.code == OpCode.End { t.open.length--; }
+        if (op.code == OpCode.Leave || op.code == OpCode.Next) && !text_leaves_plainly(t, op) { t.names.data[op.c] = 1; }
+    }
+}
+fn text_open(t: OpText*, row: u32): void {
+    var code = t.body.ops[row].code;
+    var around = code == OpCode.Loop ? row : code == OpCode.If && t.open.length != 0 ? text_innermost(t).around : 0;
+    text_push(t, &t.open, init(TextOpen) {row: row, around: around, parts: false, named: code == OpCode.Switch && text_names_members(t, row)});
+}
+// Whether the value of a switch has an enum, and every constant is a member of it.
+fn text_names_members(t: OpText*, row: u32): bool {
+    var type = text_value_type(t, t.body.ops[row].a);
+    if !text_enum(&type) { return false; }
+    for (row++; t.body.ops[row].code == OpCode.None; row++) {}
+    while t.body.ops[row].code == OpCode.Case {
+        var op = &t.body.ops[row];
+        for (var i: u32 = 0 .. op.b) { if text_member(&type, text_constant(t, t.body.list[op.a + i]).bits) == null { return false; } }
+        row = op.c;
+    }
+    return true;
+}
+fn text_innermost(t: OpText*): TextOpen* { return &t.open.data[t.open.length - 1]; }
+// Without a name, `yield` belongs to the innermost if or switch, and `break` and `continue` to the
+// innermost loop. There is no name either if only some of the readers would agree.
+fn text_leaves_plainly(t: OpText*, op: Op*): bool {
+    if t.body.ops[op.c].code == OpCode.Loop { return text_innermost(t).around == op.c; }
+    return op.b != 0 && t.body.ops[op.c].code != OpCode.Block && text_innermost(t).row == op.c;
+}
+
+fn text_row(t: OpText*, row: u32): void {
+    var f = &t.format;
+    var op = &t.body.ops[row];
+    var code = op.code;
+    if code == OpCode.None || code == OpCode.Param || code == OpCode.Result { return; }
+    if convert(u32, code) >= OpCodeCount { text_problem(t, "An operation of one processor has no text"); return; }
+    if code == OpCode.Else || code == OpCode.Case || code == OpCode.End { text_part(t, row, op); return; }
+    if text_goes_without(t, row, op) { return; }
+    for (var i: u32 = 0 .. operation_operands(&t.shapes[convert(u32, code)], op)) { text_line_before(t, row, i); }
+    text_indent(t);
+    if code == OpCode.Block || code == OpCode.Loop || code == OpCode.If || code == OpCode.Switch { text_region(t, row, op); return; }
+    if code == OpCode.Local {
+        var type = text_type(t, op.type);
+        type.pointers--;
+        format_text(f, "var "); text_name(t, row); format_text(f, ": "); format_type(f, &type);
+        format_text(f, " place("); format_unsigned(f, convert(u64, op.a)); format_text(f, ")");
+    }
+    else if code == OpCode.Store { text_location(t, row, true); format_text(f, " = "); text_operand(t, row, 1); }
+    else if code == OpCode.Label || (t.facts[convert(u32, code)].effects & OpLeaves) != 0 && code != OpCode.Trap && code != OpCode.Discard { text_leaving(t, row, op); }
+    else {
+        if op.type != 0 { format_text(f, "let "); text_name(t, row); format_text(f, ": "); text_row_type(t, row); format_text(f, " = "); }
+        text_operation(t, row, op);
+    }
+    format_text(f, ";\n");
+}
+fn text_row_type(t: OpText*, row: u32): void { var type = text_type(t, t.body.ops[row].type); format_type(&t.format, &type); }
+fn text_indent(t: OpText*): void {
+    // Steps that turn labels into blocks can nest them by the thousand.
+    format_repeat(&t.format, b' ', 4 * (t.result.depth < 24 ? t.result.depth : 24));
+}
+// The last round of a loop and the last return need no text if they hand over nothing.
+fn text_goes_without(t: OpText*, row: u32, op: Op*): bool {
+    if op.b != 0 || op.code != OpCode.Next && op.code != OpCode.Return { return false; }
+    var next = row + 1;
+    while next < t.body.op_count && t.body.ops[next].code == OpCode.None { next++; }
+    if op.code == OpCode.Return { return next == t.body.op_count; }
+    return t.body.ops[next].code == OpCode.End && t.body.ops[next].a == op.c;
+}
+
+// The line that begins a block, loop, if or switch, with the names of its results in front.
+fn text_region(t: OpText*, row: u32, op: Op*): void {
+    var f = &t.format;
+    var results = t.body.ops[op.c].b;
+    if results == 1 { format_text(f, "let "); text_name(t, op.c); format_text(f, ": "); text_row_type(t, op.c); format_text(f, " = "); }
+    if results > 1 { format_text(f, "let ("); text_declare(t, op.c + 1, results); format_text(f, ") = "); }
+    if t.names.data[row] != 0 { text_row_name(t, row); format_text(f, ": "); }
+    if op.code == OpCode.Loop {
+        format_text(f, "loop ");
+        if op.b != 0 { format_text(f, "("); }
+        for (var i: u32 = 0 .. op.b) {
+            if i != 0 { format_text(f, ", "); }
+            text_declare(t, row + 1 + i, 1); format_text(f, " = "); text_operand(t, row, i);
+        }
+        if op.b != 0 { format_text(f, ") "); }
+    }
+    if op.code == OpCode.If || op.code == OpCode.Switch { format_text(f, op.code == OpCode.If ? "if " : "switch "); text_operand(t, row, 0); format_text(f, " "); }
+    format_text(f, "{\n");
+    text_open(t, row);
+    t.result.depth++;
+}
+// The names and types of several rows that follow each other.
+fn text_declare(t: OpText*, row: u32, count: u32): void {
+    for (var i: u32 = 0 .. count) {
+        if i != 0 { format_text(&t.format, ", "); }
+        text_name(t, row + i); format_text(&t.format, ": "); text_row_type(t, row + i);
+    }
+}
+// The next half of an if, the next case of a switch, or the end.
+fn text_part(t: OpText*, row: u32, op: Op*): void {
+    var f = &t.format;
+    var open = text_innermost(t);
+    if op.code != OpCode.Case || open.parts { t.result.depth--; text_indent(t); format_text(f, op.code == OpCode.Else ? "} else {\n" : "}\n"); }
+    if op.code == OpCode.Case {
+        open.parts = true;
+        text_indent(t);
+        var type = text_value_type(t, t.body.ops[open.row].a);
+        if !open.named { type = text_plain(type); }
+        for (var i: u32 = 0 .. op.b) {
+            if i != 0 { format_text(f, " | "); }
+            text_number(t, text_constant(t, t.body.list[op.a + i]), &type);
+        }
+        format_text(f, op.b == 0 ? "_ => {\n" : " => {\n");
+    }
+    if op.code != OpCode.End { t.result.depth++; return; }
+    if open.parts { t.result.depth--; text_indent(t); format_text(f, "}\n"); }
+    t.open.length--;
+}
+fn text_leaving(t: OpText*, row: u32, op: Op*): void {
+    var f = &t.format;
+    if op.code == OpCode.Return {
+        if op.b > 1 { text_problem(t, "Foundation has no function with several results yet"); return; }
+        format_text(f, op.b == 0 ? "return" : "return ");
+        if op.b != 0 { text_operand(t, row, 0); }
+        return;
+    }
+    if op.code == OpCode.Label || op.code == OpCode.Jump {
+        format_text(f, op.code == OpCode.Label ? "label(" : "jump("); text_row_name(t, op.code == OpCode.Label ? row : op.c);
+        if op.code == OpCode.Label && op.a != 0 { format_text(f, ", "); text_declare(t, row + 1, op.a); }
+        if op.code == OpCode.Jump && op.b != 0 { format_text(f, ", "); text_operands(t, row, 0); }
+        format_text(f, ")");
+        return;
+    }
+    var plain = text_leaves_plainly(t, op);
+    format_text(f, op.code == OpCode.Next ? "continue" : plain && t.body.ops[op.c].code != OpCode.Loop ? "yield" : "break");
+    if !plain { format_text(f, " "); text_row_name(t, op.c); }
+    if op.b != 0 { format_text(f, "("); text_operands(t, row, 0); format_text(f, ")"); }
+}
+
+// What stands behind the = of a value, or is a statement of its own.
+fn text_operation(t: OpText*, row: u32, op: Op*): void {
+    var f = &t.format;
+    var type = text_type(t, op.type);
+    // Only a field and the result of a function have a type of their own, which can say more.
+    var natural = type;
+    if op.code == OpCode.Field { natural = text_pointer(text_word(text_field(t, op).type)); }
+    if text_called(op) == 2 && op.type != 0 { natural = text_type(t, convert(u32, OpClass.U32)); }
+    if op.code == OpCode.Call && op.type != 0 { var returned = text_signature(t, op, 0); if text_known(&returned) { natural = returned; } }
+    var cast = !semantic_type_equal(&natural, &type);
+    if op.code == OpCode.Bits {
+        var from = text_value_type(t, op.a);
+        if text_float(&type) && text_leads(&from) || text_float(&from) && text_leads(&type) { text_problem(t, "An address becomes a float, or the other way around, only through an integer"); }
+    }
+    if cast { format_text(f, "bits("); format_type(f, &type); format_text(f, ", "); }
+    if text_called(op) != TextModules {
+        text_module(t, text_called(op)); format_text(f, "."); format_text(f, t.facts[convert(u32, op.code)].name); format_text(f, "(");
+        // A call says all types of a generic function or none.
+        if text_says_types(op.code) { format_type(f, &type); format_text(f, ", "); var from = text_plain(text_value_type(t, op.a)); format_type(f, &from); format_text(f, ", "); }
+        text_operands(t, row, 0);
+        if op.code == OpCode.Index { format_text(f, ", "); format_unsigned(f, convert(u64, op.c)); }
+        format_text(f, ")");
+    }
+    else if op.code == OpCode.Load { text_location(t, row, true); }
+    else if op.code == OpCode.Field { format_text(f, "&"); text_location(t, row, false); format_text(f, "."); format_identifier(f, &text_field(t, op).name); }
+    else if op.code == OpCode.MakeType {
+        format_text(f, op.c == 0 ? "integer_type(" : op.c == 1 ? "float_type(" : op.c == 2 ? "pointer_type(" : "array_type("); text_operands(t, row, 0); format_text(f, ")");
+    }
+    else if op.code == OpCode.Call {
+        if text_calls_directly(t, op) { format_identifier(f, &text_symbol(t, text_constant(t, op.a)).name); } else { text_operand(t, row, 0); }
+        format_text(f, "("); text_operands(t, row, 1); format_text(f, ")");
+    }
+    else { text_form(t, row, op, t.facts[convert(u32, op.code)].text); }
+    if cast { format_text(f, ")"); }
+}
+// As the table of operations writes it.
+fn text_form(t: OpText*, row: u32, op: Op*, form: u8*): void {
+    var f = &t.format;
+    if form == null { text_problem(t, "This operation has no text"); return; }
+    var facts = &t.facts[convert(u32, op.code)];
+    for (var i: usize = 0; form[i] != 0; i++) {
+        if form[i] == b'.' && form[i + 1] == b'.' { text_operands(t, row, convert(u32, t.shapes[convert(u32, op.code)].values)); i += 2; continue; }
+        // The one between two operands is the operator.
+        if form[i] != b'%' || form[i + 1] == b' ' { format_char(f, form[i]); continue; }
+        i++;
+        if form[i] == b't' {
+            var type = text_type(t, op.type);
+            if op.code == OpCode.Allocate || op.code == OpCode.Reallocate { type.pointers--; }
+            format_type(f, &type);
+            continue;
+        }
+        var field = convert(u32, form[i] - b'a');
+        var fields = &op.a; var kinds = &facts.a;
+        if kinds[field].takes != 0 { text_operand(t, row, field); } else { format_unsigned(f, convert(u64, fields[field])); }
+    }
+}
+// From operand `first` on.
+fn text_operands(t: OpText*, row: u32, first: u32): void {
+    var op = &t.body.ops[row];
+    for (var i = first .. operation_operands(&t.shapes[convert(u32, op.code)], op)) {
+        if i != first { format_text(&t.format, ", "); }
+        text_operand(t, row, i);
+    }
+}
+fn text_field(t: OpText*, op: Op*): FoundationNode* {
+    var record = text_type(t, op.b >> 16).record;
+    return sem_get(sem_get(record).items.data[op.b & 65535]);
+}
+
+fn text_value_of(t: OpText*, row: u32, i: u32): u32 {
+    var op = &t.body.ops[row];
+    return *operation_operand(&t.shapes[convert(u32, op.code)], op, t.body.list, i);
+}
+fn text_constant(t: OpText*, value: u32): OpConstant* { return (value & OpConstantBit) != 0 ? &t.body.constants[value & ~OpConstantBit] : null; }
+fn text_is_number(t: OpText*, value: u32): bool { var constant = text_constant(t, value); return constant != null && constant.kind == OpConstantKind.Number; }
+fn text_is_variable(t: OpText*, value: u32): bool {
+    var constant = text_constant(t, value);
+    return constant != null ? constant.kind == OpConstantKind.Variable : t.body.ops[value].code == OpCode.Local;
+}
+
+// Whether the operand needs a line of its own, and with which type.
+fn text_needs_line(t: OpText*, value: u32, want: TextWant*, type: FoundationType*): bool {
+    var constant = text_constant(t, value);
+    var number = text_is_number(t, value);
+    *type = want.type;
+    if want.place != TextPlace.Value {
+        var own = text_value_type(t, value);
+        if number || !semantic_type_equal(&own, type) { return true; }
+        return text_is_variable(t, value) ? want.place == TextPlace.Pointer : constant != null;
+    }
+    if !number { return want.bare && text_known(type) && text_typeless(t, value); }
+    *type = text_type(t, convert(u32, constant.type));
+    // A number that no member of its enum has.
+    if text_enum(type) && text_member(type, constant.bits) == null { *type = text_plain(*type); }
+    return want.bare || text_enum(&want.type) && text_member(&want.type, constant.bits) == null;
+}
+// A number or the address of a function. What stands around it has to say its type.
+fn text_typeless(t: OpText*, value: u32): bool {
+    var constant = text_constant(t, value);
+    if constant == null { return false; }
+    return constant.kind == OpConstantKind.Number || constant.kind == OpConstantKind.Function || constant.kind == OpConstantKind.Host || constant.kind == OpConstantKind.Slot;
+}
+fn text_line_before(t: OpText*, row: u32, i: u32): void {
+    var value = text_value_of(t, row, i);
+    var want = text_want(t, row, i);
+    var type: FoundationType;
+    if text_failed(t) || !text_needs_line(t, value, &want, &type) { return; }
+    var f = &t.format;
+    text_indent(t); format_text(f, "let "); text_operand_name(t, row, i); format_text(f, ": "); format_type(f, &type); format_text(f, " = ");
+    text_value(t, value, &type);
+    format_text(f, ";\n");
+}
+fn text_operand(t: OpText*, row: u32, i: u32): void {
+    var f = &t.format;
+    var value = text_value_of(t, row, i);
+    var want = text_want(t, row, i);
+    var type: FoundationType;
+    if text_failed(t) { return; }
+    if !text_needs_line(t, value, &want, &type) { text_value(t, value, &want.type); return; }
+    var cast = text_known(&want.type) && !semantic_type_equal(&want.type, &type);
+    if cast { format_text(f, "bits("); format_type(f, &want.type); format_text(f, ", "); }
+    text_operand_name(t, row, i);
+    if cast { format_text(f, ")"); }
+}
+// What the address in the first operand leads to: the name of a variable, or a pointer behind a star.
+// A field needs no star.
+fn text_location(t: OpText*, row: u32, star: bool): void {
+    var value = text_value_of(t, row, 0);
+    var want = text_want(t, row, 0);
+    var type: FoundationType;
+    if text_failed(t) { return; }
+    var line = text_needs_line(t, value, &want, &type);
+    var variable = !line && text_is_variable(t, value);
+    if star && !variable { format_text(&t.format, "*"); }
+    if line { text_operand_name(t, row, 0); }
+    else if variable && text_constant(t, value) != null { format_identifier(&t.format, &text_symbol(t, text_constant(t, value)).name); }
+    else { text_name(t, value); }
+}
+
+// A value with this type. The types of rows differ where the checker has left out a conversion that
+// changes no bits, and so a cast between them makes no row.
+fn text_value(t: OpText*, value: u32, type: FoundationType*): void {
+    var f = &t.format;
+    var constant = text_constant(t, value);
+    if text_is_number(t, value) {
+        var number = text_type(t, convert(u32, constant.type));
+        text_number(t, constant, text_known(type) ? type : &number);
+        return;
+    }
+    var own = text_value_type(t, value);
+    var cast = text_known(type) && text_known(&own) && !semantic_type_equal(&own, type);
+    if cast { format_text(f, "bits("); format_type(f, type); format_text(f, ", "); }
+    if constant != null { text_constant_value(t, constant); }
+    else { if text_is_variable(t, value) { format_text(f, "&"); } text_name(t, value); }
+    if cast { format_text(f, ")"); }
+}
+fn text_number(t: OpText*, constant: OpConstant*, type: FoundationType*): void {
+    var f = &t.format;
+    if text_leads(type) {
+        if constant.bits != 0 { text_problem(t, "A pointer to a fixed address has no text"); }
+        format_text(f, "null"); return;
+    }
+    if type.scalar == SBool { format_text(f, constant.bits != 0 ? "true" : "false"); return; }
+    var member = text_enum(type) ? text_member(type, constant.bits) : null;
+    if member != null { format_type(f, type); format_text(f, "."); format_identifier(f, &member.name); return; }
+    var number: FoundationNode = {type: *type, bits: constant.bits, ..default};
+    format_number(f, &number);
+}
+fn text_member(type: FoundationType*, value: u64): FoundationNode* {
+    foreach (var item in &sem_get(type.record).items) { var member = sem_get(item); if member.bits == value { return member; } }
+    return null;
+}
+fn text_symbol(t: OpText*, constant: OpConstant*): FoundationNode* { return sem_get(bits(void*, t.body.symbols[constant.symbol])); }
+fn text_constant_value(t: OpText*, constant: OpConstant*): void {
+    var f = &t.format;
+    if constant.kind == OpConstantKind.Type || constant.kind == OpConstantKind.Size || constant.kind == OpConstantKind.Alignment {
+        var type = operation_foundation_type(t.body, constant.symbol, t.program.pointer_bytes);
+        if constant.kind == OpConstantKind.Type { type.denied_arithmetic = convert(u32, constant.bits); }
+        format_text(f, constant.kind == OpConstantKind.Type ? "type_value(" : constant.kind == OpConstantKind.Size ? "sizeof(" : "alignof(");
+        format_type(f, &type); format_text(f, ")");
+        return;
+    }
+    if constant.kind == OpConstantKind.Slot { text_problem(t, "Foundation has no form yet for a function that can be exchanged"); return; }
+    if constant.bits != 0 { text_problem(t, "An address behind the start of a text or variable, or a copy of a function, has no text yet"); return; }
+    if constant.kind == OpConstantKind.Text { format_quote(f, &text_symbol(t, constant).name); return; }
+    format_text(f, "&"); format_identifier(f, &text_symbol(t, constant).name);
+}
+
+fn text_any_type(): FoundationType { return {scalar: SVoid, ..default}; }
+fn text_known(type: FoundationType*): bool { return type.pointers != 0 || type.scalar != SVoid; }
+fn text_float(type: FoundationType*): bool { return type.pointers == 0 && (type.scalar == SF32 || type.scalar == SF64); }
+// The address of something, for which null can stand.
+fn text_leads(type: FoundationType*): bool { return type.pointers != 0 || type.scalar == SFunction || type.scalar == SType; }
+fn text_enum(type: FoundationType*): bool { return type.pointers == 0 && semantic_enum(type); }
+fn text_type(t: OpText*, number: u32): FoundationType { return text_word(operation_foundation_type(t.body, number, t.program.pointer_bytes)); }
+// Syntax, and nodes of the checked program, are numbers in a text.
+fn text_word(type: FoundationType): FoundationType {
+    if type.scalar == SSyntax || type.scalar == SChecked { type.scalar = SU64; type.record = null; }
+    return type;
+}
+fn text_pointer(type: FoundationType): FoundationType { type.pointers++; return type; }
+// The number of an enum, and a type that refuses no arithmetic.
+fn text_plain(type: FoundationType): FoundationType {
+    if text_enum(&type) { type.record = null; }
+    type.denied_arithmetic = 0;
+    return type;
+}
+// The type that a value has in the text. Void for the address of a function, which has the one that
+// is needed.
+fn text_value_type(t: OpText*, value: u32): FoundationType {
+    var constant = text_constant(t, value);
+    if constant == null {
+        if value <= t.body.parameter_count { return text_word(sem_get(t.node.parameters.data[value - 1]).type); }
+        return text_type(t, convert(u32, t.body.ops[value].type));
+    }
+    if constant.kind == OpConstantKind.Variable { return text_pointer(text_word(text_symbol(t, constant).type)); }
+    if constant.kind == OpConstantKind.Function || constant.kind == OpConstantKind.Host || constant.kind == OpConstantKind.Slot { return text_any_type(); }
+    return text_type(t, convert(u32, constant.type));
+}
+// By the name of the function, and not through a value.
+fn text_calls_directly(t: OpText*, op: Op*): bool { return text_constant(t, op.a) != null && !text_is_number(t, op.a); }
+// What a call hands over as argument `place`, counted from 1, or its result for 0.
+fn text_signature(t: OpText*, op: Op*, place: u32): FoundationType {
+    var direct = text_calls_directly(t, op);
+    var signature = direct ? text_symbol(t, text_constant(t, op.a)) : sem_get(text_value_type(t, op.a).record);
+    if place != 0 { return text_word(sem_get(signature.parameters.data[place - 1]).type); }
+    return text_word(direct ? signature.type : signature.element);
+}
+
+fn text_want(t: OpText*, row: u32, i: u32): TextWant {
+    var body = t.body; var op = &body.ops[row]; var code = op.code;
+    var own = text_type(t, convert(u32, op.type));
+    var value = text_value_of(t, row, i);
+    var any: TextWant = {type: text_any_type(), bare: true, ..default};
+    if code == OpCode.Load { return {type: text_pointer(own), place: TextPlace.Variable, ..default}; }
+    if code == OpCode.Store {
+        var type = text_stored(t, op);
+        if i == 1 { return {type: type, ..default}; }
+        return {type: text_pointer(type), place: TextPlace.Variable, ..default};
+    }
+    if code == OpCode.Field { return {type: text_pointer(text_type(t, op.b >> 16)), place: TextPlace.Variable, ..default}; }
+    if code == OpCode.Index || code == OpCode.Back {
+        // The function for an index with a limit takes the types from what it gets.
+        var limited = code == OpCode.Index && op.c != 0;
+        if i == 0 { return {type: own, place: code == OpCode.Index && !limited ? TextPlace.Pointer : TextPlace.Value, bare: limited, ..default}; }
+        // A number without a type is a usize or, in a function, an i32. An enum is no number there.
+        var at = text_value_type(t, value);
+        return {type: text_enum(&at) ? text_plain(at) : text_any_type(), bare: at.scalar != (limited ? SI32 : SUSize), ..default};
+    }
+    // The type of the result comes from the values, so one of them needs one.
+    if code == OpCode.Select && i != 0 { return {type: own, bare: i == 1 && text_typeless(t, op.b) && text_typeless(t, op.c), ..default}; }
+    if code == OpCode.Min || code == OpCode.Max || code == OpCode.RotateLeft { return {type: own, bare: i == 0 && text_typeless(t, op.a) && text_typeless(t, op.b), ..default}; }
+    if text_says_types(code) { return {type: text_plain(text_value_type(t, value)), ..default}; }
+    if text_called(op) == 1 { return {type: own, bare: text_typeless(t, value), ..default}; }
+    if text_called(op) == 2 {
+        var number = code == OpCode.AtomicLoad ? own : text_value_type(t, op.b);
+        if semantic_size(&number) != 4 { text_problem(t, "An atomic operation with a number of 8 bytes has no text yet"); }
+        var word = text_type(t, convert(u32, OpClass.U32));
+        return {type: i == 0 ? text_pointer(word) : word, ..default};
+    }
+    if code == OpCode.Call {
+        if i != 0 { return {type: text_signature(t, op, i), ..default}; }
+        // The name of the function stands there without a sign for its address.
+        if text_calls_directly(t, op) { return any; }
+        return {type: text_value_type(t, value), place: TextPlace.Pointer, ..default};
+    }
+    if code == OpCode.Return { return {type: text_word(t.node.type), ..default}; }
+    if code == OpCode.Loop { return {type: text_type(t, convert(u32, body.ops[row + 1 + i].type)), ..default}; }
+    if code == OpCode.Next || code == OpCode.Jump { return {type: text_type(t, convert(u32, body.ops[op.c + 1 + i].type)), ..default}; }
+    if code == OpCode.Leave {
+        var end = body.ops[op.c].c;
+        return {type: text_type(t, convert(u32, body.ops[body.ops[end].b == 1 ? end : end + 1 + i].type)), ..default};
+    }
+    if code == OpCode.If || code == OpCode.Select { return {type: text_type(t, convert(u32, OpClass.Bool)), ..default}; }
+    if code == OpCode.Switch {
+        var type = text_value_type(t, value);
+        return {type: text_names_members(t, row) ? type : text_plain(type), bare: true, ..default};
+    }
+    if code == OpCode.Trap && i == 0 { return {type: text_pointer(text_type(t, convert(u32, OpClass.U8))), ..default}; }
+    if code == OpCode.Trap { return {type: text_type(t, convert(u32, OpClass.U32)), ..default}; }
+    if code == OpCode.Fill && i == 1 { return {type: text_type(t, convert(u32, OpClass.U8)), ..default}; }
+    if code == OpCode.Reallocate && i == 0 { return {type: own, ..default}; }
+    if code == OpCode.Allocate || code == OpCode.Reallocate || (code == OpCode.Copy || code == OpCode.Fill) && i == 2 { return {type: text_type(t, convert(u32, OpClass.USize)), ..default}; }
+    var facts = &t.facts[convert(u32, code)];
+    if facts.gives == OpGives.Bool {
+        // The side that is no number says the type of both, except for a null in front.
+        var numbers = text_is_number(t, op.a) && text_is_number(t, op.b);
+        var type = text_value_type(t, text_is_number(t, op.a) && !numbers ? op.b : op.a);
+        return {type: text_plain(type), bare: i == 0 && text_is_number(t, op.a) && (numbers || text_leads(&type)), ..default};
+    }
+    if (code == OpCode.ShiftLeft || code == OpCode.ShiftRight) && i == 1 && text_is_number(t, value) {
+        // Of a number there Tower takes only the low bits, and a shift by 0 makes no row.
+        var count = text_constant(t, value).bits;
+        return {type: own, bare: count == 0 || count >= convert(u64, semantic_size(&own)) * 8, ..default};
+    }
+    if (facts.rules & OpAlike) != 0 || facts.gives == OpGives.LikeA { return {type: own, ..default}; }
+    return any;
+}
+// The type of what a store writes: that of the variable or behind the pointer, if it has the same class.
+fn text_stored(t: OpText*, op: Op*): FoundationType {
+    var address = text_value_type(t, op.a);
+    address.pointers--;
+    var constant = text_constant(t, op.b);
+    var type = text_type(t, convert(u32, constant != null ? constant.type : t.body.ops[op.b].type));
+    var same = address.pointers != 0 || type.pointers != 0 ? address.pointers != 0 && type.pointers != 0 : address.scalar == type.scalar;
+    return same ? address : type;
+}

@@ -1,18 +1,152 @@
 import tower;
+import disassembly_types;
 import isa;
 import isa_arm64;
 import isa_x64;
 import object_code;
-import object_code_types;
 import text;
+import .library.byte_span;
+import .library.vector;
 
-// The instructions that Tower reads by its own tables, and the files that hold them, for
-// disassembly.tower. It belongs to the compilers that make programs for these processors, so the
-// lists of LLVM's processors import it. targets_wasm.tower has neither, because a page that only
-// makes WebAssembly would load them for nothing.
-export fn backend_instruction_table(triple: u8*, table: IsaTable*): IsaInstruction {
-    if backend_prefix(triple, "x86_64") { return x64_table(table) ? x64_instruction : null; }
-    if backend_prefix(triple, "aarch64") || backend_prefix(triple, "arm64") { return arm64_table(table) ? arm64_instruction : null; }
-    return null;
+// Shows the machine code of an object or a program. Tower reads x64 and arm64 by its own tables. LLVM
+// reads the other processors, and it is asked for what a table doesn't have, like AVX-512.
+//
+// In the numbers of an object is nothing yet that only the linker knows. The names stand there
+// instead, as an assembler would write them: call memcpy, [rip + stdout@GOTPCREL]. A jump shows the
+// address that it leads to, or its name.
+//
+// This belongs to the compilers that make programs for these processors, so the lists of LLVM's
+// processors import it. A page that only makes WebAssembly has targets_wasm.tower instead.
+
+struct NativeListing {
+    decoder: BackendDecoder*;
+    out: vector(u8)*;        // its text
+    table: IsaTable;
+    processor: IsaProcessor; // null without a table
+    object: ObjectReader;
+    names: vector(u8)[4];    // what stands in place of the numbers of an instruction
+    remark: vector(u8);      // what stands behind it
 }
-export fn backend_object_read(object: ObjectReader*, data: u8*, length: usize): bool { return object_open(object, {data: data, length: length}); }
+fn backend_instruction_table(triple: u8*, table: IsaTable*, processor: IsaProcessor*): bool {
+    if backend_prefix(triple, "x86_64") {
+        *processor = {read: x64_read, text: x64_text, target: x64_target, number: x64_number_at};
+        return x64_table(table);
+    }
+    if backend_prefix(triple, "aarch64") || backend_prefix(triple, "arm64") {
+        *processor = {read: arm64_read_bytes, text: arm64_text, target: arm64_target, number: arm64_number_at};
+        return arm64_table(table);
+    }
+    return false;
+}
+
+// What a linker puts into a number, as an assembler writes it. The next instruction begins at `end`.
+fn backend_link_text(r: ObjectReader*, link: CodeLink*, end: u64, out: vector(u8)*): void {
+    var name = link.name; var added = link.added + (link.relative ? bits(i64, end - link.address) : 0);
+    if name.length == 0 {
+        // A name that stands at this place says more than that of the section.
+        var address = link.place + bits(u64, added);
+        var known = object_name_at(r, link.target, address);
+        if known != null { name = known.name; added = 0; }
+        else { var section = &r.sections.data[convert(usize, link.target)]; name = section.name; added = bits(i64, address - section.address); }
+    }
+    for (var form = link.form == null ? "*" : link.form; *form != 0; form += 1) {
+        if *form != b'*' { backend_text_append(out, form, 1); continue; }
+        backend_text_append(out, name.data, name.length);
+        if added > 0 && name.length != 0 { backend_text(out, "+"); }
+        if added != 0 || name.length == 0 { isa_signed(out, added); }
+    }
+}
+// Puts the names for an instruction into l.names, and says whether it has some. Without `code` and for
+// a rare kind they become a remark.
+fn backend_links(l: NativeListing*, code: IsaCode*, names: ByteSpan*, section: u32, address: u64, end: u64): bool {
+    var links = &l.object.links; var first = object_first(CodeLink, links, section, address); var i = first;
+    for (; i < links.length && links.data[i].section == section && links.data[i].address < end; i++) {
+        var link = &links.data[i];
+        var at = code == null || link.form == null ? IsaOperandCount : l.processor.number(code, convert(usize, link.address - address));
+        if at != IsaOperandCount {
+            l.names[at].length = 0;
+            backend_link_text(&l.object, link, end, &l.names[at]);
+            names[at] = {data: l.names[at].data, length: l.names[at].length};
+            continue;
+        }
+        backend_text(&l.remark, l.remark.length == 0 ? "\t; " : ", ");
+        backend_link_text(&l.object, link, end, &l.remark);
+        if link.form == null { backend_text(&l.remark, " by relocation "); backend_decimal(&l.remark, link.kind); }
+    }
+    return i != first;
+}
+// Writes an instruction by our own table. Returns the number of its bytes, or 0 if the table doesn't have it.
+fn backend_known_instruction(l: NativeListing*, data: u8*, count: usize, section: u32, address: u64): usize {
+    var code: IsaCode;
+    var size = l.processor.read == null ? 0 : l.processor.read(&l.table, data, count, &code);
+    if size == 0 { return 0; }
+    var end = address + convert(u64, size);
+    var names: ByteSpan[4] = default;
+    // What a linker fills in leads nowhere yet.
+    var linked = backend_links(l, &code, &names[0], section, address, end);
+    for (var at: usize = 0; at < IsaOperandCount && !linked; at++) {
+        var target: u64 = 0;
+        var kind = l.processor.target(&code, at, end, &target);
+        if kind == IsaTarget.None { continue; }
+        var known = object_target(&l.object, section, target);
+        if known != null { names[at] = known.name; }
+        else if kind == IsaTarget.Place {
+            l.names[at].length = 0;
+            isa_hexadecimal(&l.names[at], target);
+            names[at] = {data: l.names[at].data, length: l.names[at].length};
+        }
+    }
+    l.processor.text(&l.table, &code, &names[0], l.out);
+    return size;
+}
+
+// Shows each instruction behind its address, and the name of its address on a line before it.
+fn backend_instructions(l: NativeListing*, number: u32): void {
+    var section = &l.object.sections.data[convert(usize, number)]; var out = l.out;
+    var offset: usize = 0;
+    while offset < section.bytes.length && out.length < BackendListingLimit {
+        var address = section.address + convert(u64, offset);
+        var data = section.bytes.data + offset; var count = section.bytes.length - offset;
+        var label = object_name_at(&l.object, number, address);
+        if label != null { backend_text_append(out, label.name.data, label.name.length); backend_text(out, ":\n"); }
+        backend_hex(out, address, 8);
+        backend_text(out, "  ");
+        l.remark.length = 0;
+        var size = backend_known_instruction(l, data, count, number, address);
+        if size == 0 {
+            size = backend_llvm_instruction(l.decoder, data, count, address);
+            if size != 0 { backend_links(l, null, null, number, address, address + convert(u64, size)); }
+        }
+        if size == 0 { size = backend_lone_byte(l.decoder, data[0]); }
+        backend_text_append(out, l.remark.data, l.remark.length);
+        backend_text(out, "\n");
+        offset += size;
+    }
+}
+
+// Writes the listing behind d.text. False if nobody knows the processor.
+export fn backend_native_listing(d: BackendDecoder*): bool {
+    var l: NativeListing = {decoder: d, out: &d.text, ..default};
+    defer {
+        isa_dispose(&l.table); object_close(&l.object); vector_dispose(&l.remark);
+        foreach (var &name in &l.names) { vector_dispose(name); }
+    }
+    if !backend_instruction_table(d.triple, &l.table, &l.processor) {
+        l.processor = default;
+        if !backend_llvm_decoder(d) { return false; }
+    }
+    if !object_open(&l.object, {data: d.data, length: d.length}) {
+        d.failed = l.object.wrong;
+        if !d.failed { backend_text(l.out, "Disassembly requires a platform object or executable"); }
+        return true;
+    }
+    for (var number: usize = 0; number < l.object.sections.length && l.out.length < BackendListingLimit; number++) {
+        var section = &l.object.sections.data[number];
+        if section.bytes.length == 0 { continue; }
+        backend_text(l.out, "\n");
+        backend_text_append(l.out, section.name.data, section.name.length);
+        backend_text(l.out, ":\n");
+        backend_instructions(&l, convert(u32, number));
+    }
+    return true;
+}

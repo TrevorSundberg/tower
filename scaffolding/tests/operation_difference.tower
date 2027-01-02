@@ -1,0 +1,229 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_foundation_type;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.decimal_text;
+import .library.libc;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Compares the rows of two programs that should do the same: those of a source, and those of the
+// text that compiler/format_operations.tower wrote from them. The names of functions, types and
+// module variables are the same in both. All numbers can be others.
+//
+//     var pair: ProgramPair = {left: &rows, right: &rows_of_the_text, ..default};
+//     if programs_differ(&pair) { programs_report(&pair); }
+//     program_pair_dispose(&pair);
+struct ProgramPair {
+    left: OpProgram*; right: OpProgram*;
+    // The first difference, and where it is.
+    problem: u8*; function: FoundationNode*; row: u32; other: u32;
+    a: Body*; b: Body*;
+    rows: vector(u32);      // For each row of `a`, the one of `b`. 0 for one that it doesn't need.
+    types: vector(u32);     // For each type of `a`, one of `b` that is the same. 0 as long as none was compared.
+    facts: OpFacts[OpCodeCount];
+}
+fn program_pair_dispose(p: ProgramPair*): void { p.rows.dispose(); p.types.dispose(); }
+
+fn programs_differ(p: ProgramPair*): bool {
+    for (var i: u32 = 0 .. OpCodeCount) { p.facts[i] = operation_facts(convert(OpCode, i)); }
+    if p.left.functions.length != p.right.functions.length { return pair_problem(p, "One program uses more functions than the other"); }
+    for (var i: usize = 0 .. p.left.functions.length) {
+        var left = &p.left.functions.data[i];
+        p.function = sem_get(left.entity); p.row = 0; p.other = 0;
+        var right = pair_function(p, i);
+        if right == null { return pair_problem(p, "The text has no such function"); }
+        if signatures_differ(p.function, sem_get(right.entity)) { return pair_problem(p, "The function has other parameters or another result"); }
+        if (left.body == null) != (right.body == null) { return pair_problem(p, "Only one of the two has rows"); }
+        if left.body == null { continue; }
+        p.a = left.body; p.b = right.body;
+        if bodies_differ(p) { return true; }
+    }
+    return false;
+}
+fn pair_problem(p: ProgramPair*, text: u8*): bool { p.problem = text; return true; }
+// Nearly always the one with the same number.
+fn pair_function(p: ProgramPair*, at: usize): OpFunction* {
+    var functions = &p.right.functions;
+    for (var i: usize = 0 .. functions.length) {
+        var other = &functions.data[(at + i) % functions.length];
+        if names_equal(p.function, sem_get(other.entity)) { return other; }
+    }
+    return null;
+}
+// The text imports the functions of some instructions. If one of their modules has the same name as the
+// text, the checker puts the module behind both, as in `half@program.tower`.
+fn names_equal(a: FoundationNode*, b: FoundationNode*): bool {
+    if a.name.length > b.name.length || a.name.length != 0 && memcmp(a.name.data, b.name.data, a.name.length) != 0 { return false; }
+    return a.name.length == b.name.length || b.name.data[a.name.length] == b'@';
+}
+
+fn bodies_differ(p: ProgramPair*): bool {
+    var a = p.a; var b = p.b;
+    numbers_clear(&p.rows, a.op_count); numbers_clear(&p.types, a.type_count);
+    if a.parameter_count != b.parameter_count || a.frame_bytes != b.frame_bytes { return pair_problem(p, "Another number of parameters, or another size of the frame"); }
+    var other: u32 = 1;
+    for (var row: u32 = 1 .. a.op_count) {
+        var x = &a.ops[row];
+        if x.code == OpCode.None || x.code == OpCode.Else && nothing_until_end(a, row) || number_of_syntax(a, x) { continue; }
+        p.row = row; p.other = other;
+        if other == b.op_count { return pair_problem(p, "The text lacks this row"); }
+        p.rows.data[row] = other;
+        if rows_differ(p, x, &b.ops[other]) { return true; }
+        other++;
+    }
+    if other != b.op_count { p.other = other; return pair_problem(p, "The text has one more row"); }
+    // Rows that name others can stand in front of them.
+    for (var row: u32 = 1 .. a.op_count) {
+        if p.rows.data[row] == 0 { continue; }
+        p.row = row; p.other = p.rows.data[row];
+        var x = &a.ops[row]; var y = &b.ops[p.other];
+        var facts = &p.facts[convert(u32, x.code)];
+        var left = &x.a; var right = &y.a; var kinds = &facts.a;
+        for (var i: u32 = 0 .. 3) {
+            if kinds[i].holds == OpHolds.Row && p.rows.data[left[i]] != right[i] { return pair_problem(p, "It belongs to another row"); }
+        }
+    }
+    return false;
+}
+fn numbers_clear(numbers: vector(u32)*, count: u32): void {
+    vector_reserve(numbers, count);
+    numbers.length = count;
+    if count != 0 { fill(numbers.data, 0, count * sizeof(u32)); }
+}
+// An else without rows is the same as none.
+fn nothing_until_end(body: Body*, row: u32): bool {
+    row++;
+    while body.ops[row].code == OpCode.None { row++; }
+    return body.ops[row].code == OpCode.End;
+}
+fn rows_differ(p: ProgramPair*, x: Op*, y: Op*): bool {
+    if x.code != y.code { return pair_problem(p, "Another operation"); }
+    if row_types_differ(p, x.type, y.type) { return pair_problem(p, "Another type"); }
+    var facts = &p.facts[convert(u32, x.code)];
+    // Two constants stand in the order of their numbers.
+    if (facts.rules & OpSwaps) != 0 && (x.a & x.b & OpConstantBit) != 0 && !values_differ(p, x.a, y.b) && !values_differ(p, x.b, y.a) { return false; }
+    var left = &x.a; var right = &y.a; var kinds = &facts.a;
+    for (var i: u32 = 0 .. 3) {
+        var holds = kinds[i].holds;
+        if holds == OpHolds.None || holds == OpHolds.Row { continue; }
+        if kinds[i].takes != 0 { if values_differ(p, left[i], right[i]) { return pair_problem(p, "Another value"); } }
+        else if holds == OpHolds.List {
+            if left[i + 1] != right[i + 1] { return pair_problem(p, "Another number of values"); }
+            for (var k: u32 = 0 .. left[i + 1]) {
+                if values_differ(p, p.a.list[left[i] + k], p.b.list[right[i] + k]) { return pair_problem(p, "Another value in the list"); }
+            }
+        }
+        else if holds == OpHolds.Member { if members_differ(p, left[i], right[i]) { return pair_problem(p, "Another field"); } }
+        else if holds == OpHolds.Access {
+            var one = &p.a.accesses[left[i]]; var other = &p.b.accesses[right[i]];
+            if memcmp(bits(u8*, one), bits(u8*, other), sizeof(OpAccess)) != 0 { return pair_problem(p, "Another access"); }
+        }
+        // A text doesn't say that a pass has proved that the row can't trap.
+        else if left[i] != right[i] && (right[i] != 0 || x.code != OpCode.Div && x.code != OpCode.Rem && x.code != OpCode.Convert) { return pair_problem(p, "Another number"); }
+    }
+    return false;
+}
+fn members_differ(p: ProgramPair*, x: u32, y: u32): bool {
+    if row_types_differ(p, x >> 16, y >> 16) || (x & 65535) != (y & 65535) { return true; }
+    return !names_equal(pair_member(p.a, x, p.left.pointer_bytes), pair_member(p.b, y, p.right.pointer_bytes));
+}
+fn pair_member(body: Body*, member: u32, pointer_bytes: u32): FoundationNode* {
+    return sem_get(sem_get(operation_foundation_type(body, member >> 16, pointer_bytes).record).items.data[member & 65535]);
+}
+fn values_differ(p: ProgramPair*, x: u32, y: u32): bool {
+    while (x & OpConstantBit) == 0 && number_of_syntax(p.a, &p.a.ops[x]) { x = p.a.ops[x].a; }
+    if (x & OpConstantBit) == 0 { return p.rows.data[x] != y; }
+    if (y & OpConstantBit) == 0 { return true; }
+    var one = &p.a.constants[x & ~OpConstantBit]; var other = &p.b.constants[y & ~OpConstantBit];
+    if one.kind != other.kind || one.bits != other.bits { return true; }
+    // An enum and its number are the same value, and so are two null pointers.
+    if one.kind == OpConstantKind.Number { return class_of(p.a, one.type) != class_of(p.b, other.type); }
+    if one.kind == OpConstantKind.Size || one.kind == OpConstantKind.Alignment || one.kind == OpConstantKind.Type { return row_types_differ(p, one.symbol, other.symbol); }
+    var left = sem_get(bits(void*, p.a.symbols[one.symbol])); var right = sem_get(bits(void*, p.b.symbols[other.symbol]));
+    return !names_equal(left, right) || one.kind == OpConstantKind.Variable && left.byte_offset != right.byte_offset;
+}
+// Syntax, and nodes of the checked program, are numbers in the text.
+fn class_of(body: Body*, type: u16): OpClass {
+    var class = operation_class(body.types, type);
+    return class == OpClass.Syntax || class == OpClass.Checked ? OpClass.U64 : class;
+}
+// So the text needs no row that makes a number of one.
+fn number_of_syntax(body: Body*, op: Op*): bool {
+    if op.code != OpCode.Bits || class_of(body, op.type) != OpClass.U64 { return false; }
+    return class_of(body, (op.a & OpConstantBit) != 0 ? body.constants[op.a & ~OpConstantBit].type : body.ops[op.a].type) == OpClass.U64;
+}
+
+fn row_types_differ(p: ProgramPair*, x: u32, y: u32): bool {
+    if x == y && x < OpTypeFirst { return false; }
+    var known = x < OpTypeFirst ? null : &p.types.data[x - OpTypeFirst];
+    if known != null && *known == y { return false; }
+    var one = operation_foundation_type(p.a, x, p.left.pointer_bytes); var other = operation_foundation_type(p.b, y, p.right.pointer_bytes);
+    if types_differ(&one, &other) { return true; }
+    if x >= OpTypeFirst && y >= OpTypeFirst {
+        var left = &p.a.types[x - OpTypeFirst]; var right = &p.b.types[y - OpTypeFirst];
+        if left.bytes != right.bytes || left.alignment != right.alignment || left.lanes != right.lanes { return true; }
+    }
+    if known != null { *known = y; }
+    return false;
+}
+fn types_differ(a: FoundationType*, b: FoundationType*): bool {
+    var number = a.scalar == SSyntax || a.scalar == SChecked;
+    if (number ? SU64 : a.scalar) != b.scalar || a.pointers != b.pointers || a.pointer_bytes != b.pointer_bytes { return true; }
+    if number { return b.record != null; }
+    if a.record == null || b.record == null { return a.record != b.record; }
+    var x = sem_get(a.record); var y = sem_get(b.record);
+    if a.scalar == SArray { return x.length != y.length || types_differ(&x.element, &y.element); }
+    if a.scalar == SFunction { return types_differ(&x.element, &y.element) || parameters_differ(x, y); }
+    return !names_equal(x, y) || x.size != y.size || x.alignment != y.alignment;
+}
+fn parameters_differ(x: FoundationNode*, y: FoundationNode*): bool {
+    if x.parameters.length != y.parameters.length { return true; }
+    for (var i: usize = 0 .. x.parameters.length) {
+        if types_differ(&sem_get(x.parameters.data[i]).type, &sem_get(y.parameters.data[i]).type) { return true; }
+    }
+    return false;
+}
+fn signatures_differ(x: FoundationNode*, y: FoundationNode*): bool {
+    return x.kind != y.kind || x.exported != y.exported || x.external != y.external || types_differ(&x.type, &y.type) || parameters_differ(x, y);
+}
+
+fn programs_report(p: ProgramPair*): void {
+    var line: ByteBuffer = default; defer bytes_dispose(&line);
+    report_text(&line, p.problem);
+    if p.function != null { report_text(&line, ", in "); bytes_append(&line, p.function.name.data, p.function.name.length); }
+    report_row(p, &line, "\n  the source has ", p.a, p.row);
+    report_row(p, &line, "\n  the text has   ", p.b, p.other);
+    bytes_push(&line, 0);
+    puts(line.data);
+}
+fn report_row(p: ProgramPair*, line: ByteBuffer*, before: u8*, body: Body*, row: u32): void {
+    if row == 0 || body == null || row >= body.op_count { return; }
+    var op = &body.ops[row];
+    report_text(line, before); report_number(line, row); report_text(line, ": "); report_text(line, p.facts[convert(u32, op.code)].name);
+    report_text(line, " type "); report_number(line, op.type);
+    var fields = &op.a;
+    for (var i: u32 = 0 .. 3) {
+        report_text(line, i == 0 ? ", " : " ");
+        var constant = (fields[i] & OpConstantBit) != 0; var number = fields[i] & ~OpConstantBit;
+        if constant { report_text(line, "constant "); }
+        report_number(line, number);
+        if !constant || number >= body.constant_count { continue; }
+        var of = &body.constants[number];
+        report_text(line, " = "); report_number(line, of.bits);
+        if of.kind == OpConstantKind.Number || of.kind == OpConstantKind.Size || of.kind == OpConstantKind.Alignment || of.kind == OpConstantKind.Type { continue; }
+        var named = sem_get(bits(void*, body.symbols[of.symbol]));
+        report_text(line, " of "); bytes_append(line, named.name.data, named.name.length);
+    }
+}
+fn report_text(line: ByteBuffer*, text: u8*): void { bytes_append(line, text, strlen(text)); }
+fn report_number(line: ByteBuffer*, value: u64): void {
+    var digits: DecimalText;
+    bytes_append(line, &digits[0], decimal_unsigned(&digits[0], value));
+}

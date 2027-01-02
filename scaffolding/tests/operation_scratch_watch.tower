@@ -1,0 +1,279 @@
+import tower;
+import .compiler.foundation_memory;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_meaning;
+import .compiler.operation_program;
+import .compiler.operation_scratch;
+import .compiler.operation_scratch_program;
+import .compiler.operation_types;
+import .library.vector;
+import .library.work_budget_types;
+
+// Watches how the model runs a program, and compares each access to memory with what
+// compiler/operation_scratch.tower says about the functions that are open then. Whatever it has proved
+// has to be so in every run.
+//
+//     watch_program(&w, &program);
+//     model.looks = watch_row; model.watcher = bits(void*, &w);
+//     operation_meaning(&model, 8, fuel);
+//     watch_end(&w, &meaning);              // w.fault is null, or says which promise was broken
+struct Watch {
+    program: OpProgram*;
+    all: ScratchProgram;
+    claims: vector(Scratch);        // For each function of the program.
+    frames: vector(WatchFrame);     // The calls that are open, the innermost last.
+    homes: vector(WatchHome);
+    pages: vector(WatchPage*);      // For each WatchPageBytes of the memory. null until somebody uses them.
+    clock: u32;                     // Goes on over all programs.
+    outer: usize;                   // So many calls are open with the outermost one that nobody else can notice. 0 without one.
+    nowhere: bool;                  // The last access had an address that leads nowhere.
+    left: bool;                     // An access has left its variable, which the walk said may happen. Nothing is sure any more.
+    model: OpModel*;                // It knows where variables of modules and texts are.
+    fault: u8*; fault_in: u32; fault_at: u32; fault_byte: u64;
+    counts: WatchCounts;
+}
+// How much there was to compare.
+struct WatchCounts {
+    private_reads: usize; private_writes: usize;      // Bytes of variables that belong to one call alone.
+    behind_reads: usize; behind_writes: usize;        // Bytes behind the addresses that a function gets.
+    passed: usize;                                    // Bytes that a callee used, for each of its callers.
+    promised: usize;                                  // Bytes that had to be written at a return.
+    private: usize; stops: usize[ScratchWhyCount];    // Variables of one call alone, and the others by their reason.
+    leaves: usize; unwritten: usize;                  // Variables that would be private without this.
+    alone: usize; functions: usize;
+    rows: usize; calls: usize; inside: usize;         // Rows that have run, those outermost calls, and the rows that ran in them.
+    takes: usize; hands: usize;                       // Those of them that read what was there before the call, or write what it leaves behind.
+    endings: usize;                                   // Programs that ended with a message,
+    left: usize;                                      // and those in which an access left its variable.
+}
+struct WatchFrame { claim: Scratch*; number: u32; values: u64*; base: usize; start: u32; row: u32; homes: u32; }
+// A variable that belongs to one call alone, as long as that is open.
+struct WatchHome { frame: u32; owner: u32; start: u32; place: usize; bytes: usize; inside: bool; }
+struct WatchPage {
+    written: u32[WatchPageBytes];   // When each byte was written last,
+    home: u32[WatchPageBytes];      // and which of `homes` it belongs to.
+}
+var WatchPageBytes: usize = 4096;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+fn watch_dispose(w: Watch*): void {
+    foreach (var &claim in &w.claims) { scratch_dispose(claim); }
+    scratch_program_dispose(&w.all);
+    foreach (var page in &w.pages) { free(page); }
+    w.claims.dispose(); w.frames.dispose(); w.homes.dispose(); w.pages.dispose();
+}
+fn watch_done(done: bool): void { if !done { trap("There is no memory to watch a program", 0); } }
+
+fn watch_program(w: Watch*, program: OpProgram*): void {
+    w.program = program;
+    w.fault = null; w.nowhere = false; w.left = false; w.outer = 0; w.frames.length = 0; w.homes.length = 0;
+    watch_done(w.homes.push(default));
+    while w.claims.length < program.functions.length { watch_done(w.claims.push(default)); }
+    watch_done(scratch_program(&w.all, program) == WorkBudgetError.None);
+    for (var i: usize = 0 .. program.functions.length) {
+        if program.functions.data[i].body == null { continue; }
+        var claim = &w.claims.data[i];
+        scratch(claim, program.functions.data[i].body, &w.all.callees, program.pointer_bytes);
+        watch_done(claim.error == WorkBudgetError.None);
+        w.counts.functions++;
+        if scratch_alone(claim) { w.counts.alone++; }
+        foreach (var &owner in &claim.owners) {
+            if !owner.local { continue; }
+            if scratch_private(owner) { w.counts.private++; continue; }
+            w.counts.stops[convert(u32, owner.stop.why)]++;
+            if owner.stop.row == 0 && owner.leaves != 0 { w.counts.leaves++; }
+            if owner.stop.row == 0 && owner.unwritten != 0 { w.counts.unwritten++; }
+        }
+    }
+}
+fn watch_fault(w: Watch*, text: u8*, byte: u64): void {
+    if w.fault != null { return; }
+    var frame = &w.frames.data[w.frames.length - 1];
+    w.fault = text; w.fault_in = frame.number; w.fault_at = frame.row; w.fault_byte = byte;
+}
+// What the model calls in front of each row.
+fn watch_row(r: OpModel*, function: OpFunction*, values: u64*, row: u32): void {
+    var w = bits(Watch*, r.watcher); var m = r.m;
+    if w.fault != null || w.left { return; }
+    w.model = r;
+    while w.frames.length >= m.depth && (row == 1 || w.frames.length > m.depth) {
+        w.frames.length--;
+        w.homes.length = w.frames.data[w.frames.length].homes;
+    }
+    if w.frames.length < w.outer { w.outer = 0; }
+    if row == 1 { watch_opens(w, m, function, values); }
+    w.counts.rows++;
+    if w.outer != 0 { w.counts.inside++; }
+    var frame = &w.frames.data[w.frames.length - 1];
+    frame.row = row;
+    var s = frame.claim; var op = &s.body.ops[row];
+    if w.homes.length != convert(usize, frame.homes) { watch_rests(w, frame); }
+    match op.code {
+        OpCode.Load => { watch_access(w, m, op.a, scratch_size(s, op.type), false); }
+        OpCode.Store => { watch_access(w, m, op.a, scratch_size(s, scratch_type(s, op.b)), true); }
+        OpCode.Copy => {
+            watch_access(w, m, op.b, watch_value(w, frame, op.c), false);
+            watch_access(w, m, op.a, watch_value(w, frame, op.c), true);
+        }
+        OpCode.Fill => { watch_access(w, m, op.a, watch_value(w, frame, op.c), true); }
+        OpCode.AtomicLoad | OpCode.AtomicStore | OpCode.AtomicAdd | OpCode.AtomicOr | OpCode.AtomicExchange | OpCode.AtomicCompareExchange => {
+            watch_outside(w);
+            var bytes = scratch_size(s, op.type == 0 ? scratch_type(s, op.b) : op.type);
+            watch_access(w, m, op.a, bytes, false);
+            if op.code != OpCode.AtomicLoad { watch_access(w, m, op.a, bytes, true); }
+        }
+        OpCode.Print | OpCode.Allocate | OpCode.Reallocate | OpCode.Free | OpCode.Relax => { watch_outside(w); }
+        OpCode.Return => { watch_returns(w); }
+        _ => {}
+    }
+}
+fn watch_value(w: Watch*, frame: WatchFrame*, value: u32): u64 { return model_value(w.model, frame.claim.body, frame.values, value, 0); }
+// Every call that is open has to have noticed it.
+fn watch_outside(w: Watch*): void {
+    foreach (var &frame in &w.frames) { if !watch_noticed(frame) { watch_fault(w, "A row does something that was not noticed", 0); } }
+}
+fn watch_noticed(frame: WatchFrame*): bool { var first = frame.claim.outside.row; return first != 0 && first <= frame.row; }
+
+fn watch_opens(w: Watch*, m: Meaning*, function: OpFunction*, values: u64*): void {
+    var number = convert(u32, (bits(usize, function) - bits(usize, w.program.functions.data)) / sizeof(OpFunction));
+    var claim = &w.claims.data[number];
+    w.clock++;
+    watch_done(w.frames.push(init(WatchFrame) {claim: claim, number: number, values: values, base: m.frame, start: w.clock, row: 1, homes: convert(u32, w.homes.length)}));
+    for (var i: u32 = 0 .. convert(u32, claim.owners.length)) {
+        var owner = &claim.owners.data[i];
+        if !owner.local || owner.stop.row != 0 { continue; }
+        var home: WatchHome = {frame: convert(u32, w.frames.length), owner: i + 1, start: w.clock, place: m.frame + claim.body.ops[owner.row].a, bytes: owner.bytes, inside: false};
+        watch_done(w.homes.push(home));
+        watch_begins(w, convert(u32, w.homes.length - 1));
+    }
+    w.clock++;
+    if w.outer == 0 && scratch_alone(claim) { w.outer = w.frames.length; w.counts.calls++; }
+}
+// The bytes belong to this variable from now on, and whatever stands in them is nobody's value.
+fn watch_begins(w: Watch*, number: u32): void {
+    var home = &w.homes.data[number];
+    for (var k: usize = home.place .. home.place + home.bytes) { *watch_home(w, k) = number; *watch_written(w, k) = 0; }
+}
+// In front of its first row and behind its last one, a variable of this call needs no memory. Another one can have it then.
+fn watch_rests(w: Watch*, frame: WatchFrame*): void {
+    for (var i: usize = frame.homes .. w.homes.length) {
+        var home = &w.homes.data[i]; var owner = &frame.claim.owners.data[home.owner - 1];
+        var inside = frame.row >= owner.first && frame.row <= owner.last;
+        if home.inside != inside { watch_begins(w, convert(u32, i)); }
+        home.inside = inside;
+    }
+}
+fn watch_page(w: Watch*, at: usize): WatchPage* {
+    var page = at / WatchPageBytes;
+    while w.pages.length <= page { watch_done(w.pages.push(null)); }
+    if w.pages.data[page] == null {
+        var made = alloc(WatchPage, 1); watch_done(made != null);
+        fill(made, 0, sizeof(WatchPage));
+        w.pages.data[page] = made;
+    }
+    return w.pages.data[page];
+}
+fn watch_written(w: Watch*, at: usize): u32* { return &watch_page(w, at).written[at % WatchPageBytes]; }
+fn watch_home(w: Watch*, at: usize): u32* { return &watch_page(w, at).home[at % WatchPageBytes]; }
+
+// A row of the innermost call uses these bytes, through this address.
+fn watch_access(w: Watch*, m: Meaning*, value: u32, bytes: u64, writes: bool): void {
+    var frame = &w.frames.data[w.frames.length - 1]; var s = frame.claim;
+    var address = watch_value(w, frame, value); var length = convert(u64, m.memory.length);
+    if bytes == 0 { return; }
+    // The model ends the program then.
+    if address < convert(u64, MeaningBase) || address >= length || bytes > length - address { w.nowhere = true; return; }
+    var start = convert(usize, address); var end = start + convert(usize, bytes);
+    var place = scratch_place(s, value);
+    var owner: ScratchOwner* = place.owner == 0 ? null : &s.owners.data[place.owner - 1];
+    if owner != null {
+        var far = address - frame.values[owner.row];
+        if place.high != ScratchAnywhere && (far < convert(u64, place.low) || far > convert(u64, place.high)) { watch_fault(w, "An address leads somewhere else", far); return; }
+        if owner.local && (far > convert(u64, owner.bytes) || bytes > convert(u64, owner.bytes) - far) {
+            if owner.stop.row == 0 && owner.leaves == 0 { watch_fault(w, "An access leaves a private variable", far); return; }
+            w.left = true; w.counts.left++;
+            return;
+        }
+    } else if !watch_text(start) && !watch_noticed(frame) { watch_fault(w, "An access was not noticed", address); return; }
+    if w.outer != 0 { watch_crosses(w, &w.frames.data[w.outer - 1], start, end, writes); }
+    for (var k: usize = start .. end) { if !watch_byte(w, frame, place.owner, owner, k, writes) { return; } }
+    for (var i: usize = 0 .. w.frames.length) { if !watch_caller(w, &w.frames.data[i], start, end, writes) { return; } }
+    if writes { for (var k: usize = start .. end) { *watch_written(w, k) = w.clock; } }
+}
+fn watch_crosses(w: Watch*, frame: WatchFrame*, start: usize, end: usize, writes: bool): void {
+    if start >= frame.base && start < meaning_stack_top() || watch_text(start) { return; }
+    if writes { w.counts.hands++; return; }
+    for (var k: usize = start .. end) { if *watch_written(w, k) < frame.start { w.counts.takes++; return; } }
+}
+// Texts stand there. They are always the same.
+fn watch_text(at: usize): bool { return at >= meaning_stack_top() && at < MeaningStack; }
+fn watch_byte(w: Watch*, frame: WatchFrame*, number: u32, owner: ScratchOwner*, k: usize, writes: bool): bool {
+    var index = *watch_home(w, k); var written = *watch_written(w, k);
+    var home: WatchHome* = index != 0 && index < w.homes.length ? &w.homes.data[index] : null;
+    if home != null && k >= home.place && k < home.place + home.bytes {
+        // A variable that belongs to one call alone.
+        var own = home.frame == convert(u32, w.frames.length); var of = &w.frames.data[home.frame - 1];
+        var private = &of.claim.owners.data[home.owner - 1];
+        if own && number != home.owner || !own && (owner == null || owner.local) { watch_fault(w, "Somebody else uses a private variable", k - home.place); return false; }
+        if !writes && written < home.start && private.unwritten == 0 { watch_fault(w, "A byte is read that nobody has written", k - home.place); return false; }
+        if of.row < private.first || of.row > private.last { watch_fault(w, "A private variable is used outside of its rows", k - home.place); return false; }
+        if writes { w.counts.private_writes++; } else { w.counts.private_reads++; }
+    }
+    if owner == null || owner.local || !writes && written >= frame.start { return true; }
+    // An address that somebody else may have can lead to each of the bytes. The callers were told so.
+    if owner.stop.row != 0 && frame.claim.outside.row != 0 { return true; }
+    var byte = k - convert(usize, frame.values[owner.row]);
+    if !watch_has(frame.claim, writes ? owner.writes : owner.reads, byte) { watch_fault(w, writes ? "A byte is written that nobody was told about" : "A byte is read that nobody was told about", byte); return false; }
+    if writes { w.counts.behind_writes++; } else { w.counts.behind_reads++; }
+    return true;
+}
+fn watch_any(s: Scratch*, list: u32): bool { return list != 0 && s.pieces.data[list].end == ScratchAnywhere; }
+fn watch_has(s: Scratch*, list: u32, byte: usize): bool {
+    if watch_any(s, list) { return true; }
+    var number = convert(u32, byte);
+    return scratch_missing(s, list, number, number + 1) != number;
+}
+// Every call that is open knows what its callees do with the memory that it got from its own caller.
+fn watch_caller(w: Watch*, frame: WatchFrame*, start: usize, end: usize, writes: bool): bool {
+    // From its own variables on, the stack is its own business.
+    if start >= frame.base && start < meaning_stack_top() || watch_text(start) || watch_noticed(frame) { return true; }
+    var s = frame.claim;
+    for (var k: usize = start .. end) {
+        if !writes && *watch_written(w, k) >= frame.start { continue; }
+        var told = false;
+        foreach (var &owner in &s.owners) {
+            if owner.local || told { break; }
+            var first = convert(usize, frame.values[owner.row]);
+            var list = writes ? owner.writes : owner.reads;
+            told = watch_any(s, list) || k >= first && k - first < convert(usize, ScratchFarthest) && watch_has(s, list, k - first);
+        }
+        if !told { watch_fault(w, writes ? "A callee writes a byte that its caller was not told about" : "A callee reads a byte that its caller was not told about", k); return false; }
+        w.counts.passed++;
+    }
+    return true;
+}
+fn watch_returns(w: Watch*): void {
+    var frame = &w.frames.data[w.frames.length - 1]; var s = frame.claim;
+    foreach (var &owner in &s.owners) {
+        if owner.local { break; }
+        for (var at = owner.wrote; at != 0; at = s.pieces.data[at].next) {
+            for (var byte = s.pieces.data[at].first .. s.pieces.data[at].end) {
+                var k = convert(usize, frame.values[owner.row]) + byte;
+                if k >= w.pages.length * WatchPageBytes || *watch_written(w, k) < frame.start { watch_fault(w, "A byte was promised that has not been written", byte); return; }
+                w.counts.promised++;
+            }
+        }
+    }
+    w.clock++;
+}
+// A program that ends with a message does that in the last row that has run.
+fn watch_end(w: Watch*, m: Meaning*): void {
+    if w.fault != null || w.nowhere || w.left || w.frames.length == 0 || m.outcome != MeaningOutcome.Trap { return; }
+    w.counts.endings++;
+    foreach (var &frame in &w.frames) {
+        var first = frame.claim.traps;
+        if first == 0 || first > frame.row { watch_fault(w, "A row ends the program that was not said to", 0); }
+    }
+}

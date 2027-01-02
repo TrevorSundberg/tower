@@ -1,0 +1,347 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_callees;
+import operation_memory;
+import operation_relation;
+import operation_target;
+import operation_types;
+
+// The third walk goes from the last row to the first and finds what nobody needs. A row stays if the
+// program could notice that it is gone, or if a row that stays uses its value. Then the rows that stay
+// move together into another writer.
+//
+// A { } stays if something in it does. A Leave stays if it hands over a value that somebody uses, or if
+// it passes by a row that stays. So an If that only skips what is gone anyway goes too, and with it its
+// condition. A loop always stays, because nobody knows here whether it ever ends.
+//
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Scalar/ADCE.cpp AggressiveDeadCodeElimination::markLiveInstructions idea
+// Upstream: go@1.27.5 src/cmd/compile/internal/ssa/deadcode.go liveValues idea
+//   Differs: one walk, because the rows stand in the order in which they need each other
+struct Unused {
+    from: BodyWriter*;             // What it reads. It shortens the lists in there, so each row needs its own. Errors stand there, too.
+    body: Body;                    // The same as columns.
+    target: OpTarget*;
+    callees: Callees*;
+    relation: OpRelation*;         // null if nobody asks what becomes of the rows.
+    marks: work_vector(u8);
+    ways: work_vector(u32);        // From the first row of a { } to its latest Leave, and from each to the one before. From an End to the Nexts.
+    around: work_vector(u32);      // For these rows the first row of the { } around them, or 0. For UnusedOther the other value.
+    wanted: work_vector(u32);      // Rows that stay, and whose needs nobody has looked at yet.
+    open: work_vector(UnusedOpen);
+    copy: BodyCopy;
+    at: u32;                       // Where the walk is.
+    kept: u32;                     // The nearest row behind it that does more than to give a value.
+    effects: u8; returns: bool;
+    shapes: OpShape[OpCodeCount];
+}
+// A { } that is open, and the innermost loop there, which can be itself.
+struct UnusedOpen { first: u32; loop_row: u32; }
+
+var UnusedStays: u8 = 1;       // For an End: its one result is used.
+var UnusedNoticed: u8 = 2;     // The program could notice that the row is gone.
+var UnusedPassed: u8 = 4;      // Every Leave that passes by a row of this { } stays.
+var UnusedTaken: u8 = 8;       // The address of this variable is used for more than loads and stores.
+var UnusedOther: u8 = 16;      // Another value takes its place.
+var UnusedEmpty: u8 = 32;      // For an End: nobody uses its one result, so it has none any more.
+
+fn unused_dispose(u: Unused*): void {
+    work_vector_dispose(&u.marks); work_vector_dispose(&u.ways); work_vector_dispose(&u.around); work_vector_dispose(&u.wanted); work_vector_dispose(&u.open);
+    body_copy_dispose(&u.copy);
+}
+
+// Writes what is needed of `from` through `to`. All errors are in `to`. The summary says what a call of
+// the function can do. What happens to its parameters is known to the look.
+fn unused_remove(u: Unused*, from: BodyWriter*, to: BodyWriter*, target: OpTarget*, callees: Callees*, summary: FunctionSummary*): void {
+    if u.shapes[convert(u32, OpCode.End)].effects == 0 { operation_shapes(&u.shapes[0]); }
+    u.from = from; u.body = body_view(from); u.target = target; u.callees = callees;
+    unused_mark(u);
+    if from.error == WorkBudgetError.None { unused_write(u, to); } else { to.error = from.error; }
+    if summary == null || to.error != WorkBudgetError.None { return; }
+    var body = body_view(to);
+    summary.effects = u.effects;
+    summary.returns = u.returns;
+    summary.size = body.op_count - 1 - body.parameter_count;
+    if body.ops[body.op_count - 1].code == OpCode.Return { summary.size--; }
+}
+fn unused_empty(T: type, u: Unused*, column: work_vector(T)*, count: usize): void {
+    if u.from.error == WorkBudgetError.None { u.from.error = work_vector_reserve_result(column, u.from.budget, count); }
+    if u.from.error != WorkBudgetError.None { return; }
+    column.length = count;
+    fill(column.data, 0, count * sizeof(T));
+}
+
+fn unused_mark(u: Unused*): void {
+    var rows = convert(u32, u.from.ops.length);
+    unused_empty(u, &u.marks, rows); unused_empty(u, &u.ways, rows); unused_empty(u, &u.around, rows);
+    u.wanted.length = 0; u.open.length = 0;
+    u.effects = 0; u.returns = true;
+    u.kept = rows;
+    for (var row = rows - 1; row != 0 && u.from.error == WorkBudgetError.None; row--) {
+        u.at = row;
+        if unused_visit(u, row, &u.from.ops.data[row]) { u.marks.data[row] |= UnusedStays | UnusedNoticed; }
+        if (u.marks.data[row] & UnusedStays) != 0 { body_push(u.from, &u.wanted, row); }
+        while u.wanted.length != 0 && u.from.error == WorkBudgetError.None { u.wanted.length--; unused_needs(u, u.wanted.data[u.wanted.length]); }
+    }
+}
+// Whether the row stays even if nobody uses its value.
+fn unused_visit(u: Unused*, row: u32, op: Op*): bool {
+    var ops = u.from.ops.data;
+    var top = u.open.length != 0 ? u.open.data[u.open.length - 1] : default;
+    match op.code {
+        OpCode.End => {
+            var loops = ops[op.a].code == OpCode.Loop;
+            u.around.data[op.a] = top.first;
+            body_push(u.from, &u.open, init(UnusedOpen) {first: op.a, loop_row: loops ? op.a : top.loop_row});
+            if loops { unused_want(u, op.a); u.returns = false; }
+            return false;
+        }
+        OpCode.Block | OpCode.Loop | OpCode.If | OpCode.Switch => { u.open.length--; return false; }
+        OpCode.Else | OpCode.Case | OpCode.Param => { return false; }
+        // Labels have become blocks before.
+        OpCode.Label | OpCode.Jump => { u.from.error = WorkBudgetError.Invalid; return true; }
+        OpCode.Leave | OpCode.Next => {
+            var head = op.code == OpCode.Next ? ops[op.c].c : op.c;
+            u.ways.data[row] = u.ways.data[head];
+            u.ways.data[head] = row;
+            u.around.data[row] = top.first;
+            // Nothing may run into the end of a loop.
+            if ops[op.c].code == OpCode.Loop || top.loop_row > op.c { return true; }
+            var end = ops[op.c].c;
+            for (var i: u32 = 0 .. op.b) { if (u.marks.data[unused_result(ops, end, i)] & UnusedStays) != 0 { return true; } }
+            return top.first != op.c && u.kept < end;
+        }
+        OpCode.Return => {
+            // Without values it does the same as the last row, if nothing in between stays.
+            var last = convert(u32, u.from.ops.length) - 1;
+            return row == last || op.b != 0 || ops[last].code != OpCode.Return || top.loop_row != 0 || u.kept < last;
+        }
+        _ => { return !unused_droppable(u, op); }
+    }
+}
+// The row that has result i of this End.
+fn unused_result(ops: Op*, end: u32, i: u32): u32 { return ops[end].b == 1 ? end : end + 1 + i; }
+// Whether nobody notices that the row is gone, as long as its value isn't used.
+fn unused_droppable(u: Unused*, op: Op*): bool {
+    var effects = u.shapes[convert(u32, op.code)].effects & ~OpTogether;
+    if effects == 0 { return true; }
+    if effects == OpReads { return op.code != OpCode.Load || memory_plain(u.from, op.c); }
+    if effects == OpTraps { return !u.target.traps || (op.code == OpCode.Index ? op.c == 0 : op.c != 0 && op.code != OpCode.MakeType); }
+    if op.code != OpCode.Call { return false; }
+    var callee = callee_of(u.callees, u.from.constants.data, u.from.symbols.data, op.a, CalleeEffects);
+    return callee.summary != null && callee.summary.returns && (callee.summary.effects & ~OpReads) == 0;
+}
+
+fn unused_want(u: Unused*, row: u32): void {
+    if (u.marks.data[row] & UnusedStays) != 0 { return; }
+    u.marks.data[row] |= UnusedStays;
+    // The walk will come to it, or it has passed it already, as with the values for the next round of a loop.
+    if row >= u.at { body_push(u.from, &u.wanted, row); }
+}
+fn unused_value(u: Unused*, value: u32): void {
+    if (value & OpConstantBit) != 0 { return; }
+    u.marks.data[value] |= UnusedTaken;
+    unused_want(u, value);
+}
+// The { } around the row stays, and no Leave may pass it by.
+fn unused_noticed(u: Unused*, row: u32, around: u32): void {
+    if row < u.kept { u.kept = row; }
+    if around != 0 { unused_want(u, around); }
+}
+// All that a row needs stays with it.
+fn unused_needs(u: Unused*, row: u32): void {
+    var ops = u.from.ops.data; var list = u.from.list.data;
+    var op = &ops[row];
+    match op.code {
+        OpCode.Param => { if ops[row - 1 - op.a].code == OpCode.Loop { unused_param(u, row, row - 1 - op.a, op.a); } }
+        OpCode.End => { if op.b == 1 { unused_handed(u, op.a, 0); } }
+        OpCode.Result => {
+            var owner = row - 1 - op.a;
+            // The results of a call stay or go together.
+            if ops[owner].code == OpCode.End { unused_handed(u, ops[owner].a, op.a); } else { unused_want(u, owner); }
+        }
+        OpCode.Block | OpCode.Loop | OpCode.If | OpCode.Switch => {
+            unused_noticed(u, row, u.around.data[row]);
+            if op.code == OpCode.If || op.code == OpCode.Switch { unused_value(u, op.a); }
+            if op.code == OpCode.Switch { for (var part = row + 1; ops[part].code == OpCode.Case; part = ops[part].c) { u.marks.data[part] |= UnusedStays; } }
+        }
+        OpCode.Leave | OpCode.Next => {
+            unused_noticed(u, row, u.around.data[row]);
+            if row > u.at { unused_passes(u, u.around.data[row]); }
+            // The values of a Next wait for the parameters.
+            if op.code == OpCode.Next { return; }
+            for (var i: u32 = 0 .. op.b) { if (u.marks.data[unused_result(ops, ops[op.c].c, i)] & UnusedStays) != 0 { unused_value(u, list[op.a + i]); } }
+        }
+        _ => {
+            if (u.marks.data[row] & UnusedNoticed) != 0 { unused_noticed(u, row, u.open.length == 0 ? 0 : u.open.data[u.open.length - 1].first); }
+            u.effects |= unused_effects(u, op);
+            if op.type == 0 { for (var result = row + 1; result < convert(u32, u.from.ops.length) && ops[result].code == OpCode.Result; result++) { u.marks.data[result] |= UnusedStays; } }
+            var shape = &u.shapes[convert(u32, op.code)];
+            var accesses = op.code == OpCode.Load || op.code == OpCode.Store;
+            if accesses && (op.a & OpConstantBit) == 0 { unused_want(u, op.a); }
+            var count = operation_operands(shape, op);
+            for (var i: u32 = accesses ? 1 : 0; i < count; i++) { unused_value(u, *operation_operand(shape, op, list, i)); }
+        }
+    }
+}
+// A parameter that always has the value from in front of the loop is that value.
+fn unused_param(u: Unused*, row: u32, first: u32, i: u32): void {
+    var ops = u.from.ops.data; var list = u.from.list.data;
+    var begin = list[ops[first].a + i];
+    var nexts = u.ways.data[ops[first].c];
+    var same = true;
+    for (var next = nexts; next != 0 && same; next = u.ways.data[next]) { same = list[ops[next].a + i] == row || list[ops[next].a + i] == begin; }
+    unused_value(u, begin);
+    if same { unused_other(u, row, begin); return; }
+    for (var next = nexts; next != 0; next = u.ways.data[next]) { unused_value(u, list[ops[next].a + i]); }
+}
+fn unused_other(u: Unused*, row: u32, value: u32): void {
+    u.marks.data[row] |= UnusedOther;
+    u.around.data[row] = value;
+}
+// Result i of the { } that begins here is used. A Leave that the walk has not seen yet finds out by itself.
+fn unused_handed(u: Unused*, first: u32, i: u32): void {
+    unused_want(u, first);
+    for (var way = u.ways.data[first]; way != 0; way = u.ways.data[way]) {
+        unused_want(u, way);
+        unused_value(u, u.from.list.data[u.from.ops.data[way].a + i]);
+    }
+}
+// A Leave stays after all, because a value is needed in the next round of a loop. Others that pass it by
+// have been given up already. They all leave a { } around it, inside of the same loop.
+fn unused_passes(u: Unused*, first: u32): void {
+    var ops = u.from.ops.data;
+    while first != 0 && ops[first].code != OpCode.Loop && (u.marks.data[first] & UnusedPassed) == 0 {
+        u.marks.data[first] |= UnusedPassed;
+        for (var way = u.ways.data[first]; way != 0; way = u.ways.data[way]) { if u.around.data[way] != first { unused_want(u, way); } }
+        first = u.around.data[first];
+    }
+}
+// What others can notice of a row that stays. The variables of this call are gone when it returns.
+fn unused_effects(u: Unused*, op: Op*): u8 {
+    var writer = u.from;
+    if op.code == OpCode.Call {
+        var callee = callee_of(u.callees, writer.constants.data, writer.symbols.data, op.a, CalleeEffects);
+        if callee.summary == null || !callee.summary.returns { u.returns = false; }
+        if callee.summary != null { return callee.summary.effects; }
+    }
+    var effects = u.shapes[convert(u32, op.code)].effects;
+    if callee_acquires(writer.accesses.data, op) { return OpReads | OpWrites; }
+    if (effects & OpTraps) != 0 && unused_droppable(u, op) { return 0; }
+    if (op.code == OpCode.Load || op.code == OpCode.Store || op.code == OpCode.Fill) && unused_own(u, op.a) { return 0; }
+    if op.code == OpCode.Copy { return (unused_own(u, op.a) ? 0 : OpWrites) | (unused_own(u, op.b) ? 0 : OpReads); }
+    return effects & (OpReads | OpWrites | OpAllocates | OpOutside | OpTraps);
+}
+// Whether the address leads to a variable of this call.
+fn unused_own(u: Unused*, address: u32): bool {
+    var base = memory_place(&u.body, address).base;
+    return (base & OpConstantBit) == 0 && u.body.ops[base].code == OpCode.Local;
+}
+
+// Writes the rows that stay.
+fn unused_write(u: Unused*, to: BodyWriter*): void {
+    var body = u.body; var copy = &u.copy;
+    var marks = u.marks.data; var ops = body.ops;
+    to.asked = u.relation == null ? null : &u.relation.asked;
+    body_begin(to, body.op_count);
+    body_copy_begin(copy, to, &body);
+    // In one body every entry is there once already.
+    to.unique = true;
+    var divided: u32 = 0;       // An Else, until a row of its part stays.
+    var frame: u64 = 0;         // Where the last variable ends that stays.
+    for (var row: u32 = 1; row < body.op_count && to.error == WorkBudgetError.None; row++) {
+        var mark = marks[row];
+        var code = ops[row].code;
+        if (mark & UnusedOther) != 0 { copy.rows.data[row] = body_copy_value(copy, u.around.data[row]); continue; }
+        if code == OpCode.Else || code == OpCode.End { mark = marks[ops[row].a]; }
+        if (mark & UnusedStays) == 0 && row > body.parameter_count { continue; }
+        if code == OpCode.Else { divided = row; continue; }
+        if divided != 0 {
+            if code != OpCode.End || ops[row].a != ops[divided].a { body_copy_row(copy, divided); }
+            divided = 0;
+        }
+        if code == OpCode.Local {
+            var end = convert(u64, ops[row].a) + body.types[ops[row].type - OpTypeFirst].bytes;
+            if end > frame { frame = end; }
+            ops[row].b = (mark & UnusedTaken) == 0 ? 0 : 1;
+        }
+        if code == OpCode.Block && unused_open(u, row) { continue; }
+        if code == OpCode.Block || code == OpCode.Loop || code == OpCode.If || code == OpCode.Switch { unused_shorten(u, row); }
+        body_copy_row(copy, row);
+    }
+    body_copy_end(copy);
+    to.frame_bytes = frame;
+    if u.relation == null { return; }
+    relation_clear(u.relation);
+    relation_copy(u.relation, to, &body, 0, null, null);
+    for (var row: u32 = 1; row < body.op_count && to.error == WorkBudgetError.None; row++) {
+        var empty = (marks[row] & UnusedEmpty) != 0;
+        var leads = relation_leads(to, ops[row].code) && ops[row].type == 0 && !empty;
+        relation_note(u.relation, to, row, copy.rows.data[row], leads ? OpWhy.Straight : OpWhy.Unneeded, OpWhy.Carried);
+        if empty { u.relation.fates.data[row].why = OpWhy.Unneeded; }
+    }
+}
+// Whether a block needs no { }, because only its last row leaves it, or nothing does.
+fn unused_open(u: Unused*, first: u32): bool {
+    var ops = u.from.ops.data; var marks = u.marks.data;
+    var only: u32 = 0;
+    for (var way = u.ways.data[first]; way != 0; way = u.ways.data[way]) {
+        if (marks[way] & UnusedStays) == 0 { continue; }
+        if only != 0 || u.around.data[way] != first { return false; }
+        only = way;
+    }
+    var end = ops[first].c;
+    for (var i: u32 = 0 .. ops[end].b) {
+        var result = unused_result(ops, end, i);
+        if (marks[result] & UnusedStays) != 0 { unused_other(u, result, u.from.list.data[ops[only].a + i]); }
+    }
+    marks[first] = 0; marks[only] = 0;
+    return true;
+}
+// Takes what nobody needs out of the lists that go into a loop, and out of those that come out of a { }.
+fn unused_shorten(u: Unused*, first: u32): void {
+    var ops = u.from.ops.data; var list = u.from.list.data; var marks = u.marks.data;
+    var end = ops[first].c; var begin = &ops[first];
+    var kept: u32 = 0;
+    if begin.code == OpCode.Loop && begin.b != 0 {
+        for (var i: u32 = 0 .. begin.b) {
+            var param = first + 1 + i;
+            if (marks[param] & (UnusedStays | UnusedOther)) != UnusedStays { continue; }
+            list[begin.a + kept] = list[begin.a + i];
+            unused_move(u, end, i, kept);
+            ops[param].a = kept;
+            kept++;
+        }
+        begin.b = kept;
+        if kept == 0 { begin.a = 0; }
+        unused_count(u, end, kept);
+    }
+    var results = ops[end].b; var one: u32 = 0;
+    if results == 0 { return; }
+    kept = 0;
+    for (var i: u32 = 0 .. results) {
+        var result = unused_result(ops, end, i);
+        if (marks[result] & UnusedStays) == 0 { continue; }
+        unused_move(u, first, i, kept);
+        if result != end { ops[result].a = kept; }
+        one = result;
+        kept++;
+    }
+    unused_count(u, first, kept);
+    if kept == 0 && results == 1 { marks[end] |= UnusedEmpty; }
+    ops[end].type = kept == 1 ? ops[one].type : 0;
+    ops[end].b = kept;
+    // The only one that is left of several is the value of the End itself.
+    if kept == 1 && one != end { unused_other(u, one, end); }
+}
+fn unused_move(u: Unused*, head: u32, from: u32, to: u32): void {
+    if from == to { return; }
+    var ops = u.from.ops.data; var list = u.from.list.data;
+    for (var way = u.ways.data[head]; way != 0; way = u.ways.data[way]) { list[ops[way].a + to] = list[ops[way].a + from]; }
+}
+fn unused_count(u: Unused*, head: u32, count: u32): void {
+    var ops = u.from.ops.data;
+    for (var way = u.ways.data[head]; way != 0; way = u.ways.data[way]) { ops[way].b = count; if count == 0 { ops[way].a = 0; } }
+}

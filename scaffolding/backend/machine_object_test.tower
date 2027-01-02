@@ -1,0 +1,128 @@
+import tower;
+import library.testing;
+import .library.byte_span;
+import .library.work_budget_types;
+import .library.work_pool;
+import .library.work_vector;
+import .library.work_vector_types;
+import .tests.machine_calls;
+import .compiler.compiler_kernel;
+import coff_object;
+import elf_object;
+import elf_types;
+import machine_object;
+import machine_parts;
+import machine_types;
+import macho_object;
+import macho_types;
+import object_code;
+import object_symbols;
+import pe_types;
+import wasm_bytes;
+
+// Our linker makes no programs for Windows on arm64 yet. The disassembler can read such a file.
+fn shown_back(c: MachineCalls*, file: ByteSpan): bool {
+    var reader: ObjectReader = default; defer object_close(&reader);
+    if !object_open(&reader, file) || reader.sections.length != MachinePartCount + 1 { return false; }
+    var code = &c.object.parts[convert(u32, MachinePartKind.Code)];
+    return reader.sections.data[1].bytes.length == code.size && reader.links.length == code.relocations && reader.names.length > c.functions.length;
+}
+// The file for each system, and whether its linker can read it.
+fn read_back(c: MachineCalls*): bool {
+    var bytes: WasmBytes = {data: c.object.file.data, length: c.object.file.length};
+    match c.object.system {
+        MachineSystem.Linux => {
+            var object: ElfObject = {bytes: bytes, ..default}; var error: ElfDiagnostic = default; defer elf_object_dispose(&object);
+            if !elf_object_read(&object, &error) { print(convert(i32, error.kind)); print(error.offset); return false; }
+            return object.relocations.length == c.object.parts[0].relocations + c.object.parts[2].relocations + c.object.parts[4].relocations;
+        }
+        MachineSystem.Windows => {
+            if c.object.arm64 { return shown_back(c, {data: bytes.data, length: bytes.length}); }
+            var object: PeObject = {bytes: bytes, ..default}; var error: PeDiagnostic = default; defer pe_object_dispose(&object);
+            if !pe_object_read(&object, &error) { print(convert(i32, error.kind)); print(error.offset); return false; }
+            return object.patches.length == c.object.parts[0].relocations + c.object.parts[2].relocations + c.object.parts[5].relocations;
+        }
+        _ => {
+            var object: MachoObject = {bytes: bytes, ..default}; var error: MachoDiagnostic = default; defer macho_object_dispose(&object);
+            if !macho_object_read(&object, c.object.arm64 ? MachoCpu.Arm64 : MachoCpu.X64, &error) { print(convert(i32, error.kind)); print(error.offset); return false; }
+            return true;
+        }
+    }
+}
+
+// Each function has its name in the file, and there its code. Only the linker's places can differ.
+fn has_all_code(c: MachineCalls*): bool {
+    var reader: ObjectReader = default; defer object_close(&reader);
+    if !object_open(&reader, {data: c.object.file.data, length: c.object.file.length}) { return false; }
+    var code = &reader.sections.data[1]; var next: usize = 0;
+    for (var i: usize = 0 .. c.functions.length) {
+        var f = &c.functions.data[i]; var name = c.symbols.texts.data + c.symbols.symbols.data[i + 1].name; var note: u32 = 0;
+        if f.code == null { continue; }
+        while next < reader.names.length && !(reader.names.data[next].section == 1 && span_ends_with(reader.names.data[next].name, name)) { next++; }
+        if next == reader.names.length { return false; }
+        var found = code.bytes.data + (reader.names.data[next].address - code.address);
+        for (var k: u32 = 0 .. f.bytes) {
+            if note < f.note_count && k == f.notes[note].at + 4 { note++; }
+            if (note == f.note_count || k < f.notes[note].at) && found[k] != f.code[k] { return false; }
+        }
+    }
+    return true;
+}
+
+struct Target { system: MachineSystem; arm64: bool; }
+fn target(i: u32): Target {
+    var targets: Target[6] = {{MachineSystem.Linux, false}, {MachineSystem.Linux, true}, {MachineSystem.Windows, false}, {MachineSystem.Windows, true}, {MachineSystem.MacOS, false}, {MachineSystem.MacOS, true}};
+    return targets[i];
+}
+// All threads begin together, so each of them writes some of the file. The first one waits for the others.
+var begin: void*; var arrived: void*; var together: usize;
+fn begin_together(payload: void*): void {
+    var lane = &bits(MachineObjectLane*, bits(CompilerKernel*, payload).payload).lane;
+    if lane.turn != 0 { work_signal_post(arrived); work_signal_wait(begin); }
+    else {
+        for (var i: usize = 1 .. lane.lanes) { work_signal_wait(arrived); }
+        together = lane.lanes;
+        for (var i: usize = 1 .. lane.lanes) { work_signal_post(begin); }
+    }
+    machine_calls_kernel(payload);
+}
+fn make(c: MachineCalls*, to: Target, workers: usize): void {
+    var pool: WorkPool = default; defer work_pool_close(&pool);
+    machine_calls(c, to.system, to.arm64, 800);
+    together = 0;
+    assert(work_pool_open_kernel(&pool, workers, begin_together), "no pool");
+    if !machine_object(&c.object, &pool) { assert(false, c.object.problem == null ? "no file" : c.object.problem); }
+    assert(together == pool.count, "a thread had nothing to do");
+}
+// Whoever makes the file, its bytes are the same, and the linker of the system can read it.
+test() {
+    begin = work_signal_open(); defer work_signal_close(begin);
+    arrived = work_signal_open(); defer work_signal_close(arrived);
+    for (var i: u32 = 0 .. 6) {
+        var one: MachineCalls = default; defer machine_calls_dispose(&one);
+        make(&one, target(i), 1);
+        assert(one.object.file.length > 100000 && read_back(&one), "the linker can't read it");
+        assert(has_all_code(&one), "a function isn't where its name is");
+        for (var workers: usize = 2; workers <= 8; workers *= 2) {
+            var more: MachineCalls = default; defer machine_calls_dispose(&more);
+            make(&more, target(i), workers);
+            assert(more.object.file.length == one.object.file.length, "another length");
+            for (var k: usize = 0 .. one.object.file.length) { assert(more.object.file.data[k] == one.object.file.data[k], "other bytes"); }
+        }
+    }
+}
+// What a file can't say is refused, and the answer names the symbol.
+test() {
+    for (var weak = 0 .. 2) {
+        var c: MachineCalls = default; defer machine_calls_dispose(&c);
+        var pool: WorkPool = default; defer work_pool_close(&pool);
+        assert(work_pool_open_kernel(&pool, 1, machine_calls_kernel), "no pool");
+        machine_calls(&c, MachineSystem.Windows, false, 1);
+        // The second function keeps r12 at a place that Windows can't name.
+        var function = &c.functions.data[1];
+        for (var i: u32 = 0 .. function.step_count) { if weak == 0 && function.steps[i].kind == MachineFrameKind.Saved && function.steps[i].register == 12 { function.steps[i].amount += 4; } }
+        if weak == 1 { c.symbols.symbols.data[7].flags |= ObjectWeak; }
+        assert(!machine_object(&c.object, &pool) && c.object.problem != null, "nothing was wrong with it");
+        assert(c.object.about == (weak == 1 ? 7 : 2) && span_equal(c.object.problem, weak == 1 ? "Nobody can replace this in a native program" : "No table can say how the frame of this function looks"), c.object.problem);
+    }
+}

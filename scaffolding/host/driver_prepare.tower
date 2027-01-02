@@ -62,7 +62,7 @@ fn driver_codegen_policies_valid(options: DriverOptions*): bool {
         }
     }
     var single_source: u8* = options.static_relocation ? "--relocation-model static"
-        : options.no_tower_imports ? "--no-tower-imports" : options.no_builtins ? "--no-builtins"
+        : options.no_tower_imports ? "--no-tower-imports" : options.no_builtins ? "--no-builtins" : options.runtime ? "--runtime"
         : options.object_addressing ? "--address-semantics object" : options.small_aggregates ? "--small-aggregates registers" : null;
     if single_source == null && !options.optimize_size && !options.no_slp_vectorization { return true; }
     if single_source != null && options.unit_count != 0 {
@@ -81,11 +81,15 @@ fn driver_codegen_policies_valid(options: DriverOptions*): bool {
         driver_error("--no-builtins requires ordinary code generation without a temporal profile", "");
         return false;
     }
+    if options.runtime && (!options.library || driver_same(options.emit, "exe") || options.execution_profile != null) {
+        driver_error("--runtime requires a library with LLVM or object output, without a temporal profile", "");
+        return false;
+    }
     if options.optimize_size && !options.optimize {
         driver_error("--optimize size runs the optimizer; remove --no-optimize", "");
         return false;
     }
-    if options.static_relocation && strstr(options.target, "wasm32") != options.target {
+    if options.static_relocation && !driver_wasm(options.target) {
         driver_error("--relocation-model static is supported only for wasm32 targets, not ", options.target);
         return false;
     }
@@ -108,19 +112,57 @@ fn driver_codegen_policies_valid(options: DriverOptions*): bool {
     return true;
 }
 
-// Tower's own backend writes bytecode so far, and doesn't optimize it yet.
+// Tower's own backend writes bytecode and WebAssembly so far, and machine code for x64 without optimization.
 fn driver_backend_valid(options: DriverOptions*): bool {
-    if options.backend == DriverBackend.Llvm { return true; }
+    if driver_same(options.emit, "instructions") && options.optimize {
+        driver_error("--emit instructions doesn't optimize yet. Add --no-optimize.", "");
+        return false;
+    }
+    if options.backend == DriverBackend.Llvm {
+        // A package is optimized by whoever runs it, if LLVM never saw it.
+        if options.level != 1 || driver_same(options.source + driver_extension(options.source), ".towerbc") { return true; }
+        driver_error("--level 1 needs --backend tower. LLVM has only the levels 0 and 2.", "");
+        return false;
+    }
     var bytecode = options.interpret ? options.fast && driver_same(options.emit, "exe") : driver_same(options.emit, "bytecode");
-    if !bytecode || options.raw[0] != 0 || options.optimized[0] != 0 {
-        driver_error("--backend tower makes bytecode only. Use it with --emit bytecode or --interpret-fast, without LLVM's texts.", "");
+    var object = !options.interpret && (driver_same(options.emit, "exe") || driver_same(options.emit, "object"));
+    if !(bytecode || object) || options.raw[0] != 0 || options.optimized[0] != 0 {
+        driver_error("--backend tower makes bytecode, WebAssembly and machine code only. Use it with --emit bytecode, with --interpret-fast or for an object or a program, without LLVM's texts.", "");
         return false;
     }
-    if options.optimize {
-        driver_error("--backend tower doesn't optimize yet. Add --no-optimize or use --backend llvm.", "");
-        return false;
-    }
-    return true;
+    var missing = object ? driver_rows_missing(options) : null;
+    if missing == null { return true; }
+    driver_error("--backend tower can't do this yet. Use --backend llvm for ", missing);
+    return false;
+}
+// What only LLVM can do, if the command line asks for it. Shaders and modules of a running program
+// are found later, in driver_compile_rows.
+fn driver_rows_missing(options: DriverOptions*): u8* {
+    return options.unit_count != 0 ? "several sources, --unit"
+        : options.link_executable ? "a program from finished object files"
+        : options.test_mode != DriverTestMode.None ? "tests"
+        : options.stronghold ? "Stronghold"
+        : options.execution_profile != null ? "a program that records what it does, --execution-profile"
+        : options.symbol != null ? "shaders, --symbol"
+        : options.runtime ? "a part of Tower's own runtime, --runtime"
+        : driver_wasm(options.target) ? driver_wasm_missing(options) : driver_machine_missing(options);
+}
+fn driver_wasm_missing(options: DriverOptions*): u8* {
+    var features = options.target_features ?? "";
+    return options.browser_kind != null ? "a page"
+        : options.optimize_size ? "--optimize size"
+        : options.small_aggregates ? "--small-aggregates registers"
+        : !driver_same(options.cpu, "generic") ? "--cpu"
+        : strstr(features, "+simd128") != null || strstr(features, "+relaxed-simd") != null ? "vectors, --target-features +simd128"
+        : strstr(features, "+atomics") != null ? "memory that several threads share, --target-features +atomics"
+        : null;
+}
+fn driver_machine_missing(options: DriverOptions*): u8* {
+    return !backend_x64_gnu_target(options.target) && !driver_same(options.target, "x86_64-pc-windows-msvc") ? "programs that don't run on x64 with Windows or Linux"
+        : options.optimize || options.level != 0 ? "optimized machine code, or add --no-optimize"
+        : !driver_same(options.cpu, "generic") ? "--cpu"
+        : options.target_features[0] != 0 ? "--target-features"
+        : null;
 }
 
 // Checked fixed-array indexing applies where an index is executed: LLVM,
@@ -131,12 +173,12 @@ fn driver_array_bounds_valid(options: DriverOptions*): bool {
     var compiled = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
         || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
     if options.interpret && options.fast && options.backend == DriverBackend.Llvm {
-        driver_error("--array-bounds checked needs the program as it was written. Use --interpret, or --interpret-fast --backend tower --no-optimize.", "");
+        driver_error("--array-bounds checked needs the program as it was written. Use --interpret, or --interpret-fast --backend tower.", "");
         return false;
     }
     if !compiled || options.test_mode != DriverTestMode.None || options.link_executable
         || options.check_format || options.stronghold || options.execution_profile != null {
-        driver_error("--array-bounds checked requires ordinary LLVM, object or executable output, --interpret or --interpret-fast --backend tower --no-optimize", "");
+        driver_error("--array-bounds checked requires ordinary LLVM, object or executable output, --interpret or --interpret-fast --backend tower", "");
         return false;
     }
     return true;
@@ -298,6 +340,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             }
             DriverOptionError.Backend => {
                 driver_error("Expected --backend llvm or tower, got: ", options.argument);
+            }
+            DriverOptionError.Level => {
+                driver_error("Expected --level 0, 1 or 2, got: ", options.argument);
             }
             DriverOptionError.SlpVectorization => {
                 driver_error("Expected --slp-vectorization on or off, got: ", options.argument);
@@ -636,7 +681,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_error("--unit-retained-bytes requires additional --unit sources", "");
         return 1;
     }
-    if options.wasm_memory_bytes != null && strstr(options.target, "wasm32") != options.target {
+    if options.wasm_memory_bytes != null && !driver_wasm(options.target) {
         driver_error("--wasm-memory-bytes requires a wasm32 target, got: ", options.target);
         return 1;
     }

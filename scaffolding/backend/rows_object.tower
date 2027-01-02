@@ -1,0 +1,77 @@
+import tower;
+import .compiler.foundation_types;
+import .compiler.compiler_kernel;
+import .compiler.operation_program;
+import .compiler.optimizer_api;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_pool;
+import object_symbols;
+import rows_object_parts;
+import rows_object_types;
+
+// Makes an object file of a checked program without LLVM. The program becomes rows, the optimizer
+// works on them if the level asks for it, and everything that they name gets a symbol with its data.
+// That is the same for every output. What differs is in a writer, see rows_object_parts.tower.
+
+extern fn foreign_profile_for_target(triple: u8*): u32;
+extern fn sem_get(node: void*): FoundationNode*;
+
+struct RowsFrame {
+    parts: RowsParts;
+    writer: RowsWriter; optimizer: void*; gate: void*;
+}
+
+// One lane of the work in front of the writer's.
+export fn rows_object_lane(lane: OpLane*): void { operation_rows_kernel(lane); }
+
+export fn rows_object(r: RowsObject*, writer: RowsWriter*): bool {
+    r.problem = null; r.subject = ""; r.place = 0; r.error = WorkBudgetError.Memory; r.file = null; r.size = 0;
+    var frame = alloc(RowsFrame, 1);
+    r.parts = bits(void*, frame);
+    if frame == null { return false; }
+    *frame = {writer: *writer, ..default};
+    var p = &frame.parts;
+    frame.gate = work_signal_open();
+    if frame.gate != null { work_signal_post(frame.gate); }
+    if !work_budget_init(&p.budget, 1, maxof(usize), 1)
+        || frame.gate != null && !work_budget_synchronize(&p.budget, frame.gate, work_signal_wait, work_signal_post) { return false; }
+    if !work_pool_open_kernel(&p.pool, frame.gate == null ? 1 : r.workers, writer.kernel) { return false; }
+    defer work_pool_close(&p.pool);
+
+    p.rows = {budget: &p.budget, kind: CompilerKernelKind.Lower, pointer_bytes: r.pointer_bytes, checks_indices: r.checks_indices,
+        library: r.library, ..default};
+    if !operation_library(&p.rows, &p.pool, r.root) { return rows_refused(r, p.rows.problem, p.rows.place, p.rows.error); }
+    var target = writer.target; target.pointer_bytes = r.pointer_bytes;
+    var error = optimizer_open(&p.rows, &p.budget, &target, r.level, &frame.optimizer);
+    if error != WorkBudgetError.None { return rows_refused(r, null, 0, error); }
+
+    if !writer.code(r, p) { return false; }
+    p.symbols = {budget: &p.budget, pointer_bytes: r.pointer_bytes, foreign: foreign_profile_for_target(r.target), library: r.library, ..default};
+    if !object_symbols(&p.symbols, &p.rows, r.functions, r.count) {
+        if p.symbols.problem != null { r.subject = p.symbols.texts.data + p.symbols.subject; }
+        return rows_refused(r, p.symbols.problem, p.symbols.place, p.symbols.error);
+    }
+    if !writer.make(r, p) { return false; }
+    r.error = WorkBudgetError.None;
+    return true;
+}
+// The name of a function in the file, by its place in the list of the request. "" if the file doesn't need it.
+export fn rows_object_name(r: RowsObject*, function: usize): u8* {
+    var p = &bits(RowsFrame*, r.parts).parts;
+    var number = sem_get(r.functions[function]).index;
+    var place = number < p.rows.places.length ? p.rows.places.data[number] : 0;
+    return place == 0 ? "" : object_name(&p.symbols, place + 1);
+}
+export fn rows_object_dispose(r: RowsObject*): void {
+    var frame = bits(RowsFrame*, r.parts);
+    if frame == null { return; }
+    var p = &frame.parts;
+    if p.own != null { frame.writer.dispose(p); }
+    object_symbols_dispose(&p.symbols);
+    optimizer_dispose(frame.optimizer); operation_program_dispose(&p.rows);
+    work_budget_dispose(&p.budget);
+    if frame.gate != null { work_signal_close(frame.gate); }
+    free(frame);
+    r.parts = null;
+}

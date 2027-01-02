@@ -142,7 +142,7 @@ fn sem_known_stage(c: SemanticContext*, node: void*, binding: SemanticKnownBindi
 // treating canonical Foundation reconstruction as a fresh surface optimization.
 fn sem_known_surface(node: void*): bool {
     while node != null {
-        if sem_is(node, "TowerExpression") { return true; }
+        if sem_is(node, Rule.TowerExpression) { return true; }
         if sem_child_count(node) != 1 { return false; }
         node = sem_child(node, 0);
     }
@@ -213,8 +213,9 @@ export fn sem_known_infer(c: SemanticContext*): void {
     defer sem_known_jobs_dispose(&scans);
     if !sem_ok(c) { return; }
     foreach(var job in &scans) {
+        var exact = sem_exact(job.owner);
         foreach(var &candidate in &job.candidates) {
-            if job.owner != null { sem_known_register(c, candidate.subject, job.owner, candidate.ordinal); }
+            if job.owner != null && !exact { sem_known_register(c, candidate.subject, job.owner, candidate.ordinal); }
             if !sem_ok(c) { return; }
             if !sem_push_checked(c, nodes, candidate.subject) { return; }
         }

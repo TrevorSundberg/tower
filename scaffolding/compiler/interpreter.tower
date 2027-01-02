@@ -38,7 +38,7 @@ extern fn semantic_enum(type: FoundationType*): bool;
 
 var InterpreterFinishValuePhase: usize = 4;
 var InterpreterFinishAddressPhase: usize = 5;
-var InterpreterRestPhase: usize = 6;    // see ix_rest
+var InterpreterRestPhase: usize = 6;    // see ix_enter
 
 fn ix_ok(m: IMExecution*): bool {
     var ok = !m.state.failed;
@@ -78,8 +78,8 @@ fn ix_value_input(m: IMExecution*, n: FoundationNode*, consumed: bool): void* {
 
 fn ix_local_binding(m: IMExecution*, binding: void*): bool {
     if binding == null || m.state.frames.length == 0 { return false; }
-    var local = im_cached_node(m.state, binding);
-    var function = im_cached_node(m.state, im_frame(m.state).function);
+    var local = im_node(binding);
+    var function = im_node(im_frame(m.state).function);
     return !local.global && local.index < function.locals.length
         && function.locals.data[local.index] == binding;
 }
@@ -94,7 +94,7 @@ fn ix_pending_stage(m: IMExecution*, node: void*): bool {
             return true;
         }
         if dependency.failed {
-            ix_fail(m, "Compile-time input failed", im_cached_node(m.state, node).start);
+            ix_fail(m, "Compile-time input failed", im_node(node).start);
             return false;
         }
     }
@@ -104,7 +104,7 @@ fn ix_pending_stage(m: IMExecution*, node: void*): bool {
 fn ix_pending(m: IMExecution*, node: void*): bool {
     if node == null { return false; }
     if ix_pending_stage(m, node) { return true; }
-    var n = im_cached_node(m.state, node);
+    var n = im_node(node);
     if (n.kind == KSizeOf || n.kind == KAlignOf) && semantic_aggregate(&n.element) {
         foreach (var record in &m.context.layout_inputs) {
             if record == n.element.record { return false; }
@@ -143,7 +143,7 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
         return true;
     }
     if n.kind == KBits || n.kind == KConvert {
-        var source = im_cached_node(m.state, n.value);
+        var source = im_node(n.value);
         var function = source.type.pointers == 0 && source.type.scalar == SFunction
             || n.type.pointers == 0 && n.type.scalar == SFunction;
         if function && !semantic_type_equal(&source.type, &n.type) {
@@ -160,15 +160,15 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
     if m.context.require_relocatable {
         var address_value = false;
         if n.kind == KBits || n.kind == KConvert {
-            var source = im_cached_node(m.state, n.value);
+            var source = im_node(n.value);
             address_value = (source.type.pointers != 0) != (n.type.pointers != 0);
             // A pointer to a function value is an ordinary address. Only a function
             // value itself has no address representation.
             address_value ||= (source.type.pointers == 0 && source.type.scalar == SFunction) != (n.type.pointers == 0 && n.type.scalar == SFunction);
         }
         if n.kind == KBinary && n.type.pointers == 0 {
-            address_value ||= im_cached_node(m.state, n.left).type.pointers != 0;
-            address_value ||= im_cached_node(m.state, n.right).type.pointers != 0;
+            address_value ||= im_node(n.left).type.pointers != 0;
+            address_value ||= im_node(n.right).type.pointers != 0;
         }
         if address_value {
             ix_fail(m, "Automatic compile-time value depends on an address representation", offset);
@@ -184,7 +184,7 @@ fn ix_strict_node(m: IMExecution*, n: FoundationNode*, offset: usize): bool {
     }
     var global = n.global;
     if n.binding != null && n.kind == KOperand {
-        global ||= im_cached_node(m.state, n.binding).global;
+        global ||= im_node(n.binding).global;
     }
     if global {
         if ix_value_input(m, n, false) != null { return true; }
@@ -1316,7 +1316,7 @@ fn ix_read(m: IMExecution*, node: void*, offset: usize): u64 {
             return cached;
         }
     }
-    return ix_read_uncached(m, node, im_cached_node(m.state, node), offset);
+    return ix_read_uncached(m, node, im_node(node), offset);
 }
 
 fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: usize): u64 {
@@ -1412,7 +1412,7 @@ fn ix_address(m: IMExecution*, node: void*, offset: usize): u64 {
             return cached;
         }
     }
-    return ix_address_uncached(m, node, im_cached_node(m.state, node), offset);
+    return ix_address_uncached(m, node, im_node(node), offset);
 }
 
 // Copy only published scalar leaves into this invocation's target-byte storage.
@@ -1422,7 +1422,7 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
     var input = bits(IMValueInput*, entity_component_data(entity_component_get(n.binding, m.context.value_inputs)));
     if input == null || !input.aggregate || input.producer != producer || !m.context.type_arguments
         || m.state.frame_count == 0 || (input.projection_count != 0 && input.projections == null)
-        || !semantic_type_equal(&im_cached_node(m.state, producer).type, &n.type) {
+        || !semantic_type_equal(&im_node(producer).type, &n.type) {
         ix_fail(m, "Compile-time aggregate input lacks a published value snapshot", offset);
         return 0;
     }
@@ -1459,7 +1459,7 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
             ix_fail(m, "Compile-time input projection exceeds its aggregate layout", offset);
             return 0;
         }
-        var value = im_cached_node(m.state, leaf.subject);
+        var value = im_node(leaf.subject);
         // A relocated address reads an earlier stage's storage through a copy.
         var staged = value.kind == KOperand && ix_staged(m, value.binding) != null;
         if !(value.kind == KOperand && value.constant) && !staged
@@ -1525,7 +1525,7 @@ fn ix_place_address(m: IMExecution*, n: FoundationNode*, offset: usize): u64 {
         }
         else {
             var index = ix_read(m, n.right, offset);
-            var right = im_cached_node(m.state, n.right);
+            var right = im_node(n.right);
             if im_type_signed(&right.type) {
                 index = bits(u64, im_sign(index, &right.type));
             }
@@ -1550,7 +1550,7 @@ fn ix_place_address(m: IMExecution*, n: FoundationNode*, offset: usize): u64 {
     var binding = n;
     var bound = n.binding != null;
     if bound {
-        binding = im_cached_node(m.state, n.binding);
+        binding = im_node(n.binding);
     }
     var base: u64 = 16;
     if !binding.global {
@@ -1574,7 +1574,7 @@ fn ix_evaluate(m: IMExecution*, node: void*, offset: usize): u64 {
             return cached;
         }
     }
-    var n = im_cached_node(m.state, node);
+    var n = im_node(node);
     return ix_evaluate_uncached(m, node, n, offset);
 }
 
@@ -1747,7 +1747,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         return ix_load(m, a, &n.type, offset);
     }
     if n.kind == KConvert {
-        var input = im_cached_node(m.state, n.value);
+        var input = im_node(n.value);
         result = ix_convert_value(m, a, &input.type, &n.type, offset);
     } else if n.kind == KBinary {
         result = ix_binary(m, n, a, offset);
@@ -1872,11 +1872,11 @@ fn ix_convert_value(m: IMExecution*, a: u64, input: FoundationType*, type: Found
 
 fn ix_binary(m: IMExecution*, n: FoundationNode*, x: u64, offset: usize): u64 {
     var y = ix_evaluate(m, n.right, offset);
-    var input = im_cached_node(m.state, n.left);
+    var input = im_node(n.left);
     var right_type = &input.type;
     var pointer = input.type.pointers != 0;
     if pointer {
-        var right = im_cached_node(m.state, n.right);
+        var right = im_node(n.right);
         right_type = &right.type;
     }
     return ix_binary_values(m, n.op, x, y, &input.type, right_type, offset);
@@ -2000,7 +2000,7 @@ fn ix_store(m: IMExecution*, target: void*, value: u64, offset: usize, projectio
         return;
     }
     var at = ix_address(m, target, offset);
-    var n = im_cached_node(m.state, target);
+    var n = im_node(target);
     if ix_ok(m) {
         ix_write(m, at, value, &n.type, offset);
         if !ix_strict(m) { return; }
@@ -2016,35 +2016,42 @@ fn ix_schedule(m: IMExecution*, node: void*, loop_resume: bool, phase: usize, of
     return false;
 }
 
-fn ix_enter(m: IMExecution*, node: void*): void {
+// The statements of a block from `begin` on come next. They wait as one task, with the place of the first one.
+// So it costs the same for any number of statements to enter a block, to leave it early and to jump into it.
+fn ix_enter(m: IMExecution*, block: void*, begin: usize): void {
+    if m.state.opcodes != null || m.state.replay != null || m.state.graph != null { ix_enter_each(m, block, begin); return; }
+    if ix_ok(m) && begin != im_node(block).items.length { ix_schedule(m, block, false, InterpreterRestPhase, begin); }
+}
+// The same with a task for each statement. A recorder looks for them. Only the program itself has functions and types
+// between its statements.
+fn ix_enter_each(m: IMExecution*, block: void*, begin: usize): void {
     if !ix_ok(m) { return; }
-    var n = im_cached_node(m.state, node);
-    var i = n.items.length;
-    loop {
-        if i == 0 {
-            break;
-        }
-        i--;
-        var child = n.items.data[i];
-        var c = im_cached_node(m.state, child);
-        var omitted = c.kind == KFunction;
-        var test = c.kind == KType;
-        omitted = im_or(omitted, test);
-        if !omitted {
-            if !ix_schedule(m, child, false, 0, c.start) { return; }
-        }
+    var items = &im_node(block).items;
+    for (var i = items.length; i > begin; i--) {
+        var child = im_node(items.data[i - 1]);
+        if child.kind == KFunction || child.kind == KType { continue; }
+        if !ix_schedule(m, items.data[i - 1], false, 0, child.start) { return; }
     }
+}
+// Takes the next task. Of a block that waits this is its next statement, and the rest goes on waiting.
+fn ix_next_task(m: IMExecution*, task: IMTask*): void {
+    var tasks = &im_frame(m.state).tasks;
+    var waiting = &tasks.data[tasks.length - 1];
+    if waiting.phase != InterpreterRestPhase { im_task_pop(m.state, task); return; }
+    var items = &im_node(waiting.node).items;
+    *task = {node: items.data[waiting.offset++], ..default};
+    if waiting.offset == items.length { tasks.length--; m.state.task_count = tasks.length; }
 }
 
 fn ix_region_find(m: IMExecution*, node: void*, target: void*, items: bool): bool {
     if node == null { return false; }
     if node == target { return true; }
-    var n = im_cached_node(m.state, node);
+    var n = im_node(node);
     if n.kind == KIf { return ix_region_find(m, n.body, target, true) || ix_region_find(m, n.otherwise, target, true); }
     if n.kind == KLoop { return ix_region_find(m, n.body, target, true); }
     if !items && n.kind != KBlock { return false; }
     foreach (var child in &n.items) {
-        var c = im_cached_node(m.state, child);
+        var c = im_node(child);
         if c.kind != KFunction && c.kind != KType && ix_region_find(m, child, target, false) { return true; }
     }
     return false;
@@ -2054,7 +2061,7 @@ fn ix_region_find(m: IMExecution*, node: void*, target: void*, items: bool): boo
 // the rest of each enclosing block, outermost first, and each enclosing loop.
 fn ix_region_path(m: IMExecution*, node: void*, target: void*, items: bool): bool {
     if node == target { return true; }
-    var n = im_cached_node(m.state, node);
+    var n = im_node(node);
     if n.kind == KIf {
         if ix_region_find(m, n.body, target, true) { return ix_region_path(m, n.body, target, true); }
         return ix_region_path(m, n.otherwise, target, true);
@@ -2065,11 +2072,11 @@ fn ix_region_path(m: IMExecution*, node: void*, target: void*, items: bool): boo
     }
     for (var i: usize = 0 .. n.items.length) {
         var child = n.items.data[i];
-        var c = im_cached_node(m.state, child);
+        var c = im_node(child);
         if c.kind == KFunction || c.kind == KType || !ix_region_find(m, child, target, false) { continue; }
         for (var j = n.items.length; j > i+1; j--) {
             var later = n.items.data[j-1];
-            var l = im_cached_node(m.state, later);
+            var l = im_node(later);
             if l.kind != KFunction && l.kind != KType && !ix_schedule(m, later, false, 0, l.start) { return false; }
         }
         return ix_region_path(m, child, target, false);
@@ -2086,8 +2093,8 @@ export fn interpreter_region_start(m: IMState*, function: void*, base: usize, fl
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
-    if !im_node_cache_init(m) || !im_frame_push(m, function, base, 0, null) { return false; }
-    var owner = im_cached_node(m, function);
+    if !im_frame_push(m, function, base, 0, null) { return false; }
+    var owner = im_node(function);
     var frame = im_frame(m);
     frame.flow_ready = true;
     frame.checked_flow = flow;
@@ -2097,9 +2104,9 @@ export fn interpreter_region_start(m: IMState*, function: void*, base: usize, fl
     m.opcodes.control = decision;
     var body = owner.kind == KFunction ? owner.body : function;
     if !ix_region_find(&execution, body, branch, true) || !ix_region_path(&execution, body, branch, true) { return false; }
-    var n = im_cached_node(m, branch);
+    var n = im_node(branch);
     var arm = taken ? n.body : n.otherwise;
-    if arm != null { ix_enter(&execution, arm); }
+    if arm != null { ix_enter_each(&execution, arm, 0); }
     return ix_ok(&execution);
 }
 
@@ -2112,7 +2119,7 @@ fn ix_replay(m: IMExecution*, node: void*, address: bool): bool {
     var status = replay.value(m.state, replay.owner, node, address, &value, &producer);
     if status == 2 { ix_fail(m, "Cannot rebuild a temporal frame from its history", 0); return false; }
     // A call target waits for its result unless the call completed (3).
-    if status == 1 && im_cached_node(m.state, node).kind == KCall { replay.reached = true; return false; }
+    if status == 1 && im_node(node).kind == KCall { replay.reached = true; return false; }
     var frame = im_frame(m.state);
     var key = im_key(node);
     var stored = address ? im_addresses_set(m.state, key, value) : im_values_set(m.state, key, value);
@@ -2126,7 +2133,7 @@ fn ix_replay(m: IMExecution*, node: void*, address: bool): bool {
 fn ix_expression_has(m: IMExecution*, node: void*, target: void*): bool {
     if node == null { return false; }
     if node == target { return true; }
-    var n = im_cached_node(m.state, node);
+    var n = im_node(node);
     if n.kind == KFunction || n.kind == KType { return false; }
     if ix_expression_has(m, n.left, target) || ix_expression_has(m, n.right, target)
         || ix_expression_has(m, n.value, target) || ix_expression_has(m, n.target, target) { return true; }
@@ -2138,7 +2145,7 @@ fn ix_expression_has(m: IMExecution*, node: void*, target: void*): bool {
 // statements ix_region_find visits.
 fn ix_resume_statement(m: IMExecution*, node: void*, target: void*, items: bool): void* {
     if node == null { return null; }
-    var n = im_cached_node(m.state, node);
+    var n = im_node(node);
     if n.kind == KFunction || n.kind == KType { return null; }
     if n.kind == KIf {
         if node == target || ix_expression_has(m, n.value, target) { return node; }
@@ -2170,8 +2177,8 @@ export fn interpreter_region_resume(m: IMState*, function: void*, base: usize, f
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
-    if !im_node_cache_init(m) || !im_frame_push(m, function, base, 0, null) { return false; }
-    var owner = im_cached_node(m, function);
+    if !im_frame_push(m, function, base, 0, null) { return false; }
+    var owner = im_node(function);
     var frame = im_frame(m);
     frame.flow_ready = true;
     frame.checked_flow = flow;
@@ -2193,7 +2200,7 @@ export fn interpreter_region_resume(m: IMState*, function: void*, base: usize, f
     m.graph = null;
     m.replay = replay;
     m.done = false;
-    if ix_schedule(&execution, statement, false, 0, im_cached_node(m, statement).start) { ix_step(&execution, ~convert(usize, 0)); }
+    if ix_schedule(&execution, statement, false, 0, im_node(statement).start) { ix_step(&execution, ~convert(usize, 0)); }
     m.opcodes = history;
     m.graph = observer;
     m.replay = null;
@@ -2213,8 +2220,7 @@ export fn interpreter_region_call(m: IMState*, binding: void*, base: usize, call
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
-    if !im_node_cache_init(m) { return false; }
-    var function = im_cached_node(m, binding);
+    var function = im_node(binding);
     var size = im_align(function.frame_size);
     if !im_region_frame(m, base, size) || count != function.parameters.length {
         ix_fail(&execution, "Tower call stack limit exceeded", 0);
@@ -2224,13 +2230,13 @@ export fn interpreter_region_call(m: IMState*, binding: void*, base: usize, call
     var history = m.opcodes;
     opcode_frame_birth(history, call, base, size, opcode_parameter_prefix(function));
     for (var i: usize = 0 .. count) {
-        var parameter = im_cached_node(m, function.parameters.data[i]);
+        var parameter = im_node(function.parameters.data[i]);
         var at = base+parameter.byte_offset;
         opcode_store(history, function.parameters.data[i], at, im_type_size(&parameter.type), 0, arguments[2*i]);
         ix_write(&execution, convert(u64, at), convert(u64, arguments[2*i+1]), &parameter.type, 0);
     }
     if !im_frame_push(m, binding, base, 0, call) { return false; }
-    ix_enter(&execution, function.body);
+    ix_enter_each(&execution, function.body, 0);
     return ix_ok(&execution);
 }
 
@@ -2251,8 +2257,8 @@ fn ix_sync(m: IMExecution*, node: void*, n: FoundationNode*, op: IMSyncOp, args:
         else if reference > convert(u64, state.function_values.length) { problem = "Invalid function reference"; }
         else {
             entry = state.function_values.data[convert(usize, reference-1)];
-            if entry == null || !im_function_matches(entry, &im_cached_node(state, n.items.data[1]).type)
-                || im_cached_node(state, entry).external || im_cached_node(state, entry).parameters.length != 1 {
+            if entry == null || !im_function_matches(entry, &im_node(n.items.data[1]).type)
+                || im_node(entry).external || im_node(entry).parameters.length != 1 {
                 problem = "Function reference signature mismatch";
             }
         }
@@ -2268,12 +2274,12 @@ fn ix_sync(m: IMExecution*, node: void*, n: FoundationNode*, op: IMSyncOp, args:
 fn ix_fiber_start(m: IMExecution*, fiber: IMFiber*): void {
     var state = m.state;
     fiber.started = true;
-    var function = im_cached_node(state, fiber.entry);
+    var function = im_node(fiber.entry);
     var size = im_align(function.frame_size);
     var base = fiber.floor;
     if size > fiber.limit-base { ix_fail(m, "Tower call stack limit exceeded", fiber.offset); return; }
     state.stack = base+size;
-    var parameter = im_cached_node(state, function.parameters.data[0]);
+    var parameter = im_node(function.parameters.data[0]);
     var at = base+parameter.byte_offset;
     var history = state.opcodes;
     if history != null {
@@ -2287,7 +2293,7 @@ fn ix_fiber_start(m: IMExecution*, fiber: IMFiber*): void {
         ix_fail(m, "Cannot allocate interpreter frame storage", fiber.offset);
         return;
     }
-    ix_enter(m, function.body);
+    ix_enter(m, function.body, 0);
 }
 
 // Continue the fiber the scheduler selects. With none, every guest thread
@@ -2349,14 +2355,14 @@ fn ix_returned(m: IMExecution*, value: u64): void {
             // its result. Closing the frame is a sibling of its birth.
             history.control = history.rows.at(history.calls.data[history.calls.length-1]-1).control;
         } else { if frame.has_return_guard { history.control = 0; } }
-        if !history.failed && (frame.has_return_guard || (history.calls.length != 0 && (frame.checked_flow != 0 || opcode_return_loop(im_cached_node(m.state, frame.function)) != null))) {
+        if !history.failed && (frame.has_return_guard || (history.calls.length != 0 && (frame.checked_flow != 0 || opcode_return_loop(im_node(frame.function)) != null))) {
             var join = opcode_row(history, TemporalOpcode.ReturnJoin, call, value, 0);
             opcode_arg(history, join, history.last_result);
             if history.calls.length == 0 { history.entry_return_join = join; }
             else { history.rows.at(history.calls.data[history.calls.length-1]-1).operation = join; }
             history.last_result = join;
         }
-        opcode_death(history, call, frame.base, im_align(im_cached_node(m.state, frame.function).frame_size));
+        opcode_death(history, call, frame.base, im_align(im_node(frame.function).frame_size));
     }
     if history != null && history.calls.length != 0 { history.calls.length--; }
     im_frame_pop(m.state);
@@ -2389,7 +2395,7 @@ fn ix_returned(m: IMExecution*, value: u64): void {
 }
 
 fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
-    var n = im_cached_node(m.state, node);
+    var n = im_node(node);
     offset = ix_expression_offset(m, n, offset);
     var binding = n.binding;
     if n.value != null {
@@ -2400,11 +2406,11 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
             ix_fail(m, "Invalid function reference", offset); return;
         }
         binding = m.state.function_values.data[convert(usize, reference - 1)];
-        if binding == null || !im_function_matches(binding, &im_cached_node(m.state, n.value).type) {
+        if binding == null || !im_function_matches(binding, &im_node(n.value).type) {
             ix_fail(m, "Function reference signature mismatch", offset); return;
         }
     }
-    if m.context != null && m.context.executable_functions != null && !im_cached_node(m.state, binding).external {
+    if m.context != null && m.context.executable_functions != null && !im_node(binding).external {
         var input = bits(IMFunctionInput*, entity_component_data(entity_component_get(binding, m.context.executable_functions)));
         if input == null || !input.ready {
             m.context.waiting = binding;
@@ -2417,7 +2423,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
         }
         binding = input.function;
     }
-    var function = im_cached_node(m.state, binding);
+    var function = im_node(binding);
     var history = m.state.opcodes;
     var sync = function.external && m.state.host == null && m.context == null
         && m.state.temporal == null && m.state.selective == null
@@ -2531,7 +2537,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
             if i == n.items.length {
                 break;
             }
-            var parameter = im_cached_node(m.state, function.parameters.data[i]);
+            var parameter = im_node(function.parameters.data[i]);
             var at = base + parameter.byte_offset;
             if history != null { opcode_store(history, function.parameters.data[i], at,
                 im_type_size(&parameter.type), 0, im_producer(m.state, n.items.data[i], false)); }
@@ -2546,34 +2552,16 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
         return;
     }
     if m.state.trace != null { im_frame(m.state).invocation = invocation; }
-    ix_enter(m, function.body);
+    ix_enter(m, function.body, 0);
 }
 
-fn ix_needs(m: IMExecution*, node: void*, offset: usize): bool {
-    if node == null || !ix_ok(m) {
-        return false;
-    }
-    var found = false;
-    var cached = im_sequenced_get(m.state, im_key(node), &found);
-    if found {
-        return cached != 0;
-    }
-    var n = im_cached_node(m.state, node);
-    var result = n.kind == KCall || n.kind == KTypeConstruct;
-    var test = n.kind == KAllocate;
-    result = im_or(result, test);
-    test = n.kind == KReallocate;
-    result = im_or(result, test);
-    test = n.kind == KSyntaxProperty && (n.op >= CheckedPropertyBase || m.context != null && m.context.build_syntax && syntax_property_needs_type(n.op));
-    result = im_or(result, test);
-    result = im_or(result, ix_needs(m, n.left, offset));
-    result = im_or(result, ix_needs(m, n.right, offset));
-    result = im_or(result, ix_needs(m, n.value, offset));
-    result = im_or(result, ix_needs(m, n.target, offset));
-    if ix_ok(m) && !im_sequenced_set(m.state, im_key(node), convert(u64, result)) {
-        ix_fail(m, "Cannot allocate interpreter sequencing storage", offset);
-    }
-    return result;
+// Whether a part of this has to run in steps of its own, because it calls or allocates.
+fn ix_needs(m: IMExecution*, node: void*): bool {
+    if node == null { return false; }
+    var n = im_node(node);
+    return n.kind == KCall || n.kind == KTypeConstruct || n.kind == KAllocate || n.kind == KReallocate
+        || n.kind == KSyntaxProperty && (n.op >= CheckedPropertyBase || m.context != null && m.context.build_syntax && syntax_property_needs_type(n.op))
+        || ix_needs(m, n.left) || ix_needs(m, n.right) || ix_needs(m, n.value) || ix_needs(m, n.target);
 }
 
 fn ix_queue(m: IMExecution*, node: void*, phase: usize, offset: usize): void {
@@ -2589,12 +2577,7 @@ export fn ix_init(m: IMExecution*): void {
     var root = ix_root(m);
     // A host-memory owner supplies its own budget: other threads may use the world's.
     if m.state.host == null || m.state.budget == null { m.state.budget = compiler_world_work_budget(compiler_node_world(root)); }
-    if !im_node_cache_init(m.state) {
-        ix_fail(m, "Cannot allocate interpreter node cache", 0);
-        m.state.done = true;
-        return;
-    }
-    var n = im_cached_node(m.state, root);
+    var n = im_node(root);
     var base = m.state.stack;
     var size = im_align(n.frame_size);
     var end = base + size;
@@ -2621,11 +2604,8 @@ export fn ix_init(m: IMExecution*): void {
     if !ix_initialize_frame(m, base, size) {
         return;
     }
-    if n.kind == KFunction {
-        ix_enter(m, n.body);
-    } else {
-        ix_enter(m, root);
-    }
+    // A recorder can still join before the first step.
+    ix_enter_each(m, n.kind == KFunction ? n.body : root, 0);
 }
 
 // Output formatting is execution behavior; only appending bytes crosses the ABI.
@@ -2634,7 +2614,7 @@ fn ix_print(m: IMExecution*, node: void*, offset: usize): void {
     if ix_ok(m) == false {
         return;
     }
-    var n = im_cached_node(m.state, node);
+    var n = im_node(node);
     ix_print_value(m, value, &n.type);
 }
 
@@ -2721,8 +2701,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
             continue;
         }
         var task: IMTask;
-        im_task_pop(m.state, &task);
-        if task.phase == InterpreterRestPhase && !ix_rest(m, &task) { break; }
+        ix_next_task(m, &task);
         if m.state.opcodes != null {
             m.state.opcodes.control = task.control;
             if task.phase == 0 { im_record_flow_site(m.state,task.node); }
@@ -2734,7 +2713,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         // Ordinary statements clear both caches before evaluation. Only suspended
         // expression tasks can observe cached values or captured addresses.
         m.state.cached = task.phase != 0;
-        var n = im_cached_node(m.state, task.node);
+        var n = im_node(task.node);
         if m.context != null {
             m.context.waiting = null;
             m.context.waiting_function = false;
@@ -2760,9 +2739,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         if task.phase == 0 {
             im_cache_clear(m.state);
             var operands = (m.state.opcodes != null || m.state.replay != null) && (n.value != null || n.left != null || n.right != null);
-            var needs = operands || ix_needs(m, task.node, offset);
-            if !ix_ok(m) { break; }
-            if needs {
+            if operands || ix_needs(m, task.node) {
                 var resume = task.loop_resume != 0;
                 if !ix_schedule(m, task.node, resume, 1, n.start) { break; }
                 var assign = n.kind == KDeclare;
@@ -2938,16 +2915,6 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
     m.state.done = done;
 }
 
-// What is behind a label waits as one task, with the place of the next statement. Otherwise a jump
-// would cost as much as there are statements behind its label. Takes out that statement.
-fn ix_rest(m: IMExecution*, task: IMTask*): bool {
-    var items = &im_cached_node(m.state, im_cached_node(m.state, task.node).body).items;
-    var next = task.offset;
-    if next + 1 != items.length && !ix_schedule(m, task.node, false, InterpreterRestPhase, next + 1) { return false; }
-    *task = {node: items.data[next], ..default};
-    return true;
-}
-
 fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
     if m.state.trace != null && (n.kind == KDeclare || n.kind == KAssign || n.kind == KFree
         || n.kind == KCopy || n.kind == KFill || n.kind == KReturn || n.kind == KBreak
@@ -2955,7 +2922,7 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
         im_trace_event(m.state, task.node, IMTraceEvent.TraceStatement);
     }
     if n.kind == KBlock {
-        ix_enter(m, task.node);
+        ix_enter(m, task.node, 0);
         return;
     }
     if n.kind == KDeclare {
@@ -3021,16 +2988,16 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
         }
         if m.state.opcodes != null { m.state.opcodes.control = m.state.opcodes.last_control; }
         if condition != 0 {
-            ix_enter(m, n.body);
+            ix_enter(m, n.body, 0);
         } else if n.otherwise != null {
-            ix_enter(m, n.otherwise);
+            ix_enter(m, n.otherwise, 0);
         }
         return;
     }
     if n.kind == KLoop {
         if m.state.opcodes != null { m.state.opcodes.control = m.state.opcodes.last_control; }
         if !ix_schedule(m, task.node, true, 0, n.start) { return; }
-        ix_enter(m, n.body);
+        ix_enter(m, n.body, 0);
         return;
     }
     var jump = n.kind == KBreak;
@@ -3081,22 +3048,8 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
             }
             im_task_pop(m.state, &discard);
         }
-        var destination = im_cached_node(m.state, n.binding);
-        var body = im_cached_node(m.state, destination.body);
-        var i = body.items.length;
-        var begin = destination.index + 1;
-        // A recorded history has a task for every statement.
-        if m.state.opcodes == null && m.state.replay == null && m.state.graph == null {
-            if begin != i { ix_schedule(m, n.binding, false, InterpreterRestPhase, begin); }
-            return;
-        }
-        loop {
-            if i == begin {
-                break;
-            }
-            i--;
-            if !ix_schedule(m, body.items.data[i], false, 0, n.start) { return; }
-        }
+        var destination = im_node(n.binding);
+        ix_enter(m, destination.body, destination.index + 1);
         return;
     }
     ix_fail(m, "Invalid foundation statement", n.start);
@@ -3274,7 +3227,7 @@ export fn interpreter_invocation_init(invocation: IMInvocation*, function: void*
     ix_init(&execution);
     var i: usize = 0;
     while i < count && ix_ok(&execution) {
-        var parameter = im_cached_node(&invocation.state, definition.parameters.data[i]);
+        var parameter = im_node(definition.parameters.data[i]);
         if strict && (parameter.type.pointers != 0 || parameter.type.scalar == SStruct || parameter.type.scalar == SArray) {
             ix_fail(&execution, "Evaluation inputs require explicit scalar values", parameter.start);
             return false;
@@ -3357,7 +3310,8 @@ fn im_stage_function_error(state: IMState*, reference: u64, type: FoundationType
 }
 
 fn im_stage_type_error(state: IMState*, reference: u64): u8* {
-    if reference == 0 || reference > convert(u64, state.type_values.values.length) {
+    if reference == 0 { return "This type value is null. It names no type"; }
+    if reference > convert(u64, state.type_values.values.length) {
         return "Compile-time result contains an invalid type value";
     }
     return null;
@@ -3544,7 +3498,7 @@ fn im_enter(m: IMState*, node: void*): void {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
-    ix_enter(&execution, node);
+    ix_enter(&execution, node, 0);
 }
 
 fn im_returned(m: IMState*, value: u64): void {

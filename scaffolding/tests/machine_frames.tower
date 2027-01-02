@@ -1,0 +1,198 @@
+import tower;
+import .backend.machine_parts;
+import .backend.machine_types;
+import .backend.machine_unwind;
+import .library.integer_bits;
+import .library.random;
+import .library.vector;
+import machine_calls;
+
+// Functions that only make a frame, give the saved registers other values, and take the frame back. Chance says
+// what they save and how, how much room they make, and how often they end. The tests of the tables need no more.
+
+// An instruction: so many bytes, the lowest first, and behind them a number of 0, 1 or 4 bytes.
+fn frame_code(c: MachineCalls*, code: u64, bytes: u32, number: u32, more: u32): void {
+    vector_push(&c.starts[c.now - 1], c.here());
+    for (var i: u32 = 0 .. bytes) { vector_push(&c.code[c.now - 1], convert(u8, code >> (i * 8) & 255)); }
+    for (var i: u32 = 0 .. more) { vector_push(&c.code[c.now - 1], convert(u8, number >> (i * 8) & 255)); }
+}
+// Small rooms are the most frequent. The largest ones need every byte of a number.
+fn frame_room(random: Random*, unit: u32): u32 {
+    var kind = random.below(6);
+    return (kind < 3 ? 1 + random.below(15) : kind < 5 ? 16 + random.below(4096 / unit) : 480000 / unit + random.below(720000 / unit)) * unit;
+}
+// Sometimes much code that has nothing to do with the frame. Here it is one instruction.
+fn frame_gap(c: MachineCalls*, random: Random*): void {
+    if random.below(16) != 0 { return; }
+    var bytes = random.below(80000) * 4;
+    vector_push(&c.starts[c.now - 1], c.here());
+    for (var i: u32 = 0 .. bytes) { vector_push(&c.code[c.now - 1], 0); }
+}
+
+var X64Base: u32 = 5;
+// push (80), pop (88), or a number for a register (184).
+fn x64_register(c: MachineCalls*, code: u32, register: u32, number: u32): void {
+    var more: u32 = code == 184 ? 4 : 0;
+    if register < 8 { frame_code(c, code + register, 1, number, more); } else { frame_code(c, (code + register - 8) << 8 | 65, 2, number, more); }
+}
+// sub (236) or add (196) for the stack register.
+fn x64_room(c: MachineCalls*, code: u32, room: u32): void {
+    var form: u32 = room < 128 ? 0x8348 : 0x8148;
+    frame_code(c, code << 16 | form, 3, room, room < 128 ? 1 : 4);
+}
+// A whole register to [rsp + place], or back from there.
+fn x64_move(c: MachineCalls*, register: u32, place: u32, load: bool): void {
+    var number = convert(u64, register & 15); var code: u64 = register < MachineFloats ? load ? 139 : 137 : load ? 40 : 41;
+    var form = ((number & 7) << 3 | 0x2484) << 16 | code << 8;
+    if register < MachineFloats { frame_code(c, form | number >> 3 << 2 | 72, 4, place, 4); }
+    else if number < 8 { frame_code(c, form | 15, 4, place, 4); } else { frame_code(c, (form | 15) << 8 | 68, 5, place, 4); }
+}
+// Another value for a saved register: mov, or xorps.
+fn x64_change(c: MachineCalls*, register: u32): void {
+    var number = convert(u64, register & 7); var form = (number * 9 | 192) << 16 | 0x570F;
+    if register < MachineFloats { x64_register(c, 184, register, 7); } else if register < MachineFloats + 8 { frame_code(c, form, 3, 0, 0); } else { frame_code(c, form << 8 | 69, 4, 0, 0); }
+}
+fn x64_point(c: MachineCalls*, up: u32): void { frame_code(c, 0x246C8D48, 4, up, 1); }      // lea rbp, [rsp + up]
+fn random_frame_x64(c: MachineCalls*, random: Random*): void {
+    var order: u32[8] = {3, 5, 6, 7, 12, 13, 14, 15};
+    for (var i: u32 = 1 .. 8) { var other = random.below(i + 1); var register = order[i]; order[i] = order[other]; order[other] = register; }
+    // Some functions save nothing, and some every register.
+    var plain = random.below(8) == 0; var every = random.below(5) == 0; var pushes: u32 = plain ? 0 : random.below(9); var amount: u32 = 8; var based = false;
+    for (var i: u32 = 0 .. pushes) {
+        x64_register(c, 80, order[i], 0);
+        amount += 8; c.base(X64Stack, amount); c.saved(order[i], amount);
+        based ||= order[i] == X64Base;
+    }
+    var above = amount; var room: u32 = pushes != 0 && random.below(6) == 0 ? 0 : frame_room(random, 8);
+    based &&= room >= 16 && random.below(2) == 0;
+    if room != 0 { x64_room(c, 236, room); amount += room; c.base(X64Stack, amount); }
+    var up: u32 = based ? random.below((room < 112 ? room : 112) / 16 + 1) * 16 : 0; var early = random.below(2) == 0;
+    if based && early { x64_point(c, up); c.base(X64Base, amount - up); }
+    var registers: u32[18]; var places: u32[18]; var count: u32 = 0; var place = random.below(room / 8 + 1) / 2 * 8;
+    // Some lie at the upper end, which in a large frame is far away from the stack pointer.
+    var far: u32 = every ? 64 : random.below(40);
+    if random.below(3) == 0 && room >= 512 { place = room - far * 8; }
+    for (var i = pushes .. 18) {
+        var register = i < 8 ? order[i] : MachineFloats + i - 2; var size: u32 = i < 8 ? 8 : 16;
+        if plain || !every && random.below(3) == 0 { continue; }
+        place = align_up_power_of_two(place + random.below(3) * 8, size);
+        if place + size > room { break; }
+        x64_move(c, register, place, false); c.saved(register, amount - place);
+        registers[count] = register; places[count++] = place; place += size;
+    }
+    if based && !early { x64_point(c, up); c.base(X64Base, amount - up); }
+    // With a register of its own for the frame, a function can make more room at any time.
+    if based && count == 0 { x64_room(c, 236, 48); }
+    var ends = 1 + random.below(3); var more = random.below(2) == 0;
+    for (var end: u32 = 1 .. ends + 1) {
+        for (var i: u32 = 0 .. pushes) { if !based || order[i] != X64Base { x64_change(c, order[i]); } }
+        for (var i: u32 = 0 .. count) { x64_change(c, registers[i]); }
+        frame_gap(c, random);
+        if end != ends || more { frame_code(c, 117, 1, 0, 1); }             // jne. Its goal doesn't matter here.
+        for (var i = count; i != 0; i--) { x64_move(c, registers[i - 1], places[i - 1], true); }
+        if based { var back = room - up; var form: u64 = back < 128 ? 0x658D48 : 0xA58D48; frame_code(c, form, 3, back, back < 128 ? 1 : 4); } else if room != 0 { x64_room(c, 196, room); }
+        if room != 0 { if pushes == 0 { c.gone(); } else { c.base(X64Stack, above); } }
+        for (var i = pushes; i != 0; i--) { x64_register(c, 88, order[i - 1], 0); if i == 1 { c.gone(); } else { c.base(X64Stack, i * 8); } }
+        frame_code(c, 195, 1, 0, 0);                                        // ret
+        if end != ends || more { c.again(); }
+    }
+    if more { frame_code(c, 0x0B0F, 2, 0, 0); }                             // ud2
+}
+
+var Arm64Base: u32 = 29; var Arm64Link: u32 = 30;
+var Arm64Add: u32 = 2432696320; var Arm64Less: u32 = 3506438144; var Arm64Change: u32 = 1384120544; var Arm64ChangeFloat: u32 = 788587520;
+var Arm64Pairs: u32 = 2818572288; var Arm64FloatPairs: u32 = 1811939328; var Arm64Ones: u32 = 4160749568; var Arm64FloatOnes: u32 = 4227858432;
+var Arm64Jump: u32 = 889192448; var Arm64Return: u32 = 3596551104; var Arm64Stop: u32 = 3558866976;
+fn arm64_code(c: MachineCalls*, word: u32): void { frame_code(c, convert(u64, word), 4, 0, 0); }
+// add or sub with a number. Either its lower or its upper 12 bits are 0.
+fn arm64_add(c: MachineCalls*, form: u32, to: u32, from: u32, number: u32): void {
+    arm64_code(c, form | (number < 4096 ? number << 10 : number >> 12 << 10 | 0x400000) | from << 5 | to);
+}
+// The stack register moves so far, in one step or in two. Then it is `amount` or nothing away from where it began.
+fn arm64_room(c: MachineCalls*, less: bool, room: u32, amount: u32): void {
+    var upper = room >> 12 << 12; var lower = room - upper; var form = less ? Arm64Less : Arm64Add;
+    if upper != 0 { arm64_add(c, form, Arm64Stack, Arm64Stack, upper); arm64_moved(c, less ? amount - lower : amount + lower); }
+    if lower != 0 { arm64_add(c, form, Arm64Stack, Arm64Stack, lower); arm64_moved(c, amount); }
+}
+fn arm64_moved(c: MachineCalls*, amount: u32): void { if amount == 0 { c.gone(); } else { c.base(Arm64Stack, amount); } }
+// One or two registers that are saved by one instruction. It can also move the stack register, first when it stores
+// and last when it loads.
+struct FrameSlot { register: u32; second: u32; place: u32; moves: u32; }
+fn arm64_move(c: MachineCalls*, s: FrameSlot*, load: bool): void {
+    var float = s.register >= MachineFloats; var moves = load ? s.moves : ~s.moves + 1; var how: u32 = load ? 1 : 3;
+    var word = Arm64Stack << 5 | s.register & 31;
+    if load { word |= 0x400000; }
+    if s.second != 0 {
+        word |= (float ? Arm64FloatPairs : Arm64Pairs) | (s.second & 31) << 10;
+        word |= s.moves == 0 ? s.place / 8 << 15 | 0x1000000 : how << 23 | (moves >> 3 & 127) << 15;
+    } else {
+        word |= float ? Arm64FloatOnes : Arm64Ones;
+        word |= s.moves == 0 ? s.place / 8 << 10 | 0x1000000 : how << 10 | (moves & 511) << 12;
+    }
+    arm64_code(c, word);
+}
+fn arm64_store(c: MachineCalls*, s: FrameSlot*, amount: u32): void {
+    arm64_move(c, s, false);
+    if s.moves != 0 { c.base(Arm64Stack, amount); }
+    c.saved(s.register, amount - s.place); if s.second != 0 { c.saved(s.second, amount - s.place - 8); }
+}
+fn random_frame_arm64(c: MachineCalls*, random: Random*): void {
+    var slots: FrameSlot[20] = default; var count: u32 = 0; var area: u32 = 0;
+    // All room first, or the first store makes the room for all, or each one makes its own.
+    var way = random.below(3);
+    var record = random.below(3) != 0; var linked = record || random.below(3) == 0; var plain = random.below(8) == 0;
+    if record { slots[count++] = {register: Arm64Base, second: Arm64Link, ..default}; }
+    for (var floats: u32 = 0 .. 2) {
+        var first: u32 = floats == 0 ? 19 : MachineFloats + 8; var registers: u32 = plain ? 0 : random.below(floats == 0 ? 11 : 9);
+        for (var i: u32 = 0; i < registers; i++) {
+            var second: u32 = i + 1 < registers && random.below(4) != 0 ? first + i + 1 : 0;
+            // x19, x21 and so on can also have x30 beside them, but Windows has no step for that where it makes room, too.
+            if second == 0 && !linked && way == 0 && floats == 0 && i % 2 == 0 { second = Arm64Link; linked = true; }
+            slots[count++] = {register: first + i, second: second, ..default};
+            if second == first + i + 1 { i++; }
+        }
+    }
+    if !linked { slots[count++] = {register: Arm64Link, ..default}; }
+    for (var i: u32 = 1; i < count; i++) { var other = random.below(i + 1); var slot = slots[i]; slots[i] = slots[other]; slots[other] = slot; }
+    if count == 0 { way = 0; }
+    var room: u32 = 0; var amount: u32 = 0; var based: u32 = 0; var up: u32 = 0;
+    if way == 0 { area = random.below(20) * 8; }
+    for (var i: u32 = 0 .. count) { if way != 2 { slots[i].place = area; area += slots[i].second != 0 ? 16 : 8; } else { slots[i].moves = 16 + random.below(4) * 16; } }
+    area = align_up_power_of_two(area, 16);
+    if way == 1 { slots[0].moves = area; }
+    if way == 0 { amount = area + (area == 0 || random.below(2) == 0 ? frame_room(random, 16) : 0); arm64_room(c, true, amount, amount); }
+    for (var i: u32 = 0 .. count) { amount += slots[i].moves; arm64_store(c, &slots[i], amount); }
+    if record && random.below(2) == 0 {
+        // It points to where it was saved itself.
+        var below: u32 = 0;
+        for (var i = count; i != 0; i--) { if slots[i - 1].register == Arm64Base { up = below + slots[i - 1].place; based = amount - up; } below += slots[i - 1].moves; }
+        arm64_add(c, Arm64Add, Arm64Base, Arm64Stack, up); c.base(Arm64Base, based);
+    }
+    // With a register of its own for the frame, a function can make more room at any time. No step says so.
+    if based != 0 ? random.below(2) == 0 : way != 0 && random.below(2) == 0 {
+        room = based != 0 ? 64 : frame_room(random, 16);
+        if based != 0 { arm64_add(c, Arm64Less, Arm64Stack, Arm64Stack, room); } else { arm64_room(c, true, room, amount + room); }
+    }
+    var ends = 1 + random.below(3); var more = random.below(2) == 0;
+    for (var end: u32 = 1 .. ends + 1) {
+        for (var i: u32 = 0 .. count) {
+            var s = &slots[i];
+            if s.register >= MachineFloats { arm64_code(c, Arm64ChangeFloat | s.register & 31); continue; }
+            if based == 0 || s.register != Arm64Base { arm64_code(c, Arm64Change | s.register); }
+            if s.second != 0 { arm64_code(c, Arm64Change | s.second); }
+        }
+        frame_gap(c, random);
+        if end != ends || more { arm64_code(c, Arm64Jump); }                // cbnz. Its goal doesn't matter here.
+        var left = amount;
+        if room != 0 && based != 0 { arm64_add(c, up == 0 ? Arm64Add : Arm64Less, Arm64Stack, Arm64Base, up); c.base(Arm64Stack, left); } else if room != 0 { arm64_room(c, false, room, left); }
+        for (var i = count; i != 0; i--) {
+            var s = &slots[i - 1];
+            arm64_move(c, s, true); left -= s.moves;
+            if s.moves != 0 || based != 0 && s.register == Arm64Base { arm64_moved(c, left); }
+        }
+        if way == 0 { arm64_room(c, false, left, 0); }
+        arm64_code(c, Arm64Return);
+        if end != ends || more { c.again(); }
+    }
+    if more { arm64_code(c, Arm64Stop); }                                   // brk
+}

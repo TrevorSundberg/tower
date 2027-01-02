@@ -1,0 +1,53 @@
+import tower;
+import .library.testing;
+import .library.work_budget_types;
+import .library.work_pool;
+import compiler_kernel;
+import function_lanes;
+
+// So many functions, of which two can fail.
+var TrialFunctions: usize = 1000;
+struct Trial { lane: FunctionLane; seen: u8*; bad: usize; worse: usize; }
+
+fn trial_kernel(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    var trial = bits(Trial*, kernel.payload);
+    assert(kernel.kind == CompilerKernelKind.Lower, "the kind is the one that the caller said");
+    loop {
+        var place = function_lane_next(&trial.lane);
+        if place == trial.lane.count { return; }
+        if place == trial.bad || place == trial.worse { trial.lane.failed = place + 1; return; }
+        trial.seen[place]++;
+    }
+}
+// Nobody asks for the usual kernel of a pool here.
+export fn work_kernel_execute(payload: void*): void { trap("This pool has a kernel of its own", 0); }
+
+// Runs the lanes, and says which function has failed first, or `functions`.
+fn trial(pool: WorkPool*, functions: usize, bad: usize, worse: usize, seen: u8*): usize {
+    var trials: Trial[8] = default;
+    fill(seen, 0, TrialFunctions);
+    var wanted = function_lanes_wanted(functions, pool);
+    assert(wanted <= pool.count && (wanted != 0) == (functions != 0), "no lane without work");
+    for (var i: usize = 0 .. wanted) { trials[i] = {seen: seen, bad: bad, worse: worse, ..default}; }
+    var failed: Trial* = &trials[0];
+    assert(function_lanes(pool, null, CompilerKernelKind.Lower, &trials[0], wanted, functions, &failed) == WorkBudgetError.None, "the lanes run");
+    return failed == null ? functions : failed.lane.failed - 1;
+}
+
+test() {
+    var seen: u8[TrialFunctions]; var workers: usize[3] = {1, 2, 8}; var counts: usize[5] = {0, 1, 16, 17, TrialFunctions};
+    foreach (var width in &workers) {
+        var pool: WorkPool;
+        assert(work_pool_open_kernel(&pool, width, trial_kernel), "a pool"); defer work_pool_close(&pool);
+        foreach (var functions in &counts) {
+            assert(trial(&pool, functions, TrialFunctions, TrialFunctions, &seen[0]) == functions, "nothing fails");
+            for (var i: usize = 0 .. TrialFunctions) { assert(seen[i] == (i < functions ? 1 : 0), "each function has one lane"); }
+        }
+        // The first one that fails is the answer, whoever comes to it, and all before it are done.
+        for (var bad: usize = 1; bad < TrialFunctions; bad += 97) {
+            assert(trial(&pool, TrialFunctions, TrialFunctions - 1, bad, &seen[0]) == bad, "the first function that fails");
+            for (var i: usize = 0 .. bad) { assert(seen[i] == 1, "all functions before it are done"); }
+        }
+    }
+}

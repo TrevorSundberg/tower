@@ -106,7 +106,7 @@ fn pe_link_symbols(link: PeLink*): bool {
         for (var at: usize = 0 .. archive.exports.length) { if !pe_link_candidate(&names, &candidates, archive.exports.data[at].name, index, at) { return false; } }
     }
     foreach (var & entry in &link.objects) { if !pe_link_index(link, entry.object, &pending) { return false; } }
-    if !vector_push(&pending, link.entry) { return false; }
+    if link.entry.length != 0 && !vector_push(&pending, link.entry) { return false; }
     foreach (var & name in &link.exports) { if !vector_push(&pending, *name) { return false; } }
     for (var demand: usize = 0; demand < pending.length; demand++) {
         var name = pending.data[demand];
@@ -134,5 +134,6 @@ fn pe_link_symbols(link: PeLink*): bool {
             symbol.resolved = symbol.storage == PeStorage.External ? pe_link_lookup(link, symbol.name) : symbol;
         }
     }
+    if link.entry.length == 0 { return link.dll || pe_fail(&link.error, PeError.Undefined, wasm_text_bytes("the entry"), 0); }
     return pe_link_lookup(link, link.entry) != null || pe_fail(&link.error, PeError.Undefined, link.entry, 0);
 }

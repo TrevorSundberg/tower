@@ -1,0 +1,69 @@
+import tower;
+import library_entry;
+
+// LLVM takes its blocks from the compiler's own heap. It makes very many small ones, and with the heap of Windows
+// that is an eighth of its time. Ours needs a third of that (host/block_heap.tower).
+//
+// LLVM's library has the C library inside, which asks Windows for each block. LLVM has made some blocks before this.
+// They come back through these functions as well, and then go back to Windows.
+extern fn GetModuleHandleA(name: u8*): void*;
+extern fn VirtualProtect(place: void*, bytes: usize, access: u32, before: u32*): i32;
+extern fn HeapReAlloc(heap: void*, options: u32, block: void*, bytes: usize): void*;
+extern fn HeapFree(heap: void*, options: u32, block: void*): i32;
+extern fn HeapSize(heap: void*, options: u32, block: void*): usize;
+extern fn compiler_heap(): usize;                  // 0 when the C library has all blocks
+extern fn compiler_heap_size(block: void*): usize; // 0 when the block is none of our heap
+var ReadAndWrite: u32 = 4;
+var HeapClear: u32 = 8;
+var HeapInPlace: u32 = 16;
+
+fn llvm_allocate(heap: void*, options: u32, bytes: usize): void* {
+    var block = realloc(u8, null, bytes == 0 ? 1 : bytes);
+    if block != null && (options & HeapClear) != 0 { fill(block, 0, bytes); }
+    return block;
+}
+fn llvm_reallocate(heap: void*, options: u32, block: void*, bytes: usize): void* {
+    if compiler_heap_size(block) == 0 { return HeapReAlloc(heap, options, block, bytes); }
+    // The C library asks for neither of these here. With zeros behind the old bytes we would have to know their number.
+    return (options & (HeapInPlace | HeapClear)) != 0 ? null : realloc(u8, bits(u8*, block), bytes == 0 ? 1 : bytes);
+}
+fn llvm_free(heap: void*, options: u32, block: void*): i32 {
+    if compiler_heap_size(block) == 0 { return HeapFree(heap, options, block); }
+    free(block);
+    return 1;
+}
+fn llvm_size(heap: void*, options: u32, block: void*): usize {
+    var size = compiler_heap_size(block);
+    return size == 0 ? HeapSize(heap, options, block) : size;
+}
+
+struct LibraryFunction {
+    name: u8*;
+    own: usize;
+    entry: usize*;
+    access: u32;
+}
+
+// Before the first call of LLVM. Nothing changes where LLVM is no library of its own, or when Windows doesn't let us
+// write into one of the entries: all four have to change, because Windows can't take a block of our heap.
+fn llvm_use_heap(): void {
+    var image = bits(usize, GetModuleHandleA("LLVM-C.dll"));
+    if image == 0 || compiler_heap() == 0 { return; }
+    var functions: LibraryFunction[4] = {
+        {name: "HeapAlloc", own: bits(usize, bits(function(void*, void*, u32, usize), llvm_allocate)), ..default},
+        {name: "HeapReAlloc", own: bits(usize, bits(function(void*, void*, u32, void*, usize), llvm_reallocate)), ..default},
+        {name: "HeapFree", own: bits(usize, bits(function(i32, void*, u32, void*), llvm_free)), ..default},
+        {name: "HeapSize", own: bits(usize, bits(function(usize, void*, u32, void*), llvm_size)), ..default}};
+    var open: usize = 0;
+    while open < countof(functions) {
+        var function = &functions[open];
+        function.entry = library_entry(image, function.name);
+        if function.entry == null || VirtualProtect(function.entry, sizeof(usize), ReadAndWrite, &function.access) == 0 { break; }
+        open++;
+    }
+    if open == countof(functions) { foreach (var &function in &functions) { *function.entry = function.own; } }
+    while open != 0 {
+        var function = &functions[--open];
+        VirtualProtect(function.entry, sizeof(usize), function.access, &function.access);
+    }
+}

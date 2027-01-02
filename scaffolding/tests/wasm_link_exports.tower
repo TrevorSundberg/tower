@@ -77,3 +77,29 @@ fn wasm_test_export_profiles(): void {
         utility_check(functions == 1, "renamed exports deduplicate without exposing private spelling");
     }
 }
+
+// An object marks its function as an export. With --only-named-exports it stays inside, and nothing keeps
+// it, unless an option names it, too.
+fn wasm_test_only_named_exports(): void {
+    for (var named: usize = 0 .. 2) {
+        var input: ByteBuffer = default; defer bytes_dispose(&input);
+        wasm_test_export_object(&input, "private_entry", "public_entry", 0);
+        var link: WasmLink = default;
+        utility_check(wasm_link_init(&link), "named exports world"); defer wasm_link_close(&link);
+        var options: WasmLinkOptions = default; var action: WasmLinkOption = default;
+        utility_check(wasm_link_read_object(&link.world, wasm_text_bytes("marked.o"), init(WasmBytes) { data: input.data, length: input.length })
+            && wasm_link_option(&link, &options, wasm_text_bytes("--only-named-exports"), &action)
+            && (named == 0 || wasm_link_option(&link, &options, wasm_text_bytes("--export-if-defined=private_entry"), &action))
+            && wasm_link_run(&link), "named exports link");
+        var output: WasmObject = default; defer wasm_object_dispose(&output);
+        var reader: WasmReader = { bytes: { data: link.output.data, length: link.output.length }, ..default };
+        wasm_object_sections(&output, &reader);
+        var functions: usize = 0;
+        foreach (var & exported in &output.exports) {
+            if exported.kind != convert(u8, WasmExternal.Function) { continue; }
+            utility_check(wasm_bytes_text(exported.name, "public_entry"), "a named export has its public name"); functions++;
+        }
+        utility_check(reader.error == WasmReadError.None && functions == named && output.functions.length == named, "only a named function is exported and kept");
+        utility_check(link.marked_exports.length == 1 && wasm_bytes_text(link.marked_exports.data[0], "private_entry"), "the linker tells which functions have a mark");
+    }
+}

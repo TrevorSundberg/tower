@@ -1,10 +1,9 @@
 // Host transport only. Tower owns admission, access claims, dependencies, jobs,
-// continuations and publication. wasi-libc owns thread stacks, TLS and allocation.
+// continuations, publication and the lock around wasi-libc's allocator. wasi-libc
+// owns thread stacks, TLS and allocation.
 import {compilerWorkerFactory} from './compiler-worker-group.mjs';
 const READY = 1, RUNNING = 2, FAILED = 3;
-const FAILURE_BYTES = 8192;
-const HEAP_FREE = 0, HEAP_LOCKED = 1, HEAP_CONTENDED = 2;
-const HEAP_WAIT_MS = 100, WASM_PAGE_BYTES = 65536;
+const FAILURE_BYTES = 8192, WASM_PAGE_BYTES = 65536;
 export function compilerWorkerError(status, failures) {
   for (let slot = 0; slot < status.length; slot++) {
     if (Atomics.load(status, slot) !== FAILED) continue;
@@ -14,35 +13,13 @@ export function compilerWorkerError(status, failures) {
   }
   return null;
 }
-export function compilerHeap(memory, heap, check) {
-  // Each agent owns its view. A shared memory can only grow. Refresh on
-  // the first check after growth, including after acquiring the heap lock.
+// Tower calls this before a thread sleeps, and after another thread has grown the
+// memory or has failed. Each agent owns its view. A shared memory can only grow.
+export function compilerCheck(memory, check) {
   let refreshed = 0;
-  const refresh = () => {
+  return () => {
+    check();
     if (memory.buffer.byteLength !== refreshed) refreshed = memory.grow(0) * WASM_PAGE_BYTES;
-  };
-  const release = () => {
-    if (Atomics.exchange(heap, 0, HEAP_FREE) === HEAP_CONTENDED) Atomics.notify(heap, 0, 1);
-  };
-  return {
-    work_host_check: () => {
-      check();
-      refresh();
-    },
-    work_host_heap_enter: () => {
-      check();
-      if (Atomics.compareExchange(heap, 0, HEAP_FREE, HEAP_LOCKED) !== HEAP_FREE) {
-        // A waiter publishes contention before sleeping. A waking waiter keeps
-        // that marker while owning the lock, handing off to any remaining waiters.
-        while (Atomics.exchange(heap, 0, HEAP_CONTENDED) !== HEAP_FREE) {
-          Atomics.wait(heap, 0, HEAP_CONTENDED, HEAP_WAIT_MS);
-          check();
-        }
-      }
-      try { refresh(); }
-      catch (error) { release(); throw error; }
-    },
-    work_host_heap_leave: release,
   };
 }
 export async function compilerThreads(module, {memory,
@@ -70,7 +47,6 @@ export async function compilerThreads(module, {memory,
   let callback, nextID = 2, closed = false;
   const workers = [], status = new Int32Array(new SharedArrayBuffer(capacity * 4));
   const failures = new Uint8Array(new SharedArrayBuffer(capacity * FAILURE_BYTES));
-  const heap = new Int32Array(new SharedArrayBuffer(8));
   // Bind each successful synchronous pthread_create to Tower's live handle.
   // Reassigning a READY slot retires its old binding even if that handle
   // has yet to be joined. Only the coordinator spawns or updates bindings.
@@ -78,8 +54,7 @@ export async function compilerThreads(module, {memory,
   let spawnedSlot;
   let failure;
   function check() {
-    if (Atomics.load(heap, 1)) failure ||= compilerWorkerError(status, failures);
-    if (failure) throw failure;
+    if (failure ||= compilerWorkerError(status, failures)) throw failure;
     if (closed) throw new Error('Compiler worker transport is closed');
   }
   const close = () => {
@@ -105,7 +80,7 @@ export async function compilerThreads(module, {memory,
         worker.addEventListener('message', event => ready(event.data));
         worker.addEventListener('error', event => reject(new Error(event.message)));
       }
-      worker.postMessage({initialize:true, module, memory, status, failures, heap, slot});
+      worker.postMessage({initialize:true, module, memory, status, failures, slot});
     })));
   } catch (error) { close(); throw error; }
   for (const worker of workers) worker.unref?.();
@@ -132,18 +107,12 @@ export async function compilerThreads(module, {memory,
       // wasi-libc has completed this pthread. Its JS epilogue needs no
       // coordinator dispatch to publish READY (or the child's failure).
       if (Atomics.load(status, slot) === RUNNING) Atomics.wait(status, slot, RUNNING);
-      const state = Atomics.load(status, slot);
-      if (state === FAILED) {
-        // FAILED can wake this join before the group-wide failure flag is set.
-        failure = compilerWorkerError(status, failures);
-        throw failure;
-      }
-      if (state !== READY) throw new Error('Joined compiler worker did not return its slot');
+      check();
+      if (Atomics.load(status, slot) !== READY) throw new Error('Joined compiler worker did not return its slot');
       handles[slot] = null;
     },
     work_host_capacity: () => closed ? 1 : capacity, work_host_entry: () => callback,
-    work_host_time: () => BigInt(Date.now()) * 1000000n,
-    ...compilerHeap(memory, heap, check)};
+    work_host_time: () => BigInt(Date.now()) * 1000000n, work_host_check: compilerCheck(memory, check)};
   const wasi = {'thread-spawn': argument => {
     if (closed) return -1;
     check();
@@ -157,5 +126,5 @@ export async function compilerThreads(module, {memory,
     }
     return -1; // No free physical worker for this request.
   }};
-  return {env, wasi, memory, attach, close, check, failed:() => Boolean(failure || Atomics.load(heap, 1))};
+  return {env, wasi, memory, attach, close, check, failed:() => Boolean(failure ||= compilerWorkerError(status, failures))};
 }

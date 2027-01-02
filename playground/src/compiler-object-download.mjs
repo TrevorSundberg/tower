@@ -3,9 +3,9 @@
 import {sha256} from './fetch-bytes.mjs';
 
 export const receiptIndex = 'compiler/first-edit/index.json';
-// The shipped compiler objects totaled 4,198,632 bytes when implicit
-// conversions joined the checker; main had been within 3.4 KB of 4 MiB.
-export const maxObjectBytes = 4 * 1024 * 1024 + 256 * 1024;
+// The shipped compiler objects totaled 4,311,348 bytes before Tower's own optimizer
+// joined them. The plan for the own compiler raises the limit once, to 5 MiB.
+export const maxObjectBytes = 5 * 1024 * 1024;
 export const maxReadSize = 64 * 1024;
 const digest = /^[0-9a-f]{64}$/;
 

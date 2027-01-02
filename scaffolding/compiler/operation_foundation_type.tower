@@ -1,0 +1,30 @@
+import tower;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_types;
+
+// The type of the checked program that has this number in a function's rows. A type as a value also
+// says which arithmetic it refuses, see OpConstantKind.Type.
+fn operation_foundation_type(body: Body*, number: u32, pointer_bytes: u32): FoundationType {
+    if number < OpTypeFirst { return operation_class_type(convert(OpClass, number), pointer_bytes); }
+    var entry = body.types[number - OpTypeFirst];
+    var type = operation_class_type(entry.scalar, pointer_bytes);
+    type.pointers = convert(u32, entry.pointers);
+    type.record = bits(void*, body.symbols[entry.symbol]);
+    return type;
+}
+// The class of values with this type. None for void.
+fn operation_type_class(type: FoundationType*): OpClass {
+    if type.pointers != 0 { return OpClass.Pointer; }
+    for (var i: u32 = 1 .. OpClassCount) {
+        var class = convert(OpClass, i);
+        if class != OpClass.Pointer && operation_class_type(class, 0).scalar == type.scalar { return class; }
+    }
+    return OpClass.None;
+}
+// The class of pointers alone is a pointer to anything.
+fn operation_class_type(class: OpClass, pointer_bytes: u32): FoundationType {
+    var scalars: u32[OpClassCount] = {SVoid, SBool, SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize, SF32, SF64, SVoid, SFunction, SType, SSyntax, SChecked, SStruct, SArray};
+    return {scalar: scalars[convert(u32, class)], pointers: class == OpClass.Pointer ? 1 : 0, pointer_bytes: pointer_bytes, ..default};
+}

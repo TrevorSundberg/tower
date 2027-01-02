@@ -36,9 +36,14 @@ fn refusal_of_code(stage: StageKind, code: OpCode): u8* {
     if code == OpCode.MakeType { return "This statement is unavailable in a shader"; }
     if code == OpCode.Sample && stage != StageKind.Fragment { return "sample needs screen derivatives, which only a fragment stage has; use sample_level"; }
     if code == OpCode.Discard && stage != StageKind.Fragment { return "discard_fragment needs a fragment stage"; }
+    if convert(u32, code) >= convert(u32, OpCode.AtomicLoad) && convert(u32, code) <= convert(u32, OpCode.Relax) { return "Atomic operations are unavailable in a shader"; }
     if code == OpCode.Barrier && stage != StageKind.Compute { return "workgroup_barrier needs a compute stage"; }
+    // Cards can do all of them. They follow when whole shaders come from rows.
+    if refusal_of_bits(code) { return "A shader can't rotate, count or turn around bits yet"; }
     return null;
 }
+
+fn refusal_of_bits(code: OpCode): bool { return convert(u32, code) >= convert(u32, OpCode.RotateLeft) && convert(u32, code) <= convert(u32, OpCode.ReverseBits); }
 
 fn refusal_of_result(body: Body*, row: u32, op: Op*): u8* {
     var class = operation_class(body.types, op.type);

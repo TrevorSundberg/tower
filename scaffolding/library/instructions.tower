@@ -1,0 +1,35 @@
+import foundation_syntax;
+
+// Functions that are one of Tower's instructions, see docs/tower-instructions.md. `instruction` behind
+// the type of a function says that it is the instruction with the same name. Who reads the instructions
+// of a program finds that one for each call, and everybody else calls the function.
+
+// `yes` if `test` is true, else `no`. Both are computed before, and nothing jumps.
+fn select(T: type, test: boolean_type(), yes: T, no: T): T instruction {
+    if test { return yes; }
+    return no;
+}
+// For bools, where Tower's signs take only numbers. Both are computed before, unlike for `&&` and `||`.
+fn and(a: boolean_type(), b: boolean_type()): boolean_type() instruction {
+    if a { return b; }
+    return false;
+}
+fn or(a: boolean_type(), b: boolean_type()): boolean_type() instruction {
+    if a { return true; }
+    return b;
+}
+fn xor(a: boolean_type(), b: boolean_type()): boolean_type() instruction {
+    var different: boolean_type() = a != b;
+    return different;
+}
+// The address of element `at`. It ends the program unless `at` is less than `count`.
+fn index(T: type, Place: type, start: T*, at: Place, count: integer_type(32, 0)): T* instruction {
+    var below: boolean_type() = at < 0;
+    if below { trap("Array index is out of bounds", 0); }
+    var spot: address_type() = convert(address_type(), at);
+    var limit: address_type() = convert(address_type(), count);
+    var outside: boolean_type() = spot >= limit;
+    if outside { trap("Array index is out of bounds", 0); }
+    var element: T* = start + spot;
+    return element;
+}

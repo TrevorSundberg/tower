@@ -1,0 +1,49 @@
+import tower;
+import .compiler.compiler_kernel;
+import .compiler.operation_program;
+import .library.work_budget_types;
+import object_symbols;
+import rows_object_parts;
+import rows_object_types;
+import wasm_object_write;
+import wasm_program;
+
+// The writer for WebAssembly, see rows_object_parts.tower.
+
+extern fn rows_object(r: RowsObject*, writer: RowsWriter*): bool;
+extern fn rows_object_lane(lane: OpLane*): void;
+
+struct WasmRows { code: WasmProgram; object: WasmObjectWriter; }
+
+export fn wasm_rows_object(r: RowsObject*): bool {
+    var writer: RowsWriter = {kernel: wasm_rows_kernel, target: {traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default},
+        code: wasm_rows_code, make: wasm_rows_make, dispose: wasm_rows_dispose};
+    return rows_object(r, &writer);
+}
+fn wasm_rows_kernel(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    if kernel.kind == CompilerKernelKind.Lower { rows_object_lane(bits(OpLane*, kernel.payload)); }
+    else { wasm_program_kernel(bits(WasmLane*, kernel.payload)); }
+}
+fn wasm_rows_code(r: RowsObject*, p: RowsParts*): bool {
+    var own = alloc(WasmRows, 1);
+    p.own = bits(void*, own);
+    if own == null { return false; }
+    *own = {code: {budget: &p.budget, kind: CompilerKernelKind.CompileUnit, quiet: r.quiet, clean: r.clean, movable: r.movable, ..default},
+        object: {budget: &p.budget, exports: r.exports, features: r.features, ..default}};
+    return wasm_program(&own.code, &p.pool, &p.rows) || rows_refused(r, own.code.problem, own.code.place, own.code.error);
+}
+fn wasm_rows_make(r: RowsObject*, p: RowsParts*): bool {
+    var own = bits(WasmRows*, p.own); var symbols = &p.symbols;
+    if !wasm_object_write(&own.object, symbols, &p.rows, &own.code) {
+        if symbols.problem != null { r.subject = symbols.texts.data + symbols.subject; }
+        return rows_refused(r, symbols.problem, symbols.place, symbols.error != WorkBudgetError.None ? symbols.error : own.object.error);
+    }
+    r.file = own.object.file.data; r.size = own.object.file.length;
+    return true;
+}
+fn wasm_rows_dispose(p: RowsParts*): void {
+    var own = bits(WasmRows*, p.own);
+    wasm_object_writer_dispose(&own.object); wasm_program_dispose(&own.code);
+    free(own);
+}

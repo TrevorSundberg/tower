@@ -14,23 +14,23 @@ import used_files;
 //     tower-threads.wasm         the same for several threads
 //     tower-ide-checks.wasm      tower.wasm with the checks of its language service
 //     tower-work-tests.wasm      checks of the threads
-//     script_runtime.wasm        a second instance for editable scripts
 //     tower-llvm.wasm            the compiler with LLVM, for WebAssembly
 //     tower-llvm-checks.wasm     the same with the checks of its own parts
 //     tower-cross.wasm           the same for every processor, with a command line
 //     tower-cross-editable.wasm  the same without the command line, for the website's own copy
 //     script_recorder.wasm, stream_history.wasm      modules that a page starts beside them
-//     native_generic_host.o, frame-math.o, dynamic-wasm32.a    what it links to programs
+//     native_generic_host.a, frame-math.o, dynamic-wasm32.a    what it links to programs
 //     parser-tests.wasm, interpreter-tests.wasm      test programs for WASI
 //     allocator-tests.wasm, memory-tests.wasm, runtime-tests.wasm       the same
 //
 // NAME.link beside each module lists the arguments of its link, for package_compiler_project.
+// A compiler for pages exports only what playground/exports.txt lists. NAME.functions beside it has all
+// functions that it could export, and the last row here looks for them in the scripts.
 // The C library, the C++ library and LLVM come from downloads.tower.
 
 fn area_wasm(check: Check*): void {
     set(check, "wasi", "{wasi-sysroot}/lib");
     fast_tool(check, "wasm/link", "tools/link_wasi.tower");
-    tool(check, "wasm/archive", "tools/archive_wasm.tower");
     binder(check);
     unit(check, "wasm/embed-runtime", "backend/embed_runtime.tower");
     program(check, "wasm/embed-runtime", "wasm/embed-runtime core/runtime");
@@ -48,15 +48,17 @@ fn area_wasm(check: Check*): void {
     set(check, "triple", computer);
     tool_tests(check);
     reactor_tests(check);
+    page_exports(check);
 }
 
 struct NamedUnit { name: u8*; source: u8*; }
 
 // What every reactor has, under the names that the website's editable compiler gives them.
 fn compiler_units(check: Check*): void {
-    var units: NamedUnit[19] = {
+    var units: NamedUnit[20] = {
         {"compiler-interpreter", "compiler/units/interpreter_browser.tower"},
         {"compiler-bytecode", "compiler/units/bytecode.tower"},
+        {"compiler-optimizer", "compiler/units/optimizer.tower"},
         {"compiler-parser-nodes", "compiler/units/parser.tower"},
         {"syntax-live-cases", "tests/syntax_live.tower"},
         {"compiler-parser-format", "compiler/units/browser_presentation.tower"},
@@ -84,7 +86,7 @@ fn compiler_units(check: Check*): void {
     // Between the units that differ from module to module.
     set(check, "syntax", "syntax-live-cases compiler-parser-format compiler-parser-integration compiler-parser-fixtures");
     set(check, "syntax", "{syntax} compiler-syntax-host shared-graph-components");
-    set(check, "meaning", "compiler-bytecode compiler-semantics compiler-frontend-units compiler-query-checks compiler-entities");
+    set(check, "meaning", "compiler-bytecode compiler-optimizer compiler-semantics compiler-frontend-units compiler-query-checks compiler-entities");
     set(check, "meaning", "{meaning} shared-lifecycle compiler-legacy legacy-storage compiler-utf8 compiler-bytes");
     set(check, "wasi-units", "runtime-allocate runtime-trap compiler-host");
 }
@@ -106,42 +108,37 @@ fn wasm_test_unit(check: Check*, name: u8*, source: u8*): void {
 fn browser_reactors(check: Check*): void {
     page_unit(check, "compiler-ide", "compiler/units/ide.tower");
     wasm_unit(check, "compiler-ide-checks", "compiler/units/ide_checks.tower");
-    wasm_unit(check, "script-ide", "compiler/units/ide_script.tower");
     page_unit(check, "work-host", "compiler/units/work_browser.tower");
     set(check, "page", "--tower-reactor=browser --strip-all --undefined=tw_foreign_call --allow-undefined-symbol=tw_foreign_call");
     set(check, "browser", "compiler-interpreter compiler-parser-nodes compiler-template-build {syntax} {meaning} {wasi-units} work-host");
-    link(check, "tower", "{page}", "compiler-ide {browser}", "");
+    page_link(check, "tower", "{page}", "compiler-ide {browser}", "");
     link(check, "tower-ide-checks", "{page}", "compiler-ide-checks {browser}", "");
-    link(check, "script_runtime", "{page}", "script-ide {browser}", "");
 }
 
 fn threaded_reactors(check: Check*): void {
     set(check, "wasi-system", "wasip1-threads");
     wasm_unit(check, "template-build-checks", "compiler/units/template_build_work.tower");
-    wasm_unit(check, "work-host-threads", "compiler/units/work_browser_threads.tower");
+    // These two have the lock of the heap that all threads share.
+    bound_unit(check, "wasm/work-host-threads", "compiler/units/work_browser_threads.tower", "--state work-heap");
     wasm_test_unit(check, "lr-budget-checks", "tests/lr_budget.tower");
-    wasm_unit(check, "work-pool-checks", "tests/work_pool_wasi.tower");
+    bound_unit(check, "wasm/work-pool-checks", "tests/work_pool_wasi.tower", "--state work-heap");
     // What a page or Node gives to an instance that has threads.
     var imports: TextBuilder = default; defer imports.dispose();
-    list_options(&imports, "--allow-undefined-symbol=work_host_", "available entry thread_started thread_joined capacity pool_capacity check time heap_enter heap_leave");
+    list_options(&imports, "--allow-undefined-symbol=work_host_", "available entry thread_started thread_joined capacity pool_capacity check time");
     set(check, "workers", line_text(&imports));
-    link(check, "tower-threads", "--shared-memory {page} {workers}",
+    page_link(check, "tower-threads", "--shared-memory {page} {workers}",
         "compiler-ide lr-budget-checks compiler-interpreter compiler-parser-nodes template-build-checks {syntax} {meaning} {wasi-units} work-host-threads", "");
     link(check, "tower-work-tests", "--shared-memory --tower-reactor=work-tests {workers}", "work-pool-checks runtime-allocate runtime-trap", "");
 }
 
 fn llvm_reactors(check: Check*): void {
     // The runtime of the programs that a page compiles goes into the compiler as text.
-    step(check, {name: "wasm/guest-runtime.o", run: "{clang} --target=wasm32-unknown-unknown -O2 -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all -c {build}/compiler/share/tower/runtime-wasm32.ll -o {build}/wasm/guest-runtime.o",
-        makes: "wasm/guest-runtime.o", ..default});
-    step(check, {name: "wasm/tower_runtime.tower", run: "{build}/wasm/embed-runtime{exe} {build}/wasm/guest-runtime.o {build}/wasm/tower_runtime.tower",
+    step(check, {name: "wasm/tower_runtime.tower", run: "{build}/wasm/embed-runtime{exe} {wasm-runtime} {build}/wasm/tower_runtime.tower",
         makes: "wasm/tower_runtime.tower", ..default});
     beside_runtime(check, "backend_wasi_common");
     beside_runtime(check, "backend_wasi_common_checks");
-    beside_runtime(check, "backend_cli_common");
     page_unit(check, "backend-wasi-common", "{build}/wasm/tower_backend_wasi_common.tower");
     wasm_test_unit(check, "backend-wasi-common-checks", "{build}/wasm/tower_backend_wasi_common_checks.tower");
-    wasm_unit(check, "backend-cli-common", "{build}/wasm/tower_backend_cli_common.tower");
     page_unit(check, "compiler-invocation-host", "host/invocation_execution.tower");
     page_unit(check, "backend-wasm", "compiler/units/backend_wasi_wasm.tower");
     page_unit(check, "backend-native", "compiler/units/backend_wasi_native.tower");
@@ -152,10 +149,6 @@ fn llvm_reactors(check: Check*): void {
 
     var options: TextBuilder = default; defer options.dispose();
     options.text("--tower-reactor=llvm --strip-all");
-    list_options(&options, "--export=backend_", "link_create link_close link_add_input reactor_argument reactor_link reactor_bytes reactor_size reactor_error");
-    list_options(&options, "--export=compiler_work_", "create close next accept done failed peak cancel");
-    list_options(&options, "--export=frontend_object_", "reads spares trace_open trace_reads trace_close");
-    list_options(&options, "--export=tw_llvm_", "check_library_object wgsl wgsl_grid wgsl_indexed graphics_symbol compute_symbol");
     // LLVM's own memory for code, which backend/wasi_support.tower replaces.
     options.text(" --wrap=_ZN4llvm3sys6Memory20allocateMappedMemoryEmPKNS0_11MemoryBlockEjRNSt3__210error_codeE");
     options.text(" --wrap=_ZN4llvm3sys6Memory19releaseMappedMemoryERNS0_11MemoryBlockE");
@@ -165,11 +158,10 @@ fn llvm_reactors(check: Check*): void {
     // The second library has the other processors, so that nothing of them gets into tower-llvm.
     // Part of it looks for plug-ins. The functions in libdl.a find none.
     var llvm = " {llvm-wasm}/llvm.a"; var every = " {llvm-wasm}/llvm.a {llvm-wasm}/llvm-native.a {wasi}/wasm32-wasip1/libdl.a";
-    link(check, "tower-llvm", "{llvm-options}", "{with-llvm} backend-wasm backend-wasi-common {llvm-units}", llvm);
+    page_link(check, "tower-llvm", "{llvm-options}", "{with-llvm} backend-wasm backend-wasi-common {llvm-units}", llvm);
     link(check, "tower-llvm-checks", "{llvm-options}", "{with-llvm} backend-wasm backend-wasi-common-checks {llvm-units}", llvm);
-    link(check, "tower-cross-editable", "{llvm-options}", "{with-llvm} backend-native backend-wasi-common {llvm-units}", every);
-    link(check, "tower-cross", "{llvm-options} --export=tw_llvm_compile_driver",
-        "{with-llvm} backend-cli backend-cli-common backend-wasi-driver {llvm-units}", every);
+    page_link(check, "tower-cross-editable", "{llvm-options}", "{with-llvm} backend-native backend-wasi-common {llvm-units}", every);
+    page_link(check, "tower-cross", "{llvm-options}", "{with-llvm} backend-cli backend-wasi-common backend-wasi-driver {llvm-units}", every);
 }
 // Puts a unit beside the module that it imports, which the build has made.
 fn beside_runtime(check: Check*, name: u8*): void {
@@ -184,15 +176,14 @@ fn page_modules(check: Check*): void {
     page_module(check, "script_recorder", "host/ide_script_recorder.tower");
     // The program and its recorder share a memory and a table of functions, so they are one link.
     wasm_unit(check, "native-generic-entry", "host/native_generic_entry.tower");
-    set(check, "wasi-libc", "{wasi}/wasm32-wasip1/libc.a");
-    step(check, {name: "wasm/native_generic_host.o", run: "{llvm}/bin/wasm-ld{exe} -r {build}/wasm/native-generic-entry.o {build}/wasm/guest-runtime.o {wasi-libc} -o {build}/wasm/native_generic_host.o",
-        makes: "wasm/native_generic_host.o", ..default});
+    objects(check, "native_generic_host", "native-generic-entry", "{wasm-runtime}");
     wasm_unit(check, "frame-math", "host/wide_product.tower");
     // What a page's program with dynamic imports links: the compiler's front end, the
     // interpreters, the runtime and the C library. The linker takes only what it needs.
     wasm_unit(check, "dynamic-session", "compiler/units/dynamic_browser.tower");
-    objects(check, "dynamic-wasm32", "dynamic-session compiler-parser-nodes compiler-template-build {syntax} {meaning} compiler-interpreter guest-runtime",
-        "{wasi-libc} {wasi-builtins}/wasm32-unknown-wasip1/libclang_rt.builtins.a");
+    set(check, "wasi-libc", "{wasi}/wasm32-wasip1/libc.a");
+    objects(check, "dynamic-wasm32", "dynamic-session compiler-parser-nodes compiler-template-build {syntax} {meaning} compiler-interpreter",
+        "{wasm-runtime} {wasi-libc} {wasi-builtins}/wasm32-unknown-wasip1/libclang_rt.builtins.a");
     wasm_unit(check, "foreign-fixture", "tests/foreign_fixture.tower");
     objects(check, "foreign-fixture", "foreign-fixture", "");
 }
@@ -208,7 +199,7 @@ fn page_module(check: Check*, name: u8*, source: u8*): void {
 // Test programs of the parser and the interpreter. Most of their objects are those of the
 // reactors, so this tests what pages get.
 fn wasi_programs(check: Check*): void {
-    var units: NamedUnit[21] = {
+    var units: NamedUnit[22] = {
         {"parser-checks", "compiler/units/parser_checks.tower"},
         {"evaluation-checks", "compiler/units/evaluation_checks.tower"},
         {"interpreter-checks", "compiler/units/interpreter_checks.tower"},
@@ -229,6 +220,7 @@ fn wasi_programs(check: Check*): void {
         {"lr-grammar-checks", "tests/lr_grammar.tower"},
         {"lr-analysis-checks", "tests/lr_analysis.tower"},
         {"execution-meaning", "tests/execution_meaning.tower"},
+        {"execution-wasm", "tests/wasm_run.tower"},
         {"execution-checks", "tests/execution_wasi.tower"}
     };
     // Optimized, because the programs compute for longer than these take to compile.
@@ -240,7 +232,7 @@ fn wasi_programs(check: Check*): void {
     set(check, "suites", "storage-checks registry-checks format-checks nodes-checks reader-checks validation-checks regex-checks");
     set(check, "suites", "{suites} lexer-checks lr-grammar-checks lr-analysis-checks");
     link(check, "parser-tests", "-z stack-size=8388608", "parser-main {suites} {checked} evaluation-checks", "");
-    link(check, "interpreter-tests", "-z stack-size=8388608", "execution-checks execution-meaning interpreter-checks {checked}", "");
+    link(check, "interpreter-tests", "-z stack-size=8388608", "execution-checks execution-meaning execution-wasm interpreter-checks {checked}", "");
     // The compiler's two allocators, and what its runtime exports.
     wasm_test_unit(check, "allocator-checks", "tests/allocator_wasi_entry.tower");
     wasm_unit(check, "allocator-policy", "host/memory.tower");
@@ -254,8 +246,8 @@ fn wasi_programs(check: Check*): void {
 // The memory of the programs that a page makes, with and without room to grow.
 fn guest_programs(check: Check*): void {
     guest_program(check, "guest-allocator", "tests/allocator_wasm.tower", "{wasi-libc}", "524288", "allocator_wasm_tests");
-    guest_program(check, "guest-runtime-fixed", "tests/guest_runtime_abi.tower", "{build}/wasm/guest-runtime.o", "131072", "allocator_wasm_tests");
-    guest_program(check, "guest-runtime-growth", "tests/guest_runtime_growth.tower", "{build}/wasm/guest-runtime.o", "524288", "guest_runtime_growth_tests");
+    guest_program(check, "guest-runtime-fixed", "tests/guest_runtime_abi.tower", "{wasm-runtime}", "131072", "allocator_wasm_tests");
+    guest_program(check, "guest-runtime-growth", "tests/guest_runtime_growth.tower", "{wasm-runtime}", "524288", "guest_runtime_growth_tests");
 }
 fn guest_program(check: Check*, name: u8*, source: u8*, runtime: u8*, memory: u8*, entry: u8*): void {
     set(check, "guest", name);
@@ -278,9 +270,9 @@ struct SelectedTests { file: u8*; count: u8*; library: u8*; memory: u8*; }
 fn selected_tests(check: Check*): void {
     var files: SelectedTests[4] = {
         {"allocator_wasm", "1", "{wasi-libc}", "524288"},
-        {"guest_runtime_main", "2", "{build}/wasm/guest-runtime.o --allow-undefined-symbol=tower_print", "131072"},
-        {"guest_runtime_abi", "1", "{build}/wasm/guest-runtime.o", "131072"},
-        {"guest_runtime_growth", "2", "{build}/wasm/guest-runtime.o", "524288"}
+        {"guest_runtime_main", "2", "{wasm-runtime} --allow-undefined-symbol=tower_print", "131072"},
+        {"guest_runtime_abi", "1", "{wasm-runtime}", "131072"},
+        {"guest_runtime_growth", "2", "{wasm-runtime}", "524288"}
     };
     foreach (var &row in &files) {
         set(check, "tested", row.file);
@@ -300,22 +292,37 @@ fn selected_file(check: Check*, row: SelectedTests*, name: u8*, count: u8*): voi
         {name: "wasm/tests in {selected}", run: line_text(&line), with: "TOWER_TESTED={build}/tested/wasm/{selected}", makes: "tested/wasm/{selected}", shows: "{selected-count} Tower test(s) passed for .tower/tests/{selected}.tower on wasm32", ..default});
 }
 
-// Links units and other libraries as {build}/wasm/NAME.wasm.
+// Links units and other libraries as {build}/wasm/NAME.wasm. It exports every function with "export".
 fn link(check: Check*, name: u8*, options: u8*, units: u8*, libraries: u8*): void {
+    link_module(check, name, options, units, libraries, "", "");
+}
+// The same for a compiler that pages load, with the functions of the list only.
+fn page_link(check: Check*, name: u8*, options: u8*, units: u8*, libraries: u8*): void {
+    link_module(check, name, options, units, libraries, " --only-named-exports --export-if-defined-list={repo}/playground/exports.txt", " wasm/{linked}.functions");
+}
+fn link_module(check: Check*, name: u8*, options: u8*, units: u8*, libraries: u8*, exports: u8*, functions: u8*): void {
     set(check, "linked", name);
-    var line: TextBuilder = default; defer line.dispose();
+    var line: TextBuilder = default; var makes: TextBuilder = default; defer { line.dispose(); makes.dispose(); }
     line.text("{build}/wasm/link{exe} {wasi}/wasm32-{wasi-system} {wasi-builtins}/wasm32-unknown-{wasi-system}/libclang_rt.builtins.a ");
     var words = filled(check, name, options); defer free(words);
-    line.text(words);
+    line.text(words).text(exports);
     object_files(check, units, &line);
     line.text(libraries).text(" -o {build}/wasm/{linked}.wasm");
-    step(check, {name: "wasm/{linked}.wasm", run: line_text(&line), makes: "wasm/{linked}.wasm wasm/{linked}.link", ..default});
+    makes.text("wasm/{linked}.wasm wasm/{linked}.link").text(functions);
+    step(check, {name: "wasm/{linked}.wasm", run: line_text(&line), makes: line_text(&makes), ..default});
+}
+// A function that a script calls and that playground/exports.txt lacks would be missing in the page,
+// maybe only after a rare click. So this reads all scripts.
+fn page_exports(check: Check*): void {
+    tool(check, "wasm/page-exports", "tools/page_exports.tower");
+    step(check, {name: "wasm/exports that scripts use", shows: "exported functions.",
+        run: "{build}/wasm/page-exports{exe} {repo}/playground/exports.txt {build}/wasm/tower.functions {build}/wasm/tower-threads.functions {build}/wasm/tower-llvm.functions {build}/wasm/tower-cross.functions {build}/wasm/tower-cross-editable.functions -- {repo}/playground/src {repo}/playground/scripts {repo}/playground/tests {repo}/playground/ABI.md {repo}/distribution {scaffolding}/tests {scaffolding}/examples", ..default});
 }
 // Collects units and other libraries as {build}/wasm/NAME.a.
 fn objects(check: Check*, name: u8*, units: u8*, libraries: u8*): void {
     set(check, "collected", name);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{build}/wasm/archive{exe} {build}/wasm/{collected}.a");
+    line.text("{build}/core/archive{exe} {build}/wasm/{collected}.a");
     object_files(check, units, &line);
     line.text(" ").text(libraries);
     step(check, {name: "wasm/{collected}.a", run: line_text(&line), makes: "wasm/{collected}.a", ..default});
@@ -333,8 +340,12 @@ fn list_options(line: TextBuilder*, prefix: u8*, names: u8*): void {
 
 fn tool_tests(check: Check*): void {
     native_tests(check, "wasm/link recipe", "tools/wasi_link_recipe_test.tower", 3, "core/utf8");
-    native_test_rows(check, {name: "wasm/library", ..default}, "tools/wasm_library_test.tower", "--no-optimize", 2, "");
+    native_test_rows(check, {name: "wasm/library", ..default}, "tools/object_library_test.tower", "--no-optimize", 2, "");
     native_tests(check, "wasm/wide product", "host/wide_product_test.tower", 1, "");
+    // Objects, archives and whole links, good and broken, in the linker that makes all of these modules.
+    test_unit(check, "wasm/linker-tests", "tests/wasm_link_reader.tower");
+    program(check, "wasm/linker-tests", "wasm/linker-tests core/threads core/memory");
+    step(check, {name: "wasm/linker", run: "{build}/wasm/linker-tests{exe}", shows: "Wasm linker reader and world checks passed", threads: 4, ..default});
 }
 
 // Tests in Node of what is in the pages. The texts in them import modules of the repository,
@@ -351,6 +362,8 @@ fn reactor_tests(check: Check*): void {
     wasi_test(check, "parser", "scaffolding/foundation.tower scaffolding/tests/format_inputs/", "Tower and parser tests passed.");
     add_modules(&inputs, "tests", "comptime_storage comptime_storage_runs comptime_storage_stages comptime_storage_syntax syntax_retained_uses");
     add_modules(&inputs, "tests", "syntax_rule_origin syntax_snapshot_graph syntax_snapshot_member syntax_staged_children syntax_walk");
+    // What the text of a program's instructions imports.
+    add_modules(&inputs, "library", "atomic_instructions instructions number_instructions");
     // The inline range diagnostic in execution_semantic_cases imports this rule.
     add_modules(&inputs, "library", "operand_type");
     wasi_test(check, "interpreter", line_text(&inputs),

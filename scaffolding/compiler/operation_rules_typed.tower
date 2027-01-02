@@ -114,7 +114,7 @@ fn typed_bits(run: RuleRun*, op: Op*, value: u32*): bool {
 fn typed_address(run: RuleRun*, op: Op*, value: u32*): bool {
     var steps: u64 = 0;
     if !typed_number(run, op.b, &steps) { return false; }
-    steps = typed_wide(run, op.b, steps);
+    steps = scalar_widen(rule_class_of(run, op.b), steps);
     if op.code == OpCode.Back {
         *op = {code: OpCode.Index, type: op.type, a: op.a, b: typed_steps(run, 0 - steps), c: 0};
         return true;
@@ -128,16 +128,9 @@ fn typed_address(run: RuleRun*, op: Op*, value: u32*): bool {
     var inner = typed_row(run, op.a, OpCode.Index);
     var first: u64 = 0;
     if inner == null || inner.type != op.type || inner.c != 0 || !typed_number(run, inner.b, &first) { return false; }
-    op.b = typed_steps(run, steps + typed_wide(run, inner.b, first));
+    op.b = typed_steps(run, steps + scalar_widen(rule_class_of(run, inner.b), first));
     op.a = inner.a;
     return true;
-}
-// An index is widened by its own sign.
-fn typed_wide(run: RuleRun*, value: u32, number: u64): u64 {
-    var class = rule_class_of(run, value);
-    if !operation_signed(class) { return number; }
-    var sign = (scalar_mask(operation_bytes(class, run.target.pointer_bytes)) >> 1) + 1;
-    return (number ^ sign) - sign;
 }
 fn typed_steps(run: RuleRun*, steps: u64): u32 { return rule_constant(run, convert(u16, OpClass.USize), steps & scalar_mask(run.target.pointer_bytes)); }
 
@@ -185,5 +178,6 @@ fn typed_float(run: RuleRun*, op: Op*, value: u32*): bool {
     if op.code != OpCode.Div || (number & ~(layout.sign | layout.infinity)) != 0 || power == 0 || power >= 2 * one { return false; }
     op.code = OpCode.Mul;
     op.b = rule_constant(run, rule_type_of(run, op.b), (number & layout.sign) | (2 * one - power));
+    op.c = 0;
     return true;
 }

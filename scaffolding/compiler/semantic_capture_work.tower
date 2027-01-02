@@ -239,7 +239,7 @@ fn sem_capture_index(c: SemanticContext*, operand: void*, binding: SemanticIndex
         if declaration.global { *include_zero = true; }
         value = sem_get(declaration.value);
         if value == null || value.kind != KOperand || !semantic_type_equal(&value.type, &declaration.type) { return false; }
-    } else if sem_is(number, "CoreRequiredValue") && sem_attached_run(number) == null {
+    } else if sem_is(number, Rule.CoreRequiredValue) && sem_attached_run(number) == null {
         // An index may itself read this capture's original allocation. Let
         // required stages finish before checking the run-time write target.
         if pending != null { *pending = true; return false; }
@@ -283,9 +283,9 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
         }
         // The last projection writes the slot itself. A pointer must precede it.
         var node = path.first;
-        if node == null || node == path.last || !sem_is(node, "CoreLocation") { return CaptureTarget.Unproven; }
+        if node == null || node == path.last || !sem_is(node, Rule.CoreLocation) { return CaptureTarget.Unproven; }
         path.first = sem_parent(node);
-        while path.first != null && path.first != path.last && !sem_is(path.first, "CoreLocation") {
+        while path.first != null && path.first != path.last && !sem_is(path.first, Rule.CoreLocation) {
             path.first = sem_parent(path.first);
         }
         var field: void* = null;
@@ -362,7 +362,7 @@ fn sem_capture_receiver(c: SemanticContext*, call: void*, copies: SemanticTable*
         var origins = bits(void*, context.origin_type);
         for (var i = 0 .. entity_query_count(origins)) {
             var node = entity_component_owner(entity_query_at(origins, i));
-            if sem_is(node, "CoreCall") && sem_receiver_address(node) {
+            if sem_is(node, Rule.CoreCall) && sem_receiver_address(node) {
                 if sem_state(c, *copies, generic_definition(c.generics, node)) == null { return false; }
             }
         }
@@ -380,7 +380,7 @@ fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, 
     if !evaluation.aggregate && sem_capture_relocated_pointer(c, evaluation.literal) { use = null; }
     while use != null {
         if site == null || sem_offset(c, use.site) < sem_offset(c, site) {
-            if sem_is(use.path.last, "CoreCall") {
+            if sem_is(use.path.last, Rule.CoreCall) {
                 // The receiver type may itself depend on this capture.
                 if pending != null { *pending = true; return; }
                 var by_address = sem_capture_receiver(c, use.path.last, copies);
@@ -404,7 +404,7 @@ fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, 
     if initial_null {
         var action = address ? "Taking this address" : "This write";
         sem_fail(c, site, sem_cat(c, action, " prevents compile-time capture. Before initialization a module index is 0 and selects a null pointer here. Provide storage at index 0."));
-    } else if site != null && sem_is(site, "CoreCall") {
+    } else if site != null && sem_is(site, Rule.CoreCall) {
         sem_fail(c, site, "This method takes the receiver's address, preventing compile-time capture");
     } else if site != null { sem_capture_mutation(c, site, address); }
 }
@@ -464,7 +464,7 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
     if direct && (!projected || sem_offset(c, result.proof.site) <= sem_offset(c, result.proof.projected.site)) {
         sem_capture_mutation(c, result.proof.site, result.proof.address);
     } else if sem_member(subject, "value") == null {
-        sem_fail(c, subject, sem_is(subject, "CoreParameter")
+        sem_fail(c, subject, sem_is(subject, Rule.CoreParameter)
             ? "A runtime parameter cannot be captured at compile time"
             : "Initialize this binding before capturing it at compile time");
     } else if result.proof == null || !result.proof.immutable && !direct {

@@ -2,6 +2,7 @@ import tower;
 import .library.byte_span;
 import .library.float_bits;
 import .library.float_math;
+import .library.integer_bits;
 import .library.random;
 import .library.testing;
 import foundation_arithmetic;
@@ -293,7 +294,7 @@ fn check_single(class: OpClass, x: u64): void {
     for (var i: u32 = 0 .. 6) {
         var result = ~x;
         var name = operation_facts(codes[i]).name;
-        assert(scalar_single(codes[i], class, x, &result), name);
+        assert(scalar_single(codes[i], class, 8, x, &result), name);
         assert(as_compiled(class, result, class == OpClass.F32 ? raw(short[i]) : raw(long[i])), name);
         assert(i == 0 || is_usual(class, result), "the usual NaN");
     }
@@ -321,8 +322,64 @@ test() {
     for (var code: u32 = 0; code < OpCodeCount; code++) {
         var result: u64;
         var known = code >= convert(u32, OpCode.Abs) && code <= convert(u32, OpCode.Nearest);
-        assert(scalar_single(convert(OpCode, code), OpClass.F32, 0, &result) == known, "six of them");
+        known ||= code >= convert(u32, OpCode.CountOnes) && code <= convert(u32, OpCode.ReverseBits);
+        assert(scalar_single(convert(OpCode, code), OpClass.F32, 8, 0, &result) == known, "eleven of them");
     }
+}
+
+// The operations with the bits of a whole number. The functions of the library count them, and LLVM
+// makes one instruction of each. The others go through the bits one after the other.
+fn check_bits(T: type, class: OpClass, x: u64, y: u64): void {
+    var a = *bits(T*, &x);
+    var width: u32 = convert(u32, sizeof(T)) * 8;
+    var wanted: u64[6] = {0, convert(u64, population_count(a)), convert(u64, leading_zeros(a)), convert(u64, trailing_zeros(a)), 0, 0};
+    for (var i: u32 = 0 .. width) {
+        if ((x >> convert(u64, i)) & 1) == 0 { continue; }
+        var places: u32[3] = {(i + convert(u32, y & 127)) % width, width - 8 - i / 8 * 8 + i % 8, width - 1 - i};
+        wanted[0] |= convert(u64, 1) << convert(u64, places[0]);
+        wanted[4] |= convert(u64, 1) << convert(u64, places[1]);
+        wanted[5] |= convert(u64, 1) << convert(u64, places[2]);
+    }
+    for (var i: u32 = 0 .. 6) {
+        var code = convert(OpCode, convert(u32, OpCode.RotateLeft) + i);
+        var result = ~x;
+        if i == 0 { assert(scalar_has(code) && scalar_binary(code, class, 8, x, y, &result) == ScalarFault.None, "it has no fault"); }
+        else { assert(!scalar_has(code) && scalar_single(code, class, 8, x, &result), "the table has it"); }
+        assert(result == wanted[i], operation_facts(code).name);
+    }
+}
+fn check_bits_of(class: OpClass, x: u64, y: u64): void {
+    var mask = scalar_mask(operation_bytes(class, 8));
+    x &= mask; y &= mask;
+    match class {
+        OpClass.I8 => { check_bits(i8, class, x, y); }
+        OpClass.U8 => { check_bits(u8, class, x, y); }
+        OpClass.I16 => { check_bits(i16, class, x, y); }
+        OpClass.U16 => { check_bits(u16, class, x, y); }
+        OpClass.I32 => { check_bits(i32, class, x, y); }
+        OpClass.U32 => { check_bits(u32, class, x, y); }
+        OpClass.I64 => { check_bits(i64, class, x, y); }
+        OpClass.U64 => { check_bits(u64, class, x, y); }
+        _ => { check_bits(usize, class, x, y); }
+    }
+}
+
+test() {
+    var random: Random = default;
+    random.seed(20270101, 5);
+    for (var place: usize = 1; place < 10; place++) {
+        var class = NumberClasses[place];
+        for (var i: u64 = 0; i < 66; i++) {
+            // One bit, all below it, all but it, and all bits. 64 and 65 give no bit at all.
+            var bit = i < 64 ? convert(u64, 1) << i : 0;
+            check_bits_of(class, bit, i); check_bits_of(class, bit - 1, i); check_bits_of(class, ~bit, 0 - i);
+        }
+        for (var i: u32 = 0; i < 5000; i++) { check_bits_of(class, any_bits(&random), any_bits(&random)); }
+    }
+    // An address has the width of the target.
+    var result: u64;
+    assert(scalar_single(OpCode.LeadingZeros, OpClass.USize, 4, 1, &result) && result == 31, "a usize of 4 bytes");
+    assert(scalar_single(OpCode.LeadingZeros, OpClass.USize, 8, 1, &result) && result == 63, "a usize of 8 bytes");
 }
 
 fn compiled_from(T: type, to: OpClass, x: u64): u64 {

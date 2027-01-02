@@ -248,6 +248,7 @@ fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, c
             entry.number = c.syntax_source_count++;
         }
     }
+    sem_import_index(c);
     sem_observe(c, GrammarPhase.SemanticRun, true, 0, 0);
     sem_run(c);
     sem_observe(c, GrammarPhase.SemanticRun, false, 0, 0);

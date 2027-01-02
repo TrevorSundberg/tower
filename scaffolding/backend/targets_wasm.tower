@@ -1,6 +1,5 @@
 import tower;
-import isa;
-import object_code_types;
+import disassembly_types;
 
 // Explicitly linked upstream targets; no compiler-host target inference.
 
@@ -15,8 +14,7 @@ extern fn LLVMInitializeWebAssemblyAsmPrinter(): void;
 extern fn LLVMInitializeWebAssemblyDisassembler(): void;
 
 export fn backend_has_x86_asm_parser(): bool { return false; }
-export fn backend_instruction_table(triple: u8*, table: IsaTable*): IsaInstruction { return null; }
-export fn backend_object_read(object: ObjectReader*, data: u8*, length: usize): bool { return false; }
+export fn backend_native_listing(d: BackendDecoder*): bool { return false; }
 
 export fn backend_register_targets(): void {
     LLVMInitializeWebAssemblyTargetInfo();

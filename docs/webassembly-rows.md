@@ -2,7 +2,7 @@
 
 Tower's own writer for WebAssembly goes over the [rows](tower-instructions.md) of a function and writes its code. It is the same writer for every level. Without optimization it gets the rows as the checker's program gives them, and later it gets what the optimizer makes of them. This page says what the writer does with each part of a function, and how we find out that it is right.
 
-**State on 1 January 2027:** a design. Today WebAssembly comes from LLVM at every level, and nothing of this is used yet. `--backend` will choose between the two until Tower's writer is as good, and never by itself.
+**State on 1 January 2027:** all steps exist. `--backend tower` takes them at the levels 0, 1 and 2, for an object or a program from one source with `--target wasm` or `wasip1`. The execution suites and the programs for every engine run this code. What doesn't work yet ends with a message, see [what is missing](#what-is-missing). Without the option WebAssembly still comes from LLVM at every level. The option chooses between the two until Tower's writer is as good, and nothing else does.
 
 ## The order
 
@@ -52,11 +52,11 @@ Behind an `end` that no path reaches stands `unreachable`, because WebAssembly's
 - `bool`, whole numbers up to 32 bits, pointers and `usize` are `i32`. Narrow ones hold only numbers of their own type, with their sign. So C functions get what they expect. `i64`, `u64`, `f32` and `f64` are what they are.
 - `+`, `-`, `*` and `<<` on narrow numbers are followed by the instruction that brings them back to their width. The count of a shift is taken modulo that width.
 - **Wherever a row can trap, the test stands in front of it**, with the message and the place in the source. WebAssembly traps too, but without a message. No test is written if a constant shows that it can't fail, such as in a division by 10.
-- A float that became a NaN gets Tower's one pattern of bits, as today. In native mode it keeps what the processor gave. Conversions to whole numbers compute here what the software routine does today.
-- A constant offset becomes part of a load or store if the address can't wrap around: for variables in memory, for variables of the module and for text. For other pointers only with `--address-semantics object`, as today.
+- A float that became a NaN gets Tower's one pattern of bits, as today. In native mode it keeps what the processor gave, but `min`, `max`, `sqrt` and the four that round always give that pattern. Conversions to whole numbers compute here what the software routine does today.
+- A constant offset becomes part of a load or store for variables in memory, because their addresses can't wrap around. For variables of the module and for text it is part of the address that the linker fills in. For other pointers it has to wait for `--address-semantics object`.
 - Addresses are plain numbers. Code that has to work at any address adds the base first. Today every program gets such code unless it asks for the other kind, and that turns around.
 
-The writer may use what every browser of the last years has: sign extension, several results of a function, copying and filling memory. Vectors, atomic operations and others come only with `--target-features`.
+The writer may use what every browser of the last years has: sign extension, several results of a function, copying and filling memory. Vectors, atomic operations and others come only with `--target-features`. So far the writer refuses a function with an atomic operation, and there are no rows for vectors.
 
 ## One table for all instructions
 
@@ -68,8 +68,8 @@ For each function the writer also gives a list: from this byte on, the code come
 
 ## Tests
 
-- Functions of rows, written by hand, one for each case above. A validator in Tower, written from the specification and not from the writer, has to accept their code.
-- Every program of the execution suites is compiled, linked and run. Its output, its message and the place of the message have to be those of the interpreters. A small interpreter for WebAssembly runs them in the same process, so this needs no browser and takes seconds.
+- Functions of rows, written by hand, one for each case above, with the code that they should get in words. Thousands of random functions follow. A validator in Tower, `backend/wasm_validate.tower`, written from the specification and not from the writer, has to accept the code of all.
+- Every program of the execution suites also runs as WebAssembly. Its output, its memory, its message and the place of the message have to be those of the checked program. A small interpreter for WebAssembly, `tests/wasm_run.tower`, runs them in the same process, so this needs no browser and takes seconds.
 - Node runs the same modules, all in one process. So a mistake can't hide in our interpreter and our writer alike.
 - The same bytes with 1, 2, 4 and 8 threads, and on every computer.
 - Programs with known results for every engine, `tests/engines.tower`.
@@ -82,8 +82,33 @@ For each function the writer also gives a list: from this byte on, the code come
 
 **Not part of this:** recording for Temporal is a step on the rows that all outputs share. Until it exists, such programs go through LLVM.
 
+## What is missing
+
+`--backend tower` ends with a message for each of these. Nothing goes through LLVM by itself.
+
+- Several sources in one command (`--unit`), tests, pages, Stronghold, and parts of Tower's own runtime (`--runtime`).
+- Shaders in a program, modules that a running program exchanges, and recording for Temporal.
+- Vectors and memory that several threads share (`--target-features`), `--cpu`, `--optimize size` and `--small-aggregates registers`.
+
+The compiler in the page doesn't have this writer yet, because its download may have 5 MiB at most.
+
+### Several threads
+
+**The compiler in the page needs no atomic rows for its threads.** Its version with threads links the same objects as the one without. Threads, semaphores and locks are functions of the WASI SDK's library for `wasip1-threads`. Tower's linker writes the shared memory and the start that copies the data into it once. So these things are missing:
+
+1. What the version without threads needs as well. All 21 parts of it compile from rows, and nobody has linked and run `tower.wasm` from them yet.
+2. `--runtime` for rows. `runtime-allocate`, `runtime-trap`, `legacy-storage` and `work-host-threads` have functions or variables with names that C knows. A tool puts them into LLVM's text today, and the object writer has to give them directly. The version with LLVM has one more of these, `backend-registry`.
+3. The tests of both versions in Node, and a long run with several workers.
+
+**Programs with threads** can't be made for WebAssembly today, also not through LLVM. They need:
+
+- The rows from `atomic_load` to `atomic_compare_exchange` as instructions, for 4 and 8 bytes, with the tests for null and for the alignment in front of them. [The table of instructions](../scaffolding/backend/wasm_rules.tower) has them. The check of a module, the program that runs it in the tests and the one that counts have to learn them.
+- `--target-features +atomics` and a shared memory in the command and in its link.
+- A way to start a thread in the page and in WASI, each with a stack of its own, and a lock around the allocator.
+- Rows for waiting and waking, as soon as the WASI SDK's library isn't used any more.
+
 ## Sources
 
 - WebAssembly specification 3.0: section 3 and the appendix on validation, section 5.4 for the numbers of instructions.
 - WebAssembly tool conventions, `Linking.md`: object files.
-- LLVM 19.1.7, `lib/Target/WebAssembly`: `WebAssemblyRegStackify.cpp` for which values stay on the stack, `WebAssemblyRegColoring.cpp` for sharing locals, `WebAssemblyFrameLowering.cpp` for variables in memory.
+- LLVM 23.1.8, `lib/Target/WebAssembly`: `WebAssemblyRegStackify.cpp` for which values stay on the stack, `WebAssemblyRegColoring.cpp` for sharing locals, `WebAssemblyFrameLowering.cpp` for variables in memory.

@@ -29,7 +29,7 @@ struct SemanticCallInference {
 fn sem_infer_parameter(inference: SemanticCallInference*, annotation: void*): usize {
     var c = inference.context;
     var owner = annotation;
-    while owner != null && !sem_is(owner, "CoreFunction") {
+    while owner != null && !sem_is(owner, Rule.CoreFunction) {
         owner = entity_parent(owner);
     }
     if owner != inference.definition {
@@ -90,13 +90,13 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         return;
     }
     annotation = sem_surface_unwrap(annotation);
-    while sem_is(annotation, "CoreTypeArgument") && sem_child_count(annotation) == 1 {
+    while sem_is(annotation, Rule.CoreTypeArgument) && sem_child_count(annotation) == 1 {
         annotation = sem_child(annotation, 0);
     }
     if sem_member(annotation, "field") != null {
         return;
     }
-    if sem_is(annotation, "TowerExpression") {
+    if sem_is(annotation, Rule.TowerExpression) {
         var left = sem_member(annotation, "left");
         if left != null && sem_surface_operator(c, annotation, left) == "*" {
             var tail = sem_tokens(c, sem_member(annotation, "right"));
@@ -152,7 +152,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         }
         if definition == null && sem_identifier(c, name) == "function" {
             if actual.scalar != SFunction || actual.pointers != 0 { return; }
-            var arguments = sem_collect(c, arguments_node, sem_is(annotation, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+            var arguments = sem_collect(c, arguments_node, sem_is(annotation, Rule.CoreCall) ? Rule.CoreCallArgument : Rule.CoreTypeArgument);
             if !sem_ok(c) { return; }
             var signature = sem_get(actual.record);
             if arguments.length != signature.parameters.length + 1 { return; }
@@ -165,13 +165,9 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         if definition == null {
             return;
         }
-        var label: u8* = "CoreTypeArgument";
-        if sem_is(annotation, "CoreCall") {
-            label = "CoreCallArgument";
-        }
-        var arguments = sem_collect(c, arguments_node, label);
+        var arguments = sem_collect(c, arguments_node, sem_is(annotation, Rule.CoreCall) ? Rule.CoreCallArgument : Rule.CoreTypeArgument);
         if !sem_ok(c) { return; }
-        var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
+        var parameters = sem_collect(c, sem_member(definition, "params"), Rule.CoreParameter);
         if !sem_ok(c) { return; }
         if arguments.length != parameters.length {
             return;
@@ -187,7 +183,7 @@ fn sem_infer_match(inference: SemanticCallInference*, annotation: void*, actual:
         // Follow the existing straight-return alias subset by substituting its
         // actual syntax arguments. Do not infer by executing/inverting arbitrary
         // type programs or by parsing specialization display names.
-        if !sem_is(returned, "CoreStruct") {
+        if !sem_is(returned, Rule.CoreStruct) {
             var bindings: GenericBinding* = null;
             for (var i = 0 .. parameters.length) {
                 var binding = bits(GenericBinding*, sem_allocate(c, sizeof(GenericBinding)));
@@ -254,7 +250,7 @@ fn sem_infer_contextual(c: SemanticContext*, argument: void*): bool {
 // Bindings are ordinary FoundationType copies in query-local scratch. Serial
 // callers intern immediately; workers publish constraints for coordinator interning.
 fn sem_infer_begin(c: SemanticContext*, definition: void*, use: void*, intern: bool, order: vector(void*)*): SemanticCallInference {
-    var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
+    var parameters = sem_collect(c, sem_member(definition, "params"), Rule.CoreParameter);
     if !sem_ok(c) { return default; }
     var bindings = sem_list(c);
     if !sem_ok(c) { return default; }
@@ -276,7 +272,7 @@ fn sem_infer_finish(inference: SemanticCallInference*): vector(void*)* {
             if inference.bindings.data[i] == null {
                 var name = sem_identifier(c, sem_member(inference.parameters.data[i], "name"));
                 if !sem_ok(c) { return default; }
-                var hint = sem_is(inference.use, "TowerExpression")
+                var hint = sem_is(inference.use, Rule.TowerExpression)
                     ? "' from the left operand. Call the operator function with explicit type arguments"
                     : "'; pass explicit type arguments";
                 sem_fail(c, sem_call_site(inference.use), sem_cat(c, "Cannot infer type argument '", sem_cat(c, name, hint)));
@@ -341,7 +337,7 @@ fn sem_infer_types(c: SemanticContext*, definition: void*, use: void*, values: v
             var parameter = sem_infer_parameter(&inference, annotation);
             if parameter != maxof(usize) && bindings.data[parameter] == null &&
             sem_tokens(c, sem_surface_unwrap(argument)) != "null" &&
-            !sem_is(sem_surface_unwrap(argument), "TowerStorageFill") {
+            !sem_is(sem_surface_unwrap(argument), Rule.TowerStorageFill) {
                 var value = sem_operand(c, argument, null);
                 if sem_ok(c) {
                     sem_infer_bind(&inference, parameter, &sem_get(value).type);

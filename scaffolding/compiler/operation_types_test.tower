@@ -1,6 +1,7 @@
 import library.testing;
 import operation_names;
 import operation_types;
+import scalar_arithmetic;
 
 fn same_text(a: u8*, b: u8*): bool {
     var i: usize = 0;
@@ -26,6 +27,13 @@ fn shows(text: u8*, operand: u8): bool {
 fn is_value(field: OpField): bool {
     return field.holds == OpHolds.Value || field.holds == OpHolds.From || field.holds == OpHolds.To;
 }
+
+// The largest number of a class, and how far the smallest one lies below 0.
+fn largest(class: OpClass, pointer_bytes: u32): u64 {
+    if class == OpClass.Bool { return 1; }
+    return ~convert(u64, 0) >> (64 - operation_bytes(class, pointer_bytes) * 8 + (operation_signed(class) ? 1 : 0));
+}
+fn below_zero(class: OpClass, pointer_bytes: u32): u64 { return operation_signed(class) ? largest(class, pointer_bytes) + 1 : 0; }
 
 test() {
     // The first fourteen numbers after Local are Foundation's operators.
@@ -114,6 +122,21 @@ test() {
         "The rows have the same size with pointers of 4 and of 8 bytes");
 }
 
+test() {
+    // A conversion can only trap if the new class has a smaller largest or a larger smallest number.
+    for (var i = convert(u32, OpClass.Bool); i <= convert(u32, OpClass.USize); i++) {
+        for (var j = convert(u32, OpClass.I8); j <= convert(u32, OpClass.USize); j++) {
+            for (var pointer_bytes: u32 = 4; pointer_bytes <= 8; pointer_bytes += 4) {
+                var from = convert(OpClass, i); var to = convert(OpClass, j);
+                var fits = largest(from, pointer_bytes) <= largest(to, pointer_bytes) && below_zero(from, pointer_bytes) <= below_zero(to, pointer_bytes);
+                assert(operation_fits(from, to, pointer_bytes) == fits, "Whether every number fits");
+            }
+        }
+        assert(operation_fits(convert(OpClass, i), OpClass.F32, 8) && operation_fits(convert(OpClass, i), OpClass.Bool, 8) && !operation_fits(OpClass.F64, convert(OpClass, i), 8) || i == 1,
+            "Floats take every number, and only a bool takes every float");
+    }
+    assert(operation_fits(OpClass.F64, OpClass.Bool, 8) && operation_fits(OpClass.F64, OpClass.F32, 8), "A float that is too large becomes infinite");
+}
 // The line of a function with this name. `classes` begins with the one of its result.
 fn named(name: u8*, classes: OpClass*, count: usize): u8* {
     var names: OpNamed[OpNamedCount]; operation_names(&names[0]);
@@ -130,8 +153,12 @@ test() {
     foreach (var &line in &names) {
         var facts = operation_facts(line.code);
         assert(line.takes != null && text_length(line.takes) < OpNamedKinds, "A line has letters for the result and all parameters");
-        assert((facts.effects & OpTraps) == 0, "The operation does what the function does, so it never traps");
-        assert(line.cards, "Nobody else can write these operations yet");
+        // The functions of library/atomics.tower trap as well.
+        var atomic = convert(u32, line.code) >= convert(u32, OpCode.AtomicLoad) && convert(u32, line.code) <= convert(u32, OpCode.Relax);
+        assert((facts.effects & OpTraps) == 0 || atomic, "The operation does what the function does, so it never traps");
+        var result: u64 = 0;
+        var exact = scalar_has(line.code) || scalar_single(line.code, OpClass.F64, 8, 0, &result) || line.code == OpCode.TruncSat;
+        assert(line.cards == !(exact || atomic), "An operation with one right result is one for every output");
     }
     var f = OpClass.F32; var d = OpClass.F64; var u = OpClass.U32; var i = OpClass.I32; var l = OpClass.I64; var p = OpClass.Pointer; var v = OpClass.None;
     var floats: OpClass[3] = {f, f, f}; var doubles: OpClass[3] = {d, d, d}; var mixed: OpClass[3] = {f, f, d};
@@ -150,6 +177,9 @@ test() {
     // The library's own.
     var sample: OpClass[7] = {v, p, p, f, f, f, p}; var size: OpClass[4] = {u, p, u, u};
     assert(same_text(named("tower_shader_sample_level_v1", &sample[0], 7), "sample_level") && same_text(named("tower_shader_sample_level_v1", &sample[0], 6), "none"));
+    var atomic: OpClass[4] = {u, p, u, u};
+    assert(same_text(named("tower_atomic_load_acquire_u32", &atomic[0], 2), "atomic_load") && same_text(named("tower_atomic_fetch_or_acq_rel_u32", &atomic[0], 3), "atomic_or"));
+    assert(same_text(named("tower_atomic_compare_exchange_acq_rel_u32", &atomic[0], 4), "atomic_compare_exchange") && same_text(named("tower_atomic_fetch_add_acq_rel_u32", &atomic[0], 2), "none"));
     assert(same_text(named("tower_shader_sample_v1", &sample[0], 7), "none") && same_text(named("tower_shader_texture_size_v1", &size[0], 4), "texture_size"));
     assert(same_text(named("tower_shader_discard_v1", &sample[0], 1), "discard") && same_text(named("tower_shader_discard_v1", &size[0], 1), "none") && same_text(named("tower_shader_discard_v1", &sample[0], 2), "none"));
 }

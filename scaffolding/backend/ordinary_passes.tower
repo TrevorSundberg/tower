@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+import tower;
+import bindings;
+import import_bindings;
+import text;
+import .library.vector;
+
+extern fn LLVMGetIntrinsicID(function: void*): u32;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMGetEnumAttributeAtIndex(function: void*, index: u32, kind: u32): void*;
+extern fn LLVMGetStringAttributeAtIndex(function: void*, index: u32, name: u8*, length: u32): void*;
+extern fn LLVMRemoveStringAttributeAtIndex(function: void*, index: u32, name: u8*, length: u32): void;
+
+// What LLVM runs over a whole module at level 2. This is its own list, default<O2>, without the passes that change
+// nothing in our code: those for profiles, annotations, OpenMP and coroutines, those whose work a later one does
+// again, and every second cleaning. They took a tenth of LLVM's time. Most objects are the same with and without them,
+// byte for byte, and in the others 3 of 10,000 instructions are different (docs/journal/2027-01-01-2.md).
+//
+// Upstream: llvm@19.1.1 llvm/lib/Passes/PassBuilderPipelines.cpp PassBuilder::buildFunctionSimplificationPipeline, PassBuilder::buildInlinerPipeline, PassBuilder::buildModuleSimplificationPipeline, PassBuilder::addVectorPasses, PassBuilder::buildModuleOptimizationPipeline adapted
+//   Differs: it is a text for LLVMRunPasses, and has two thirds of the passes
+//   Behind: this is the version of the library that runs them
+fn ordinary_passes(passes: vector(u8)*): bool {
+    var parts: u8*[18] = {
+        // Each function for itself
+        "inferattrs,function(early-cse),ipsccp,globalopt,",
+        "function(mem2reg,instcombine<no-verify-fixpoint>,simplifycfg<switch-range-to-icmp>),always-inline,",
+        // From those that call nothing up to those that call them: take the callees in, then make the rest simpler
+        "require<globals-aa>,function(invalidate<aa>),require<profile-summary>,",
+        "cgscc(devirt<4>(inline,function-attrs<skip-non-recursive-function-attrs>,function<eager-inv;no-rerun>(",
+        "sroa,early-cse<memssa>,jump-threading,correlated-propagation,simplifycfg<switch-range-to-icmp>,",
+        "instcombine<no-verify-fixpoint>,aggressive-instcombine,tailcallelim,reassociate,constraint-elimination,",
+        "loop-mssa(loop-instsimplify,loop-simplifycfg,licm<no-allowspeculation>,loop-rotate,licm,simple-loop-unswitch<trivial>),",
+        "instcombine<no-verify-fixpoint>,loop(loop-idiom,indvars,loop-deletion,loop-unroll-full),",
+        "sroa,gvn,sccp,instcombine<no-verify-fixpoint>,jump-threading,correlated-propagation,adce,memcpyopt,dse,loop-mssa(licm),",
+        "simplifycfg<switch-range-to-icmp;hoist-common-insts;sink-common-insts>,instcombine<no-verify-fixpoint>),",
+        "function-attrs)),",
+        // What nobody calls any more, and what the functions still do to memory
+        "deadargelim,globalopt,globaldce,elim-avail-extern,rpo-function-attrs,invalidate<globals-aa>,require<globals-aa>,",
+        // Vectors, unrolled loops and the last form of each function
+        "function<eager-inv>(loop(loop-rotate,loop-deletion),loop-vectorize,infer-alignment,",
+        "simplifycfg<forward-switch-cond;switch-range-to-icmp;switch-to-lookup;no-keep-loops;hoist-common-insts;sink-common-insts>,",
+        "slp-vectorizer,vector-combine,loop-unroll<O2>,sroa<preserve-cfg>,infer-alignment,instcombine<no-verify-fixpoint>,",
+        "loop-mssa(licm),instsimplify,div-rem-pairs,",
+        "simplifycfg<forward-switch-cond;switch-range-to-icmp;switch-to-lookup;no-keep-loops;hoist-common-insts;sink-common-insts>),",
+        "globaldce,constmerge"};
+    foreach (var part in &parts) { if !backend_text(passes, part) { return false; } }
+    return true;
+}
+
+// LLVM puts a function of up to 45 simple instructions in the place of its calls. That is right for one that only
+// calculates: the call was a good part of its work, and where an argument is known, much of it goes away. One that
+// calls others is hardly faster without its own call, so for that the limit is 15 instructions. With it, LLVM needs
+// a fifth less time for the compiler's own modules, they are a tenth smaller, and the compiler is as fast as before.
+// A function that is called in one place only is always put there.
+var UnreachableOpcode: u32 = 7;
+fn inline_limit_name(): u8* { return "function-inline-threshold"; }
+
+fn inline_limited(function: void*): bool {
+    var name = inline_limit_name();
+    return LLVMGetStringAttributeAtIndex(function, BackendFunctionAttributeIndex, name, convert(u32, backend_length(name))) != null;
+}
+fn inline_without_limit(function: void*): void {
+    var name = inline_limit_name();
+    LLVMRemoveStringAttributeAtIndex(function, BackendFunctionAttributeIndex, name, convert(u32, backend_length(name)));
+}
+
+// Whether LLVM has found out something about a function, or the program says it. The limit doesn't count.
+fn has_function_attributes(function: void*): bool {
+    var limits: u32 = inline_limited(function) ? 1 : 0;
+    return LLVMGetAttributeCountAtIndex(function, BackendFunctionAttributeIndex) != limits;
+}
+
+// A block that ends the program, with a message for example, is no work of the function.
+fn inline_ends_program(block: void*): bool { return LLVMGetInstructionOpcode(LLVMGetBasicBlockTerminator(block)) == UnreachableOpcode; }
+
+fn inline_calls_other_module(function: void*): bool {
+    for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+        if inline_ends_program(block) { continue; }
+        for (var at = LLVMGetFirstInstruction(block); at != null; at = LLVMGetNextInstruction(at)) {
+            if LLVMIsACallInst(at) == null { continue; }
+            var callee = LLVMIsAFunction(LLVMGetCalledValue(at));
+            if callee == null || LLVMIsDeclaration(callee) != 0 && LLVMGetIntrinsicID(callee) == 0 { return true; }
+        }
+    }
+    return false;
+}
+
+// Gives each function that calls others its limit. One that calls only functions that calculate also calculates.
+// A function of small size gets none: this one would replace the smaller ones that LLVM has for that.
+// False when there is no memory.
+fn limit_inlining(context: void*, module: void*): bool {
+    var small = LLVMGetEnumAttributeKindForName("optsize", 7);
+    var name = inline_limit_name();
+    var limit = LLVMCreateStringAttribute(context, name, convert(u32, backend_length(name)), "75", 2);
+    var limited: vector(void*) = default;
+    defer vector_dispose(&limited);
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        if LLVMGetEnumAttributeAtIndex(function, BackendFunctionAttributeIndex, small) != null || !inline_calls_other_module(function) { continue; }
+        LLVMAddAttributeAtIndex(function, BackendFunctionAttributeIndex, limit);
+        if !vector_push(&limited, function) { return false; }
+    }
+    while limited.length != 0 {
+        var function = limited.data[--limited.length];
+        for (var use = LLVMGetFirstUse(function); use != null; use = LLVMGetNextUse(use)) {
+            var call = LLVMGetUser(use);
+            if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != function { continue; }
+            var block = LLVMGetInstructionParent(call);
+            var caller = LLVMGetBasicBlockParent(block);
+            if inline_ends_program(block) || inline_limited(caller)
+                || LLVMGetEnumAttributeAtIndex(caller, BackendFunctionAttributeIndex, small) != null { continue; }
+            LLVMAddAttributeAtIndex(caller, BackendFunctionAttributeIndex, limit);
+            if !vector_push(&limited, caller) { return false; }
+        }
+    }
+    return true;
+}

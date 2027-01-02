@@ -103,7 +103,7 @@ export fn lr_tree_shift(parser: LRParser*, forest: void*, grammar: LRGrammar*, k
         data.length = step.end - step.start;
     }
     if data.label.length == 0 {
-        parser.storage_error = node_match_set_label_result(data, label);
+        parser.storage_error = node_match_set_known_label(data, label, Rule.Other);
         var ok = parser.storage_error == WorkBudgetError.None;
         if !ok {
             if !supplied {
@@ -195,7 +195,8 @@ export fn lr_tree_reduce_kind(parser: LRParser*, forest: void*, grammar: LRGramm
         data.alternative = grammar.rule_metadata[step.rule].alternative;
         data.start = step.start;
         data.length = step.end - step.start;
-        parser.storage_error = node_match_set_label_result(data, lr_grammar_name(grammar, rule.owner));
+        var name = grammar.names.data[rule.owner];
+        parser.storage_error = node_match_set_known_label(data, name.text, name.rule);
         var ok = parser.storage_error == WorkBudgetError.None;
         if ok {
             ok = parse_forest_attach(forest, node, children.first);

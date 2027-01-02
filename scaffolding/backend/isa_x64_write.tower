@@ -1,0 +1,179 @@
+import tower;
+import isa;
+import isa_x64;
+
+// Writes x64 instructions by the rows of isa_x64_rows.tower:
+//
+//     var code: IsaCode = {form: isa_find(&names, "add Ev,Ib"), size: 8, ..default};
+//     code.values[0] = x64_at(3, 16); code.values[1] = isa_constant(-5);
+//     var length = x64_write(&code, &bytes[0]);        // 48 83 43 10 fb: add qword ptr [rbx + 16], -5
+//
+// Without VEX the first operand is often read, too. Then the row has an H behind it, and both have
+// to be the same register. Prefixes and distances get as short as they can be. Between two forms,
+// like Ev,Ib and Ev,Iz, the caller chooses, and x64_fits tells him what fits.
+
+// The writer needs so much room, although no instruction has more than 15 bytes.
+var X64Room: usize = 24;
+var X64Longest: usize = 15;
+
+// The address that is so far behind a register.
+fn x64_at(base: u8, distance: i64): IsaValue { return {number: distance, kind: IsaValueKind.Address, base: base, index: X64None, scale: 1, ..default}; }
+
+// The bits of a form's word that its size chooses, or all ones if it doesn't have this size.
+fn x64_size_bits(form: IsaForm*, size: u8): u32 {
+    var wrong = ~convert(u32, 0);
+    var can = form.sizes;
+    if can == 0 { return size == 0 ? 0 : wrong; }
+    var chosen: u32 = 0; var fits = false;
+    if (can & X64LongSize) != 0 { fits = size == 16 || size == 32; chosen = size == 32 ? X64Word.Long : 0; }
+    else if size == 2 { fits = (can & X64SmallSize) != 0; chosen = X64Word.Small; }
+    else if size == 8 { fits = (can & (X64WideSize | X64PointerSize)) != 0; chosen = (can & X64PointerSize) != 0 ? 0 : X64Word.Wide; }
+    else { fits = size == 4 && (can & X64PointerSize) == 0; }
+    // Some forms have only one of the sizes that their operands could have.
+    var fixed = form.mask & ((can & X64LongSize) != 0 ? X64Word.Long : X64Word.Small | X64Word.Wide);
+    return fits && (chosen & fixed) == (form.code & fixed) ? chosen : wrong;
+}
+
+// Whether fewer than 8 bytes have room for a number and its sign.
+fn x64_has_room(number: i64, bytes: u32): bool {
+    var half = convert(i64, 1) << (bytes * 8 - 1);
+    return number >= -half && number < half;
+}
+
+// Can this operand have its value? The writer asks that for every operand, and so can whoever
+// chooses an instruction.
+fn x64_fits(code: IsaCode*, at: usize): bool {
+    var operand = code.form.operands[at]; var value = &code.values[at];
+    var kind = operand.kind; var role = operand.role;
+    if (role & X64Role.Fixed) != 0 { return true; }
+    if (role & X64Role.Number) != 0 {
+        if value.kind != IsaValueKind.Number { return false; }
+        var bytes = x64_constant_bytes(code, operand);
+        if value.later { return bytes >= 4; }
+        // One that is as large as its operand can have a sign here or not.
+        var half = convert(i64, 1) << (bytes * 8 - 1);
+        return bytes == 8 || (value.number >= (kind == b'N' || kind == b'P' ? 0 : -half) && value.number < (x64_constant_signed(code, operand) ? half : half * 2));
+    }
+    if value.kind == IsaValueKind.Address {
+        if (role & X64Role.Memory) == 0 || (kind == b'K' && value.index >= 16) { return false; }
+        if !value.later && !x64_has_room(value.number, 4) { return false; }
+        // Nothing can be added to rip, and rsp can't be multiplied.
+        if value.base == X64Rip { return value.index == X64None; }
+        if value.base > X64None || (value.index == 4 && kind != b'K') || (value.index > X64None && value.index != X64Riz) { return false; }
+        // Only where the bytes could do without it, riz says something.
+        if value.index == X64Riz && value.scale == 1 && (value.base == X64None || (value.base & 7) == 4) { return false; }
+        return value.index == X64None || value.scale == 1 || value.scale == 2 || value.scale == 4 || value.scale == 8;
+    }
+    if value.kind != IsaValueKind.Register || kind == b'M' || kind == b'K' { return false; }
+    if kind == b'A' { return value.base == 0; }
+    if kind == b'S' { return value.base < 6; }
+    // xchg with rax itself would be nop.
+    if kind == b'Z' && at == 1 && value.base == 0 { return false; }
+    return value.base < 16 || ((role & X64Role.Byte) != 0 && value.base >= X64High && value.base < X64High + 4);
+}
+
+fn x64_put(out: u8*, number: i64, count: u32): void {
+    var rest = number;
+    for (var i: u32 = 0 .. count) { out[i] = convert(u8, rest & 255); rest >>= 8; }
+}
+
+// Writes ModRM and everything of the address. Returns how many bytes that are.
+fn x64_write_address(place: IsaValue*, reg: u32, out: u8*, before: usize): usize {
+    var bare = place.base == X64None;
+    var low = bare ? 5 : place.base == X64Rip ? 5 : convert(u32, place.base & 7);
+    var full = bare || place.base == X64Rip;
+    // Without a distance, rbp and r13 would mean the two above.
+    var near = !place.later && x64_has_room(place.number, 1);
+    var mode: u32 = full || (near && place.number == 0 && low != 5) ? 0 : near ? 1 : 2;
+    var used: usize = 1;
+    if place.index != X64None || bare || (low == 4 && !full) {
+        var scale: u32 = place.index == X64None || place.scale == 1 ? 0 : place.scale == 2 ? 1 : place.scale == 4 ? 2 : 3;
+        out[0] = convert(u8, mode << 6 | reg << 3 | 4);
+        out[1] = convert(u8, scale << 6 | (place.index >= X64None ? 4 : convert(u32, place.index & 7)) << 3 | low);
+        used = 2;
+    } else { out[0] = convert(u8, mode << 6 | reg << 3 | low); }
+    place.at = convert(u8, before + used);
+    place.bytes = full || mode == 2 ? 4 : mode == 1 ? 1 : 0;
+    x64_put(out + used, place.number, place.bytes);
+    return used + place.bytes;
+}
+
+// Writes an instruction to `out`. Returns the number of its bytes, or 0 if it can't be written.
+fn x64_write(code: IsaCode*, out: u8*): usize {
+    var form = code.form;
+    var chosen = x64_size_bits(form, code.size);
+    var vex: u32 = code.vex ? X64Word.Vex : 0;
+    var address32: u32 = code.address32 ? X64Word.Address32 : 0;
+    if chosen == ~convert(u32, 0) || ((form.code ^ (vex | address32)) & form.mask & (X64Word.Vex | X64Word.Address32)) != 0 { return 0; }
+    var word = form.code | chosen;
+    if !code.vex && (word & X64Word.Long) != 0 { return 0; }
+    var opcode = word >> X64OpcodeShift;
+    var map = (word & X64Word.Map) >> X64MapShift; var prefix = (word & X64Word.Prefix) >> X64PrefixShift;
+    // A condition needs its place in the opcode, and f2 and f3 may not belong to it already.
+    if code.condition != 0 { if (form.mask >> X64OpcodeShift & 15) != 0 || code.condition > 15 { return 0; } opcode |= code.condition; }
+    if code.repeat != 0 && (map != 0 || (form.mask & X64Word.Prefix) != 0) { return 0; }
+    // nop would become pause.
+    if code.repeat == 0xf3 && opcode == 0x90 && form.operands[0].kind == 0 { return 0; }
+
+    var reg = word >> X64DigitShift & 7; var base = word & 7; var index: u32 = 0; var second: u32 = 0;
+    var address: IsaValue* = null;
+    var rex = false; var high = false;
+    for (var at: usize = 0; at != IsaOperandCount && form.operands[at].kind != 0; at++) {
+        if !x64_fits(code, at) { return 0; }
+        var role = form.operands[at].role; var value = &code.values[at];
+        if (role & (X64Role.Fixed | X64Role.Number)) != 0 { continue; }
+        if value.kind == IsaValueKind.Address {
+            address = value;
+            base = value.base < X64None ? value.base : 0; index = value.index < X64None ? value.index : 0;
+            continue;
+        }
+        var number = convert(u32, value.base);
+        if (role & X64Role.Byte) != 0 && number >= 4 { if number >= X64High { high = true; number -= X64High - 4; } else { rex = true; } }
+        if (role & X64Role.Reg) != 0 { reg = number; }
+        else if (role & X64Role.Second) != 0 { second = number; }
+        else if (role & X64Role.Base) != 0 { base = number; }
+    }
+    // Without VEX there is no place for a third register.
+    if !code.vex && (form.rule & X64NeedsSecond) != 0 && second != (form.operands[0].kind == b'V' ? reg : base) { return 0; }
+
+    var length: usize = 0;
+    if code.segment != 0 { out[length++] = code.segment; }
+    if code.repeat != 0 { out[length++] = code.repeat; }
+    if code.address32 { out[length++] = 0x67; }
+    if (word & X64Word.Small) != 0 { out[length++] = 0x66; }
+    if code.lock { out[length++] = 0xf0; }
+    // W, and the highest bits of reg, index and base.
+    var extra: u32 = (word & X64Word.Wide) != 0 ? 8 : 0;
+    extra |= reg >> 3 << 2 | index >> 3 << 1 | base >> 3;
+    if code.vex {
+        var long: u32 = (word & X64Word.Long) != 0 ? 4 : 0;
+        var last = (~second & 15) << 3 | long | prefix;
+        if map == 1 && (extra & 11) == 0 { out[length++] = 0xc5; out[length++] = convert(u8, (extra ^ 4) << 5 & 128 | last); }
+        else {
+            out[length++] = 0xc4;
+            out[length++] = convert(u8, (extra ^ 7) << 5 & 224 | map);
+            out[length++] = convert(u8, extra << 4 & 128 | last);
+        }
+    } else {
+        if prefix != 0 { out[length++] = prefix == 1 ? 0x66 : prefix == 2 ? 0xf3 : 0xf2; }
+        if extra != 0 || rex { if high { return 0; } out[length++] = convert(u8, 0x40 | extra); }
+        if map != 0 { out[length++] = 0x0f; }
+        if map > 1 { out[length++] = map == 2 ? 0x38 : 0x3a; }
+    }
+    var has_modrm = (form.rule & X64NeedsModRm) != 0;
+    out[length++] = convert(u8, has_modrm ? opcode : opcode | (base & 7));
+    if address != null { length += x64_write_address(address, reg & 7, out + length, length); }
+    else if has_modrm { out[length++] = convert(u8, 192 | (reg & 7) << 3 | (base & 7)); }
+    for (var at: usize = 0 .. IsaOperandCount) {
+        var operand = form.operands[at]; var value = &code.values[at];
+        if operand.kind == b'L' { out[length++] = value.base << 4; }
+        if (operand.role & X64Role.Number) == 0 { continue; }
+        value.at = convert(u8, length);
+        value.bytes = convert(u8, x64_constant_bytes(code, operand));
+        x64_put(out + length, value.number, value.bytes);
+        length += value.bytes;
+    }
+    return length > X64Longest ? 0 : length;
+}
+// How many bytes an instruction gets, 0 if it can't be written.
+fn x64_length(code: IsaCode*): usize { var bytes: u8[X64Room]; return x64_write(code, &bytes[0]); }

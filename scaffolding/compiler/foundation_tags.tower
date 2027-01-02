@@ -40,6 +40,23 @@ var KTypeReference: u32 = 36;
 var KTypeConstruct: u32 = 37;
 var KSyntaxProperty: u32 = 38;
 enum TypeConstructionKind: u32 { Integer = 0, Floating = 1, Pointer = 2, Array = 3 }
+// What `op` says about a declaration. semantic_regions.tower explains them all.
+var DeclareFixed: u32 = 1;     // A name for a value. Nothing changes it, and it has no address.
+var DeclarePlaced: u32 = 2;    // A variable at a fixed byte of the frame.
+var HiddenFromRows: u32 = 3;   // Also of an `if`: only programs that don't know cuts need it.
+// What `op` says about an empty block: it is a cut, and the program does this here. Other nodes that
+// became a block can have any smaller number there.
+var CutRegion: u32 = 4096;
+var CutLeave: u32 = 4097;
+var CutNext: u32 = 4098;
+var CutBreak: u32 = 4099;
+var CutContinue: u32 = 4100;
+var CutJump: u32 = 4101;
+// The kind of a region, in `op` of its note.
+var RegionBlock: u32 = 0;
+var RegionLoop: u32 = 1;
+var RegionIf: u32 = 2;
+var RegionSwitch: u32 = 3;
 var OAdd: u32 = 0;
 var OSub: u32 = 1;
 var OMul: u32 = 2;

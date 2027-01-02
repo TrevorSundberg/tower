@@ -1,0 +1,46 @@
+import tower;
+import ..tests.engines.common;
+import ..host.memory;
+import library.entities;
+import library.entity_types;
+
+// Moves 1,025 entities by their speed. A query finds the three components of each of them in the
+// tables of the store. The input says how often. ../intgine/entity_iteration has the comparison with
+// Burst.
+export fn abort(): void { trap("A block of memory is damaged", 1); }
+struct Pair { x: i32; y: i32; }
+var Rows: usize = 1025;
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { trap("Nothing here needs that", 1); }
+fn need(ok: bool): void { if !ok { trap("An entity is missing", 1); } }
+
+fn advance(query: EntityTableQuery*): void {
+    for (var range: usize = 0 .. entity_table_query_ranges(query)) {
+        var ids = entity_table_query_column(query, range, 0); var positions = entity_table_query_column(query, range, 1); var velocities = entity_table_query_column(query, range, 2);
+        for (var row: usize = 0 .. entity_table_query_range_count(query, range)) {
+            var id = *bits(i32*, entity_component_data(ids[row])); var position = bits(Pair*, entity_component_data(positions[row])); var velocity = bits(Pair*, entity_component_data(velocities[row]));
+            position.x += velocity.x + (id & 1); position.y += velocity.y;
+        }
+    }
+}
+fn work(rounds: u64, sum: Sum*): void {
+    var store = entity_store_create(); need(store != null);
+    var kinds: Entity*[3] = {entity_create(store), entity_create(store), entity_create(store)}; var owners = alloc(Entity*, Rows); defer free(owners);
+    need(entity_register(kinds[0], sizeof(i32), alignof(i32), 0) && entity_register(kinds[1], sizeof(Pair), alignof(Pair), 0) && entity_register(kinds[2], sizeof(Pair), alignof(Pair), 0));
+    for (var i: usize = 0 .. Rows) {
+        var number = convert(i32, hidden(i)); owners[i] = entity_create(store); need(owners[i] != null);
+        *bits(i32*, entity_component_data(entity_component_add(owners[i], kinds[0]))) = number;
+        *bits(Pair*, entity_component_data(entity_component_add(owners[i], kinds[1]))) = {x: (number * 19 + 42) % 257 - 128, y: (number * 31 + 42) % 263 - 131};
+        *bits(Pair*, entity_component_data(entity_component_add(owners[i], kinds[2]))) = {x: (number * 13 + 42) % 23 - 11, y: (number * 17 + 42) % 29 - 14};
+    }
+    var view = entity_view_open(kinds[0]); need(view != null);
+    var query = entity_view_tables(view, &kinds[0], 3); need(query != null && entity_table_query_count(query) == Rows);
+    for (var round: u64 = 0 .. rounds) { advance(query); }
+    for (var i: usize = 0 .. Rows) { var position = bits(Pair*, entity_component_data(entity_component_get(owners[i], kinds[1]))); sum.any(position.x); sum.any(position.y); }
+    entity_view_close(view);
+    for (var i: usize = 0 .. Rows) { entity_release(owners[i]); }
+    foreach (var kind in &kinds) { entity_release(kind); }
+    need(entity_store_dispose(store));
+}
+var result: Sum = default;
+work(number(), &result);
+show("entity_rows", result.value);

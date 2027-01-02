@@ -168,19 +168,10 @@ fn histories(check: Check*): void {
     program(check, "temporal/bulk-ranges", "temporal/bulk-ranges {posix} core/runtime");
     step(check, {name: "temporal/ranges with one producer", run: "{build}/temporal/bulk-ranges{exe}", shows: "extent=1000 relocated_rows=\nextent=4096 relocated_rows=", ..default});
 
-    native_tests(check, "temporal/byte contract", "tests/temporal_byte_contract.tower", 6, "");
-    // The interpreter that runs every step would take twenty times as long.
-    interpreted_tests(check, "temporal/differences of two texts", "{scaffolding}/library/temporal_source_diff_test.tower", "9 tests", " --interpret-fast");
-    // What the example in area_execution.tower computes with: bytes that know who wrote them,
-    // and calls whose result can be used again.
-    interpreted_tests(check, "temporal/bytes of the worked examples", "{scaffolding}/tests/temporal_oracles/image_test.tower", "1 test", "");
-    interpreted_tests(check, "temporal/calls of the worked examples", "{scaffolding}/tests/temporal_oracles/regions_test.tower", "2 tests", "");
-}
-fn interpreted_tests(check: Check*, name: u8*, file: u8*, count: u8*, options: u8*): void {
-    set(check, "file", file); set(check, "count", count);
-    var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} --test {file} --jobs 1 --test-details --foundation {scaffolding}/foundation.tower").text(options);
-    step(check, {name: name, reads: "{scaffolding}/library {scaffolding}/tests/temporal_oracles", shows: "{count} passed for {file}", run: line_text(&line), ..default});
+    // The bytes of a history, the differences of two texts, and what the example in area_execution.tower computes with:
+    // bytes that know who wrote them, and calls whose result can be used again.
+    joined_tests(check, {name: "temporal/tests of its modules", ..default},
+        "tests.temporal_byte_contract library.temporal_source_diff_test tests.temporal_oracles.image_test tests.temporal_oracles.regions_test", "--no-optimize", null);
 }
 fn removals(check: Check*): void {
     step(check, {name: "temporal/remove, {edits} small", run: "{build}/temporal/remove{exe} {edits} small", shows: "lanes=64 edits=64 \nchecksum=8289 ", ..default});
@@ -258,7 +249,7 @@ fn entries(check: Check*): void {
     step(check, {name: "temporal/entries source", makes: "temporal/entries.tower",
         run: "{check} do write {build}/temporal/entries.tower '{driver} import tests.temporal_execution;'", ..default});
     test_unit(check, "temporal/entries", "{build}/temporal/entries.tower");
-    program(check, "temporal/entries", "temporal/entries {posix} core/files-read core/frontend core/interpreter core/memory core/threads {hooks}");
+    program(check, "temporal/entries", "temporal/entries execution/meaning execution/wasm {posix} core/files-read core/frontend core/interpreter core/memory core/threads {hooks}");
     var engines: u8*[2] = {"graph", "fast"};
     var modes: u8*[4] = {"check", "check32", "program", "owner"};
     foreach (var engine in &engines) {
@@ -336,15 +327,11 @@ fn loaded_guest(check: Check*, folder: u8*, name: u8*, source: u8*, host: u8*): 
         tool(check, "devices/import-library", "tools/import_library.tower");
         step(check, {name: "temporal/{host}.lib", makes: "temporal/{host}.lib",
             run: "{build}/devices/import-library{exe} {build}/temporal/{host}.def {build}/temporal/{host}.lib", ..default});
-        line.text("{llvm}/bin/lld-link{exe} /nologo /Brepro /dll /noentry /noimplib /export:calc /export:tower_history_v1_calc");
-        line.text(" /out:{build}/{place}/{guest}.so {build}/{place}/{guest}-plain.o {build}/{place}/{guest}-framed.o {build}/temporal/{host}.lib");
-    } else {
-        // LLD by the same names as elsewhere. A Mac without Xcode has no linker of its own.
-        line.text(check.system == CheckSystem.Linux ? "{llvm}/bin/ld.lld -shared"
-            : "{llvm}/bin/lld-link -flavor darwin -dylib -undefined dynamic_lookup -platform_version macos 11.0 11.0 -arch ");
-        if check.system == CheckSystem.MacOS { line.text(check.arm64 ? "arm64" : "x86_64"); }
-        line.text(" -o {build}/{place}/{guest}.so {build}/{place}/{guest}-plain.o {build}/{place}/{guest}-framed.o");
     }
+    tool(check, "temporal/link-library", "tools/link_library.tower");
+    line.text("{build}/temporal/link-library{exe} {own-triple} {build}/{place}/{guest}.so calc,tower_history_v1_calc");
+    line.text(" {build}/{place}/{guest}-plain.o {build}/{place}/{guest}-framed.o");
+    if check.system == CheckSystem.Windows { line.text(" {build}/temporal/{host}.lib"); }
     step(check, {name: "{place}/{guest}.so", run: line_text(&line), makes: "{place}/{guest}.so", ..default});
 }
 // A text with braces as the value of `name`.

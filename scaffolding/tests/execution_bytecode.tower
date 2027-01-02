@@ -11,6 +11,7 @@ import .library.work_vector_types;
 
 // Runs a program once more, from the bytecode that is written from its rows, and compares it with
 // what the graph interpreter has done: the output, the message and its place, the result and the memory.
+// It does so at every level, so these programs are tests of the optimizer, too.
 extern fn bytecode_engine_create(m: IMState*, workers: usize): void*;
 extern fn bytecode_engine_step(m: IMState*, run: void*, budget: usize): void;
 extern fn bytecode_engine_dispose(run: void*): void;
@@ -28,7 +29,7 @@ extern fn exit(status: i32): void;
 fn bytecode_differs(what: u8*, graph: ExecutionSession*, other: ExecutionSession*): void {
     puts("Bytecode from rows differs from the graph interpreter:"); puts(what);
     puts("-- graph"); bytecode_state(graph);
-    puts("-- bytecode"); bytecode_state(other);
+    puts("-- bytecode, level"); transcript_number(other.machine.level); bytecode_state(other);
     exit(1);
 }
 fn bytecode_state(session: ExecutionSession*): void {
@@ -77,12 +78,15 @@ fn bytecode_text_behind(m: IMState*, place: usize, width: usize): u8* {
 }
 
 fn execution_bytecode(graph: ExecutionSession*, fuel: usize): void {
+    for (var level: u32 = 0; level <= 2; level++) { bytecode_at_level(graph, fuel, level); }
+}
+fn bytecode_at_level(graph: ExecutionSession*, fuel: usize, level: u32): void {
     var session: ExecutionSession = default;
     var m = &session.machine; var g = &graph.machine;
     session.program.root = graph.program.root;
     session.program.pointer_bytes = graph.program.pointer_bytes;
     m.stack = InterpreterRootBase; m.heap = InterpreterStackBytes;
-    m.checked_indexing = g.checked_indexing; m.budget = g.budget;
+    m.checked_indexing = g.checked_indexing; m.budget = g.budget; m.level = level;
     interpreter_init(m);
     var run = bytecode_engine_create(m, 1);
     if run == null { bytecode_differs("It can't be written", graph, &session); }

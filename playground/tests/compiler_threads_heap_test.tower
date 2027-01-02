@@ -1,0 +1,25 @@
+import compiler_threads;
+import backend.text;
+
+// Calls a function of scaffolding/tests/work_heap.tower with workers of its own. In the end none of them may run.
+fn heap_run(name: u8*, failing_clock: bool): i32 {
+    request_heap(name, failing_clock);
+    while waiting() {}
+    assert(heap_running() == 0, "Every worker has to end");
+    return heap_code();
+}
+// All three lanes have to end with this error: the one that failed, and the others because of it.
+fn heap_failed_with(text: u8*): void {
+    for (var slot: u32 = 0; slot < 3; ++slot) {
+        var failure = heap_failure(slot); defer free(failure);
+        assert(backend_contains(failure, text), failure);
+    }
+}
+
+test() {
+    assert(heap_run("heap_fight", false) == 0, "One thread at a time may use the shared heap");
+    assert(heap_run("heap_failure_inside", false) == -1, "The coordinator has to end when a worker fails inside the heap");
+    heap_failed_with("memory access out of bounds");
+    assert(heap_run("heap_failure_in_front", true) == -1, "The coordinator has to end when a worker fails in front of the heap");
+    heap_failed_with("The clock of this worker fails");
+}

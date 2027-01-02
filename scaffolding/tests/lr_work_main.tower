@@ -38,6 +38,7 @@ extern fn semantic_lifecycle_frontier_tests(): i32;
 
 extern fn work_thread_available(): bool;
 extern fn language_blocks(): usize; // tests/language_worlds.tower
+extern fn backend_registry_control(): usize*; // not zero once LLVM has begun: backend/target_once_state.tower
 
 // The decimal number of a case.
 fn lr_case_number(text: u8*, last: u32, result: u32*): bool {
@@ -112,7 +113,14 @@ export fn check_rows_of_workers(root: void*, width: usize, source: u8*, text: ve
 export fn main(argc: i32, argv: u8**): i32 {
     var blocks = language_blocks();
     var status = lr_work_run(argc, argv);
-    if language_blocks() == blocks { return status; }
+    var left = language_blocks();
+    if left == blocks || status != 0 { return status; }
+    // LLVM keeps some blocks to the end of the process, and on Windows they come from the same heap. When everything
+    // runs once more it needs no others, so then it shows if somebody has forgotten to give one back.
+    if *backend_registry_control() != 0 {
+        status = lr_work_run(argc, argv);
+        if language_blocks() == left { return status; }
+    }
     puts("The tests have not given back every block of the compiler's memory");
     return 1;
 }

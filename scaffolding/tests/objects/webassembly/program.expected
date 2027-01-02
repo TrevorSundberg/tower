@@ -1,0 +1,66 @@
+memory __linear_memory from env
+public function tower_main () -> ()
+    global.get __stack_pointer
+    global.set __stack_pointer
+    i32.const address of tower.global.table
+    i32.const address of tower.global.table + 4
+    i32.const address of tower.global.table + 8
+    i32.const address of tower.global.table + 12
+    i32.const address of tower.global.hook
+    i32.const address of tower.global.greeting
+    i32.const address of .
+    call outside
+    i32.const place of tower.fn.twice
+    i32.const address of tower.global.hook
+    i32.const address of tower.global.hook
+    i32.const address of tower.global.table
+    call sum
+    i32.const address of .
+    call tower_trap
+    call_indirect (i32) -> (i32) __indirect_function_table
+    call outside
+    i32.const address of .
+    call tower_trap
+    call tower_print
+    i32.const address of tower.global.greeting
+    call spelled-otherwise
+    call plain
+    call tower_strict_float_print
+    i32.const address of tower.global.some
+    call outside
+    call tower.fn.implicit_u32_usize
+    call tower_allocate
+    i32.const address of tower.global.some
+    i32.const address of tower.global.some
+    call tower_reallocate
+    i32.const address of tower.global.some
+    call tower_deallocate
+    global.set __stack_pointer
+public exported function sum (i32, i32) -> (i32)
+    global.get __stack_pointer
+outside function outside (i32) -> (i32) from other.outside
+private function tower.fn.twice (i32) -> (i32)
+outside function spelled-otherwise (i32, f64) -> () from env.spelled-otherwise
+outside function plain (i64) -> (f32) from env.plain
+private function tower.fn.implicit_u32_usize (i32) -> (i32)
+private data tower.global.table, 16 bytes, aligned 4, .bss
+private data tower.global.hook, 4 bytes, aligned 4, .bss
+private data tower.global.greeting, 4 bytes, aligned 4, .bss
+private data ., 6 bytes, aligned 1, .data
+    "hello"
+private data tower.global.some, 4 bytes, aligned 4, .bss
+private data ., 28 bytes, aligned 1, .rodata
+    "Cannot call a null function"
+outside function tower_trap (i32, i32) -> () from tower.trap
+private data ., 17 bytes, aligned 1, .rodata
+    "Division by zero"
+outside function tower_print (i32, i64, i32) -> () from tower.print
+outside function tower_strict_float_print (i64, i32) -> () from env.tower_strict_float_print
+outside function tower_allocate (i32, i32) -> (i32) from env.tower_allocate
+outside function tower_reallocate (i32, i32, i32) -> (i32) from env.tower_reallocate
+outside function tower_deallocate (i32) -> () from env.tower_deallocate
+outside global __stack_pointer i32, changes from env
+outside needed table __indirect_function_table with 1 places from env
+place 1 is function 11
+exports sum as function 10
+needs bulk-memory multivalue mutable-globals reference-types sign-ext

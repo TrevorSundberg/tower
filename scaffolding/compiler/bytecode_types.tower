@@ -56,7 +56,7 @@ enum ByteCode: u16 {
     Float,          // a = b op c. more.a is the width, more.b the operation (OAdd to OGe)
     Convert,        // a = b. more.a is the class of b, more.b that of a
     Fits,           // Nothing, but a trap if a needs more than b bits
-    Compute,        // a = b op c, or op b. more.a is the class, more.b the operation (Min to Nearest)
+    Compute,        // a = b op c, or op b. more.a is the class, more.b the operation (Min to ReverseBits, or TruncSat to the class more.c)
 
     // Memory. The number behind the name counts bits.
     Load8, Load16, Load32, Load64,                             // a = *(b + c), c is a number
@@ -90,6 +90,9 @@ enum ByteCode: u16 {
 // From this instruction on, a trap belongs to this place, until the next entry. Places count from
 // the start of the function.
 struct ByteSource { op: u32; place: u32; }
+// The optimizer puts short functions in place of their calls. From this entry of `sources` on, the places
+// belong to this function, until the next owner. In front of the first one it is the function itself.
+struct ByteOwner { function: Entity*; source: usize; }
 
 // The bytecode of one function in one block of memory. Nobody changes it.
 struct ByteBody {
@@ -100,7 +103,8 @@ struct ByteBody {
     texts: ByteText*;
     types: ByteType*;
     signatures: Entity**;
-    constant_count: u32; op_count: u32; source_count: u32; text_count: u32; type_count: u32; signature_count: u32;
+    owners: ByteOwner*;
+    constant_count: u32; op_count: u32; source_count: u32; text_count: u32; type_count: u32; signature_count: u32; owner_count: u32;
     registers: u32;       // How many its window has, without those of the functions that it calls.
     parameter_count: u32;
     frame_bytes: u64;

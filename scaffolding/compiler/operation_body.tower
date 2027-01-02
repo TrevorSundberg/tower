@@ -84,6 +84,9 @@ struct BodyWriter {
     left: bool;
     unique: bool;            // Whatever constant, type, access or symbol comes is new, so nobody looks for it.
     named: u32;              // The largest row with a name.
+    // For each row the number of the old one for which a pass has written it, and that of the old row
+    // that is being worked on. null if nobody wants to know: see operation_relation.tower.
+    asked: work_vector(u32)*; asks: u32;
     traits: BodyTraits[OpCodeCount];
 }
 // The few facts about a code that are needed for every row.
@@ -126,12 +129,14 @@ fn body_begin(writer: BodyWriter*, rows: usize): void {
     writer.left = false;
     writer.unique = false;
     writer.named = 0;
+    writer.asks = 0;
     writer.error = work_vector_reserve_result(&writer.ops, writer.budget, rows + 1);
     if writer.error == WorkBudgetError.None { writer.error = work_vector_reserve_result(&writer.origins, writer.budget, rows + 1); }
     if writer.error == WorkBudgetError.None { writer.error = writer.entries.reset(writer.budget, convert(u32, rows / 4)); }
     // The entries with number 0.
     body_push(writer, &writer.ops, init(Op) {..default});
     body_push(writer, &writer.origins, 0);
+    if writer.asked != null { writer.asked.length = 0; body_push(writer, writer.asked, 0); }
     body_push(writer, &writer.accesses, init(OpAccess) {..default});
     body_push(writer, &writer.sources, init(OpSource) {..default});
     body_push(writer, &writer.symbols, bits(Entity*, null));
@@ -189,6 +194,7 @@ fn body_add(writer: BodyWriter*, op: Op, origin: u32): u32 {
         op.b = second;
     }
     body_push(writer, &writer.origins, origin);
+    if writer.asked != null { body_push(writer, writer.asked, writer.asks); }
     return body_push(writer, &writer.ops, op);
 }
 // Where a Jump goes, once its label has a row.
@@ -274,6 +280,7 @@ fn body_cut(writer: BodyWriter*, row: u32): void {
     if !fits { writer.error = WorkBudgetError.Invalid; return; }
     writer.ops.length = row;
     writer.origins.length = row;
+    if writer.asked != null { writer.asked.length = row; }
     writer.list.length = list;
     writer.left = false;
     if writer.named >= row { body_forget_names(writer, row); }
@@ -450,6 +457,7 @@ struct BodyCopy {
     jumps: work_vector(BodyJump);  // Those whose label came later.
     // For an inlined function: the new source entry of its call and the new number of its symbol.
     call: u32; function: u32;
+    first: u32;                    // Row r has the number first + r for `asks`.
 }
 struct BodyJump { row: u32; label: u32; }
 
@@ -467,6 +475,7 @@ fn body_copy_begin(from: BodyCopy*, writer: BodyWriter*, body: Body*): void {
     from.body = body;
     from.call = 0;
     from.function = 0;
+    from.first = 0;
     from.jumps.length = 0;
     body_copy_empty(writer, &from.rows, body.op_count);
     body_copy_empty(writer, &from.constants, body.constant_count);
@@ -545,7 +554,9 @@ fn body_copy_row(from: BodyCopy*, row: u32): u32 {
     op.a = body_copy_field(from, traits.a, op.a, op.b);
     op.b = body_copy_field(from, traits.b, op.b, op.c);
     op.c = body_copy_field(from, traits.c, op.c, 0);
+    writer.asks = from.first + row;
     var now = body_add(writer, op, body_copy_source(from, from.body.origins[row]));
+    writer.asks = 0;
     if writer.error != WorkBudgetError.None { return 0; }
     from.rows.data[row] = now;
     if op.code == OpCode.Jump && op.c == 0 { body_push(writer, &from.jumps, init(BodyJump) {row: now, label: from.body.ops[row].c}); }

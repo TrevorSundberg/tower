@@ -270,6 +270,40 @@ fn stage_fault_descriptor_growth(): void {
         "Descriptor teardown drains every reservation and buffer");
 }
 
+// The parents get room for their children in the order in which the stage came to them, wherever they lie. Each
+// publication here gets room for one more of them than the one before.
+fn stage_fault_order(): void {
+    var baseline = tower_test_buffer_count();
+    var store = entity_store_create();
+    var root = entity_create(store);
+    var stage = entity_stage_open(root);
+    var parents: Entity*[24];
+    foreach (var &parent in &parents) { *parent = entity_stage_create(stage, root); }
+    // The first child of an entity lies in the entity itself.
+    for (var i: usize = 0 .. 2) {
+        foreach (var &parent in &parents) { assert(entity_stage_create(stage, *parent) != null, "Give each parent two children"); }
+    }
+    var refused: u32 = 0; var most: usize = 0;
+    loop {
+        // One request for the table of the stage, and one for the next array.
+        tower_test_buffer_fail_after(2);
+        var result = entity_stage_publish_result(stage);
+        tower_test_buffer_fail_after(~convert(usize, 0));
+        if result == WorkBudgetError.None { break; }
+        assert(result == WorkBudgetError.Memory, "The second request is refused");
+        var ready: usize = 0;
+        while ready < countof(parents) && parents[ready].child_capacity > 1 { ready++; }
+        for (var i = ready .. countof(parents)) { assert(parents[i].child_capacity <= 1, "Nobody gets room before the ones in front"); }
+        assert(ready >= most && ready <= most + 1, "One more parent has room for its children");
+        most = ready; refused++;
+        assert(refused < 200, "The publication ends");
+    }
+    assert(most + 1 >= countof(parents), "Every array was asked for alone");
+    foreach (var parent in &parents) { assert(parent.child_count == 2, "Both children are there"); }
+    entity_release(root);
+    assert(entity_store_dispose(store) && tower_test_buffer_count() == baseline, "Nothing of the store is left");
+}
+
 fn stage_lease_sweep(): void {
     var allocations: usize = 0;
     assert(stage_fault_lease(~convert(usize, 0), &allocations) && allocations != 0, "Measure lease allocations");
@@ -296,3 +330,4 @@ test() { stage_fault_open(); }
 test() { stage_fault_descriptor_growth(); }
 test() { stage_lease_sweep(); }
 test() { stage_publish_sweep(); }
+test() { stage_fault_order(); }

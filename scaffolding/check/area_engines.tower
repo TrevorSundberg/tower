@@ -19,10 +19,13 @@ fn area_engines(check: Check*): void {
         ? "{driver} import host.driver_native_windows; import host.process_windows;"
         : "{driver} import host.process_{os}; import host.process_posix;");
     step(check, {name: "engines/engines source", makes: "engines/engines.tower",
-        run: "{check} do write {build}/engines/engines.tower '{engine-hosts} import host.{host-files}; import host.dynamic_triple_{os-cpu}; import tests.engines;'", ..default});
+        run: "{check} do write {build}/engines/engines.tower '{engine-hosts} import host.{host-files}; import host.dynamic_triple_{os-cpu}; import tests.engine_commands;'", ..default});
     unit(check, "engines/engines", "{build}/engines/engines.tower");
-    program(check, "engines/engines", "engines/engines execution/meaning core/files-read core/compiler core/interpreter core/memory core/threads");
-    step(check, {name: "engines/count of instructions", run: "{build}/engines/engines{exe} count", shows: "43 instructions are 43", ..default});
+    program(check, "engines/engines", "engines/engines execution/meaning execution/wasm core/files-read core/compiler core/interpreter core/memory core/threads");
+    step(check, {name: "engines/count of instructions", run: "{build}/engines/engines{exe} count", shows: "44 instructions that fill 64 bytes count as 52", ..default});
+    // What an object file made from rows holds besides code.
+    reading_step(check, {name: "engines/names and data of a library", run: "{build}/engines/engines{exe} names {scaffolding} {build}/compiler/share/tower {scaffolding}/tests/objects/library.tower",
+        prints_file: "{scaffolding}/tests/objects/library.expected", ..default});
     tool(check, "engines/engines_linux", "tests/engines_linux.tower");
     tool(check, "engines/engines_list", "tests/engines_list.tower");
 
@@ -52,6 +55,7 @@ fn area_engines(check: Check*): void {
     // tests/engines.tower calls the parts of the compiler itself. The driver gets the same code from them.
     driver_writes(check, "linux-x64", "x86_64-unknown-linux-gnu", "2", "");
     driver_writes(check, "wasm32", "wasm32-unknown-unknown", "0", " --no-optimize");
+    benchmark_rows(check);
 }
 fn driver_writes(check: Check*, target: u8*, triple: u8*, level: u8*, option: u8*): void {
     set(check, "code-target", target); set(check, "code-triple", triple); set(check, "code-level", level);
@@ -69,10 +73,10 @@ fn engine_rows(check: Check*, counted: bool): void {
     reading_step(check, {name: "engines/{engine-program}", shows: "engines are the same",
         run: "{build}/engines/engines{exe} {scaffolding} {build}/compiler/share/tower {scaffolding}/tests/engines/{engine-program}.tower {engine-file}.tsv",
         reads: "{build}/compiler/share/tower/targets",
-        makes: "engines/{engine-program}.tsv engines/{engine-program}.runs engines/{engine-program}-0.wasm engines/{engine-program}-2.wasm engines/{engine-program}-linux-x64-0.o engines/{engine-program}-linux-x64-2.o engines/{engine-program}-linux-arm64-0.o engines/{engine-program}-linux-arm64-2.o", ..default});
+        makes: "engines/{engine-program}.tsv engines/{engine-program}.runs engines/{engine-program}-0.wasm engines/{engine-program}-2.wasm engines/{engine-program}-rows-0.wasm engines/{engine-program}-rows-1.wasm engines/{engine-program}-rows-2.wasm engines/{engine-program}-linux-x64-0.o engines/{engine-program}-linux-x64-2.o engines/{engine-program}-linux-arm64-0.o engines/{engine-program}-linux-arm64-2.o", ..default});
     step(check, {name: "engines/{engine-program} in Node", run: counted ? "{node} {scaffolding}/tests/engines.mjs {engine-file}.runs {engine-file}-wasm32.tsv" : "{node} {scaffolding}/tests/engines.mjs {engine-file}.runs",
         prints_file: "{engine-file}.runs", makes: counted ? "engines/{engine-program}-wasm32.tsv" : null,
-        reads: "{scaffolding}/tests/engines.mjs {repo}/playground/src {engine-file}-0.wasm {engine-file}-2.wasm", ..default});
+        reads: "{scaffolding}/tests/engines.mjs {repo}/playground/src {engine-file}-0.wasm {engine-file}-2.wasm {engine-file}-rows-0.wasm {engine-file}-rows-1.wasm {engine-file}-rows-2.wasm", ..default});
 }
 // The emulator's clock counts instructions. So it is a whole machine here, on Linux too.
 fn engines_on_linux(check: Check*, sources: ByteSpan, programs: ByteSpan): void {
@@ -81,4 +85,46 @@ fn engines_on_linux(check: Check*, sources: ByteSpan, programs: ByteSpan): void 
     line.text(" --kernel {linux-kernels}/vmlinuz-virt-{cpu} --guest {build}/check/emulator-linux-{processor} --").text(sources);
     step(check, {name: "engines/on Linux {processor}", run: line_text(&line), shows: "on linux-{processor} are the same", makes: "engines/linux-{processor}.tsv",
         reads: line_text(reads.text("{qemu-machine}").text(programs)), memory: 800, ..default});
+}
+
+// The programs of benchmarks/programs show how good the code is. docs/benchmarks.md explains them.
+fn benchmark_rows(check: Check*): void {
+    var programs: TextBuilder = default; defer programs.dispose();
+    benchmark_programs(check, &programs);
+    // The instructions of our own bytecode are the same everywhere. So every check counts them.
+    reading_step(check, {name: "engines/benchmarks.tsv", run: benchmarks("--times 0 --list {build}/engines/benchmarks.tsv bytecode-0", programs.span()), makes: "engines/benchmarks.tsv", ..default});
+    step(check, {name: "engines/the benchmarks take what the list says", shows: "The compiler writes the code that the list names",
+        run: "{build}/engines/engines_list{exe} same {build}/engines/benchmarks.tsv {scaffolding}/check/benchmarks.tsv", ..default});
+    benchmark_table(check, "bytecode", benchmarks("bytecode-0 llvm-bytecode-2", programs.span()));
+    benchmark_table(check, "WebAssembly", benchmarks("--node {node} wasm32-2 wasm32-1 llvm-wasm32-2", programs.span()));
+    benchmark_table(check, "machine code", benchmarks("llvm-native-2", programs.span()));
+    benchmark_counts(check, "bytecode", benchmarks("--times 0 bytecode-0 llvm-bytecode-2", programs.span()));
+    benchmark_counts(check, "WebAssembly", benchmarks("--times 0 --node {node} wasm32-2 wasm32-1 llvm-wasm32-2", programs.span()));
+}
+// Their paths, each behind a space.
+fn benchmark_programs(check: Check*, programs: TextBuilder*): void {
+    var folder = filled(check, null, "{scaffolding}/benchmarks/programs"); defer free(folder);
+    var files: FileList = default; defer file_list_dispose(&files);
+    if directory_list(folder, false, &files) != 0 { check_fault(check, "engines", "cannot list", folder); }
+    for (var i: usize = 0 .. files.count) {
+        var file: ByteSpan = file_list_name(&files, i);
+        if span_ends_with(file, ".expected") { programs.text(" {scaffolding}/benchmarks/programs/").text(span_slice(file, 0, file.length - text_length(".expected"))).text(".tower"); }
+    }
+}
+fn benchmarks(what: u8*, programs: ByteSpan): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/engines/engines{exe} benchmarks {scaffolding} {build}/compiler/share/tower files ").text(what).text(" --").text(programs);
+    return check_copy(line.span());
+}
+// Measures times. That is never done, so these rows run only when asked, and each time.
+fn benchmark_table(check: Check*, where: u8*, command: u8*): void {
+    set(check, "benchmark-place", where);
+    reading_step(check, {name: "compare/benchmarks in {benchmark-place}", run: command, shows: "together", always: true, alone: "times", limit: 1800,
+        reads: "{build}/compiler/share/tower/targets {scaffolding}/tests/engines.mjs {repo}/playground/src", ..default});
+}
+// Only the instructions and the bytes. They are right on a busy computer too, and faster to have.
+fn benchmark_counts(check: Check*, where: u8*, command: u8*): void {
+    set(check, "benchmark-place", where);
+    reading_step(check, {name: "compare/counts in {benchmark-place}", run: command, shows: "in the mean", always: true, limit: 1800,
+        reads: "{build}/compiler/share/tower/targets {scaffolding}/tests/engines.mjs {repo}/playground/src", ..default});
 }

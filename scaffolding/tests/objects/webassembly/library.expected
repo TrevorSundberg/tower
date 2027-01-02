@@ -1,0 +1,73 @@
+memory __linear_memory from env
+public exported function take (i32) -> (i32)
+    global.get __stack_pointer
+    i32.const address of tower.global.room
+    i32.const address of tower.global.number
+    i32.const address of tower.global.number
+    i32.const address of tower.global.nothing
+    i32.const address of tower.global.nothing
+    i32.const address of tower.global.pairs
+    i32.const address of tower.global.name
+public exported function apply (i32, i32) -> (i32)
+    i32.const address of tower.global.ways
+    i32.const address of .
+    call tower_trap
+    call_indirect (i32) -> (i32) __indirect_function_table
+    call tower.fn.thrice
+    i32.const address of tower.global.computed
+    i32.const address of tower.global.chain
+    i32.const address of tower.global.calls
+    i32.const address of .
+    call tower_trap
+    call_indirect (i32) -> (i32) __indirect_function_table
+public exported function same (i32) -> (i32)
+    i32.const address of tower.global.kinds
+private function tower.fn.twice (i32) -> (i32)
+private function tower.fn.thrice (i32) -> (i32)
+private data tower.global.room, 40 bytes, aligned 1, .bss
+private data tower.global.number, 2 bytes, aligned 2, .data
+    01 02
+private data tower.global.nothing, 8 bytes, aligned 8, .bss
+private data tower.global.pairs, 4 bytes, aligned 4, .data
+    at 0 address of tower.staged
+private data tower.global.name, 4 bytes, aligned 4, .data
+    at 0 address of .
+private data tower.global.ways, 8 bytes, aligned 4, .data
+    at 0 place of tower.fn.twice
+    at 4 place of tower.fn.thrice
+private data tower.global.computed, 16 bytes, aligned 4, .data
+    00 00 00 00 01 00 00 00 04 00 00 00 09 00 00 00
+private data tower.global.chain, 4 bytes, aligned 4, .data
+    at 0 address of tower.staged
+private data tower.global.calls, 4 bytes, aligned 4, .data
+    at 0 address of tower.staged
+private data tower.global.kinds, 12 bytes, aligned 4, .data
+    02 00 00 00 03 00 00 00 02 00 00 00
+private data tower.staged, 16 bytes, aligned 4, .data
+    01 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00
+    at 4 address of tower.staged
+    at 12 address of tower.staged
+private data ., 5 bytes, aligned 1, .data
+    "name"
+private data tower.staged, 12 bytes, aligned 4, .data
+    at 4 address of tower.staged
+    at 8 address of tower.staged + 12
+private data tower.staged, 8 bytes, aligned 4, .data
+    at 4 place of tower.fn.twice
+private data tower.staged, 4 bytes, aligned 1, .data
+    "one"
+private data tower.staged, 4 bytes, aligned 1, .data
+    "two"
+private data tower.staged, 16 bytes, aligned 4, .data
+    00 00 00 00 00 00 00 00 00 00 00 00 05 00 00 00
+private data ., 28 bytes, aligned 1, .rodata
+    "Cannot call a null function"
+outside function tower_trap (i32, i32) -> () from tower.trap
+outside global __stack_pointer i32, changes from env
+outside needed table __indirect_function_table with 2 places from env
+place 1 is function 4
+place 2 is function 5
+exports take as function 1
+exports apply as function 2
+exports same as function 3
+needs bulk-memory multivalue mutable-globals reference-types sign-ext

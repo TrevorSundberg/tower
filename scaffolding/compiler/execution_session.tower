@@ -259,9 +259,9 @@ fn execution_session_restart(execution: ExecutionSession*): bool {
     if execution.bytecode != null { bytecode_engine_dispose(execution.bytecode); execution.bytecode = null; }
     if execution.fast != null { fast_interpreter_dispose(execution.fast); execution.fast = null; }
     var machine = &execution.machine;
-    var budget = machine.budget; var checked_indexing = machine.checked_indexing; var host = machine.host;
+    var budget = machine.budget; var checked_indexing = machine.checked_indexing; var host = machine.host; var level = machine.level;
     interpreter_storage_dispose(machine);
-    *machine = {budget: budget, checked_indexing: checked_indexing, host: host, stack: InterpreterRootBase, heap: InterpreterStackBytes, ..default};
+    *machine = {budget: budget, checked_indexing: checked_indexing, host: host, level: level, stack: InterpreterRootBase, heap: InterpreterStackBytes, ..default};
     execution.started = false;
     return execution_session_start(execution);
 }

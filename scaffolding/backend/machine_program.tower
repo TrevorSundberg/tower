@@ -1,0 +1,117 @@
+import tower;
+import .compiler.compiler_kernel;
+import .compiler.foundation_types;
+import .compiler.function_lanes;
+import .compiler.operation_program;
+import .library.work_budget_types;
+import .library.work_pool;
+import .library.work_vector;
+import .library.work_vector_types;
+import isa;
+import isa_x64;
+import machine_code;
+import machine_code_types;
+import machine_types;
+import x64_code;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// The machine code of all functions of a program, written from its rows. It is the same with every
+// number of threads.
+struct MachineProgram {
+    // Set these before. All threads take their memory from this budget.
+    budget: WorkBudget*;
+    kind: CompilerKernelKind;     // Under which the pool runs machine_program_kernel.
+    system: MachineSystem; quiet: bool; clean: bool;   // See MachineCode.
+    // In the order of the program of rows.
+    functions: work_vector(MachineFunction);
+    lanes: work_vector(MachineLane); pieces: work_vector(MachinePiece);
+    // Why there is no code, and where. Without a text, `error` tells it.
+    problem: u8*; place: usize;
+    error: WorkBudgetError;
+    // The processor. Every thread reads these.
+    table: IsaTable; forms: X64Forms; processor: MachineProcessor; calls: MachineCalls;
+}
+// Where a function begins in the columns of its lane.
+struct MachinePiece { lane: u32; code: u32; note: u32; mark: u32; step: u32; }
+struct MachineLane {
+    lane: FunctionLane;
+    coder: MachineCode;
+    rows: OpFunction*; functions: MachineFunction*; pieces: MachinePiece*; number: u32;
+    code: work_vector(u8); notes: work_vector(MachineNote); marks: work_vector(MachineMark); steps: work_vector(MachineFrameStep);
+}
+
+fn machine_program_dispose(p: MachineProgram*): void {
+    foreach (var &lane in &p.lanes) { machine_code_dispose(&lane.coder); lane.code.dispose(); lane.notes.dispose(); lane.marks.dispose(); lane.steps.dispose(); }
+    p.functions.dispose(); p.pieces.dispose(); p.lanes.dispose(); isa_dispose(&p.table);
+}
+
+fn machine_program(p: MachineProgram*, pool: WorkPool*, rows: OpProgram*): bool {
+    var count = rows.functions.length;
+    p.problem = null;
+    p.error = WorkBudgetError.Memory;
+    if p.table.forms.length == 0 && (!x64_table(&p.table) || !x64_forms(&p.forms, &p.table)) { return false; }
+    p.processor = x64_processor(); p.calls = x64_calls(p.system);
+    p.error = p.functions.reserve_result(p.budget, count);
+    if p.error == WorkBudgetError.None { p.error = p.pieces.reserve_result(p.budget, count); }
+    if p.error != WorkBudgetError.None { return false; }
+    p.functions.length = count; p.pieces.length = count;
+    fill(p.functions.data, 0, count * sizeof(MachineFunction));
+    var wanted = function_lanes_wanted(count, pool);
+    while p.lanes.length < wanted {
+        p.error = p.lanes.push_result(p.budget, default);
+        if p.error != WorkBudgetError.None { return false; }
+    }
+    for (var i: usize = 0 .. wanted) {
+        var lane = &p.lanes.data[i]; var coder = &lane.coder;
+        coder.look.budget = p.budget; coder.look.calls = &p.calls; coder.processor = &p.processor;
+        coder.table = &p.table; coder.forms = bits(void*, &p.forms);
+        coder.system = p.system; coder.quiet = p.quiet; coder.clean = p.clean;
+        lane.rows = rows.functions.data; lane.functions = p.functions.data; lane.pieces = p.pieces.data; lane.number = convert(u32, i);
+        lane.code.length = 0; lane.notes.length = 0; lane.marks.length = 0; lane.steps.length = 0;
+    }
+    var failed: MachineLane* = null;
+    p.error = function_lanes(pool, p.budget, p.kind, p.lanes.data, wanted, count, &failed);
+    if failed != null && p.error == WorkBudgetError.None {
+        p.error = failed.coder.look.error;
+        p.place = sem_get(failed.rows[failed.lane.failed - 1].entity).start;
+        if p.error == WorkBudgetError.Invalid { p.problem = "Tower's writer of machine code does not know an operation of this function yet"; }
+    }
+    if p.error != WorkBudgetError.None { return false; }
+    // Now the columns stay where they are.
+    for (var i: usize = 0 .. count) {
+        var function = &p.functions.data[i];
+        if rows.functions.data[i].body == null { continue; }
+        var piece = p.pieces.data[i]; var lane = &p.lanes.data[piece.lane];
+        function.code = lane.code.data + piece.code; function.notes = lane.notes.data + piece.note; function.marks = lane.marks.data + piece.mark; function.steps = lane.steps.data + piece.step;
+    }
+    return true;
+}
+
+fn machine_program_kernel(lane: MachineLane*): void {
+    loop {
+        var place = function_lane_next(&lane.lane);
+        if place == lane.lane.count { return; }
+        if lane.rows[place].body == null { continue; }
+        if !machine_lane_write(lane, place) { lane.lane.failed = place + 1; return; }
+    }
+}
+fn machine_lane_write(lane: MachineLane*, place: usize): bool {
+    var m = &lane.coder;
+    if !machine_code(m, lane.rows[place].body) { return false; }
+    var start = convert(u32, m.start); var bytes = m.code.length - m.start;
+    foreach (var &note in &m.notes) { note.at -= start; }
+    foreach (var &mark in &m.marks) { mark.at -= start; }
+    foreach (var &step in &m.steps) { step.at -= start; }
+    lane.pieces[place] = {lane: lane.number, code: convert(u32, lane.code.length), note: convert(u32, lane.notes.length), mark: convert(u32, lane.marks.length), step: convert(u32, lane.steps.length)};
+    lane.functions[place] = {bytes: convert(u32, bytes), note_count: convert(u32, m.notes.length), mark_count: convert(u32, m.marks.length), step_count: convert(u32, m.steps.length), ..default};
+    return machine_lane_keep(lane, &lane.code, m.code.data + m.start, bytes) && machine_lane_keep(lane, &lane.notes, m.notes.data, m.notes.length)
+        && machine_lane_keep(lane, &lane.marks, m.marks.data, m.marks.length) && machine_lane_keep(lane, &lane.steps, m.steps.data, m.steps.length);
+}
+fn machine_lane_keep(T: type, lane: MachineLane*, all: work_vector(T)*, some: T*, count: usize): bool {
+    var error = all.reserve_result(lane.coder.look.budget, all.length + count);
+    if error != WorkBudgetError.None { lane.coder.look.error = error; return false; }
+    if count != 0 { copy(all.data + all.length, some, count * sizeof(T)); }
+    all.length += count;
+    return true;
+}

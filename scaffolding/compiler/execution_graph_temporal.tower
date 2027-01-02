@@ -30,7 +30,6 @@ extern fn strlen(text: u8*): usize;
 extern fn im_frame_assign(out: IMFrame*, input: IMFrame*, budget: WorkBudget*): bool;
 extern fn im_frame_dispose(frame: IMFrame*): void;
 extern fn im_frame_restore(m: IMState*, input: IMFrame*): bool;
-extern fn im_node_cache_init(m: IMState*): bool;
 extern fn interpreter_layout_allocate(state: IMState*, count: usize): u64;
 extern fn interpreter_layout_free(state: IMState*, address: u64): bool;
 extern fn interpreter_layout_literal(state: IMState*, count: usize): u64;
@@ -1155,7 +1154,7 @@ fn graph_schedule_region(graph: ExecutionGraphTemporal*, id: usize, position: us
         if region.fast_state == null { region.fast_state = fast_interpreter_region_create(); }
         state = bits(FMRegion*, region.fast_state);
         if state == null { return "Cannot restore the guest thread schedule"; }
-    } else if !im_node_cache_init(m) { return "Cannot restore the guest thread schedule"; }
+    }
     var derived: GraphDerived = default;
     var problem = graph_schedule_install(graph, h, r, m, start, after_row ? 0 : id, &derived);
     if problem != null { return problem; }
@@ -1270,7 +1269,7 @@ fn graph_schedule_decision(graph: ExecutionGraphTemporal*, id: usize, taken: boo
         if region.fast_state == null { region.fast_state = fast_interpreter_region_create(); }
         state = bits(FMRegion*, region.fast_state);
         if state == null { return "Cannot restore the guest thread schedule"; }
-    } else if !im_node_cache_init(m) { return "Cannot restore the guest thread schedule"; }
+    }
     var derived: GraphDerived = default;
     var problem = graph_schedule_install(graph, h, r, m, position, id, &derived);
     if problem != null { return problem; }
@@ -5609,7 +5608,7 @@ fn graph_tree_continue(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistory*
     region.active = true;
     var chain: work_vector(usize) = default;
     defer chain.dispose();
-    if !im_node_cache_init(m) || !graph_invocation_chain(h, h.rows.at(end-1).invocation, &chain) {
+    if !graph_invocation_chain(h, h.rows.at(end-1).invocation, &chain) {
         return "Cannot stage temporal region invocation";
     }
     var rebuilt = graph_tree_frames(graph, m, h, r, &chain, chain.length, end, GraphResumeAfter);
@@ -6643,7 +6642,7 @@ fn graph_region_rerun(graph: ExecutionGraphTemporal*, id: usize, taken: bool): u
     if open {
         var chain: work_vector(usize) = default;
         defer chain.dispose();
-        if !im_node_cache_init(m) || !graph_invocation_chain(h, guard.invocation, &chain) { return "Cannot stage temporal region invocation"; }
+        if !graph_invocation_chain(h, guard.invocation, &chain) { return "Cannot stage temporal region invocation"; }
         var rebuilt = graph_tree_frames(graph, m, h, r, &chain, chain.length-1, 0, GraphResumeAfter);
         if rebuilt != null { return rebuilt; }
         run.continued = true;

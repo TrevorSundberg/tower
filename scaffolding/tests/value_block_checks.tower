@@ -1,0 +1,107 @@
+import tower;
+import body_runs;
+import execution_core;
+import execution_support;
+import frontend_units;
+import struct_value_checks;
+import .compiler.execution_session;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+
+// The forms of Foundation that hand values on. tests/value_blocks.tower runs with both interpreters,
+// with the model of the checked program and with the model of its rows, and after any number of threads
+// has compiled it. What is wrong has to end with a message that tells why.
+fn value_block_tests(modules: void*, root: u8*): void {
+    var source: vector(u8) = default; var wanted: vector(u8) = default;
+    var bedrock: vector(u8) = default; var foundation: vector(u8) = default;
+    defer { vector_dispose(&source); vector_dispose(&wanted); vector_dispose(&bedrock); vector_dispose(&foundation); }
+    units_read(root, "/tests/value_blocks.tower", &source);
+    units_read(root, "/tests/value_blocks.expected", &wanted);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        var graph: ExecutionSession = default; defer execution_session_close(&graph);
+        var fast: ExecutionSession = default; defer execution_session_close(&fast);
+        execution_compile(&graph, source.data, width, modules);
+        execution_compile(&fast, source.data, width, modules);
+        execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Both interpreters start");
+        execution_run(&graph, 1000, 400000);
+        execution_run(&fast, 1000, 400000);
+        execution_same(&graph, &fast);
+        execution_check(graph.machine.done && graph.error.length == 0, "The program runs to its end");
+        if !execution_text(&graph.output, wanted.data) { puts(graph.output.data); }
+        execution_check(execution_text(&graph.output, wanted.data), "The new forms do what the expected output says");
+        execution_roundtrip(&graph, modules, false);
+        var canonical: vector(u8) = default; defer vector_dispose(&canonical);
+        for (var workers: usize = 1; workers <= 8; workers *= 2) {
+            body_runs_trial_output(source.data, workers, width, bedrock.data, foundation.data, root, &canonical, wanted.data);
+        }
+    }
+    refused(modules, "let x: u32 = 1; x = 2;", "'x' is a name for a value. Nothing can change it, and it has no address");
+    refused(modules, "let x: u32 = 1; x++;", "'x' is a name for a value. Nothing can change it, and it has no address");
+    refused(modules, "let x: u32 = 1; x += n;", "'x' is a name for a value. Nothing can change it, and it has no address");
+    refused(modules, "let x: u32 = 1; var p = &x;", "'x' is a name for a value. Nothing can change it, and it has no address");
+    refused(modules, "let x: u32 = x + 1;", "'x' has no value here yet, because this is the value that it gets");
+    refused(modules, "loop (i: u32 = 0) { if i == n { break; } i = 1; continue(i); }", "'i' is a name for a value. Nothing can change it, and it has no address");
+    refused(modules, "let p: Pair = {a: 1, b: 2};", "let names a single value. Use var for a struct or array");
+    refused(modules, "let p: Pair = loop { break(1); }", "Blocks, loops and labels hand on single values. Hand on a pointer to a struct or array");
+    refused(modules, "let x: u32 = if n == 1 { yield(1); }", "An if that hands on values needs an else");
+    refused(modules, "let x: u32 = if n == 1 { yield(1); } else { }", "These statements have to end with the values that they hand on");
+    refused(modules, "let x: u32 = switch n { 1 => { } _ => { yield(1); } }", "These statements have to end with the values that they hand on");
+    refused(modules, "loop (i: u32 = 0) { if i == n { break; } }", "A round has to end with continue and the values of the next round, or leave the loop");
+    refused(modules, "loop (i: u32 = 0) { continue; }", "What this leads to takes 1 value");
+    refused(modules, "let x: u32 = loop { break(1, 2); }", "What this leads to takes 1 value");
+    refused(modules, "a: { break a(1); }", "What this leads to takes 0 values");
+    refused(modules, "let x: u32 = a: { break a(1); } let x: u32 = a: { break a(2); }", "Missing or duplicate local 'x'");
+    refused(modules, "loop (i: u32 = 0, i: u32 = 1) { break; }", "Missing or duplicate local 'i'");
+    refused(modules, "if n == 1 { yield(1); }", "yield needs an if or switch around it that hands on values");
+    refused(modules, "break a;", "No block or loop around this has the name 'a'");
+    refused(modules, "a: loop { break b; }", "No block or loop around this has the name 'b'");
+    refused(modules, "a: { continue a; }", "Only a loop can continue");
+    refused(modules, "a: { break; }", "break requires an enclosing loop");
+    refused(modules, "switch n { 1 => { } 2 | 1 => { } _ => { } }", "Two cases have this value");
+    refused(modules, "switch 1.5 { _ => { } }", "switch needs an integer, an enum or a bool");
+    refused(modules, "label(a, x: u32); return;", "Only a jump can lead to a label that takes values");
+    refused(modules, "jump(a); label(a, x: u32); return;", "What this leads to takes 1 value");
+    refused(modules, "jump(a, 1, 2); label(a, x: u32); return;", "What this leads to takes 1 value");
+    refused(modules, "jump(a, 1); label(a); return;", "What this leads to takes 0 values");
+    refused(modules, "defer { a: { break a; } }", "A deferred cleanup cannot have values that blocks hand on yet");
+    refused(modules, "var x: u32 place(0);", "A variable can only have a place where something says how large the frame is");
+    refused(modules, "var frame(8);", "The frame of a function stands behind its type: fn name(): void frame(8)");
+    refused(modules, "var x(8);", "A variable needs a type or a value. Only `var frame(8);` has a number there, the size of the frame");
+    refused(modules, "jump(a, x: u32); label(a); return;", "Only a label names values with their types");
+    refused(modules, "label(a, b, x: u32); return;", "label/jump require one label identifier");
+    refused_program(modules, "let x: u32 = loop { break(1); }", "A name for the result of a block cannot stand outside of all functions and blocks yet");
+    refused_program(modules, "fn f(): void frame(8) { var x: u32 place(6); }", "The variable does not fit at this place of the frame");
+    refused_program(modules, "fn f(): void frame(8) { var x: u64 place(4); }", "The variable does not fit at this place of the frame");
+    refused_program(modules, "fn f(): void frame(8) { var x: u32 place(8); }", "The variable does not fit at this place of the frame");
+    refused_program(modules, "fn f(): void frame(4194305) { }", "Foundation local storage exceeds 4 MiB");
+    refused_program(modules, "var x(8);", "A variable needs a type or a value. Only `var frame(8);` has a number there, the size of the frame");
+    refused_program(modules, "var frame(8); var x: u32 place(6);", "The variable does not fit at this place of the frame");
+    refused_program(modules, "var frame(0); var frame(8);", "There is only one frame, and its size is known already");
+    refused_program(modules, "fn f(): void frame(0) { var x: u32 place(0); }", "The variable does not fit at this place of the frame");
+    refused_program(modules, "fn quick(a: u32): u32 instruction { return a; }", "No instruction has the name 'quick' and takes only such values");
+    refused_program(modules, "fn add(a: u32): u32 instruction { return a; }", "No instruction has the name 'add' and takes only such values");
+    // Variables without a place lie behind the frame, wherever they stand and whoever brings them along.
+    accepted(modules, "import tower; import library.float_bits; var first: u32 = 1; var frame(8); var x: u32 place(4); x = first + Float32Width; print(x);", "33\n");
+    puts("Blocks, loops and labels that hand on values: both interpreters, two models, Foundation, all numbers of threads and the messages are right.");
+}
+fn accepted(modules: void*, program: u8*, wanted: u8*): void {
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        var session: ExecutionSession = default; defer execution_session_close(&session);
+        execution_compile(&session, program, width, modules);
+        execution_run(&session, 1, 1000);
+        execution_check(session.machine.done && session.error.length == 0 && execution_text(&session.output, wanted), program);
+    }
+}
+fn refused_program(modules: void*, program: u8*, message: u8*): void { refused_parts(modules, "", program, "", message); }
+// These statements in a function that gets a number.
+fn refused(modules: void*, statements: u8*, message: u8*): void { refused_parts(modules, "fn trial(n: u32): void { ", statements, " }", message); }
+fn refused_parts(modules: void*, before: u8*, text: u8*, after: u8*, message: u8*): void {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var parts: u8*[4] = {"import tower; struct Pair { a: u32; b: u32; } ", before, text, after};
+    foreach (var part in &parts) { execution_check(execution_append_text(&source, part), "Memory for a source"); }
+    execution_check(bytes_push(&source, 0), "Memory for a source");
+    struct_value_reject(modules, source.data, message);
+}

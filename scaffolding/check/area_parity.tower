@@ -22,22 +22,27 @@ fn old_numbers(check: Check*): void {
         reads: "{scaffolding}", status: 1, shows: "and one.cmake says 1. They are in library/crc32_test.tower \none.cmake names no_such_suite, and there is no such file of tests", ..default});
 }
 
-// What the checked-in compiler for Linux refuses stops the old check and a new clone there. These
-// libraries are the ones nearest to its limits and those with most of the tests. This goes with that compiler.
+// What the checked-in compiler for Linux refuses stops the old check and a new clone there. These libraries
+// are the ones with more than 360 functions and structs from templates, and those with most of the tests. One
+// that has the same modules as another is left out. Each step prints how many more may come. On 1 January
+// that was 3 for the driver, 22 for compiler/units/semantics, and 60 or more for the others. This goes with that
+// compiler.
 fn first_compiler_limits(check: Check*): void {
     fast_tool(check, "parity/limits", "tools/first_compiler_limits.tower");
     set(check, "library-target", "x86_64-pc-linux-gnu");
     linux_library(check, "tests/first_compiler_refused", {name: "parity/limits finds what the first compiler for Linux refuses",
         fails: true, shows: "and this one has 3: names, changed, message.", ..default});
-    var libraries: u8*[6] = {"compiler/units/semantics", "compiler/units/driver_linux_x64", "tests/execution_main",
-        "tests/execution_meaning", "tests/driver_test_entry", "tests/lr_work_main"};
+    var libraries: u8*[16] = {"compiler/units/semantics", "compiler/units/driver_linux_x64", "compiler/units/parser",
+        "compiler/units/bytecode", "compiler/units/optimizer", "compiler/units/machine_output", "compiler/units/wasm_output", "backend/shader_emission",
+        "tests/execution_main", "tests/execution_meaning", "tests/execution_random_rows", "tests/wasm_run", "tests/execution_temporal", "tests/proof_check",
+        "tests/driver_test_entry", "tests/lr_work_main"};
     foreach (var name in &libraries) {
         linux_library(check, name, {name: "parity/the first compiler for Linux takes {library}", shows: "takes this library", memory: 900, ..default});
     }
     // What only the WebAssembly builds of the old check have. Ten larger libraries would take 90 s more. The first
-    // two contain compiler/units/ide. They have 429 from templates, and one import more brought them above the limit.
+    // one contains compiler/units/ide. It has 429 from templates, and one import more brought it above the limit.
     set(check, "library-target", "wasm32-unknown-unknown");
-    var reactors: u8*[14] = {"compiler/units/ide_checks", "compiler/units/ide_script",
+    var reactors: u8*[13] = {"compiler/units/ide_checks",
         "compiler/units/host_wasi", "compiler/units/work_browser", "compiler/units/work_browser_threads",
         "compiler/units/trap_posix", "compiler/units/runtime_wasi", "compiler/units/backend_wasi_wasm", "host/invocation_execution",
         "tests/work_pool_wasi", "tests/lr_budget", "tests/syntax_live", "tests/evaluation_query_checks", "tests/parser_integration"};

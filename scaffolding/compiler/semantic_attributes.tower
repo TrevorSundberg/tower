@@ -19,7 +19,7 @@ import .library.vector;
 // Attribute wrappers retain syntax/provenance and are only an index of inputs.
 fn sem_attributes_declarations(c: SemanticContext*): void {
     foreach(var &statement in &sem_get(c.program.root).items) {
-        if !sem_is(*statement, "CoreAttributed") { continue; }
+        if !sem_is(*statement, Rule.CoreAttributed) { continue; }
         if c.attribute_sources == null { c.attribute_sources = sem_list(c); }
         if !sem_push_checked(c, c.attribute_sources, *statement) { return; }
         *statement = sem_child(sem_member(*statement, "declaration"), 0);
@@ -42,7 +42,7 @@ fn sem_attributes_check(c: SemanticContext*): void {
             sem_fail(c, wrapper, "Attributes on uninstantiated templates are not yet supported");
             break;
         }
-        var attributes = sem_collect(c, sem_member(wrapper, "attributes"), "Attribute");
+        var attributes = sem_collect(c, sem_member(wrapper, "attributes"), Rule.Attribute);
         if !sem_ok(c) { return; }
         foreach(var attribute in attributes) {
             sem_required_operand(c, attribute, sem_member(attribute, "value"), null);
@@ -85,7 +85,7 @@ fn sem_metadata_literal(c: SemanticContext*, node: void*, expected_type: Foundat
     var record = sem_get(type.record);
     var supplied = sem_table(c);
     if !sem_ok(c) { return default; }
-    var fields = sem_collect(c, sem_member(node, "fields"), "CoreMetadataField");
+    var fields = sem_collect(c, sem_member(node, "fields"), Rule.CoreMetadataField);
     if !sem_ok(c) { return default; }
     var count = type.scalar == SArray ? record.length : record.items.length;
     if fields.length != count { sem_fail(c, node, "Metadata must supply every field exactly once"); return node; }
@@ -131,8 +131,8 @@ fn sem_implicit_attribute_type(attribute: void*): void* {
     var value = sem_member(attribute, "value");
     loop {
         value = sem_surface_unwrap(value);
-        var label = sem_label(value);
-        if sem_equal(label, "CoreMetadataValue") || sem_equal(label, "TowerInitializer") {
+        var rule = sem_rule(value);
+        if rule == Rule.CoreMetadataValue || rule == Rule.TowerInitializer {
             return sem_member(value, "type");
         }
         if sem_child_count(value) == 0 { return null; }
@@ -162,7 +162,7 @@ fn sem_implicit_marked(c: SemanticContext*, attribute: void*): bool {
     var type = sem_implicit_attribute_type(attribute);
     if type == null { return false; }
     var name = sem_member(type, "name");
-    if name == null || !sem_is(name, "CoreTypeName") || sem_member(name, "base") != null { return false; }
+    if name == null || !sem_is(name, Rule.CoreTypeName) || sem_member(name, "base") != null { return false; }
     var record = sem_resolve(c, c.types, name, sem_identifier(c, name));
     return sem_ok(c) && record != null && record == c.implicit_marker;
 }
@@ -183,8 +183,8 @@ fn sem_implicit_collect(c: SemanticContext*): void {
     if c.implicit_marker == null { return; }
     foreach(var wrapper in c.attribute_sources) {
         var declaration = sem_child(sem_member(wrapper, "declaration"), 0);
-        if !sem_is(declaration, "CoreFunction") { continue; }
-        var attributes = sem_collect(c, sem_member(wrapper, "attributes"), "Attribute");
+        if !sem_is(declaration, Rule.CoreFunction) { continue; }
+        var attributes = sem_collect(c, sem_member(wrapper, "attributes"), Rule.Attribute);
         if !sem_ok(c) { return; }
         foreach(var attribute in attributes) {
             var marked = sem_implicit_marked(c, attribute);
@@ -253,20 +253,20 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
 fn sem_implicit_boundary(c: SemanticContext*, node: void*): bool {
     var child = node;
     var parent = entity_parent(node);
-    var label: u8*;
+    var rule: Rule;
     loop {
         if parent == null { return true; }
-        label = sem_label(parent);
-        var wrapper = sem_equal(label, "CoreOperand") || sem_equal(label, "CoreValue") || sem_equal(label, "CoreCallArgument")
-            || (sem_equal(label, "TowerExpression") || sem_equal(label, "TowerComma")) && sem_member(parent, "left") == null
+        rule = sem_rule(parent);
+        var wrapper = rule == Rule.CoreOperand || rule == Rule.CoreValue || rule == Rule.CoreCallArgument
+            || (rule == Rule.TowerExpression || rule == Rule.TowerComma) && sem_member(parent, "left") == null
                 && sem_member(parent, "right") == null && (sem_child_count(parent) == 1 || sem_member(parent, "value") == child);
         if !wrapper { break; }
         child = parent;
         parent = entity_parent(parent);
     }
     // A Foundation binary operation's operands never narrow either.
-    if sem_equal(label, "CoreBinary") { return false; }
-    if !sem_equal(label, "TowerExpression") { return true; }
+    if rule == Rule.CoreBinary { return false; }
+    if rule != Rule.TowerExpression { return true; }
     var left = sem_member(parent, "left");
     var right = sem_member(parent, "right");
     if left == null && right == null { return true; }
@@ -345,8 +345,8 @@ fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: Foundat
 // context cannot change is checked first: a name, field, element, call or
 // load. Literals inside arithmetic still take their type from the left.
 fn sem_implicit_probe(node: void*): bool {
-    var label = sem_label(sem_surface_unwrap(node));
-    return sem_equal(label, "CoreLocation") || sem_equal(label, "CoreCall") || sem_equal(label, "TowerInvoke") || sem_equal(label, "CoreLoad");
+    var rule = sem_rule(sem_surface_unwrap(node));
+    return rule == Rule.CoreLocation || rule == Rule.CoreCall || rule == Rule.TowerInvoke || rule == Rule.CoreLoad;
 }
 
 // Whether an operand has a pointer or number type, where its context wants a

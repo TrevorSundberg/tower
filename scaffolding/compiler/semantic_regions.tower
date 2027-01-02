@@ -1,0 +1,658 @@
+import tower;
+import foundation_tags;
+import foundation_types;
+import operation_types;
+import semantic_context;
+import semantic_context_types;
+import semantic_control;
+import semantic_declarations;
+import semantic_defer;
+import semantic_expression_lowering;
+import semantic_expressions;
+import semantic_modules;
+import semantic_statements;
+import semantic_support;
+import semantic_types;
+import semantic_values;
+import .library.vector;
+
+// The forms of Foundation that hand values on: blocks, loops, ifs and switches with results, the
+// exits that name what they leave, labels that take values, and names that nothing can change.
+//
+// What reads a checked program knows variables, `loop` and `break`. So each of these forms becomes
+// that. Its exits write variables that have no name in the source, and a switch is a loop of one round.
+// The source's name for a result, or for what a loop or label takes, is read from such a variable where
+// the name begins to be known. So no name can hide another one in between. In front of this old form
+// stands a cut: an empty block whose `op` says what the program does here, and whose `binding` leads to
+// more. operation_build.tower reads the cut and takes the values from the old form behind it. All
+// others skip the cut, because it is empty.
+//
+// A region's note is a block that only its cut leads to. `op` is its kind, `body` and `otherwise` are
+// its blocks, `items` the cases of a switch, `parameters` the variables of what a loop carries, and
+// `locals` those of the results. `left` is the part of the old form that has the value of an if or
+// switch: the `if`, or the first comparison.
+
+// How many blocks the old form can put around the statements.
+var RegionNesting: u32 = 3;
+
+fn sem_region_syntax(n: void*): bool {
+    return sem_is(n, Rule.CoreLetRegion) || sem_is(n, Rule.CoreNamedRegion) || sem_is(n, Rule.CoreCarryingLoop) || sem_is(n, Rule.CoreSwitch);
+}
+// The block, loop, if or switch itself, behind its name and its results.
+fn sem_region_source(n: void*): void* {
+    while sem_is(n, Rule.CoreLetRegion) || sem_is(n, Rule.CoreNamedRegion) || sem_is(n, Rule.CoreResultRegion) || sem_is(n, Rule.CoreNamable) {
+        n = sem_is(n, Rule.CoreLetRegion) || sem_is(n, Rule.CoreNamedRegion) ? sem_member(n, "region") : sem_child(n, 0);
+    }
+    return n;
+}
+// Its blocks of statements in their order.
+fn sem_region_blocks(c: SemanticContext*, source: void*): vector(void*)* {
+    var blocks = sem_list(c);
+    if blocks == null { return null; }
+    if sem_is(source, Rule.CoreBlock) { sem_push_checked(c, blocks, source); return blocks; }
+    if sem_is(source, Rule.CoreSwitch) {
+        var cases = sem_collect(c, sem_member(source, "cases"), Rule.CoreCase);
+        if cases == null { return null; }
+        foreach (var one in cases) { sem_push_checked(c, blocks, sem_member(one, "body")); }
+        sem_push_checked(c, blocks, sem_member(source, "fallback"));
+        return blocks;
+    }
+    sem_push_checked(c, blocks, sem_member(source, "body"));
+    var otherwise = sem_member(source, "otherwise");
+    if otherwise != null { sem_push_checked(c, blocks, otherwise); }
+    return blocks;
+}
+
+fn sem_region_text(c: SemanticContext*, before: u8*, name: u8*, after: u8*): u8* { return sem_cat(c, before, sem_cat(c, name, after)); }
+
+// A variable that the exits write, for the value of this name in the source.
+fn sem_region_slot(c: SemanticContext*, node: void*, type: void*): void* {
+    var slot = sem_control_node(c, node, KDeclare);
+    var found = slot == null ? null : sem_type(c, type);
+    if !sem_ok(c) { return null; }
+    var n = sem_get(slot);
+    sem_set_type(&n.type, found);
+    n.op = DeclareFixed;
+    if semantic_aggregate(&n.type) || n.type.pointers == 0 && n.type.scalar == SVoid {
+        sem_fail(c, node, "Blocks, loops and labels hand on single values. Hand on a pointer to a struct or array");
+        return null;
+    }
+    if !sem_set_name(c, n, sem_control_name(c)) { return null; }
+    sem_add_local(c, slot);
+    return sem_ok(c) ? slot : null;
+}
+// The name itself is known from here on.
+fn sem_region_known(c: SemanticContext*, node: void*, slot: void*): bool {
+    var value = sem_node_result(c, node, KDeclare);
+    if value == null { return false; }
+    sem_set_type(&value.type, &sem_get(slot).type);
+    value.op = DeclareFixed; value.value = sem_control_read(c, node, slot);
+    var name = sem_member(node, "name") ?? node;
+    var word = sem_identifier(c, name); var mark = sem_lexical_mark(name);
+    if !sem_ok(c) || !sem_set_name(c, value, mark == null ? word : sem_control_name(c)) { return false; }
+    var state = sem_declaration_state(c, node);
+    if state == null { return false; }
+    state.number = 2; state.storage_ready = true;
+    sem_add_local(c, node);
+    if sem_ok(c) && !sem_bind_mark(c, c.scope.names, word, mark, node) { sem_fail(c, node, sem_region_text(c, "Missing or duplicate local '", word, "'")); }
+    return sem_ok(c);
+}
+// The names that a region or label makes known behind it, or null.
+fn sem_region_names(c: SemanticContext*, n: void*): vector(void*)* {
+    if sem_is(n, Rule.CoreLabel) { return sem_member(n, "values") == null ? null : sem_collect(c, sem_member(n, "values"), Rule.CoreParameter); }
+    if !sem_is(n, Rule.CoreLetRegion) { return null; }
+    var results = sem_collect(c, sem_member(n, "results"), Rule.CoreParameter);
+    // A single one stands without parentheses.
+    if results != null && sem_member(n, "results") == null { sem_push_checked(c, results, sem_member(n, "name")); }
+    return sem_ok(c) ? results : null;
+}
+fn sem_region_behind(c: SemanticContext*, block: void*, n: void*): void {
+    var names = sem_ok(c) ? sem_region_names(c, n) : null;
+    if names != null { foreach (var name in names) { if !sem_region_add(c, block, name) { return; } } }
+}
+
+fn sem_region_add(c: SemanticContext*, block: void*, item: void*): bool { return item != null && sem_push_checked(c, &sem_get(block).items, item); }
+fn sem_region_insert(c: SemanticContext*, block: void*, place: usize, item: void*): void {
+    if !sem_region_add(c, block, item) { return; }
+    var items = &sem_get(block).items;
+    for (var i = items.length - 1; i > place; i--) { items.data[i] = items.data[i - 1]; }
+    items.data[place] = item;
+}
+// Adds an empty block that says what the program does here.
+fn sem_region_cut(c: SemanticContext*, block: void*, kind: u32, about: void*): void {
+    var cut = sem_control_node(c, block, KBlock);
+    if !sem_region_add(c, block, cut) { return; }
+    var n = sem_get(cut); var around = sem_get(block);
+    n.op = kind; n.binding = about; n.start = around.start; n.end = around.end;
+}
+// An operand that is a constant, or a name that nothing changes. All others get a variable first.
+fn sem_region_value(c: SemanticContext*, block: void*, value: void*): void* {
+    if !sem_ok(c) { return null; }
+    var n = sem_get(value);
+    if n.kind == KOperand && (n.constant || n.binding != null && sem_region_fixed(n.binding)) { return value; }
+    return sem_control_read(c, block, sem_control_local(c, block, value));
+}
+fn sem_region_operand(c: SemanticContext*, block: void*, source: void*, type: FoundationType*): void* {
+    return sem_region_value(c, block, sem_control_expression(c, source, type, SemanticExpressionMode.Operand));
+}
+fn sem_region_fixed(declaration: void*): bool { var n = sem_get(declaration); return n != null && n.kind == KDeclare && n.op == DeclareFixed; }
+// Such an operand once more, because every use needs a node of its own.
+fn sem_region_again(c: SemanticContext*, parent: void*, value: void*): void* {
+    if !sem_ok(c) { return null; }
+    var n = sem_get(value);
+    return n.constant ? sem_surface_constant(c, parent, &n.type, n.bits) : sem_control_read(c, parent, n.binding);
+}
+fn sem_region_store(c: SemanticContext*, block: void*, variable: void*, value: void*): void {
+    sem_lift_store(c, block, sem_control_read(c, block, variable), value);
+}
+
+// Opens a statement with one of these forms. Null after an error. `block` has the statement.
+fn sem_region_begin(c: SemanticContext*, n: void*, depth: u32, block: void*): SemanticRegion* {
+    if c.deferring != 0 { sem_fail(c, n, "A deferred cleanup cannot have values that blocks hand on yet"); return null; }
+    if depth > ControlBlockNestingLimit - RegionNesting - 1 { sem_fail(c, n, "Blocks that hand on values exceed Foundation block nesting limit of 128"); return null; }
+    var r = bits(SemanticRegion*, sem_allocate(c, sizeof(SemanticRegion)));
+    if r == null || sem_node_result(c, n, KBlock) == null { return null; }
+    *r = {outer: c.region, node: n, scope: c.scope, deferred: c.deferred, ..default};
+    c.surface_expressions = true;
+    var source = sem_region_source(n);
+    r.blocks = sem_region_blocks(c, source);
+    r.note = sem_control_node(c, n, KBlock);
+    if !sem_ok(c) { return null; }
+    r.ends = bits(bool*, sem_allocate(c, r.blocks.length));
+    var d = sem_get(r.note);
+    if r.ends == null || !sem_region_results(c, r, d, block) { return null; }
+    var named = sem_is(n, Rule.CoreLetRegion) ? sem_child(sem_member(n, "region"), 0) : n;
+    if sem_is(named, Rule.CoreNamedRegion) {
+        r.name = sem_identifier(c, sem_member(named, "label")); r.mark = sem_lexical_mark(sem_member(named, "label"));
+    }
+
+    // What it begins with is computed in front of it, where none of its names is known.
+    d.body = r.blocks.data[0];
+    if sem_is(source, Rule.CoreIf) {
+        d.op = RegionIf;
+        d.otherwise = sem_member(source, "otherwise");
+        if d.otherwise == null && d.locals.length != 0 { sem_fail(c, source, "An if that hands on values needs an else"); return null; }
+        d.left = sem_region_operand(c, n, sem_member(source, "condition"), sem_type_new(c, SBool, 0, null));
+    } else if sem_is(source, Rule.CoreSwitch) {
+        d.op = RegionSwitch; d.body = null;
+        d.left = sem_region_operand(c, n, sem_member(source, "value"), null);
+        if !sem_region_cases(c, r, d, source) { return null; }
+    } else if !sem_is(source, Rule.CoreBlock) {
+        d.op = RegionLoop;
+        var carried = sem_collect(c, sem_member(source, "carried"), Rule.CoreCarried);
+        if carried == null { return null; }
+        r.carried = carried;
+        foreach (var item in carried) {
+            var slot = sem_region_slot(c, item, sem_member(item, "type"));
+            if slot == null || !sem_push_checked(c, &d.parameters, slot) { return null; }
+            sem_get(slot).value = sem_region_operand(c, n, sem_member(item, "value"), &sem_get(slot).type);
+        }
+    }
+    c.scope = sem_scope(c, c.scope);
+    if !sem_ok(c) { return null; }
+    sem_region_cut(c, n, CutRegion, r.note);
+    for (var i: usize = 0 .. d.parameters.length) {
+        if !sem_region_known(c, r.carried.data[i], d.parameters.data[i]) || !sem_region_add(c, n, d.parameters.data[i]) { return null; }
+    }
+    if d.op == RegionLoop { c.loops++; }
+    c.region = r;
+    return sem_ok(c) ? r : null;
+}
+// The variables for the results stand in front of the statement.
+fn sem_region_results(c: SemanticContext*, r: SemanticRegion*, d: FoundationNode*, block: void*): bool {
+    var n = r.node;
+    var results = sem_region_names(c, n);
+    if results == null { return sem_ok(c); }
+    if block == null || block == c.program.root { sem_fail(c, n, "A name for the result of a block cannot stand outside of all functions and blocks yet"); return false; }
+    foreach (var result in results) {
+        var slot = sem_region_slot(c, result, sem_member(result, "type") ?? sem_member(n, "type"));
+        if slot == null || !sem_push_checked(c, &d.locals, slot) || !sem_region_add(c, block, slot) { return false; }
+    }
+    return true;
+}
+fn sem_region_cases(c: SemanticContext*, r: SemanticRegion*, d: FoundationNode*, source: void*): bool {
+    if !sem_ok(c) { return false; }
+    var type = sem_get(d.left).type;
+    if type.pointers != 0 || type.scalar != SBool && !semantic_integer(&type) {
+        sem_fail(c, sem_member(source, "value"), "switch needs an integer, an enum or a bool");
+        return false;
+    }
+    var seen = sem_list(c);
+    var cases = sem_collect(c, sem_member(source, "cases"), Rule.CoreCase);
+    if seen == null || cases == null { return false; }
+    for (var i: usize = 0 .. r.blocks.length) {
+        var one = sem_control_node(c, r.note, KBlock);
+        if one == null || !sem_push_checked(c, &d.items, one) { return false; }
+        sem_get(one).body = r.blocks.data[i];
+        // The last block stands for all other values.
+        if i == cases.length { break; }
+        var constants = sem_collect(c, sem_member(cases.data[i], "values"), Rule.CoreCaseValue);
+        if constants == null { return false; }
+        foreach (var constant in constants) {
+            var first = sem_child(constant, 0);
+            var value = sem_operand(c, sem_is(first, Rule.CoreLocation) ? first : constant, &type);
+            if !sem_ok(c) { return false; }
+            if !sem_get(value).constant { sem_fail(c, constant, "The values of a case must be constants"); return false; }
+            foreach (var other in seen) { if sem_get(other).bits == sem_get(value).bits { sem_fail(c, constant, "Two cases have this value"); return false; } }
+            if !sem_push_checked(c, seen, value) || !sem_push_checked(c, &sem_get(one).parameters, value) { return false; }
+        }
+    }
+    return true;
+}
+
+// The next block of statements, or null behind the last one. `flow` says what the one before it does.
+fn sem_region_next(c: SemanticContext*, r: SemanticRegion*, flow: u32): void* {
+    if !sem_ok(c) { return null; }
+    if r.next != 0 {
+        var d = sem_get(r.note);
+        var round = d.op == RegionLoop;
+        var ends = (flow & FlowNext) != 0;
+        r.ends[r.next - 1] = ends;
+        r.flow |= flow & ~FlowNext;
+        if ends && !round { r.left = true; }
+        if ends && (round ? d.parameters.length : d.locals.length) != 0 && c.flow_dependencies.length == 0 {
+            sem_fail(c, r.blocks.data[r.next - 1], round ? "A round has to end with continue and the values of the next round, or leave the loop"
+                : "These statements have to end with the values that they hand on");
+            return null;
+        }
+    }
+    return r.next < r.blocks.length ? r.blocks.data[r.next++] : null;
+}
+
+// Writes the old form behind the cut. All blocks of the region are checked.
+fn sem_region_finish(c: SemanticContext*, r: SemanticRegion*): u32 {
+    var n = r.node;
+    var d = sem_get(r.note);
+    c.region = r.outer;
+    if d.op == RegionLoop { c.loops--; }
+    sem_scope_locals(c, c.scope, &sem_get(n).locals);
+    c.scope = r.scope;
+    if !sem_ok(c) { return FlowNext; }
+    // Every round begins with the values that it takes.
+    if r.carried != null { for (var i = r.carried.length; i != 0;) { sem_region_insert(c, d.body, 0, r.carried.data[--i]); } }
+    if d.op == RegionIf && d.otherwise == null { r.left = true; }
+    if d.op == RegionBlock || d.op == RegionIf {
+        var count: usize = 0;
+        for (var exit = r.exits; exit != null; exit = exit.next) { count++; }
+        r.once = count != sem_region_at_end(d.body, r.note) + sem_region_at_end(d.otherwise, r.note);
+    }
+    var into = n;
+    if sem_region_turns(r) {
+        var round = sem_control_node(c, n, KLoop);
+        if !sem_region_add(c, n, round) { return FlowNext; }
+        into = d.op == RegionLoop ? d.body : sem_control_node(c, round, KBlock);
+        sem_get(round).body = into;
+    }
+    if !sem_ok(c) { return FlowNext; }
+    if d.op == RegionBlock { sem_region_add(c, into, d.body); }
+    if d.op == RegionIf { d.left = sem_region_branch(c, into, d.left, d.body, d.otherwise); }
+    if d.op == RegionSwitch { sem_region_choices(c, r, d, into); }
+    if into != n && d.op != RegionLoop {
+        var ends = d.op == RegionIf && d.otherwise == null || r.ends[r.blocks.length - 1];
+        if d.op == RegionIf { ends ||= r.ends[0]; }
+        if ends { sem_region_add(c, into, sem_control_node(c, into, KBreak)); }
+    }
+    for (var exit = r.exits; exit != null; exit = exit.next) { sem_region_leave(c, r, exit); }
+    // No other region is around this one, so the exits of the loop around it can't meet another loop.
+    for (var exit = r.outside; exit != null; exit = exit.next) { sem_region_leave(c, null, exit); }
+    if !sem_ok(c) { return FlowNext; }
+    var results = sem_region_names(c, n);
+    for (var i: usize = 0 .. d.locals.length) { if !sem_region_known(c, results.data[i], d.locals.data[i]) { return FlowNext; } }
+    return r.left ? r.flow | FlowNext : r.flow;
+}
+fn sem_region_branch(c: SemanticContext*, block: void*, condition: void*, body: void*, otherwise: void*): void* {
+    var branch = sem_control_node(c, block, KIf);
+    if !sem_region_add(c, block, branch) { return null; }
+    var n = sem_get(branch);
+    n.value = condition; n.body = body; n.otherwise = otherwise;
+    return branch;
+}
+// One `if` for each case, with all of its constants, and the last block behind them.
+fn sem_region_choices(c: SemanticContext*, r: SemanticRegion*, d: FoundationNode*, into: void*): void {
+    var flag = sem_type_value(c, SBool, 0, null);
+    var value = d.left;
+    d.left = null;
+    for (var i: usize = 0; i + 1 < d.items.length && sem_ok(c); i++) {
+        var test: void* = null;
+        foreach (var constant in &sem_get(d.items.data[i]).parameters) {
+            var same = sem_control_binary(c, into, KBinary, OEq, sem_region_again(c, into, value), sem_region_again(c, into, constant), &flag);
+            d.left ??= same;
+            test = test == null ? same : sem_control_binary(c, into, SurfaceOr, 0, test, same, &flag);
+        }
+        var body = sem_control_node(c, into, KBlock);
+        if body == null || !sem_region_add(c, body, r.blocks.data[i]) { return; }
+        if r.ends[i] { sem_region_add(c, body, sem_control_node(c, body, KBreak)); }
+        sem_region_branch(c, into, test, body, null);
+    }
+    sem_region_add(c, into, r.blocks.data[r.blocks.length - 1]);
+}
+
+// A `break` of the old form leaves it.
+fn sem_region_turns(r: SemanticRegion*): bool {
+    if r.note == null || r.once { return true; }
+    var kind = sem_get(r.note).op;
+    return kind == RegionLoop || kind == RegionSwitch;
+}
+// How many exits of a region stand where the block ends anyway. They need no jump.
+fn sem_region_at_end(block: void*, note: void*): usize {
+    if block == null { return 0; }
+    var n = sem_get(block);
+    if n.kind == KIf { return sem_region_at_end(n.body, note) + sem_region_at_end(n.otherwise, note); }
+    if n.kind != KBlock || n.items.length == 0 { return 0; }
+    foreach (var item in &n.items) {
+        var cut = sem_get(item);
+        if cut != null && cut.kind == KBlock && cut.op == CutLeave { return cut.binding == note ? 1 : 0; }
+    }
+    return sem_region_at_end(n.items.data[n.items.length - 1], note);
+}
+// Gives an exit its jump. A null target is the loop around all regions. A `break` leaves only one loop,
+// so every loop in between looks behind its end at a flag.
+fn sem_region_leave(c: SemanticContext*, target: SemanticRegion*, exit: SemanticExit*): void {
+    var kind = exit.again ? KContinue : KBreak;
+    var last: SemanticRegion* = null;
+    for (var r = exit.from; r != target && r != null; r = r.outer) { if sem_region_turns(r) { last = r; } }
+    if last == null {
+        if target == null || sem_region_turns(target) { sem_region_add(c, exit.node, sem_control_node(c, exit.node, kind)); }
+        return;
+    }
+    var flag = sem_region_flag(c, last, target, exit.again);
+    if flag == null { return; }
+    sem_region_store(c, exit.node, flag, sem_control_literal(c, exit.node, 1));
+    sem_region_add(c, exit.node, sem_control_node(c, exit.node, KBreak));
+    // Behind the outermost loop stands the real jump, or nothing if the target ends there by itself.
+    for (var r = exit.from; r != target && r != null; r = r.outer) {
+        if sem_region_turns(r) && (r != last || target == null || sem_region_turns(target)) { sem_region_look(c, r, flag, r == last ? kind : KBreak); }
+    }
+}
+// The flag begins as false in front of the outermost loop that the exit leaves on its way.
+fn sem_region_flag(c: SemanticContext*, last: SemanticRegion*, target: SemanticRegion*, again: bool): void* {
+    for (var flag = last.flags; flag != null; flag = flag.next) { if flag.target == target && flag.again == again { return flag.variable; } }
+    var block = sem_region_around(c, last);
+    var made = bits(SemanticFlag*, sem_allocate(c, sizeof(SemanticFlag)));
+    var variable = sem_control_node(c, block, KDeclare);
+    if !sem_ok(c) { return null; }
+    var n = sem_get(variable);
+    sem_set_type(&n.type, sem_type_new(c, SBool, 0, null));
+    n.op = HiddenFromRows; n.value = sem_control_literal(c, variable, 0);
+    if !sem_ok(c) || !sem_set_name(c, n, sem_control_name(c)) { return null; }
+    sem_add_local(c, variable);
+    sem_push_checked(c, &sem_get(block).locals, variable);
+    sem_region_insert(c, block, 0, variable);
+    *made = {next: last.flags, target: target, again: again, variable: variable};
+    last.flags = made;
+    return sem_ok(c) ? variable : null;
+}
+// The block around the loop of a statement. A plain `loop` gets one.
+fn sem_region_around(c: SemanticContext*, r: SemanticRegion*): void* {
+    var n = sem_get(r.node);
+    if n.kind != KLoop || !sem_ok(c) { return r.node; }
+    var round = sem_control_node(c, r.node, KLoop);
+    if round == null { return r.node; }
+    sem_get(round).body = n.body;
+    n.kind = KBlock; n.body = null;
+    sem_region_add(c, r.node, round);
+    return r.node;
+}
+// Adds `if flag { break; }` directly behind the loop, once.
+fn sem_region_look(c: SemanticContext*, r: SemanticRegion*, flag: void*, kind: u32): void {
+    var block = sem_region_around(c, r);
+    if !sem_ok(c) { return; }
+    var items = &sem_get(block).items;
+    var place = items.length;
+    while sem_get(items.data[place - 1]).kind != KLoop { place--; }
+    for (var i = place .. items.length) {
+        var other = sem_get(items.data[i]);
+        if other.kind == KIf && other.op == HiddenFromRows && sem_get(other.value).binding == flag { return; }
+    }
+    var look = sem_control_node(c, block, KIf);
+    var body = sem_control_node(c, look, KBlock);
+    if body == null || !sem_region_add(c, body, sem_control_node(c, body, kind)) { return; }
+    var n = sem_get(look);
+    n.op = HiddenFromRows; n.value = sem_control_read(c, look, flag); n.body = body;
+    sem_region_insert(c, block, place, look);
+}
+
+// An ordinary loop begins or ends. Inside of a region its exits wait as well, because a switch can lie
+// in between.
+fn sem_loop_open(c: SemanticContext*, node: void*): void {
+    c.loops++;
+    if c.region == null { return; }
+    var r = bits(SemanticRegion*, sem_allocate(c, sizeof(SemanticRegion)));
+    if r == null { return; }
+    *r = {outer: c.region, node: node, deferred: c.deferred, ..default};
+    c.region = r;
+}
+fn sem_loop_close(c: SemanticContext*): void {
+    c.loops--;
+    var r = c.region;
+    if r == null || r.note != null { return; }
+    c.region = r.outer;
+    for (var exit = r.exits; exit != null; exit = exit.next) { sem_region_leave(c, r, exit); }
+}
+
+// A statement with one of these forms, with all that stands in it.
+fn sem_region(c: SemanticContext*, n: void*, depth: u32, block: void*): u32 {
+    var r = sem_region_begin(c, n, depth, block);
+    if r == null { return FlowNext; }
+    var flow = FlowStop;
+    loop {
+        var body = sem_region_next(c, r, flow);
+        if body == null { return sem_ok(c) ? sem_region_finish(c, r) : FlowNext; }
+        flow = sem_block(c, body, depth + RegionNesting);
+    }
+}
+
+// What a `break`, `continue` or `yield` leaves. Null is the loop around all regions, or an error.
+fn sem_region_target(c: SemanticContext*, n: void*): SemanticRegion* {
+    var label = sem_member(n, "target");
+    var name = label == null ? null : sem_identifier(c, label);
+    var mark = label == null ? null : sem_lexical_mark(label);
+    var yields = sem_is(n, Rule.CoreYield);
+    if !sem_ok(c) { return null; }
+    for (var r = c.region; r != null; r = r.outer) {
+        var kind = r.note == null ? RegionLoop : sem_get(r.note).op;
+        if label != null ? r.name != null && r.mark == mark && sem_equal(r.name, name)
+            : yields ? (kind == RegionIf || kind == RegionSwitch) && sem_get(r.note).locals.length != 0 : kind == RegionLoop { return r; }
+    }
+    if label != null { sem_fail(c, label, sem_region_text(c, "No block or loop around this has the name '", name, "'")); }
+    else if yields { sem_fail(c, n, "yield needs an if or switch around it that hands on values"); }
+    else if c.loops == 0 { sem_fail(c, n, sem_is(n, Rule.CoreContinue) ? "continue requires an enclosing loop" : "break requires an enclosing loop"); }
+    return null;
+}
+fn sem_region_exit(c: SemanticContext*, n: void*): u32 {
+    var again = sem_is(n, Rule.CoreContinue);
+    var target = sem_region_target(c, n);
+    if !sem_ok(c) || sem_node_result(c, n, KBlock) == null { return FlowStop; }
+    var d = target == null || target.note == null ? null : sem_get(target.note);
+    if again && d != null && d.op != RegionLoop { sem_fail(c, n, "Only a loop can continue"); return FlowStop; }
+    var wanted = d == null ? sem_list(c) : again ? &d.parameters : &d.locals;
+    var values = sem_region_values(c, n, sem_collect(c, sem_member(n, "values"), Rule.CoreCallArgument), 0, wanted);
+    if values == null { return FlowStop; }
+
+    // The values are known. Now everything that was deferred since the target began.
+    var cleanup = target == null ? sem_defer_emit(c, n, null, c.loops) : sem_defer_emit(c, n, target.deferred, 0);
+    if !sem_ok(c) || (cleanup & FlowNext) == 0 { return FlowStop; }
+    sem_region_hand(c, n, d == null ? again ? CutContinue : CutBreak : again ? CutNext : CutLeave, d == null ? null : target.note, wanted, values);
+
+    var exit = bits(SemanticExit*, sem_allocate(c, sizeof(SemanticExit)));
+    if exit == null { return FlowStop; }
+    // Without a region around it, a loop has its exits itself: nothing lies in between.
+    var holder = target ?? c.region;
+    *exit = {node: n, from: c.region, again: again, ..default};
+    if holder == null { sem_region_leave(c, null, exit); return again ? FlowContinue : FlowBreak; }
+    while target == null && holder.outer != null { holder = holder.outer; }
+    var list = target == null ? &holder.outside : &holder.exits;
+    exit.next = *list;
+    *list = exit;
+    if d == null { return again ? FlowContinue : FlowBreak; }
+    if !again { target.left = true; }
+    return FlowStop;
+}
+// Checks the values that an exit or jump hands on, from `first` on, each one before the next.
+fn sem_region_values(c: SemanticContext*, n: void*, given: vector(void*)*, first: usize, wanted: vector(void*)*): vector(void*)* {
+    var values = sem_list(c);
+    if values == null || given == null || wanted == null { return null; }
+    if given.length - first != wanted.length {
+        var count = sem_decimal(c, convert(u64, wanted.length));
+        sem_fail(c, n, sem_region_text(c, "What this leads to takes ", count, wanted.length == 1 ? " value" : " values"));
+        return null;
+    }
+    for (var i: usize = 0 .. wanted.length) {
+        var value = sem_operand(c, given.data[first + i], &sem_get(wanted.data[i]).type);
+        if !sem_push_checked(c, values, sem_region_value(c, n, value)) { return null; }
+    }
+    return sem_ok(c) ? values : null;
+}
+// Writes the values into the variables of the target, behind a cut of this kind. No value reads one of
+// these variables, so the order doesn't matter.
+fn sem_region_hand(c: SemanticContext*, n: void*, kind: u32, about: void*, wanted: vector(void*)*, values: vector(void*)*): void {
+    sem_region_cut(c, n, kind, about);
+    for (var i: usize = 0 .. values.length) { sem_region_store(c, n, wanted.data[i], values.data[i]); }
+}
+
+// The variables that get the values of a label. The first one who needs them makes them, a jump or the
+// label itself.
+fn sem_label_ready(c: SemanticContext*, label: void*): bool {
+    var n = sem_get(label);
+    var names = n.parameters.length != 0 ? null : sem_region_names(c, label);
+    if names == null { return sem_ok(c); }
+    foreach (var name in names) {
+        var slot = sem_region_slot(c, name, sem_member(name, "type"));
+        if slot == null || !sem_push_checked(c, &n.parameters, slot) { return false; }
+    }
+    return true;
+}
+fn sem_label_enter(c: SemanticContext*, label: void*): void {
+    if !sem_label_ready(c, label) { return; }
+    var names = sem_region_names(c, label);
+    if names == null { return; }
+    for (var i: usize = 0 .. names.length) { if !sem_region_known(c, names.data[i], sem_get(label).parameters.data[i]) { return; } }
+}
+// `jump(label, a, b);` is the call `n`.
+fn sem_label_jump(c: SemanticContext*, n: void*, label: void*): void {
+    if sem_node_result(c, n, KBlock) == null || !sem_label_ready(c, label) { return; }
+    var wanted = &sem_get(label).parameters;
+    var values = sem_region_values(c, n, sem_collect(c, sem_member(n, "args"), Rule.CoreCallArgument), 1, wanted);
+    if values == null { return; }
+    sem_region_hand(c, n, CutJump, label, wanted, values);
+    var jump = sem_control_node(c, n, KJump);
+    if !sem_region_add(c, n, jump) { return; }
+    sem_get(jump).binding = label;
+    sem_set_name(c, sem_get(jump), sem_name(sem_get(label)));
+}
+// A jump can come before the label, so the variables stand at the beginning of the function. That moves
+// the labels.
+fn sem_label_variables(c: SemanticContext*, body: void*): void {
+    var items = &sem_get(body).items;
+    var found = sem_list(c);
+    if found == null { return; }
+    foreach (var item in items) {
+        if sem_get(item).kind != KLabel { continue; }
+        foreach (var parameter in &sem_get(item).parameters) { sem_push_checked(c, found, parameter); }
+    }
+    if found.length == 0 { return; }
+    foreach (var item in items) { sem_push_checked(c, found, item); }
+    if !sem_ok(c) || !items.reserve(found.length) { return; }
+    items.length = found.length;
+    for (var i: usize = 0 .. found.length) {
+        items.data[i] = found.data[i];
+        if sem_get(found.data[i]).kind == KLabel { sem_get(found.data[i]).index = i; }
+    }
+}
+
+// Whether a program tries to change a name for a value, or to take its address. Tells it, too.
+fn sem_region_refuses(c: SemanticContext*, n: void*, place: void*): bool {
+    var value = sem_get(place);
+    if !sem_ok(c) || value == null || value.kind != KOperand || value.binding == null || !sem_region_fixed(value.binding) { return false; }
+    sem_fail(c, n, sem_region_text(c, "'", sem_name(sem_get(value.binding)), "' is a name for a value. Nothing can change it, and it has no address"));
+    return true;
+}
+
+// `var name: type place(4);` stands at this byte of the frame that `frame(8)` gives the function.
+fn sem_frame_place(c: SemanticContext*, n: void*): void {
+    var place = sem_member(n, "place");
+    var value = sem_get(n);
+    if place == null || !sem_ok(c) || value.op == DeclarePlaced { return; }
+    var function = sem_get(c.current);
+    if function.length == 0 { sem_fail(c, n, "A variable can only have a place where something says how large the frame is"); return; }
+    var byte = sem_region_number(c, place);
+    if !sem_ok(c) { return; }
+    var size = convert(u64, semantic_size(&value.type));
+    var frame = convert(u64, function.length - 1);
+    if byte % convert(u64, semantic_alignment(&value.type)) != 0 || byte > frame || size > frame - byte {
+        sem_fail(c, n, "The variable does not fit at this place of the frame");
+        return;
+    }
+    value.op = DeclarePlaced;
+    function.frame_size = value.byte_offset;
+    value.byte_offset = convert(usize, byte);
+}
+fn sem_region_number(c: SemanticContext*, source: void*): u64 {
+    var text = sem_tokens(c, source);
+    return sem_ok(c) ? sem_literal_magnitude(c, source, text) : 0;
+}
+// What stands between the type of a function and its body, or null.
+fn sem_function_mark(n: void*): void* {
+    var mark = sem_member(n, "mark");
+    while mark != null && !sem_is(mark, Rule.CoreFunctionMark) { mark = sem_child(mark, 0); }
+    return mark;
+}
+// `var frame(8);` gives the code outside of all functions so many bytes, with the variables of the module.
+fn sem_module_frame(c: SemanticContext*, n: void*): bool {
+    if !sem_is(n, Rule.CoreFrame) || !sem_frame_name(c, n) { return false; }
+    sem_function_frame(c, c.program.root, sem_member(n, "frame"));
+    return true;
+}
+fn sem_frame_name(c: SemanticContext*, n: void*): bool {
+    var name = sem_identifier(c, sem_member(n, "name"));
+    if sem_ok(c) && !sem_equal(name, "frame") { sem_fail(c, n, "A variable needs a type or a value. Only `var frame(8);` has a number there, the size of the frame"); }
+    return sem_ok(c);
+}
+// Keeps the size of the frame for the rows in `length`, plus 1. All variables without a place lie behind it, also those
+// of the modules that a module imports.
+fn sem_function_frame(c: SemanticContext*, function: void*, frame: void*): void {
+    if frame == null { return; }
+    var bytes = sem_region_number(c, frame);
+    if !sem_ok(c) { return; }
+    if bytes > convert(u64, SemanticLocalStorageLimit) { sem_fail(c, frame, "Foundation local storage exceeds 4 MiB"); return; }
+    var owner = sem_get(function);
+    if owner.length != 0 { sem_fail(c, frame, "There is only one frame, and its size is known already"); return; }
+    owner.frame_size = convert(usize, bytes); owner.length = owner.frame_size + 1;
+}
+// `fn select(...): T instruction { ... }` does what the instruction with this name does. The rows have
+// that instruction for a call of it. Its code stands in `op`.
+fn sem_function_instruction(c: SemanticContext*, n: void*): void {
+    if sem_member(sem_function_mark(n), "instruction") == null || !sem_ok(c) { return; }
+    var name = sem_identifier(c, sem_member(n, "name"));
+    var function = sem_get(n);
+    for (var i: u32 = 1 .. OpCodeCount) {
+        var facts = operation_facts(convert(OpCode, i));
+        if !sem_ok(c) || facts.name == null || !sem_equal(facts.name, name) { continue; }
+        var fields = &facts.a;
+        var count: usize = 0;
+        while count < 3 && (fields[count].takes != 0 || fields[count].holds == OpHolds.Number) { count++; }
+        if count == function.parameters.length && (count == 3 || fields[count].holds == OpHolds.None) && (facts.effects & (OpRegion | OpLeaves)) == 0 && facts.gives != OpGives.Ending {
+            function.op = i;
+            return;
+        }
+    }
+    if sem_ok(c) { sem_fail(c, n, sem_region_text(c, "No instruction has the name '", name, "' and takes only such values")); }
+}
+
+// An async function gets new blocks and labels, and its variables move. Its rows come from the old form
+// alone.
+fn sem_region_forget(c: SemanticContext*, body: void*): void {
+    var pending = sem_list(c);
+    if pending == null || body == null || !sem_push_checked(c, pending, body) { return; }
+    while pending.length != 0 {
+        pending.length--;
+        var n = sem_get(pending.data[pending.length]);
+        if n.kind == KBlock || n.kind == KIf || n.kind == KDeclare { n.op = 0; }
+        if n.kind == KBlock { n.binding = null; }
+        if n.kind == KLabel { n.parameters.length = 0; }
+        if n.kind != KBlock && n.kind != KIf && n.kind != KLoop { continue; }
+        if n.body != null { sem_push_checked(c, pending, n.body); }
+        if n.otherwise != null { sem_push_checked(c, pending, n.otherwise); }
+        foreach (var item in &n.items) { if !sem_push_checked(c, pending, item) { return; } }
+    }
+}

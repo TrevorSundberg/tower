@@ -41,6 +41,18 @@ fn low_bits_mask(width: u32): u64 {
     return power - 1;
 }
 
+// The opposite order of the parts of a word with `width` bits, which have `part` bits each: 8 for its
+// bytes, 1 for its bits. Both are powers of two, and the bits above the word are 0.
+fn reverse_parts_u64(value: u64, width: u32, part: u32): u64 {
+    // Its halves change places, then the halves of both, and so on.
+    for (var half = width / 2; half >= part; half /= 2) {
+        var count = convert(u64, half);
+        var low = maxof(u64) / ((convert(u64, 1) << count) + 1);   // `half` ones, as many zeros, and so on.
+        value = ((value & low) << count) | ((value >> count) & low);
+    }
+    return value;
+}
+
 // The magnitude of the most negative i64 is representable in u64.
 fn unsigned_magnitude_i64(value: i64): u64 {
     var word = bits(u64, value);

@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
+import tower;
+import machine_parts;
+import machine_types;
+
+// The tables with which Windows, a debugger or a C++ program finds the caller of a function. All of
+// them come from the steps of its frame, see machine_types.tower.
+
+// An entry is written twice. The first time it has no place yet, and only its length counts.
+struct FrameBytes { at: u8*; length: u32; }
+fn frame_put(b: FrameBytes*, value: u64, count: u32): void {
+    if b.at != null { machine_store(b.at + b.length, value, count); }
+    b.length += count;
+}
+// A number with 7 bits in each byte, the lowest ones first.
+fn frame_number(b: FrameBytes*, value: u32): void {
+    var rest = value;
+    while rest >= 128 { frame_put(b, rest & 127 | 128, 1); rest >>= 7; }
+    frame_put(b, rest, 1);
+}
+
+// Where what belongs to the caller begins: so many bytes above this register.
+struct FrameBase { register: u32; amount: u32; }
+var X64Stack: u32 = 4;
+var Arm64Stack: u32 = 31;
+fn frame_begin(arm64: bool): FrameBase { return arm64 ? {register: Arm64Stack, amount: 0} : {register: X64Stack, amount: 8}; }
+// So many steps belong to the start of a function. The next one takes something back.
+fn frame_start_steps(f: MachineFunction*, arm64: bool): u32 {
+    var base = frame_begin(arm64); var stack = base.register;
+    for (var i: u32 = 0 .. f.step_count) {
+        var step = f.steps[i];
+        if step.kind == MachineFrameKind.Gone || step.kind == MachineFrameKind.Again { return i; }
+        if step.kind == MachineFrameKind.Saved { continue; }
+        if step.register == stack && (base.register != stack || step.amount < base.amount) { return i; }
+        base = {register: step.register, amount: step.amount};
+    }
+    return f.step_count;
+}
+// Whether the function begins to take back its frame with this step. `start` are the steps of its start.
+fn frame_ends_at(f: MachineFunction*, start: u32, i: u32): bool { return i == start || i > start && f.steps[i - 1].kind == MachineFrameKind.Again; }
+// Whether more code follows behind this end, for which the frame is there again.
+fn frame_goes_on(f: MachineFunction*, i: u32): bool {
+    while i < f.step_count && f.steps[i].kind != MachineFrameKind.Again { i++; }
+    return i != f.step_count;
+}
+
+// The table of Linux and, for some functions, of macOS. It has a small program for each function.
+var DwarfCommonBytes: u32 = 24;
+enum DwarfStep: u8 {
+    None = 0, Advance1 = 2, Advance2 = 3, Advance4 = 4, SavedFar = 5, CallerFar = 6, Remember = 10, Recall = 11, Base = 12, BaseRegister = 13, BaseAmount = 14,
+    Advance = 64, Saved = 128, Caller = 192   // The lower 6 bits are the distance or the register.
+}
+fn dwarf_put(b: FrameBytes*, step: DwarfStep): void { frame_put(b, convert(u64, step), 1); }
+fn dwarf_register(arm64: bool, register: u32): u32 {
+    if arm64 { return register < MachineFloats ? register : register - MachineFloats + 64; }
+    var first: u8[8] = {0, 2, 1, 3, 7, 6, 4, 5};
+    return register < 8 ? convert(u32, first[register]) : register < MachineFloats ? register : register - MachineFloats + 17;
+}
+// What all functions have in common. `width` is how many bytes an address takes in the entries.
+// Upstream: llvm@23.1.8 llvm/lib/MC/MCDwarf.cpp FrameEmitterImpl::EmitCIE idea
+fn dwarf_common(b: FrameBytes*, arm64: bool, width: u32): void {
+    var begin = frame_begin(arm64);
+    frame_put(b, DwarfCommonBytes - 4, 4); frame_put(b, 0, 4);
+    frame_put(b, 1, 1); frame_put(b, b'z', 1); frame_put(b, b'R', 1); frame_put(b, 0, 1);
+    // All distances in the code count in instructions, and those on the stack in steps of -8.
+    frame_put(b, arm64 ? 4 : 1, 1); frame_put(b, 120, 1); frame_put(b, arm64 ? 30 : 16, 1);
+    // An address is the distance from where it stands.
+    frame_put(b, 1, 1); frame_put(b, width == 4 ? 27 : 16, 1);
+    dwarf_put(b, DwarfStep.Base); frame_number(b, dwarf_register(arm64, begin.register)); frame_number(b, begin.amount);
+    // The address to return to lies on the stack.
+    if !arm64 { frame_put(b, convert(u64, DwarfStep.Saved) | 16, 1); frame_number(b, 1); }
+    while b.length % DwarfCommonBytes != 0 { dwarf_put(b, DwarfStep.None); }
+}
+// The entry of a function. `front` is how far in front of it the table begins, and `begin` what stands for
+// where the function begins. It gets at least `bytes` bytes.
+// Upstream: llvm@23.1.8 llvm/lib/MC/MCDwarf.cpp FrameEmitterImpl::EmitFDE idea
+fn dwarf_entry(b: FrameBytes*, f: MachineFunction*, arm64: bool, width: u32, front: u32, begin: u64, bytes: u32): void {
+    var start = b.length;
+    frame_put(b, 0, 4); frame_put(b, front + 4, 4);
+    frame_put(b, begin, width); frame_put(b, f.bytes, width); frame_put(b, 0, 1);
+    dwarf_steps(b, f, arm64);
+    while (b.length - start) % 4 != 0 || b.length - start < bytes { dwarf_put(b, DwarfStep.None); }
+    if b.at != null { machine_store(b.at + start, b.length - start - 4, 4); }
+}
+// Upstream: llvm@23.1.8 llvm/lib/MC/MCDwarf.cpp FrameEmitterImpl::emitCFIInstruction adapted
+fn dwarf_steps(b: FrameBytes*, f: MachineFunction*, arm64: bool): void {
+    var begin = frame_begin(arm64); var base = begin; var before = begin;
+    var at: u32 = 0; var saved: u64 = 0; var start = frame_start_steps(f, arm64);
+    for (var i: u32 = 0 .. f.step_count) {
+        var step = f.steps[i]; var register = dwarf_register(arm64, step.register);
+        dwarf_advance(b, arm64 ? (step.at - at) / 4 : step.at - at);
+        at = step.at;
+        if frame_ends_at(f, start, i) && frame_goes_on(f, i) { dwarf_put(b, DwarfStep.Remember); before = base; }
+        match step.kind {
+            MachineFrameKind.Base => { dwarf_base(b, &base, {register: step.register, amount: step.amount}, arm64); }
+            MachineFrameKind.Saved => {
+                if register < 64 { frame_put(b, convert(u64, DwarfStep.Saved) | register, 1); } else { dwarf_put(b, DwarfStep.SavedFar); frame_number(b, register); }
+                frame_number(b, step.amount / 8);
+                saved |= convert(u64, 1) << step.register;
+            }
+            MachineFrameKind.Gone => {
+                dwarf_base(b, &base, begin, arm64);
+                for (var k: u32 = 0 .. 64) {
+                    if (saved >> k & 1) == 0 { continue; }
+                    register = dwarf_register(arm64, k);
+                    if register < 64 { frame_put(b, convert(u64, DwarfStep.Caller) | register, 1); } else { dwarf_put(b, DwarfStep.CallerFar); frame_number(b, register); }
+                }
+            }
+            _ => { dwarf_put(b, DwarfStep.Recall); base = before; }
+        }
+    }
+}
+// Upstream: llvm@23.1.8 llvm/lib/MC/MCDwarf.cpp MCDwarfFrameEmitter::encodeAdvanceLoc adapted
+fn dwarf_advance(b: FrameBytes*, distance: u32): void {
+    if distance == 0 { return; }
+    if distance < 64 { frame_put(b, convert(u64, DwarfStep.Advance) | distance, 1); }
+    else if distance < 256 { dwarf_put(b, DwarfStep.Advance1); frame_put(b, distance, 1); }
+    else if distance < 65536 { dwarf_put(b, DwarfStep.Advance2); frame_put(b, distance, 2); }
+    else { dwarf_put(b, DwarfStep.Advance4); frame_put(b, distance, 4); }
+}
+fn dwarf_base(b: FrameBytes*, base: FrameBase*, next: FrameBase, arm64: bool): void {
+    var moves = base.register != next.register; var grows = base.amount != next.amount;
+    if moves { dwarf_put(b, grows ? DwarfStep.Base : DwarfStep.BaseRegister); frame_number(b, dwarf_register(arm64, next.register)); }
+    else if grows { dwarf_put(b, DwarfStep.BaseAmount); }
+    if grows { frame_number(b, next.amount); }
+    *base = next;
+}
+
+// The table of Windows on x64. It says what the start of a function does, the last step first. How a
+// function ends, Windows sees in its instructions.
+enum WindowsStep: u32 { Push = 0, RoomFar = 1, Room = 2, Base = 3, Saved = 4, SavedFar = 5, SavedFloat = 8, SavedFloatFar = 9 }
+var WindowsSlots: u32 = 64;     // Each step takes up to 3 of them, and the 18 registers of a caller don't need more.
+struct WindowsSteps { slots: u16[64]; first: u32; }
+// Upstream: llvm@23.1.8 llvm/lib/MC/MCWin64EH.cpp EmitUnwindCode adapted
+fn windows_step(w: WindowsSteps*, at: u32, step: WindowsStep, detail: u32, more: u32, value: u32): void {
+    if w.first < more + 1 { w.first = 0; return; }
+    w.first -= more + 1;
+    w.slots[w.first] = convert(u16, at | convert(u32, step) << 8 | detail << 12);
+    for (var i: u32 = 0 .. more) { w.slots[w.first + 1 + i] = convert(u16, value >> (i * 16) & 65535); }
+}
+// False if the table can't say it.
+// Upstream: llvm@23.1.8 llvm/lib/MC/MCWin64EH.cpp EmitUnwindInfo idea
+fn windows_entry(b: FrameBytes*, f: MachineFunction*): bool {
+    var w: WindowsSteps = {first: WindowsSlots, ..default};
+    var amount: u32 = frame_begin(false).amount; var most = amount; var length: u32 = 0; var base: u32 = 0;
+    // A register lies so far above the stack register as it is when all room is made.
+    var count = frame_start_steps(f, false);
+    for (var i: u32 = 0 .. count) { if f.steps[i].kind == MachineFrameKind.Base && f.steps[i].register == X64Stack { most = f.steps[i].amount; } }
+    for (var i: u32 = 0 .. count) {
+        var step = f.steps[i]; var number = step.register & 15;
+        length = step.at;
+        if length > 255 { return false; }
+        if step.kind == MachineFrameKind.Base && step.register == X64Stack {
+            var room = step.amount - amount;
+            amount = step.amount;
+            if room <= 128 { windows_step(&w, step.at, WindowsStep.Room, room / 8 - 1, 0, 0); }
+            else if room / 8 < 65536 { windows_step(&w, step.at, WindowsStep.RoomFar, 0, 1, room / 8); }
+            else { windows_step(&w, step.at, WindowsStep.RoomFar, 1, 2, room); }
+        } else if step.kind == MachineFrameKind.Base {
+            var up = amount - step.amount;
+            if up % 16 != 0 || up > 240 { return false; }
+            base = number | up;
+            windows_step(&w, step.at, WindowsStep.Base, 0, 0, 0);
+        } else if i != 0 && f.steps[i - 1].at == step.at && f.steps[i - 1].kind == MachineFrameKind.Base && step.amount == amount && step.register < MachineFloats {
+            // One instruction makes the room and saves the register there.
+            w.slots[w.first] = convert(u16, step.at | convert(u32, WindowsStep.Push) << 8 | number << 12);
+        } else {
+            var float = step.register >= MachineFloats; var up = most - step.amount; var unit: u32 = float ? 16 : 8;
+            if up % unit != 0 { return false; }
+            // LLVM takes the long form from here on for both, though the short one of a vector register reaches twice as far.
+            if up < 524288 { windows_step(&w, step.at, float ? WindowsStep.SavedFloat : WindowsStep.Saved, number, 1, up / unit); }
+            else { windows_step(&w, step.at, float ? WindowsStep.SavedFloatFar : WindowsStep.SavedFar, number, 2, up); }
+        }
+    }
+    if w.first == 0 { return false; }
+    frame_put(b, 1, 1); frame_put(b, length, 1); frame_put(b, WindowsSlots - w.first, 1); frame_put(b, base, 1);
+    for (var i = w.first .. WindowsSlots) { frame_put(b, w.slots[i], 2); }
+    if b.length % 4 != 0 { frame_put(b, 0, 2); }
+    return true;
+}
+
+// The table of Windows on arm64. Each instruction of the start has a code, the last one first, and so has each
+// one of an end. A step doesn't say which register comes back from where, so the instructions are read, too.
+enum WindowsCode: u32 {
+    Room = 0, Record = 64, RecordRoom = 128, Base = 225, Nothing = 227, End = 228,                // These have one byte,
+    RoomFar = 49152, Pair = 51200, PairRoom = 52224, One = 53248, OneRoom = 54272, PairLink = 54784,     // these two,
+    Floats = 55296, FloatsRoom = 55808, Float = 56320, FloatRoom = 56832, BaseFar = 57856,
+    RoomFarther = 3758096384                                                                      // and this one four.
+}
+// The table counts them in groups of 4, and has 8 bits for that.
+struct WindowsCodes { bytes: u8[1020]; count: u32; bad: bool; }
+fn WindowsCodes_add(c: WindowsCodes*, code: u32): void {
+    var size: u32 = code > 65535 ? 4 : code > 255 ? 2 : 1;
+    if convert(usize, c.count + size) > countof(c.bytes) || code == 0 { c.bad = true; return; }
+    for (var i = size; i != 0; i--) { c.bytes[c.count++] = convert(u8, code >> (i - 1) * 8 & 255); }
+}
+// Where what belongs to the caller begins when the code gets to this place.
+fn frame_base(f: MachineFunction*, arm64: bool, at: u32): FrameBase {
+    var base = frame_begin(arm64); var before = base; var start = frame_start_steps(f, arm64);
+    for (var i: u32 = 0; i < f.step_count && f.steps[i].at <= at; i++) {
+        var step = f.steps[i];
+        if frame_ends_at(f, start, i) { before = base; }
+        if step.kind == MachineFrameKind.Base { base = {register: step.register, amount: step.amount}; }
+        else if step.kind == MachineFrameKind.Gone { base = frame_begin(arm64); }
+        else if step.kind == MachineFrameKind.Again { base = before; }
+    }
+    return base;
+}
+// The code for an instruction that saves or brings back registers of the caller on the stack. 0 for any other one.
+fn windows_saved(word: u32): u32 {
+    var top = word >> 24; var float = (word >> 26 & 1) != 0; var own: u32 = float ? 8 : 19;
+    var first = word & 31; var second = word >> 10 & 31;
+    if (word >> 5 & 31) != Arm64Stack || first < own || float && first > 15 { return 0; }
+    var register = first - own;
+    // How it changes the stack register: not at all, or by what it also says.
+    var moves = (word >> 23 & 3) != 2; var steps = word >> 15 & 127;
+    if word >> 25 == 84 || word >> 25 == 54 {
+        if steps >= 64 { steps = 128 - steps; if !moves { return 0; } }
+        if steps == (moves ? 0 : 64) { return 0; }
+        if moves { steps--; }
+        if first == 29 && second == 30 && !float { return convert(u32, moves ? WindowsCode.RecordRoom : WindowsCode.Record) | steps; }
+        if second == first + 1 { return convert(u32, float ? moves ? WindowsCode.FloatsRoom : WindowsCode.Floats : moves ? WindowsCode.PairRoom : WindowsCode.Pair) | register << 6 | steps; }
+        return second == 30 && !float && !moves && register % 2 == 0 ? convert(u32, WindowsCode.PairLink) | register / 2 << 6 | steps : 0;
+    }
+    if (word >> 23 & 1) != 0 { return 0; }
+    if top == 249 || top == 253 {
+        steps = word >> 10 & 4095;
+        return steps < 64 ? convert(u32, float ? WindowsCode.Float : WindowsCode.One) | register << 6 | steps : 0;
+    }
+    if top != 248 && top != 252 || (word >> 21 & 1) != 0 || (word >> 10 & 1) == 0 { return 0; }
+    steps = word >> 12 & 511;
+    if steps >= 256 { steps = 512 - steps; }
+    return steps % 8 == 0 && steps != 0 ? convert(u32, float ? WindowsCode.FloatRoom : WindowsCode.OneRoom) | register << 5 | steps / 8 - 1 : 0;
+}
+// The code for the instruction at this place. 0 if there is none.
+fn windows_code(f: MachineFunction*, at: u32): u32 {
+    var before = frame_base(f, true, at); var after = frame_base(f, true, at + 4);
+    var saved = windows_saved(convert(u32, machine_load(f.code + at, 4)));
+    if saved != 0 { return saved; }
+    for (var i: u32 = 0 .. f.step_count) { if f.steps[i].at == at + 4 && f.steps[i].kind == MachineFrameKind.Saved { return 0; } }
+    var room = after.amount > before.amount ? after.amount - before.amount : before.amount - after.amount;
+    if before.register != after.register {
+        // One of both registers gets its value from the other one.
+        var up = before.register == Arm64Stack ? before.amount - after.amount : after.amount - before.amount;
+        return up == 0 ? convert(u32, WindowsCode.Base) : up % 8 == 0 && up / 8 < 256 ? convert(u32, WindowsCode.BaseFar) | up / 8 : 0;
+    }
+    if room == 0 { return convert(u32, WindowsCode.Nothing); }
+    if room % 16 != 0 || before.register != Arm64Stack || room / 16 >= 16777216 { return 0; }
+    return convert(u32, room / 16 < 32 ? WindowsCode.Room : room / 16 < 2048 ? WindowsCode.RoomFar : WindowsCode.RoomFarther) | room / 16;
+}
+// The next place where the function ends, from this step on. Equal ends have the same codes.
+struct WindowsEnd { step: u32; at: u32; index: u32; }
+fn windows_next_end(f: MachineFunction*, c: WindowsCodes*, e: WindowsEnd*): bool {
+    while e.step < f.step_count && f.steps[e.step].kind == MachineFrameKind.Again { e.step++; }
+    if e.step == f.step_count || c.bad { return false; }
+    e.at = f.steps[e.step].at - 4;
+    while e.step < f.step_count && f.steps[e.step].kind != MachineFrameKind.Gone { e.step++; }
+    if e.step == f.step_count { c.bad = true; return false; }
+    e.index = c.count;
+    for (var at = e.at; at < f.steps[e.step].at; at += 4) { c.add(windows_code(f, at)); }
+    c.add(convert(u32, WindowsCode.End));
+    e.step++;
+    var length = c.count - e.index;
+    for (var from: u32 = 0; from + length <= e.index; from++) {
+        var same: u32 = 0;
+        while same < length && c.bytes[from + same] == c.bytes[e.index + same] { same++; }
+        if same == length { c.count = e.index; e.index = from; break; }
+    }
+    return !c.bad;
+}
+// Upstream: llvm@23.1.8 llvm/lib/MC/MCWin64EH.cpp ARM64EmitUnwindCode, ARM64EmitUnwindInfoForSegment adapted
+fn windows_entry_arm64(b: FrameBytes*, f: MachineFunction*): bool {
+    var c: WindowsCodes = default; var count = frame_start_steps(f, true); var ends: u32 = 0;
+    for (var at = count == 0 ? 0 : f.steps[count - 1].at; at != 0; at -= 4) { c.add(windows_code(f, at - 4)); }
+    c.add(convert(u32, WindowsCode.End));
+    var end: WindowsEnd = {step: count, ..default};
+    while windows_next_end(f, &c, &end) { ends++; }
+    while c.count % 4 != 0 { c.add(convert(u32, WindowsCode.Nothing)); }
+    // The table has 18 bits for the length of a function.
+    if c.bad || f.bytes >= 1048576 || ends > 65535 { return false; }
+    var words = c.count / 4; var far = ends > 31 || words > 31;
+    frame_put(b, f.bytes / 4 | (far ? 0 : ends << 22 | words << 27), 4);
+    if far { frame_put(b, ends | words << 16, 4); }
+    end = {step: count, ..default};
+    while windows_next_end(f, &c, &end) { frame_put(b, end.at / 4 | end.index << 22, 4); }
+    for (var i: u32 = 0 .. words * 4) { frame_put(b, c.bytes[i], 1); }
+    return true;
+}
+
+// macOS has a short form for what most functions do with the stack. If that isn't enough, it says so,
+// and the function has an entry as on Linux, too.
+var CompactBytes: u32 = 32;
+var CompactRoom: u32 = 33554432;
+var CompactRecord: u32 = 67108864;
+fn compact_more(arm64: bool): u32 { return arm64 ? 50331648 : 67108864; }
+// Upstream: llvm@23.1.8 llvm/lib/Target/X86/MCTargetDesc/X86AsmBackend.cpp DarwinX86AsmBackend::generateCompactUnwindEncoding idea
+// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64AsmBackend.cpp DarwinAArch64AsmBackend::generateCompactUnwindEncoding idea
+fn compact_frame(f: MachineFunction*, arm64: bool): u32 {
+    var base = frame_begin(arm64); var saved: u32 = 0; var record: u32 = 0;
+    for (var i: u32 = 0 .. frame_start_steps(f, arm64)) {
+        var step = f.steps[i];
+        if step.kind == MachineFrameKind.Base { base = {register: step.register, amount: step.amount}; }
+        else if step.kind == MachineFrameKind.Saved {
+            saved++;
+            // The record of a frame is the old base and the address to return to.
+            if step.register == 29 && step.amount == 16 || step.register == 30 && step.amount == 8 { record++; }
+        }
+    }
+    if arm64 && base.register == 29 && base.amount == 16 && saved == 2 && record == 2 { return CompactRecord; }
+    if base.register != frame_begin(arm64).register || saved != 0 { return compact_more(arm64); }
+    if arm64 { return base.amount % 16 == 0 && base.amount / 16 < 4096 ? CompactRoom | base.amount / 16 << 12 : compact_more(arm64); }
+    return base.amount / 8 < 256 ? CompactRoom | base.amount / 8 << 16 : compact_more(arm64);
+}

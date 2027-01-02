@@ -14,7 +14,9 @@ fn say_nothing(): void { scripted_system.length = 0; scripted_system.status = 0;
 
 export fn checker_system_memory(bytes: usize): void* {
     var memory = alloc(u8, bytes);
-    if memory != null { fill(memory, 0, bytes); }
+    // checker_refuse comes back in a test, which would then write to null and end without a word.
+    if memory == null { trap("The computer has no memory for this test", 0); }
+    fill(memory, 0, bytes);
     return bits(void*, memory);
 }
 export fn checker_system_pause(): void { trap("A test waits for a lock that nobody leaves", 0); }

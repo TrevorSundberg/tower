@@ -9,3 +9,5 @@ import host.file_watch_windows;
 import host.driver_execution;
 import host.driver_windows;
 import host.driver_paths_windows;
+// LLVM asks for it, see backend/library_memory_windows.tower.
+import host.no_heap;

@@ -1,4 +1,5 @@
 import tower;
+import library.byte_span;
 import library.text_builder;
 import library.vector;
 import host.language_image_file;
@@ -16,8 +17,10 @@ fn area_driver(check: Check*): void {
     language_image(check);
     exported_main(check);
     system_functions(check);
+    empty_units(check);
     names_of_files(check);
     held_files(check);
+    kept_results(check);
     test_lists(check);
     shader_tools(check);
     driver_program(check);
@@ -54,13 +57,12 @@ fn language_image(check: Check*): void {
     copied_files(check, "driver/compilers/share/tower", &language);
     // In the first one, the machine code of what writes nearly everything in the image is not optimized. It makes the
     // same file. So nothing in that is an address in the program, and no hole between two fields has some value.
-    var units: u8*[2][6] = {{"parser", "compiler/units/parser"}, {"template-build", "compiler/units/template_build"}, {"entities", "compiler/units/entities"},
-        {"integration", "compiler/parser_integration"}, {"baseline", "host/syntax_baseline"}, {"units", "compiler/frontend_units"}};
+    var units: u8*[6] = {"parser", "template-build", "entity-store", "parser-integration", "syntax-baseline", "frontend-units"};
     var parts: TextBuilder = default; defer parts.dispose();
-    foreach (var &unit in &units) {
-        set(check, "slow-unit", (*unit)[0]); set(check, "slow-source", (*unit)[1]);
-        test_unit(check, filled(check, null, "driver/slow/{slow-unit}"), filled(check, null, "{slow-source}.tower"));
-        parts.text("driver/slow/").text((*unit)[0]).text(" ");
+    foreach (var unit in &units) {
+        set(check, "slow", unit);
+        unit_copy(check, filled(check, null, "driver/slow/{slow}"), filled(check, null, "core/{slow}"));
+        parts.text("driver/slow/").text(unit).text(" ");
     }
     program(check, "driver/compilers/slow", parts.text("{compiler-parts}").c_text());
     step(check, {name: "driver/image of the language from another program", makes: "driver/compilers/slow.image", reads: "{build}/driver/compilers/share/tower", silent: true,
@@ -68,7 +70,7 @@ fn language_image(check: Check*): void {
     step(check, {name: "driver/the image of the language is the same from another program", silent: true,
         run: "{check} do same {build}/driver/compilers/slow.image {image}", ..default});
     // The second one has no heap of its own, like the one of a system that has not enough addresses for it.
-    program(check, "driver/compilers/without-heap", "core/driver core/compiler core/interpreter core/allocate-plain core/memory core/threads");
+    program(check, "driver/compilers/without-heap", "core/driver core/result-store core/compiler core/interpreter core/allocate-plain core/memory core/threads");
     step(check, {name: "driver/a compiler without a heap reads the language", shows: "The compiler reads the language where it has no heap.",
         run: "{build}/driver/language-image{exe} {build}/driver/compilers/without-heap{exe} {image} {scaffolding}/examples without-heap",
         reads: "{build}/driver/compilers/share/tower", ..default});
@@ -88,6 +90,18 @@ fn exported_main(check: Check*): void {
     step(check, {name: "driver/main of a library", run: "{build}/driver/exported-main{exe} one two", prints: "3", status: 3, ..default});
 }
 
+// The object of a module without functions says that it has no instructions. On x64 it has no symbols either.
+// Every computer links programs for Apple's systems.
+fn empty_units(check: Check*): void {
+    var processors = span_split("arm64 x86_64", " ");
+    foreach (var &processor in &processors) {
+        set(check, "apple-cpu", check_copy(*processor));
+        step(check, {name: "driver/unit without functions for {apple-cpu}-apple-macos11", makes: "driver/empty-unit-{apple-cpu}", silent: true,
+            run: "{tower} {inputs}/system_functions.tower --unit {scaffolding}/library/bytes_types.tower --target {apple-cpu}-apple-macos11 -o {build}/driver/empty-unit-{apple-cpu} --depfile {build}/driver/empty-unit-{apple-cpu}.d",
+            depfile: "{build}/driver/empty-unit-{apple-cpu}.d", ..default});
+    }
+}
+
 // A program may call the C library of the system without naming it.
 fn system_functions(check: Check*): void {
     step(check, {name: "driver/system-functions (program)", makes: "driver/system-functions{exe}", depfile: "{build}/driver/system-functions.d",
@@ -105,13 +119,25 @@ fn names_of_files(check: Check*): void {
         shows: "Names, arguments and texts with letters of every script are right.", ..default});
 }
 
-// Virus scanners open new files. Windows then refuses to replace them for a moment.
+// Virus scanners open new files, and Windows on Arm keeps a program open when it has ended. Windows
+// then refuses to replace or remove them for a moment.
 fn held_files(check: Check*): void {
     var name = "driver/files that another program has open";
     tool(check, "driver/held-files", "tests/driver_held_files.tower");
-    step(check, {name: name, run: "{build}/driver/held-files{exe} {tower} {scaffolding}",
-        reads: with_used(check, name, "scaffolding/foundation.tower scaffolding/library/graphics/shader.tower"),
-        shows: "Files that another program has open for a moment are replaced.", ..default});
+    step(check, {name: name, run: "{build}/driver/held-files{exe} {tower} {scaffolding} {scaffolding}/host/{tool-targets}.tower",
+        reads: with_used(check, name, "scaffolding/foundation.tower scaffolding/library/graphics/shader.tower scaffolding/host/{tool-targets}.tower scaffolding/tests/driver_inputs/starts_itself.tower"),
+        shows: "Files that another program has open for a moment are replaced and removed.", ..default});
+}
+
+// --store FOLDER: what LLVM takes long to make stays in a folder.
+fn kept_results(check: Check*): void {
+    tool(check, "driver/store-checks", "tests/result_store_checks.tower");
+    step(check, {name: "driver/a store of results", run: "{build}/driver/store-checks{exe}", shows: "A store gives back what it was given, or nothing.", ..default});
+    var name = "driver/the compiler with a store and without it";
+    tool(check, "driver/store", "tests/driver_store.tower");
+    step(check, {name: name, run: "{build}/driver/store{exe} {tower} {scaffolding}/examples", with: "TOWER_STORE",
+        reads: with_used(check, name, "scaffolding/examples/templates.tower scaffolding/examples/structs.tower scaffolding/examples/collections.tower scaffolding/examples/match.tower scaffolding/examples/increment.tower scaffolding/examples/increment_test.tower"),
+        shows: "The compiler does the same with a store and without it.", ..default});
 }
 
 // The list of the tests that ran, and the search for tests that are in no list.

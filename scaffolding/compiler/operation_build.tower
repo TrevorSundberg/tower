@@ -31,13 +31,14 @@ struct OpBuilder {
     writer: BodyWriter;        // Set its budget before the first function. It outlives the builder.
     pointer_bytes: u32;
     checks_indices: bool;      // An index outside of its array traps.
-    cards: bool;               // Calls become operations that only graphics cards have.
+    cards: bool;               // For a graphics card, which has more operations.
     intrinsics: void*;         // From attribute_intrinsics.
     // Why there are no rows, and where. Without a text, writer.error tells it.
     problem: u8*; place: usize;
     start: usize;              // Of the function, in the source.
     origin: u32;               // The place of the current statement.
     root: bool;                // It is the program's own code, outside of every function.
+    frame_bytes: u64;          // With the variables that lie behind the frame that the source asks for.
     labeled: bool;
     variables: work_vector(OpVariable);  // Those of the function by their number.
     unread: work_vector(void*);
@@ -60,10 +61,12 @@ var OpVariableAddress: u8 = 2;   // The program takes its address.
 var OpVariableCrosses: u8 = 4;   // It is used behind a later label than the one before its declaration.
 var OpVariableMemory: u8 = 8;    // It is in memory, and has its row.
 
-enum OpBlockKind: u8 { Plain, If, Else, Loop }
+enum OpBlockKind: u8 { Plain, If, Else, Loop, Block, Case }
 struct OpBlock {
     items: vector(void*)*; next: usize;
     otherwise: void*;    // The second half of an if.
+    note: void*;         // What semantic_regions.tower tells about it. Null for a block without.
+    part: usize;         // The case of a switch.
     row: u32;            // Of its beginning.
     loop_row: u32;       // Of the loop that a break leaves here.
     kind: OpBlockKind;
@@ -86,7 +89,8 @@ fn operation_build(b: OpBuilder*, function: void*, body: Body*): bool {
     b.unread.length = 0; b.blocks.length = 0; b.values.length = 0; b.labels.length = 0; b.jumps.length = 0; b.signatures.length = 0;
     var code = b.root ? n : sem_get(n.body);
     body_begin(&b.writer, code.items.length);
-    b.writer.frame_bytes = convert(u64, n.frame_size);
+    b.frame_bytes = convert(u64, n.frame_size);
+    b.writer.frame_bytes = n.length == 0 ? b.frame_bytes : convert(u64, n.length - 1);
     if !build_failed(b) { b.writer.error = b.variables.reserve_result(b.writer.budget, n.locals.length); }
     if build_failed(b) { return false; }
     b.variables.length = n.locals.length;
@@ -95,7 +99,7 @@ fn operation_build(b: OpBuilder*, function: void*, body: Body*): bool {
     build_look_through(b, &code.items);
     if b.labeled { for (var i: usize = 0 .. code.items.length) { build_push(b, &b.labels, 0); } }
     build_write_start(b, n);
-    build_open(b, code, OpBlockKind.Plain, 0, null);
+    build_open(b, code, OpBlockKind.Plain, 0, null, null);
     while b.blocks.length != 0 && !build_failed(b) { build_write_next(b); }
     if build_failed(b) { return false; }
     if !b.writer.left {
@@ -121,7 +125,10 @@ fn build_push(T: type, b: OpBuilder*, column: work_vector(T)*, element: T): void
 fn build_look_through(b: OpBuilder*, items: vector(void*)*): void {
     var section: u32 = 0;
     foreach (var item in items) {
-        if sem_get(item).kind == KLabel { section++; b.labeled = true; }
+        if sem_get(item).kind == KLabel {
+            section++; b.labeled = true;
+            foreach (var taken in &sem_get(item).parameters) { var variable = build_variable(b, taken); if variable != null { variable.section = section; } }
+        }
         build_look_at(b, item);
         while b.unread.length != 0 && !build_failed(b) {
             b.unread.length--;
@@ -142,7 +149,9 @@ fn build_look_into(b: OpBuilder*, node: void*, section: u32): void {
         if variable != null && variable.section != section && sem_get(n.binding).kind != KParameter { variable.flags |= OpVariableCrosses; }
         return;
     }
-    if n.kind == KAssign { build_mark(b, n.target, OpVariableChanges); }
+    // What a block, loop or label hands on is no change. The rows have a new value there.
+    var hands = n.kind == KAssign && build_hands(n);
+    if n.kind == KAssign { if hands { build_look_at(b, n.value); return; } build_mark(b, n.target, OpVariableChanges); }
     if n.kind == KAddress {
         // The address of a field or element is an address of its variable.
         var place = n.value;
@@ -153,9 +162,14 @@ fn build_look_into(b: OpBuilder*, node: void*, section: u32): void {
         }
         build_mark(b, place, OpVariableAddress);
     }
-    build_look_at(b, n.value); build_look_at(b, n.target); build_look_at(b, n.left); build_look_at(b, n.right); build_look_at(b, n.third);
-    build_look_at(b, n.body); build_look_at(b, n.otherwise);
-    foreach (var item in &n.items) { build_look_at(b, item); }
+    // The last one is looked at first. So every declaration comes before its uses, which need its section.
+    for (var i = n.items.length; i != 0;) { build_look_at(b, n.items.data[--i]); }
+    build_look_at(b, n.otherwise); build_look_at(b, n.body);
+    build_look_at(b, n.third); build_look_at(b, n.right); build_look_at(b, n.left); build_look_at(b, n.target); build_look_at(b, n.value);
+}
+fn build_hands(n: FoundationNode*): bool {
+    var target = sem_get(n.target);
+    return target.kind == KOperand && target.binding != null && sem_get(target.binding).op == DeclareFixed;
 }
 fn build_mark(b: OpBuilder*, place: void*, flag: u8): void {
     var n = sem_get(place);
@@ -210,20 +224,21 @@ fn build_write_start(b: OpBuilder*, n: FoundationNode*): void {
         var l = sem_get(local);
         if l.kind != KDeclare || build_failed(b) { continue; }
         var variable = build_variable(b, local);
-        if variable == null || (variable.flags & OpVariableCrosses) == 0 || semantic_aggregate(&l.type) { continue; }
+        if variable == null || (variable.flags & OpVariableCrosses) == 0 || l.op == DeclarePlaced || semantic_aggregate(&l.type) { continue; }
         build_place_variable(b, local, l, variable);
         build_add(b, OpCode.Store, 0, variable.row, build_number(b, &l.type, 0), 0);
     }
 }
 fn build_place_variable(b: OpBuilder*, declaration: void*, n: FoundationNode*, variable: OpVariable*): void {
+    if convert(u64, n.byte_offset) >= b.writer.frame_bytes { b.writer.frame_bytes = b.frame_bytes; }
     variable.row = build_add(b, OpCode.Local, build_pointer(b, &n.type), convert(u32, n.byte_offset), 0, 0);
     variable.flags |= OpVariableMemory;
     build_name(b, declaration, n, variable.row);
 }
 
-fn build_open(b: OpBuilder*, block: FoundationNode*, kind: OpBlockKind, row: u32, otherwise: void*): void {
+fn build_open(b: OpBuilder*, block: FoundationNode*, kind: OpBlockKind, row: u32, otherwise: void*, note: void*): void {
     var loop_row = kind == OpBlockKind.Loop ? row : b.blocks.length == 0 ? 0 : b.blocks.data[b.blocks.length - 1].loop_row;
-    build_push(b, &b.blocks, init(OpBlock) {items: &block.items, otherwise: otherwise, row: row, loop_row: loop_row, kind: kind, ..default});
+    build_push(b, &b.blocks, init(OpBlock) {items: &block.items, otherwise: otherwise, note: note, row: row, loop_row: loop_row, kind: kind, ..default});
 }
 // The next statement of the innermost block, or its end.
 fn build_write_next(b: OpBuilder*): void {
@@ -241,47 +256,57 @@ fn build_write_next(b: OpBuilder*): void {
     if ended.kind == OpBlockKind.Loop && !b.writer.left { build_add(b, OpCode.Next, 0, 0, 0, ended.row); }
     if ended.kind == OpBlockKind.If && ended.otherwise != null && sem_get(ended.otherwise).items.length != 0 {
         build_add(b, OpCode.Else, 0, 0, 0, 0);
-        build_open(b, sem_get(ended.otherwise), OpBlockKind.Else, ended.row, null);
+        build_open(b, sem_get(ended.otherwise), OpBlockKind.Else, ended.row, null, ended.note);
         return;
     }
-    build_add(b, OpCode.End, 0, 0, 0, 0);
+    if ended.kind == OpBlockKind.Case && ended.part + 1 < sem_get(ended.note).items.length { build_case(b, ended.note, ended.row, ended.part + 1); return; }
+    build_end(b, ended.note);
+}
+// The end of a block, loop, if or switch, with its results.
+fn build_end(b: OpBuilder*, note: void*): void {
+    var results = note == null ? null : &sem_get(note).locals;
+    var count = results == null ? 0 : convert(u32, results.length);
+    var end = build_add(b, OpCode.End, count == 1 ? build_type(b, &sem_get(results.data[0]).type) : 0, 0, count, 0);
+    if count == 0 || build_failed(b) { return; }
+    // If nothing leaves it there are no results, and nothing behind it runs.
+    if b.writer.left { b.writer.ops.data[end].b = 0; b.writer.ops.data[end].type = 0; return; }
+    build_take(b, results, end, count == 1 ? OpCode.None : OpCode.Result);
+}
+// Gives each variable of the list its value, from rows with this code directly behind `row`. Without a
+// code there is one variable, and `row` itself has the value. The source's names for them follow as
+// declarations that read these variables, and nothing else does.
+fn build_take(b: OpBuilder*, variables: vector(void*)*, row: u32, code: OpCode): void {
+    var number: u32 = 0;
+    if code != OpCode.None { foreach (var variable in variables) { build_add(b, code, build_type(b, &sem_get(variable).type), number++, 0, 0); } }
+    for (var i: u32 = 0 .. convert(u32, variables.length)) {
+        var variable = build_variable(b, variables.data[i]);
+        if variable != null { variable.row = code == OpCode.None ? row : row + 1 + i; }
+    }
 }
 
 fn build_write_statement(b: OpBuilder*, entity: void*, n: FoundationNode*, loop_row: u32): void {
     b.place = n.start;
     b.origin = build_source(b, n);
-    if n.kind == KFunction || n.kind == KType { return; }
-    if n.kind == KBlock { build_open(b, n, OpBlockKind.Plain, 0, null); return; }
+    if n.kind == KFunction || n.kind == KType || n.op == HiddenFromRows && (n.kind == KDeclare || n.kind == KIf) { return; }
+    if n.kind == KBlock { if n.op >= CutRegion { build_cut(b, n); } else { build_open(b, n, OpBlockKind.Plain, 0, null, null); } return; }
     if n.kind == KDeclare { build_declare(b, entity, n); return; }
     if n.kind == KAssign {
         var address = build_address(b, n.target);
         build_store(b, address, build_value(b, n.value));
         return;
     }
-    if n.kind == KIf {
-        var condition = build_value(b, n.value);
-        if b.writer.error == WorkBudgetError.None && (condition & OpConstantBit) != 0 && b.writer.constants.data[condition & ~OpConstantBit].kind == OpConstantKind.Number {
-            var taken = b.writer.constants.data[condition & ~OpConstantBit].bits != 0 ? n.body : n.otherwise;
-            if taken != null { build_open(b, sem_get(taken), OpBlockKind.Plain, 0, null); }
-            return;
-        }
-        build_open(b, sem_get(n.body), OpBlockKind.If, build_add(b, OpCode.If, 0, condition, 0, 0), n.otherwise);
-        return;
-    }
-    if n.kind == KLoop { build_open(b, sem_get(n.body), OpBlockKind.Loop, build_add(b, OpCode.Loop, 0, 0, 0, 0), null); return; }
+    if n.kind == KIf { build_if(b, n, null); return; }
+    if n.kind == KLoop { build_open(b, sem_get(n.body), OpBlockKind.Loop, build_add(b, OpCode.Loop, 0, 0, 0, 0), null, null); return; }
     if n.kind == KBreak { build_add(b, OpCode.Leave, 0, 0, 0, loop_row); return; }
     if n.kind == KContinue { build_add(b, OpCode.Next, 0, 0, 0, loop_row); return; }
     if n.kind == KLabel {
         if n.index >= b.labels.length { build_problem(b, "The label is not a statement of the function's body"); return; }
-        b.labels.data[n.index] = build_add(b, OpCode.Label, 0, 0, 0, 0);
+        var row = build_add(b, OpCode.Label, 0, convert(u32, n.parameters.length), 0, 0);
+        b.labels.data[n.index] = row;
+        build_take(b, &n.parameters, row, OpCode.Param);
         return;
     }
-    if n.kind == KJump {
-        var label = sem_get(n.binding);
-        if label.index >= b.labels.length { build_problem(b, "The jump leads out of the function"); return; }
-        build_push(b, &b.jumps, init(OpJump) {row: build_add(b, OpCode.Jump, 0, 0, 0, 0), label: label.index});
-        return;
-    }
+    if n.kind == KJump { build_jump(b, n.binding, 0, 0); return; }
     if n.kind == KReturn {
         var value = n.value == null ? 0 : build_value(b, n.value);
         build_add(b, OpCode.Return, 0, n.value == null ? 0 : build_list(b, &value, 1), n.value == null ? 0 : 1, 0);
@@ -302,6 +327,95 @@ fn build_write_statement(b: OpBuilder*, entity: void*, n: FoundationNode*, loop_
     }
     build_value(b, entity);
 }
+fn build_jump(b: OpBuilder*, label: void*, list: u32, count: u32): void {
+    var n = sem_get(label);
+    if n.index >= b.labels.length { build_problem(b, "The jump leads out of the function"); return; }
+    build_push(b, &b.jumps, init(OpJump) {row: build_add(b, OpCode.Jump, 0, list, count, 0), label: n.index});
+}
+// Of an if with a known condition only the side that runs is there.
+fn build_if(b: OpBuilder*, n: FoundationNode*, note: void*): void {
+    var condition = note == null ? build_value(b, n.value) : build_behind(b, n.value);
+    if b.writer.error == WorkBudgetError.None && (condition & OpConstantBit) != 0 && b.writer.constants.data[condition & ~OpConstantBit].kind == OpConstantKind.Number {
+        var taken = b.writer.constants.data[condition & ~OpConstantBit].bits != 0 ? n.body : n.otherwise;
+        if taken == null { return; }
+        if note == null { build_open(b, sem_get(taken), OpBlockKind.Plain, 0, null, null); return; }
+        build_open(b, sem_get(taken), OpBlockKind.Block, build_add(b, OpCode.Block, 0, 0, 0, 0), null, note);
+        return;
+    }
+    build_open(b, sem_get(n.body), OpBlockKind.If, build_add(b, OpCode.If, 0, condition, 0, 0), n.otherwise, note);
+}
+
+// Here the checker says what the program does, see semantic_regions.tower. The rest of the block does
+// the same for readers that know no cuts. Here it only tells the values.
+fn build_cut(b: OpBuilder*, cut: FoundationNode*): void {
+    var block = &b.blocks.data[b.blocks.length - 1];
+    var items = block.items; var behind = block.next; var loop_row = block.loop_row;
+    block.next = items.length;
+    if cut.op == CutRegion { build_region(b, cut.binding); return; }
+    if cut.op == CutBreak || cut.op == CutContinue { build_add(b, cut.op == CutBreak ? OpCode.Leave : OpCode.Next, 0, 0, 0, loop_row); return; }
+    var about = sem_get(cut.binding);
+    var wanted = cut.op == CutLeave ? &about.locals : &about.parameters;
+    var first = b.values.length;
+    foreach (var variable in wanted) { build_push(b, &b.values, build_handed(b, items, behind, variable)); }
+    if build_failed(b) { return; }
+    var count = convert(u32, wanted.length);
+    var list = build_list(b, b.values.data + first, count);
+    b.values.length = first;
+    if cut.op == CutJump { build_jump(b, cut.binding, list, count); return; }
+    var target = b.blocks.length;
+    while target != 0 && b.blocks.data[target - 1].note != cut.binding { target--; }
+    if target == 0 { build_problem(b, "The exit leads out of no block that is open"); return; }
+    build_add(b, cut.op == CutLeave ? OpCode.Leave : OpCode.Next, 0, list, count, b.blocks.data[target - 1].row);
+}
+// What the old form of an exit writes into this variable.
+fn build_handed(b: OpBuilder*, items: vector(void*)*, behind: usize, variable: void*): u32 {
+    for (var i = behind .. items.length) {
+        var n = sem_get(items.data[i]);
+        if n.kind == KAssign && sem_get(n.target).binding == variable { return build_behind(b, n.value); }
+    }
+    return build_problem(b, "An exit has lost a value");
+}
+// The value of an operand in the old form. It is a constant, or reads a variable from in front of the
+// cut. But the checker gives every step of an expression a variable, also one that only reads another.
+fn build_behind(b: OpBuilder*, operand: void*): u32 {
+    loop {
+        var n = sem_get(operand);
+        if n.kind != KOperand || n.constant || n.binding == null { break; }
+        var step = sem_get(n.binding); var variable = build_variable(b, n.binding);
+        if variable == null || variable.row != 0 || step.kind != KDeclare || step.value == null { break; }
+        operand = step.value;
+    }
+    return build_value(b, operand);
+}
+fn build_region(b: OpBuilder*, note: void*): void {
+    var d = sem_get(note);
+    if d.op == RegionIf { build_if(b, sem_get(d.left), note); return; }
+    if d.op == RegionLoop {
+        var first = b.values.length;
+        foreach (var carried in &d.parameters) { build_push(b, &b.values, build_behind(b, sem_get(carried).value)); }
+        if build_failed(b) { return; }
+        var count = convert(u32, d.parameters.length);
+        var row = build_add(b, OpCode.Loop, 0, build_list(b, b.values.data + first, count), count, 0);
+        b.values.length = first;
+        build_take(b, &d.parameters, row, OpCode.Param);
+        build_open(b, sem_get(d.body), OpBlockKind.Loop, row, null, note);
+        return;
+    }
+    // A switch without a constant runs the block for all others.
+    if d.op == RegionSwitch && d.left != null { build_case(b, note, build_add(b, OpCode.Switch, 0, build_behind(b, sem_get(d.left).left), 0, 0), 0); return; }
+    build_open(b, sem_get(d.op == RegionSwitch ? sem_get(d.items.data[0]).body : d.body), OpBlockKind.Block, build_add(b, OpCode.Block, 0, 0, 0, 0), null, note);
+}
+fn build_case(b: OpBuilder*, note: void*, row: u32, part: usize): void {
+    var one = sem_get(sem_get(note).items.data[part]);
+    var first = b.values.length;
+    foreach (var constant in &one.parameters) { build_push(b, &b.values, build_value(b, constant)); }
+    if build_failed(b) { return; }
+    var count = convert(u32, one.parameters.length);
+    build_add(b, OpCode.Case, 0, build_list(b, b.values.data + first, count), count, 0);
+    b.values.length = first;
+    build_open(b, sem_get(one.body), OpBlockKind.Case, row, null, note);
+    if !build_failed(b) { b.blocks.data[b.blocks.length - 1].part = part; }
+}
 fn build_declare(b: OpBuilder*, declaration: void*, n: FoundationNode*): void {
     var variable: OpVariable* = null;
     var address: u32 = 0;
@@ -311,7 +425,9 @@ fn build_declare(b: OpBuilder*, declaration: void*, n: FoundationNode*): void {
         address = build_module_variable(b, declaration, n);
     } else {
         variable = build_variable(b, declaration);
-        if variable == null { return; }
+        // A result gets its value later, behind a block or from a jump.
+        if variable == null || n.op == DeclareFixed && n.value == null { return; }
+        if n.op == DeclarePlaced { build_place_variable(b, declaration, n, variable); return; }
         if variable.flags == 0 && !semantic_aggregate(&n.type) {
             variable.row = n.value == null ? build_number(b, &n.type, 0) : build_value(b, n.value);
             build_name(b, declaration, n, variable.row);
@@ -423,7 +539,21 @@ fn build_binary(b: OpBuilder*, n: FoundationNode*): u32 {
     if pointer && n.op == OSub { return build_add(b, OpCode.Back, build_type(b, &n.type), left, right, 0); }
     return build_add(b, convert(OpCode, convert(u32, OpCode.Add) + n.op), build_type(b, &n.type), left, right, 0);
 }
+// A call of a function that is an instruction.
+fn build_instruction(b: OpBuilder*, n: FoundationNode*, code: OpCode): u32 {
+    var values: u32[3] = default;
+    for (var i: usize = 0 .. n.items.length) {
+        values[i] = build_value(b, n.items.data[i]);
+        var fields: OpHolds[3] = {b.writer.traits[convert(u32, code)].a, b.writer.traits[convert(u32, code)].b, b.writer.traits[convert(u32, code)].c};
+        if fields[i] != OpHolds.Number || build_failed(b) { continue; }
+        var constant = sem_get(n.items.data[i]);
+        if !constant.constant { return build_problem(b, "This instruction needs a number that is known"); }
+        values[i] = convert(u32, constant.bits & 4294967295);
+    }
+    return build_add(b, code, build_type(b, &n.type), values[0], values[1], values[2]);
+}
 fn build_call(b: OpBuilder*, n: FoundationNode*): u32 {
+    if n.value == null && sem_get(n.binding).op != 0 { return build_instruction(b, n, convert(OpCode, sem_get(n.binding).op)); }
     var named = n.value == null && !n.script_call ? build_named(b, sem_get(n.binding)) : null;
     if named != null { return build_named_call(b, n, named.code); }
     var target = n.value != null ? build_value(b, n.value) : build_function(b, n.binding, n.script_call);
@@ -467,7 +597,7 @@ fn build_named_call(b: OpBuilder*, n: FoundationNode*, code: OpCode): u32 {
     if code == OpCode.TextureSize { return build_add(b, code, type, values[0], values[1], build_axis(b, values[2])); }
     if code == OpCode.ImageSize { return build_add(b, code, type, values[0], build_axis(b, values[1]), 0); }
     var reads = code == OpCode.Sample || code == OpCode.SampleLevel || code == OpCode.LoadTexel;
-    if !reads && code != OpCode.StoreTexel { return build_add(b, code, type, values[0], values[1], 0); }
+    if !reads && code != OpCode.StoreTexel { return build_add(b, code, type, values[0], values[1], values[2]); }
     // The last argument is the address of a color. It has a row for each part.
     var last = n.items.length - 1; var color = values[last];
     var made: u32[4] = default; var places: u32[4] = default;
@@ -508,7 +638,7 @@ fn build_store(b: OpBuilder*, address: u32, value: u32): void { build_add(b, OpC
 // Nothing is written where the program can't get to.
 fn build_add(b: OpBuilder*, code: OpCode, type: u16, first: u32, second: u32, third: u32): u32 {
     var writer = &b.writer;
-    if build_failed(b) || writer.left && code != OpCode.Else && code != OpCode.End && code != OpCode.Label { return 0; }
+    if build_failed(b) || writer.left && code != OpCode.Else && code != OpCode.Case && code != OpCode.End && code != OpCode.Label { return 0; }
     var traits = &writer.traits[convert(u32, code)];
     if code != OpCode.Load && code != OpCode.Store { build_address_leaves(b, traits.a, first); }
     build_address_leaves(b, traits.b, second);

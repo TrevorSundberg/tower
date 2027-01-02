@@ -1,0 +1,632 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .library.hash_index;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import object_symbols;
+import text;
+import wasm_code;
+import wasm_object_linking;
+import wasm_object_types;
+import wasm_places;
+import wasm_program;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn semantic_size(type: FoundationType*): usize;
+
+// Puts the code of all functions and everything else that a program needs into one file, which
+// Tower's linker and LLVM's read. What depends on other files stays open and is listed for them.
+//
+// Upstream: wasm-spec@wg-3.0 document/core/binary/modules.rst * idea
+// Upstream: wasm-tool-conventions@2026-12-30 Linking.md * idea
+struct WasmObjectWriter {
+    // Set these before.
+    budget: WorkBudget*;
+    exports: bool;        // What the source gives to others is an export of the file as well. Else only the linker hears of it.
+    features: u8*;        // What else the program can use, such as "+atomics,+simd128". Null for nothing.
+    // What comes out. If there is no file, `symbols` or the error say why.
+    file: work_vector(u8);
+    error: WorkBudgetError;
+
+    symbols: ObjectSymbols*; rows: OpProgram*; code: WasmProgram*;
+    signatures: work_vector(u8);          // As they stand in the file, one after the other,
+    signature_starts: work_vector(u32);   // and where each one begins.
+    signature_index: HashIndex;
+    entries: work_vector(WasmObjectEntry);    // One for each symbol.
+    answers: work_vector(u32);            // For each gap of each function, the symbol, signature or type behind it.
+    taken: work_vector(u32);              // The functions whose address somebody takes.
+    relocations: work_vector(WasmRelocationRecord);
+    runtime: u32[6]; messages: u32[6];    // The symbols of the functions and messages that are needed.
+    globals: u32[3]; table: u32;          // Their places in the list of symbols, plus 1, if they are needed.
+    entry_count: u32; import_count: u32; function_count: u32; data_count: u32; exported: u32;
+    content: usize;                       // Where the content of this section begins.
+}
+// Flags of a symbol in this writer.
+var WasmTaken: u32 = 65536;    // Somebody takes the address of this function.
+var WasmIsCode: u32 = 131072;  // This function from outside is an instruction, so the file doesn't name it.
+// Its place in the file's list of symbols, its number among the functions or the data, and the signature of a function.
+struct WasmObjectEntry { number: u32; index: u32; signature: u32; }
+
+fn wasm_object_writer_dispose(w: WasmObjectWriter*): void {
+    w.file.dispose(); w.signatures.dispose(); w.signature_starts.dispose(); w.signature_index.dispose(); w.entries.dispose(); w.answers.dispose();
+    w.taken.dispose(); w.relocations.dispose();
+}
+
+fn wasm_object_write(w: WasmObjectWriter*, symbols: ObjectSymbols*, rows: OpProgram*, code: WasmProgram*): bool {
+    w.symbols = symbols; w.rows = rows; w.code = code;
+    w.file.length = 0; w.signatures.length = 0; w.signature_starts.length = 0; w.entries.length = 0; w.answers.length = 0; w.taken.length = 0;
+    w.relocations.length = 0;
+    w.runtime = default; w.messages = default; w.globals = default; w.table = 0;
+    w.entry_count = 0; w.import_count = 0; w.function_count = 0; w.data_count = 0; w.exported = 0;
+    w.error = w.signature_index.reset(w.budget, 16);
+    object_answer(w);
+    object_number_all(w);
+    if !wasm_object_fine(w) { return false; }
+    var magic: u8[8] = {0, 97, 115, 109, 1, 0, 0, 0};
+    foreach (var byte in &magic) { object_byte(w, byte); }
+    object_signatures(w); object_imports(w); object_functions(w); object_exports(w); object_elements(w);
+    object_code(w);
+    var code_relocations = w.relocations.length;
+    object_data(w);
+    object_linking(w);
+    if code_relocations != 0 { object_relocations(w, "reloc.CODE", object_section_number(w, WasmSection.Code), 0, code_relocations); }
+    if code_relocations != w.relocations.length { object_relocations(w, "reloc.DATA", object_section_number(w, WasmSection.Data), code_relocations, w.relocations.length); }
+    object_features(w);
+    return wasm_object_fine(w);
+}
+fn wasm_object_fine(w: WasmObjectWriter*): bool { return w.error == WorkBudgetError.None && !object_failed(w.symbols); }
+fn object_keep(T: type, w: WasmObjectWriter*, column: work_vector(T)*, element: T): void {
+    if w.error == WorkBudgetError.None { w.error = column.push_result(w.budget, element); }
+}
+
+// Bytes, numbers and sections.
+
+fn object_byte(w: WasmObjectWriter*, byte: u8): void { object_keep(w, &w.file, byte); }
+fn object_bytes(w: WasmObjectWriter*, data: u8*, count: usize): void {
+    if w.error == WorkBudgetError.None { w.error = w.file.reserve_result(w.budget, w.file.length + count); }
+    if w.error != WorkBudgetError.None || count == 0 { return; }
+    copy(w.file.data + w.file.length, data, count);
+    w.file.length += count;
+}
+fn object_unsigned(w: WasmObjectWriter*, value: u64): void {
+    while value >= 128 { object_byte(w, convert(u8, value & 127) | 128); value >>= 7; }
+    object_byte(w, convert(u8, value));
+}
+fn object_signed(w: WasmObjectWriter*, value: i64): void {
+    while value < -64 || value >= 64 { object_byte(w, convert(u8, bits(u64, value) & 127) | 128); value >>= 7; }
+    object_byte(w, convert(u8, bits(u64, value) & 127));
+}
+fn object_word(w: WasmObjectWriter*, text: u8*): void {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    object_unsigned(w, convert(u64, length));
+    object_bytes(w, text, length);
+}
+// A section. Its size has 5 bytes, because it is known last.
+fn object_begin_section(w: WasmObjectWriter*, kind: WasmSection, name: u8*): void {
+    object_byte(w, convert(u8, kind));
+    for (var i = 0 .. 5) { object_byte(w, i < 4 ? 128 : 0); }
+    w.content = w.file.length;
+    if name != null { object_word(w, name); }
+}
+fn object_end_section(w: WasmObjectWriter*): void { object_end_part(w, w.content); }
+fn object_end_part(w: WasmObjectWriter*, content: usize): void {
+    if w.error == WorkBudgetError.None { wasm_fill_gap(w.file.data + content - 5, convert(i64, w.file.length - content)); }
+}
+// Puts a number into bytes that hold a 0 now, and keeps how many they are. False if it needs more.
+fn wasm_fill_gap(bytes: u8*, value: i64): bool {
+    for (var more = true; more; bytes += 1) {
+        more = (bytes[0] & 128) != 0;
+        bytes[0] = (bytes[0] & 128) | convert(u8, bits(u64, value) & 127);
+        value >>= 7;
+    }
+    return value == 0 || value == -1;
+}
+fn object_address_type(w: WasmObjectWriter*): WasmValueType { return w.rows.pointer_bytes == 8 ? WasmValueType.I64 : WasmValueType.I32; }
+
+// What the code needs.
+
+fn object_runtime(w: WasmObjectWriter*, which: u32): u32 {
+    if w.runtime[which] == 0 {
+        var names: u8*[6] = {"tower_print", "tower_strict_float_print", "tower_trap", "tower_allocate", "tower_reallocate", "tower_deallocate"};
+        var host = which == convert(u32, WasmRuntime.Print) || which == convert(u32, WasmRuntime.Trap);
+        w.runtime[which] = object_outside(w.symbols, names[which], host ? "tower" : "");
+        // Without the host's functions these two only end the program. The linked runtime still calls them.
+        if host && w.code.quiet && !object_failed(w.symbols) { w.symbols.symbols.data[w.runtime[which]].flags = ObjectFunction | ObjectWeak; }
+    }
+    return w.runtime[which];
+}
+fn object_take(w: WasmObjectWriter*, symbol: u32): void {
+    var flags = &w.symbols.symbols.data[symbol].flags;
+    if (*flags & WasmTaken) == 0 { *flags |= WasmTaken; object_keep(w, &w.taken, symbol); }
+}
+// Finds the answer for each gap, and with them all symbols.
+fn object_answer(w: WasmObjectWriter*): void {
+    var o = w.symbols;
+    if w.code.quiet { object_runtime(w, convert(u32, WasmRuntime.Print)); object_runtime(w, convert(u32, WasmRuntime.Trap)); }
+    for (var place: usize = 0; place < w.rows.functions.length && wasm_object_fine(w); place++) {
+        var body = w.rows.functions.data[place].body;
+        if body == null { object_instruction(w, convert(u32, place) + 1); continue; }
+        var part = w.code.functions.data[place];
+        var constants = o.constants.data + o.starts.data[place];
+        for (var i: u32 = 0; i < part.gaps && wasm_object_fine(w); i++) {
+            var gap = w.code.lanes.data[part.lane].gaps.data[part.gap + i];
+            var answer: u32 = 0;
+            if gap.kind == WasmGapKind.Call { answer = constants[body.ops[gap.what].a & ~OpConstantBit]; }
+            else if gap.kind == WasmGapKind.Runtime {
+                answer = object_runtime(w, gap.what);
+                if w.code.quiet && (gap.what == convert(u32, WasmRuntime.Print) || gap.what == convert(u32, WasmRuntime.PrintFloat)) { object_refuse_print(w, place); }
+            }
+            else if gap.kind == WasmGapKind.Message {
+                if w.messages[gap.what] == 0 { w.messages[gap.what] = object_message(o, wasm_message(convert(WasmMessage, gap.what))); }
+                answer = w.messages[gap.what];
+            } else if gap.kind == WasmGapKind.Signature { answer = object_call_signature(w, body, gap.what); }
+            else if gap.kind == WasmGapKind.Address || gap.kind == WasmGapKind.Type || gap.kind == WasmGapKind.Function { answer = constants[gap.what]; }
+            else if gap.kind == WasmGapKind.Table { w.table = 1; }
+            else if gap.kind != WasmGapKind.Place { w.globals[convert(u32, gap.kind) - convert(u32, WasmGapKind.Stack)] = 1; }
+            if gap.kind == WasmGapKind.Function { object_take(w, answer); }
+            object_keep(w, &w.answers, answer);
+        }
+    }
+    foreach (var &reference in &o.references) { if (o.symbols.data[reference.symbol].flags & ObjectFunction) != 0 { object_take(w, reference.symbol); } }
+    if w.taken.length != 0 { w.table = 1; }
+    foreach (var symbol in &w.taken) { if (o.symbols.data[symbol].flags & WasmIsCode) != 0 { object_refuse_llvm(w, symbol); } }
+}
+// A function that LLVM would replace by instructions. Nobody else has it.
+fn object_instruction(w: WasmObjectWriter*, symbol: u32): void {
+    var o = w.symbols;
+    if (o.symbols.data[symbol].flags & ObjectOutside) == 0 || !backend_prefix(object_name(o, symbol), "llvm.") { return; }
+    if wasm_own_instruction(o.symbols.data[symbol].entity) == WasmOpcode.Unreachable { object_refuse_llvm(w, symbol); return; }
+    o.symbols.data[symbol].flags |= WasmIsCode;
+}
+fn object_refuse_llvm(w: WasmObjectWriter*, symbol: u32): void {
+    var named = w.symbols.symbols.data[symbol];
+    object_refuse(w.symbols, "Tower's own WebAssembly has no function with the name ", named.name, sem_get(named.entity));
+}
+// Without the host's functions nothing can print.
+fn object_refuse_print(w: WasmObjectWriter*, place: usize): void {
+    var n = sem_get(w.rows.functions.data[place].entity);
+    var body = w.rows.functions.data[place].body;
+    object_refuse(w.symbols, "print needs the host's tower.print import, which --no-tower-imports omits; return the value or write it through an extern instead", 0, n);
+    for (var row: u32 = 1 .. body.op_count) {
+        if body.ops[row].code != OpCode.Print { continue; }
+        var source = body.sources[body.origins[row]];
+        if source.function != 0 { n = sem_get(bits(void*, body.symbols[source.function])); }
+        w.symbols.place = n.start + source.start;
+        return;
+    }
+}
+// Functions from outside come first in WebAssembly. Each kind has the order of the symbols.
+fn object_number_all(w: WasmObjectWriter*): void {
+    var o = w.symbols;
+    for (var i: u32 = 0; i < o.symbols.length && wasm_object_fine(w); i++) {
+        var symbol = o.symbols.data[i];
+        var entry: WasmObjectEntry = default;
+        if object_written(w, i) {
+            entry.number = w.entry_count++;
+            if (symbol.flags & ObjectFunction) == 0 { entry.index = w.data_count++; }
+            else {
+                entry.signature = object_signature_of(w, i);
+                entry.index = (symbol.flags & ObjectOutside) != 0 ? w.import_count++ : w.function_count++;
+                if w.exports && (symbol.flags & ObjectExported) != 0 { w.exported++; }
+            }
+        }
+        object_keep(w, &w.entries, entry);
+    }
+    foreach (var &global in &w.globals) { if *global != 0 { *global = ++w.entry_count; } }
+    if w.table != 0 { w.table = ++w.entry_count; }
+}
+// A library has no code of its own, so there is nothing behind its first symbol.
+fn object_written(w: WasmObjectWriter*, symbol: u32): bool {
+    return symbol > 1 && (w.symbols.symbols.data[symbol].flags & WasmIsCode) == 0 || symbol == 1 && w.rows.functions.data[0].body != null;
+}
+// The number of a function in the file.
+fn object_index(w: WasmObjectWriter*, symbol: u32): u32 {
+    var outside = (w.symbols.symbols.data[symbol].flags & ObjectOutside) != 0;
+    return w.entries.data[symbol].index + (outside ? 0 : w.import_count);
+}
+
+// Signatures.
+
+fn object_signature(w: WasmObjectWriter*, takes: u8*, count: usize, gives: u8*, results: usize): u32 {
+    var start = w.signatures.length;
+    object_keep(w, &w.signatures, WasmFunctionType);
+    object_signature_part(w, takes, count);
+    object_signature_part(w, gives, results);
+    if w.error != WorkBudgetError.None { return 0; }
+    var length = w.signatures.length - start;
+    var hash: u64 = 0;
+    for (var i: usize = 0 .. length) { hash = (hash ^ w.signatures.data[start + i]) * HashFactor; hash ^= hash >> 32; }
+    var search = w.signature_index.find(hash_word(hash));
+    for (var other = w.signature_index.next(&search); other != 0; other = w.signature_index.next(&search)) {
+        var at = convert(usize, w.signature_starts.data[other - 1]);
+        var same = true;
+        for (var i: usize = 0; same && i < length; i++) { same = w.signatures.data[at + i] == w.signatures.data[start + i]; }
+        if same { w.signatures.length = start; return other - 1; }
+    }
+    object_keep(w, &w.signature_starts, convert(u32, start));
+    var number = convert(u32, w.signature_starts.length);
+    if w.error == WorkBudgetError.None { w.error = w.signature_index.add(w.budget, search, number); }
+    return number - 1;
+}
+fn object_signature_part(w: WasmObjectWriter*, types: u8*, count: usize): void {
+    var number = count;
+    while number >= 128 { object_keep(w, &w.signatures, convert(u8, number & 127) | 128); number >>= 7; }
+    object_keep(w, &w.signatures, convert(u8, number));
+    for (var i: usize = 0 .. count) { object_keep(w, &w.signatures, types[i]); }
+}
+fn object_value_type(w: WasmObjectWriter*, class: OpClass): u8 { return convert(u8, wasm_type(class, w.rows.pointer_bytes)); }
+// What the call in this row passes and gets.
+fn object_call_signature(w: WasmObjectWriter*, body: Body*, row: u32): u32 {
+    var op = body.ops[row];
+    var types: work_vector(u8) = default; defer types.dispose();
+    for (var i: u32 = 0 .. op.c) {
+        var value = body.list[op.b + i];
+        object_keep(w, &types, object_value_type(w, operation_class(body.types, value < OpConstantBit ? body.ops[value].type : body.constants[value & ~OpConstantBit].type)));
+    }
+    if op.type != 0 { object_keep(w, &types, object_value_type(w, operation_class(body.types, op.type))); }
+    else {
+        for (var i = row + 1; i < body.op_count && body.ops[i].code == OpCode.Result; i++) { object_keep(w, &types, object_value_type(w, operation_class(body.types, body.ops[i].type))); }
+    }
+    return w.error != WorkBudgetError.None ? 0 : object_signature(w, types.data, op.c, types.data + op.c, types.length - op.c);
+}
+// The same for a function, as the checker has it.
+fn object_signature_of(w: WasmObjectWriter*, symbol: u32): u32 {
+    var word = convert(u8, object_address_type(w));
+    for (var i: u32 = 0 .. 6) {
+        if w.runtime[i] != symbol { continue; }
+        var takes: u8[3] = {word, word, word};
+        if i == convert(u32, WasmRuntime.Print) { takes = {convert(u8, WasmValueType.I32), convert(u8, WasmValueType.I64), convert(u8, WasmValueType.I32)}; }
+        if i == convert(u32, WasmRuntime.PrintFloat) { takes = {convert(u8, WasmValueType.I64), convert(u8, WasmValueType.I32), 0}; }
+        var counts: usize[6] = {3, 2, 2, 2, 3, 1};
+        return object_signature(w, &takes[0], counts[i], &word, i == convert(u32, WasmRuntime.Allocate) || i == convert(u32, WasmRuntime.Reallocate) ? 1 : 0);
+    }
+    var n = sem_get(w.symbols.symbols.data[symbol].entity);
+    if n.kind != KFunction { return object_signature(w, null, 0, null, 0); }
+    if n.external && backend_prefix(sem_name(n), "tower_atomic_") {
+        object_refuse(w.symbols, "Atomic word declaration requires the native u32 ABI on ordinary x64, ARM64 or ARMv7 Linux GNU EABI", 0, n);
+        return 0;
+    }
+    var types: work_vector(u8) = default; defer types.dispose();
+    foreach (var parameter in &n.parameters) { object_keep(w, &types, object_checked_type(w, &sem_get(parameter).type)); }
+    var gives = object_checked_type(w, &n.type);
+    return w.error != WorkBudgetError.None ? 0 : object_signature(w, types.data, types.length, &gives, gives == 0 ? 0 : 1);
+}
+// How WebAssembly has a value of this type of the checker. 0 for none.
+fn object_checked_type(w: WasmObjectWriter*, type: FoundationType*): u8 {
+    if type.pointers != 0 { return convert(u8, object_address_type(w)); }
+    if type.scalar == SVoid { return 0; }
+    if type.scalar == SF32 { return convert(u8, WasmValueType.F32); }
+    if type.scalar == SF64 { return convert(u8, WasmValueType.F64); }
+    return convert(u8, semantic_size(type) == 8 ? WasmValueType.I64 : WasmValueType.I32);
+}
+
+// The sections of every file.
+
+fn object_signatures(w: WasmObjectWriter*): void {
+    object_begin_section(w, WasmSection.Type, null);
+    object_unsigned(w, convert(u64, w.signature_starts.length));
+    object_bytes(w, w.signatures.data, w.signatures.length);
+    object_end_section(w);
+}
+fn object_imports(w: WasmObjectWriter*): void {
+    var o = w.symbols;
+    var count: u64 = 1;
+    foreach (var global in &w.globals) { if global != 0 { count++; } }
+    if w.table != 0 { count++; }
+    object_begin_section(w, WasmSection.Import, null);
+    object_unsigned(w, count + w.import_count);
+    object_word(w, "env"); object_word(w, "__linear_memory");
+    object_byte(w, convert(u8, WasmExternal.Memory));
+    object_byte(w, w.rows.pointer_bytes == 8 ? convert(u8, WasmLimitFlag.Memory64) : 0);
+    object_unsigned(w, 0);
+    for (var i: u32 = 1 .. convert(u32, o.symbols.length)) {
+        if (o.symbols.data[i].flags & ObjectOutside) == 0 || !object_written(w, i) { continue; }
+        var module = o.texts.data + o.symbols.data[i].module;
+        object_word(w, module[0] == 0 ? "env" : module);
+        object_word(w, object_import_name(w, i));
+        object_byte(w, convert(u8, WasmExternal.Function));
+        object_unsigned(w, w.entries.data[i].signature);
+    }
+    for (var i: u32 = 0 .. 3) {
+        if w.globals[i] == 0 { continue; }
+        object_word(w, "env"); object_word(w, object_global_name(i));
+        object_byte(w, convert(u8, WasmExternal.Global));
+        object_byte(w, convert(u8, object_address_type(w)));
+        object_byte(w, i == 0 ? 1 : 0);   // Only the end of the stack moves.
+    }
+    if w.table != 0 {
+        object_word(w, "env"); object_word(w, "__indirect_function_table");
+        object_byte(w, convert(u8, WasmExternal.Table));
+        object_byte(w, convert(u8, WasmValueType.FuncRef));
+        object_byte(w, 0);
+        object_unsigned(w, convert(u64, w.taken.length));
+    }
+    object_end_section(w);
+}
+fn object_global_name(which: u32): u8* { return which == 0 ? "__stack_pointer" : which == 1 ? "__memory_base" : "__table_base"; }
+// The host knows two functions of the runtime by shorter names.
+fn object_import_name(w: WasmObjectWriter*, symbol: u32): u8* {
+    if symbol == w.runtime[convert(u32, WasmRuntime.Print)] { return "print"; }
+    if symbol == w.runtime[convert(u32, WasmRuntime.Trap)] { return "trap"; }
+    return object_name(w.symbols, symbol);
+}
+fn object_functions(w: WasmObjectWriter*): void {
+    if w.function_count == 0 { return; }
+    object_begin_section(w, WasmSection.Function, null);
+    object_unsigned(w, w.function_count);
+    for (var i: u32 = 1 .. convert(u32, w.entries.length)) { if object_defined(w, i) { object_unsigned(w, w.entries.data[i].signature); } }
+    object_end_section(w);
+}
+fn object_defined(w: WasmObjectWriter*, symbol: u32): bool {
+    return object_written(w, symbol) && (w.symbols.symbols.data[symbol].flags & (ObjectFunction | ObjectOutside)) == ObjectFunction;
+}
+fn object_exports(w: WasmObjectWriter*): void {
+    if w.exported == 0 { return; }
+    object_begin_section(w, WasmSection.Export, null);
+    object_unsigned(w, w.exported);
+    for (var i: u32 = 1 .. convert(u32, w.entries.length)) {
+        if (w.symbols.symbols.data[i].flags & ObjectExported) == 0 { continue; }
+        object_word(w, object_name(w.symbols, i));
+        object_byte(w, convert(u8, WasmExternal.Function));
+        object_unsigned(w, object_index(w, i));
+    }
+    object_end_section(w);
+}
+// The linker makes its own table. This one only says which functions have to be in it.
+fn object_elements(w: WasmObjectWriter*): void {
+    if w.taken.length == 0 { return; }
+    object_begin_section(w, WasmSection.Element, null);
+    object_unsigned(w, 1);
+    object_unsigned(w, 0);
+    object_byte(w, convert(u8, WasmOpcode.I32Const)); object_signed(w, 1); object_byte(w, convert(u8, WasmOpcode.End));
+    object_unsigned(w, convert(u64, w.taken.length));
+    foreach (var symbol in &w.taken) { object_unsigned(w, object_index(w, symbol)); }
+    object_end_section(w);
+}
+// Where data begins, as code.
+fn object_offset(w: WasmObjectWriter*, value: u64): void {
+    object_byte(w, convert(u8, w.rows.pointer_bytes == 8 ? WasmOpcode.I64Const : WasmOpcode.I32Const));
+    object_signed(w, w.rows.pointer_bytes == 8 ? bits(i64, value) : convert(i64, bits(i32, convert(u32, value))));
+    object_byte(w, convert(u8, WasmOpcode.End));
+}
+
+fn object_code(w: WasmObjectWriter*): void {
+    if w.data_count != 0 {
+        object_begin_section(w, WasmSection.DataCount, null);
+        object_unsigned(w, w.data_count);
+        object_end_section(w);
+    }
+    if w.function_count == 0 { return; }
+    object_begin_section(w, WasmSection.Code, null);
+    object_unsigned(w, w.function_count);
+    var answer: usize = 0;
+    for (var i: u32 = 1; i < w.entries.length && wasm_object_fine(w); i++) {
+        if !object_defined(w, i) { continue; }
+        if (w.symbols.symbols.data[i].flags & ObjectWeak) != 0 {
+            // No locals, and `unreachable`.
+            var ends: u8[4] = {3, 0, convert(u8, WasmOpcode.Unreachable), convert(u8, WasmOpcode.End)};
+            object_bytes(w, &ends[0], sizeof(u8[4]));
+            continue;
+        }
+        answer += object_function_code(w, i - 1, w.answers.data + answer);
+    }
+    object_end_section(w);
+}
+fn object_function_code(w: WasmObjectWriter*, place: u32, answers: u32*): u32 {
+    var part = w.code.functions.data[place];
+    var lane = &w.code.lanes.data[part.lane];
+    object_unsigned(w, part.bytes);
+    var start = w.file.length;
+    object_bytes(w, lane.code.data + part.code, part.bytes);
+    for (var i: u32 = 0; i < part.gaps && w.error == WorkBudgetError.None; i++) {
+        var gap = lane.gaps.data[part.gap + i];
+        var bytes = w.file.data + start + gap.at;
+        if gap.kind == WasmGapKind.Type { wasm_fill_gap(bytes, convert(i64, answers[i])); continue; }
+        if gap.kind == WasmGapKind.Place {
+            // A row that comes from another function has its place there.
+            var function = w.rows.functions.data[place];
+            var n = sem_get(gap.what == 0 ? function.entity : bits(void*, function.body.symbols[gap.what]));
+            if !wasm_fill_gap(bytes, convert(i64, convert(u32, (convert(u64, n.start) + gap.add) & 4294967295))) {
+                object_refuse(w.symbols, "The source is too long for WebAssembly", 0, n);
+            }
+            continue;
+        }
+        object_relocate(w, gap.kind, answers[i], convert(u32, start + gap.at - w.content), bits(i64, gap.add));
+    }
+    return part.gaps;
+}
+fn object_relocate(w: WasmObjectWriter*, kind: WasmGapKind, answer: u32, offset: u32, add: i64): void {
+    var wide = w.rows.pointer_bytes == 8; var movable = w.code.movable;
+    var entry: WasmRelocationRecord = {offset: offset, addend: add, ..default};
+    if kind == WasmGapKind.Signature { entry.kind = convert(u32, WasmRelocation.TypeIndexLeb); entry.index = answer; }
+    else if kind == WasmGapKind.Table { entry.kind = convert(u32, WasmRelocation.TableNumberLeb); entry.index = w.table - 1; }
+    else if kind == WasmGapKind.Stack || kind == WasmGapKind.Base || kind == WasmGapKind.TableBase {
+        entry.kind = convert(u32, WasmRelocation.GlobalIndexLeb);
+        entry.index = w.globals[convert(u32, kind) - convert(u32, WasmGapKind.Stack)] - 1;
+    } else {
+        entry.index = w.entries.data[answer].number;
+        var relocation = WasmRelocation.FunctionIndexLeb;
+        if kind == WasmGapKind.Function {
+            relocation = movable ? (wide ? WasmRelocation.TableIndexRelativeSleb64 : WasmRelocation.TableIndexRelativeSleb)
+                : wide ? WasmRelocation.TableIndexSleb64 : WasmRelocation.TableIndexSleb;
+        } else if kind == WasmGapKind.Address || kind == WasmGapKind.Message {
+            relocation = movable ? (wide ? WasmRelocation.MemoryAddressRelativeSleb64 : WasmRelocation.MemoryAddressRelativeSleb)
+                : wide ? WasmRelocation.MemoryAddressSleb64 : WasmRelocation.MemoryAddressSleb;
+        }
+        entry.kind = convert(u32, relocation);
+    }
+    object_keep(w, &w.relocations, entry);
+}
+
+// Each variable and each text is a piece of its own, so that the linker can leave out what nobody needs.
+fn object_data(w: WasmObjectWriter*): void {
+    var o = w.symbols;
+    if w.data_count == 0 { return; }
+    object_begin_section(w, WasmSection.Data, null);
+    object_unsigned(w, w.data_count);
+    var next: u64 = 0;
+    for (var i: u32 = 1; i < o.symbols.length && w.error == WorkBudgetError.None; i++) {
+        var symbol = o.symbols.data[i];
+        if (symbol.flags & ObjectFunction) != 0 { continue; }
+        next = (next + symbol.alignment - 1) / symbol.alignment * symbol.alignment;
+        object_unsigned(w, convert(u64, WasmDataMode.Active));
+        object_offset(w, next);
+        object_unsigned(w, symbol.size);
+        next += symbol.size;
+        var start = w.file.length;
+        if (symbol.flags & ObjectZeros) == 0 { object_bytes(w, o.data.data + symbol.start, convert(usize, symbol.size)); }
+        else {
+            w.error = w.file.reserve_result(w.budget, start + convert(usize, symbol.size));
+            if w.error != WorkBudgetError.None { return; }
+            fill(w.file.data + start, 0, convert(usize, symbol.size));
+            w.file.length += convert(usize, symbol.size);
+        }
+        for (var r = symbol.first .. symbol.first + symbol.count) {
+            var reference = o.references.data[r];
+            var wide = w.rows.pointer_bytes == 8;
+            var function = (o.symbols.data[reference.symbol].flags & ObjectFunction) != 0;
+            var kind = function ? (wide ? WasmRelocation.TableIndexI64 : WasmRelocation.TableIndexI32)
+                : wide ? WasmRelocation.MemoryAddressI64 : WasmRelocation.MemoryAddressI32;
+            object_keep(w, &w.relocations, {kind: convert(u32, kind), offset: convert(u32, start - w.content) + reference.at,
+                index: w.entries.data[reference.symbol].number, addend: bits(i64, reference.add), ..default});
+        }
+    }
+    object_end_section(w);
+}
+
+// For the linker: the list of symbols, and the alignment of the data.
+fn object_linking(w: WasmObjectWriter*): void {
+    var o = w.symbols;
+    object_begin_section(w, WasmSection.Custom, "linking");
+    object_unsigned(w, WasmLinkingVersion);
+    object_begin_part(w, WasmLinkingSection.Symbols);
+    var part = w.file.length;
+    object_unsigned(w, w.entry_count);
+    for (var i: u32 = 1; i < o.symbols.length && w.error == WorkBudgetError.None; i++) { if object_written(w, i) { object_symbol(w, i); } }
+    for (var i: u32 = 0 .. 3) {
+        if w.globals[i] == 0 { continue; }
+        object_byte(w, convert(u8, WasmSymbolKind.Global));
+        object_unsigned(w, convert(u64, WasmSymbolFlag.Undefined));
+        var index: u64 = 0;
+        for (var before: u32 = 0 .. i) { if w.globals[before] != 0 { index++; } }
+        object_unsigned(w, index);
+    }
+    if w.table != 0 {
+        object_byte(w, convert(u8, WasmSymbolKind.Table));
+        object_unsigned(w, convert(u64, WasmSymbolFlag.Undefined) | convert(u64, WasmSymbolFlag.NoStrip));
+        object_unsigned(w, 0);
+    }
+    object_end_part(w, part);
+    if w.data_count != 0 {
+        object_begin_part(w, WasmLinkingSection.Segments);
+        part = w.file.length;
+        object_unsigned(w, w.data_count);
+        for (var i: u32 = 1; i < o.symbols.length && w.error == WorkBudgetError.None; i++) {
+            var symbol = o.symbols.data[i];
+            if (symbol.flags & ObjectFunction) != 0 { continue; }
+            object_word(w, (symbol.flags & ObjectConstant) != 0 ? ".rodata" : (symbol.flags & ObjectZeros) != 0 ? ".bss" : ".data");
+            var exponent: u64 = 0;
+            while convert(u64, 1) << exponent < symbol.alignment { exponent++; }
+            object_unsigned(w, exponent);
+            object_unsigned(w, 0);
+        }
+        object_end_part(w, part);
+    }
+    object_end_section(w);
+}
+fn object_begin_part(w: WasmObjectWriter*, kind: WasmLinkingSection): void {
+    object_byte(w, convert(u8, kind));
+    for (var i = 0 .. 5) { object_byte(w, i < 4 ? 128 : 0); }
+}
+fn object_symbol(w: WasmObjectWriter*, number: u32): void {
+    var symbol = w.symbols.symbols.data[number];
+    var name = object_name(w.symbols, number);
+    var flags: u64 = 0;
+    if (symbol.flags & ObjectPrivate) != 0 { flags |= convert(u64, WasmSymbolFlag.Local); }
+    if (symbol.flags & ObjectWeak) != 0 { flags |= convert(u64, WasmSymbolFlag.Weak); }
+    if (symbol.flags & ObjectExported) != 0 && w.exports { flags |= convert(u64, WasmSymbolFlag.Exported); }
+    if (symbol.flags & ObjectFunction) == 0 {
+        object_byte(w, convert(u8, WasmSymbolKind.Data));
+        object_unsigned(w, flags);
+        object_word(w, name[0] == 0 ? "." : name);
+        object_unsigned(w, w.entries.data[number].index);
+        object_unsigned(w, 0);
+        object_unsigned(w, symbol.size);
+        return;
+    }
+    var outside = (symbol.flags & ObjectOutside) != 0;
+    // An import tells its name itself, if that is the one of the symbol and the module is the usual one.
+    var spelled = outside && (w.symbols.texts.data[symbol.module] != 0 || object_import_name(w, number) != name);
+    if outside { flags |= convert(u64, WasmSymbolFlag.Undefined); }
+    if spelled { flags |= convert(u64, WasmSymbolFlag.ExplicitName); }
+    object_byte(w, convert(u8, WasmSymbolKind.Function));
+    object_unsigned(w, flags);
+    object_unsigned(w, object_index(w, number));
+    if !outside || spelled { object_word(w, name); }
+}
+// The place of a section among those of the file.
+fn object_section_number(w: WasmObjectWriter*, wanted: WasmSection): u32 {
+    // Signatures and imports are always there.
+    var number: u32 = 2;
+    if w.function_count != 0 { number++; }
+    if w.exported != 0 { number++; }
+    if w.taken.length != 0 { number++; }
+    if w.data_count != 0 { number++; }
+    return wanted == WasmSection.Code || w.function_count == 0 ? number : number + 1;
+}
+fn object_relocations(w: WasmObjectWriter*, name: u8*, section: u32, first: usize, end: usize): void {
+    object_begin_section(w, WasmSection.Custom, name);
+    object_unsigned(w, section);
+    object_unsigned(w, convert(u64, end - first));
+    for (var i = first; i < end && w.error == WorkBudgetError.None; i++) {
+        var entry = w.relocations.data[i];
+        object_unsigned(w, entry.kind);
+        object_unsigned(w, entry.offset);
+        object_unsigned(w, entry.index);
+        if wasm_relocation_addend(convert(WasmRelocation, entry.kind)) != 0 { object_signed(w, entry.addend); }
+    }
+    object_end_section(w);
+}
+// What a browser has to know for this file: what this writer uses itself, and the features of the
+// program that are not among it.
+fn object_features(w: WasmObjectWriter*): void {
+    var names: u8*[5] = {"bulk-memory", "multivalue", "mutable-globals", "reference-types", "sign-ext"};
+    var counted: u64 = 0;
+    for (var round = 0 .. 2) {
+        var write = round == 1;
+        if write { object_begin_section(w, WasmSection.Custom, "target_features"); object_unsigned(w, counted); }
+        foreach (var name in &names) { if write { object_feature(w, name, backend_length(name)); } else { counted++; } }
+        for (var at = w.features ?? ""; at[0] != 0;) {
+            var without = at[0] == *"-";
+            if without || at[0] == *"+" { at += 1; }
+            var length: usize = 0;
+            while at[length] != 0 && at[length] != *"," { length++; }
+            var known = false;
+            foreach (var name in &names) {
+                if backend_length(name) != length || !backend_prefix(at, name) { continue; }
+                known = true;
+                if without && w.symbols.problem == null {
+                    w.symbols.problem = "--backend tower always uses this feature of WebAssembly: ";
+                    w.symbols.subject = object_text(w.symbols, name, "");
+                }
+            }
+            if !known && !without { if write { object_feature(w, at, length); } else { counted++; } }
+            at += length;
+            if at[0] != 0 { at += 1; }
+        }
+    }
+    object_end_section(w);
+}
+fn object_feature(w: WasmObjectWriter*, name: u8*, length: usize): void {
+    object_byte(w, convert(u8, WasmFeaturePrefix.Used));
+    object_unsigned(w, convert(u64, length));
+    object_bytes(w, name, length);
+}

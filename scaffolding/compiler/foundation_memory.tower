@@ -612,19 +612,19 @@ fn meaning_resource(m: Meaning*): void {
 // mechanized proof and never accepts an invalid state as a successful run.
 fn meaning_heap_invariant(m: Meaning*): bool {
     if m.memory.length != m.initialized.length || m.memory.length > MeaningLimit { return false; }
-    var previous_end: usize = 0;
+    var previous_end: usize = 0; var newest: u64 = 0;
     for (var i = 0 .. m.blocks.length) {
         var current = &m.blocks.data[i];
+        // Each block starts behind all of the one before, so no two of them share a byte.
         if current.start < MeaningBase || current.start < previous_end || current.start > m.memory.length
             || current.capacity == 0 || current.capacity > m.memory.length - current.start
             || current.length > current.capacity { return false; }
         if current.identity > m.last_identity || current.live != (current.identity != 0) { return false; }
-        if current.live {
+        // Only a block that is older than one before it can have its identity twice.
+        if current.identity > newest { newest = current.identity; }
+        else if current.live {
             for (var j = 0 .. i) {
-                var prior = &m.blocks.data[j];
-                if prior.live && prior.identity == current.identity { return false; }
-                if prior.live && current.start < prior.start + prior.length
-                    && prior.start < current.start + current.length { return false; }
+                if m.blocks.data[j].live && m.blocks.data[j].identity == current.identity { return false; }
             }
         }
         previous_end = current.start + current.capacity;

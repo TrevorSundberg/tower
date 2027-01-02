@@ -68,6 +68,26 @@ test() {
 }
 
 test() {
+    var samples: Sample[12] = {
+        {"using System;\nnamespace FixedMathSharp;\n#region Don't\n[Serializable]\npublic partial struct Fixed64 : IEquatable<Fixed64>\n{\n    public static readonly Fixed64 One = new Fixed64(1);\n    public long raw;\n    #endregion\n\n    internal Fixed64(long raw) => this.raw = raw;\n    public Fixed64(int value) : this((long)value << 32) { }\n    [MethodImpl(MethodImplOptions.AggressiveInlining)]\n    public void Offset(int x)\n    {\n        raw += x;\n    }\n}",
+            "Fixed64.One 7, Fixed64.Fixed64 11, Fixed64.Fixed64 12, Fixed64.Offset 13-17, Fixed64 4-18"},
+        {"static class A {\n    public static B operator +(B x, B y) => new B(x.v + y.v);\n    public static bool operator <(B x, B y) => x.v < y.v;\n    public static B operator <<(B x, int n) { return x; }\n    public static explicit operator int(B x) => x.v;\n    public static implicit operator B(int x) { return new B(x); }\n}",
+            "A.operator+ 2, A.operator< 3, A.operator<< 4, A.operator int 5, A.operator B 6, A 1-7"},
+        {"struct A {\n    public int Size { get; set; }\n    public bool Empty => Size == 0;\n    public A Half\n    {\n        get { return f(); }\n    }\n    public int this[int i] { get => i; }\n}", "A.Size 2, A.Empty 3, A.Half 4-7, A.this 8, A 1-9"},
+        {"class A<T> : B<T>, C where T : struct {\n    T[] items;\n    static readonly int[] ids = { 1, 2 };\n    U Map<U>(T[] x, int n = 2) where U : struct { return default; }\n    (int, int) Pair() { return (1, 2); }\n    public static (int a, int b) Split(int x) => (x, x);\n}",
+            "A.ids 3, A.Map 4, A.Pair 5, A.Split 6, A 1-7"},
+        {"bool IComparer<A>.Equals(A x, A y) => true;\nFunc<int, int> f = x => { return x; };\nint g() => 1;", "Equals 1, f 2, g 3"},
+        {"string a = @\"C:\\\", b = @\"say \"\"}\"\"\", c = $\"{x}\", d = $@\"\\\";\nint f() { return '\"'; }", "a 1, f 2"},
+        {"#if NET8_0\nusing A;\n#else\nusing B;\n#endif\nint f()\n{\n#if FAST\n    if (a) {\n#else\n    if (b) {\n#endif\n    }\n}\nint g() => 2;", "f 6-14, g 15"},
+        {"public enum Kind : byte { One, Two }\npublic delegate void Done(int x);", "Kind 1, Done 2"},
+        {"interface A { int Get(int x); int Size { get; } }", "A.Get 1, A.Size 1, A 1"},
+        {"class A {\n    static A() { }\n    ~A() { }\n    class B { void c() { } }\n}", "A.A 2, A.~A 3, A.B.c 4, A.B 4, A 1-5"},
+        {"readonly ref struct A { public unsafe void Run(byte* p) { fixed (byte* q = p) { } } }", "A.Run 1, A 1"},
+        {"[A(1)]\n[B(\"x\")] internal static int f([C] int x, in D y) { return x; }", "f 1-2"}};
+    check_names("Fixed64.cs", &samples[0], countof(samples));
+}
+
+test() {
     var samples: Sample[9] = {
         {"pub fn fold<T: Into<u8>>(x: T) -> Vec<u8> where T: Copy {\n    x\n}", "fold 1-3"},
         {"impl<'a> Env<'a> {\n    pub(crate) fn get(&'a self) -> char { '{' }\n    const SIZE: usize = 8;\n}\nfn f() {}", "Env::get 2, Env::SIZE 3, f 5"},

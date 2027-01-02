@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 import tower;
+import library.libc;
 import library.work_pool;
 import ..library.flexbox;
 import ..library.flexbox.batch;
 import ..library.flexbox.children;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
+import number_line;
 import trees;
 
-extern fn printf(format: u8*, first: usize, second: usize, third: usize, fourth: usize): i32;
-extern fn pthread_self(): usize;
+// threads [TREES]    lays out so many trees, 1024 without a number, on several threads and then on one.
+// The results have to be the same. area_threads.tower runs it with the checker for data races.
 
 struct Constraints { x: FlexConstraint; y: FlexConstraint; }
 struct Measures {
@@ -117,9 +119,23 @@ fn same_result(a: FlexNode*, b: FlexNode*): bool {
         && a.reference_baseline == b.reference_baseline && (a.baseline != null) == (b.baseline != null);
 }
 
-struct Observation { ids: usize[128]; }
+struct Observation {
+    ids: usize[128]; caller: usize;
+    workers: void*; // A signal. Each worker posts it when it starts a job.
+    met: bool;      // The caller has seen that in this batch.
+}
 fn record_lane(context: void*, job: void*, index: usize, lanes: usize, started: bool): void {
-    if job != null && started { bits(Observation*, context).ids[index] = pthread_self(); }
+    var seen = bits(Observation*, context);
+    if !started { return; }
+    if job == null {
+        seen.met = false;
+        while work_signal_try(seen.workers) {}
+        return;
+    }
+    seen.ids[index] = work_thread_self();
+    if seen.ids[index] != seen.caller { work_signal_post(seen.workers); return; }
+    // On a busy computer the caller could do all jobs before a worker wakes up.
+    if !seen.met { work_signal_wait(seen.workers); seen.met = true; }
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
@@ -136,17 +152,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     if !flex_open_workers(&pool, 3) { return 2; }
     defer work_pool_close(&pool);
     if !pool.threaded || pool.count != 3 { return 2; }
-    var observation: Observation = default;
+    var caller = work_thread_self();
+    var observation: Observation = { caller: caller, workers: work_signal_open(), ..default };
+    if observation.workers == null { return 2; }
+    defer work_signal_close(observation.workers);
     pool.observation = bits(void*, &observation);
     pool.observe = record_lane;
-    var caller = pthread_self();
     var other: usize = 0;
     var measures: usize = 0;
     var worker_calls: usize = 0;
     var samples: usize = 0;
     var worker_samples: usize = 0;
     var visits: usize = 0;
-    var total: usize = 1024;
+    var total: usize = argc > 1 ? convert(usize, atoi(argv[1])) : 1024;
     for (var first: usize = 1; first <= total; first += count) {
         for (var i: usize = 0; i < count; i++) {
             populate(&scalar[i], first + i);
@@ -166,7 +184,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             for (var i: usize = 0; i < count; i++) {
                 if observation.ids[i] == 0 { return 2; }
                 if !same_measures(&scalar[i].measured, &parallel[i].measured) {
-                    printf("CALL DIFF seed=%zu pass=%zu scalar=%zu parallel=%zu\n", first + i, pass,
+                    print_numbers("CALL DIFF seed={} pass={} scalar={} parallel={}", first + i, pass,
                         scalar[i].measured.count, parallel[i].measured.count);
                     return 1;
                 }
@@ -180,7 +198,7 @@ export fn main(argc: i32, argv: u8**): i32 {
                 var wanted = pass < 8 ? 0xfffffff8 + pass : pass - 7;
                 if scalar[i].tree.generation != convert(u32, wanted) ||
                     parallel[i].tree.generation != convert(u32, wanted) {
-                    printf("GENERATION DIFF seed=%zu pass=%zu scalar=%zu parallel=%zu\n", first + i, pass,
+                    print_numbers("GENERATION DIFF seed={} pass={} scalar={} parallel={}", first + i, pass,
                         convert(usize, scalar[i].tree.generation), convert(usize, parallel[i].tree.generation));
                     return 1;
                 }
@@ -189,7 +207,7 @@ export fn main(argc: i32, argv: u8**): i32 {
                     var a = flex_node(&scalar[i].tree, id);
                     var b = flex_node(&parallel[i].tree, id);
                     if !same_result(a, b) {
-                        printf("DIFF seed=%zu pass=%zu node=%zu after=%zu\n", first + i, pass, id, visits);
+                        print_numbers("DIFF seed={} pass={} node={} after={}", first + i, pass, id, visits);
                         return 1;
                     }
                     a.new_layout = false;
@@ -199,8 +217,8 @@ export fn main(argc: i32, argv: u8**): i32 {
             }
         }
     }
-    printf("trees=%zu visits=%zu workers=%zu worker-jobs=%zu\n", total, visits, pool.count, other);
-    printf("callbacks=%zu worker-callbacks=%zu\n", measures, worker_calls, 0, 0);
-    printf("baselines=%zu worker-baselines=%zu\n", samples, worker_samples, 0, 0);
+    print_numbers("trees={} visits={} workers={} worker-jobs={}", total, visits, pool.count, other);
+    print_numbers("callbacks={} worker-callbacks={}", measures, worker_calls, 0, 0);
+    print_numbers("baselines={} worker-baselines={}", samples, worker_samples, 0, 0);
     return other == 0 || worker_calls == 0 || worker_samples == 0 ? 2 : 0;
 }

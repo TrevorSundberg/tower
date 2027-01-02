@@ -1,0 +1,198 @@
+import tower;
+import isa;
+import machine_types;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .compiler.operation_uses;
+import .library.ordered_copies;
+import .library.work_budget_types;
+import .library.work_vector_types;
+
+// What the walk over the rows of a function knows, and what a processor adds to it. The function that
+// comes out is in machine_types.tower. docs/machine-code-rows.md describes the whole.
+
+// A set of registers is a u64 on every processor, because those for floats begin at MachineFloats.
+var MachineRegisters: u32 = 64;
+var MachineNowhere: u8 = 255;
+var MachineNumberSet: u64 = 4294967295;
+
+// What a platform says about calls.
+struct MachineCalls {
+    numbers: u8[8]; number_count: u8;   // The registers for whole numbers and addresses, in their order,
+    floats: u8[8]; float_count: u8;     // and those for floats.
+    together: bool;      // Windows counts both kinds together: the third argument takes the third register.
+    below: u32;          // So many bytes in front of the arguments on the stack belong to the called function.
+    callee: u8;          // The register for the address of a function that is a value.
+    spare: u8[2];        // A register of each kind that has no argument, to exchange two others.
+    values: u64;         // The registers that level 0 gives to values. A call may change all of them.
+}
+
+// A place in the code that jumps go to.
+struct MachineGoal {
+    at: u32;      // Where it is, plus 1. 0 before the walk gets there.
+    jumps: u32;   // The last jump to it that waits for that, plus 1.
+}
+struct MachineJump { at: u32; before: u32; }
+
+enum MachineKind: u8 {
+    Value,       // It gets a register at its row.
+    Same,        // Another name for `value`.
+    Variable,    // A `local` that only loads and stores of its full size use. A register can hold the same.
+    Memory,      // Any other `local`. The value is its address.
+    Place,       // What is in the variable `value`, which nobody writes while this is needed.
+    Frame,       // A parameter of a loop or label, or one of several results. It has a place in the frame from the start.
+    Address,     // `value` + `index` * `scale` + `offset`. Every load and store with it adds that up itself.
+    Condition,   // A comparison that its `if` or `select` does.
+    Operand,     // A load that the only row that uses it does.
+    Unused       // Nobody needs it, and the row does nothing else.
+}
+struct MachineRow {
+    kind: MachineKind;
+    register: u8;    // Where the value is now, or a copy of the variable. MachineNowhere for none.
+    wanted: u8;      // The register in which the only user expects it.
+    scale: u8;       // 0 without an index.
+    bytes: u8;       // The size of a variable.
+    own: bool;       // The index is this row's own value: it was widened or multiplied.
+    indexed: bool;   // Somebody adds an index to this address.
+    early: bool;     // It is needed behind a place where registers are forgotten, so it is stored where it is made.
+    stored: bool;    // It is in `place`.
+    checked: bool;   // For a `Same`: a number that does not fit is a trap.
+    wide: bool;      // Somebody uses this number of 32 bits as one of 64.
+    outer: bool;     // `place` belongs to the caller: an argument on the stack.
+    computes: bool;  // It computes with floats, or compares them.
+    value: u32; index: u32; offset: i64;
+    user: u32;       // The only row that uses this value.
+    accesses: u32;   // How many loads and stores use this address.
+    written: u32;    // The next row behind this one that writes the variable.
+    ways: u32;       // How many ways lead to the end of what begins here.
+    place: u32;      // Where it lies in the frame, plus 1. 0 for nowhere.
+    ending: u32;     // The values that nobody needs behind this row: the first one, and for each the next one.
+    next: u32;
+    goal: MachineGoal;
+    way: u32;        // The registers with which the code goes on here, plus 1.
+}
+
+// What the look back knows.
+struct MachineLook {
+    // Set these before.
+    budget: WorkBudget*;
+    calls: MachineCalls*;
+
+    error: WorkBudgetError;
+    body: Body*;
+    shapes: OpShape[OpCodeCount];
+    uses: work_vector(OpUse);
+    rows: work_vector(MachineRow);
+    outgoing: u32;      // So many bytes at the lowest end of the frame are for what functions are given on the stack.
+    forgotten: u32;     // The next row behind this one where registers are forgotten,
+    quiet: u32;         // and the next one that does more than compute and read.
+}
+
+// How a condition stands in the flags of the processor. A float can be a NaN, and then one look at
+// the flags isn't enough.
+struct MachineTest {
+    condition: u8;
+    nan: MachineNan;
+    known: bool; holds: bool;   // It is always so.
+}
+enum MachineNan: u8 {
+    Right,    // The condition is right for a NaN, too.
+    Differs,  // `and` no NaN
+    Counts    // `or` a NaN
+}
+
+// What a processor adds to the walk.
+struct MachineProcessor {
+    stack: u8;    // The register with the lowest end of the stack.
+    none: u8;     // The number for "no register" in an address.
+    beside: u32;  // So many bytes lie on the stack above the frame when a function begins.
+    move: function(void, MachineCode*, u32, u32, OpClass);                // From the second register to the first one.
+    load: function(void, MachineCode*, u32, IsaValue*, OpClass);
+    store: function(void, MachineCode*, IsaValue*, u32, OpClass);
+    store_number: function(bool, MachineCode*, IsaValue*, i64, OpClass);  // False if that needs a register.
+    number: function(void, MachineCode*, u32, u64, OpClass);
+    number_outside: function(void, MachineCode*, u32, IsaValue*);         // A number that only the object file knows.
+    address: function(void, MachineCode*, u32, IsaValue*);                // The address itself.
+    outside: function(IsaValue, MachineCode*, MachineOutside, u32, i64, bool);  // The address of something outside. If the last is true, it is in the linker's table,
+                                                                          // and this is the place in the table.
+    tidy: function(void, MachineCode*, u32, OpClass);                     // Gives a small number its form.
+    row: function(void, MachineCode*, u32);                               // Everything that only computes.
+    test: function(MachineTest, MachineCode*, u32);                       // Puts a condition into the flags.
+    equal: function(MachineTest, MachineCode*, u32, i64, OpClass, u32);   // Compares a register with a number. The last one is free.
+    less: function(MachineTest, OpClass);                                 // Whether it was less, in that comparison.
+    jump: function(void, MachineCode*, MachineGoal*);
+    jump_if: function(void, MachineCode*, MachineTest, bool, MachineGoal*);
+    patch: function(void, MachineCode*, u32, u32);                        // The jump at the first place goes to the second one.
+    call: function(void, MachineCode*, MachineNote*);                     // Null for the address in `callee`.
+    copy: function(void, MachineCode*, Op*);                              // A short copy or fill.
+    print_tag: function(u64, OpClass);                                    // What the runtime calls this class.
+    stop: function(void, MachineCode*);                                   // A trap without a message.
+    setting: function(void, MachineCode*, bool);                          // Changes how the processor rounds: as Tower's programs expect it, or as it was before. A condition stays.
+    outer: function(void, MachineCode*, u32);                             // Adds the size of the frame to this distance.
+    leave: function(void, MachineCode*);                                  // The end of the function,
+    enter: function(usize, MachineCode*, usize);                          // and its start, which ends at this place. Returns where it begins.
+}
+
+// What a register has where a part is left, and where another one goes on with it.
+struct MachineHeld { register: u8; dirty: bool; value: u32; variable: u32; }
+struct MachineWay { first: u32; count: u32; stores: u32; }
+// The values that have been stored on the way to a row are a chain.
+struct MachineStore { value: u32; before: u32; }
+struct MachineTrap { message: MachineMessage; source: u32; rounds: bool; goal: MachineGoal; }
+// A number with which a `switch` goes to this case. The keys have the order in which the processor compares.
+struct MachineChoice { key: u64; number: i64; part: u32; }
+fn MachineChoice_compare(a: MachineChoice, b: MachineChoice): i32 { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; }
+// What a function is given: a value, or a number if that is 0. `to` is the register for it, or `place`
+// says where on the stack it goes.
+struct MachineGiven { value: u32; register: u8; to: u8; place: u32; number: u64; class: OpClass; }
+
+struct MachineCode {
+    // Set these before a function: in `look` the budget and the rules for calls.
+    look: MachineLook;
+    processor: MachineProcessor*;
+    table: IsaTable*; forms: void*;
+    system: MachineSystem;
+    quiet: bool;      // A trap has no message, because the program doesn't know its host.
+    clean: bool;      // Floats give the same bits everywhere: every NaN is the same, and the caller can't change how the processor rounds.
+    // What comes out: the instructions of the last function, from `start` on.
+    code: work_vector(u8); start: usize;
+    notes: work_vector(MachineNote);
+    marks: work_vector(MachineMark);
+    steps: work_vector(MachineFrameStep);
+
+    body: Body*;
+    row: u32;                  // The row that is being written,
+    read: bool;                // and whether its operands have been read.
+    reached: bool;             // Whether the program can get here.
+    called: bool;              // Something is called somewhere.
+    locked: u64;               // Registers that this row still needs.
+    full: u64;                 // Registers that are in `holds` or `copies`.
+    dirty: u64;                // Registers with a number of 32 bits and something else in the upper half.
+    flags: bool;               // The processor's flags have a condition that is still needed.
+    between: u32;              // So many jumps over the next instructions are open. No value may be stored there, because it wouldn't be on the other way.
+    rounds: bool;              // The processor rounds as Tower's programs expect it. What the caller had is in the frame,
+    setting: u32;              // at this place, plus 1. 0 if no row needed that.
+    holds: u32[MachineRegisters];     // The value in each register,
+    copies: u32[MachineRegisters];    // the variable that has the same content,
+    touched: u32[MachineRegisters];   // and the row that used it last.
+    frame: u32;                // So many bytes the frame has by now.
+    variables: u32;            // Where the variables begin in it,
+    places: u32;               // and where the values do. Each place has 8 bytes,
+    sizes: work_vector(u8);    // and its value fills so many of them.
+    source: u32;
+    exit: MachineGoal;
+    empty: work_vector(u32);   // Places in the frame that are free again.
+    outer: work_vector(u32);   // Distances to what the caller has put on the stack.
+    open: work_vector(MachineNote);   // Addresses outside that no instruction has written yet.
+    held: work_vector(MachineHeld); ways: work_vector(MachineWay);
+    stores: work_vector(MachineStore); stored: u32;
+    jumps: work_vector(MachineJump);
+    traps: work_vector(MachineTrap);
+    choices: work_vector(MachineChoice);
+    given: work_vector(MachineGiven); order: CopyOrder; copied: work_vector(PlaceCopy); ordered: work_vector(PlaceCopy);
+}
+
+fn machine_is_float(class: OpClass): bool { return class == OpClass.F32 || class == OpClass.F64; }
+// The size of a value. Addresses have 8 bytes.
+fn machine_bytes(class: OpClass): u32 { return operation_bytes(class, 8); }
+fn machine_bit(register: u32): u64 { return convert(u64, 1) << convert(u64, register); }

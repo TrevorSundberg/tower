@@ -9,46 +9,53 @@ import .library.work_vector_types;
 import .tools.bytecode_count;
 
 // Counts the instructions of bytecode that is written by hand, so that everybody can count along.
-// The engine does two of them the slow way: the division by -1, and the first call, which needs room.
+// The engine does three of them the slow way: filling memory, the division by -1, and the first call,
+// which needs room.
 
 extern fn puts(text: u8*): i32;
+extern fn interpreter_allocate(m: IMState*, size: usize): u64;
+extern fn interpreter_storage_dispose(m: IMState*): void;
 
-// 10 + 9 + ... + 1, divided by -1, plus two calls that give 7.
-var CountedInstructions: u64 = 2 + 10 * 3 + 2 + 2 * 3 + 3;
+// Fills 64 bytes, then 10 + 9 + ... + 1, divided by -1, plus two calls that give 7.
+var CountedInstructions: u64 = 1 + 2 + 10 * 3 + 2 + 2 * 3 + 3;
+var CountedFill: u64 = 64;
+var CountedSteps: u64 = CountedInstructions + 8;
 var CountedResult: i64 = -55 + 2 * 7;
 
 fn bytecode_count_checks(): bool {
     var back: u16 = 65534; var less: u16 = 65535;   // -2 and -1
-    var main: ByteOp[15] = {
+    var main: ByteOp[16] = {
+        {ByteCode.Fill, 4, 5, 6},
         {ByteCode.Number, 0, 10, 0}, {ByteCode.Number, 1, 0, 0},
         {ByteCode.Add64, 1, 1, 0}, {ByteCode.AddNumber64, 0, 0, less}, {ByteCode.JumpNotEqualNumber, 0, 0, back},
         {ByteCode.AddNumber64, 0, 0, less}, {ByteCode.SignedDiv, 1, 1, 0}, {ByteCode.None, 64, 0, 0},
-        {ByteCode.Call, 2, 4, 0}, {ByteCode.None, 0, 1, 0}, {ByteCode.Call, 3, 4, 0}, {ByteCode.None, 0, 1, 0},
+        {ByteCode.Call, 2, 7, 0}, {ByteCode.None, 0, 1, 0}, {ByteCode.Call, 3, 7, 0}, {ByteCode.None, 0, 1, 0},
         {ByteCode.Add64, 1, 1, 2}, {ByteCode.Add64, 1, 1, 3}, {ByteCode.Return, 1, 0, 0}
     };
     var seven: ByteOp[2] = {{ByteCode.Number, 0, 7, 0}, {ByteCode.Return, 0, 0, 0}};
-    var entries: ByteEntry[2] = {{ops: &main[0], room: 4 * sizeof(u64), ..default}, {ops: &seven[0], room: sizeof(u64), ..default}};
+    var entries: ByteEntry[2] = {{ops: &main[0], room: 7 * sizeof(u64), ..default}, {ops: &seven[0], room: sizeof(u64), ..default}};
     var budgets: usize[4] = {maxof(usize), 1, 7, convert(usize, CountedInstructions)};
     foreach (var budget in &budgets) {
-        var m: IMState = default;
+        var m: IMState = {stack: InterpreterRootBase, heap: InterpreterStackBytes, ..default};
         var run: ByteRun = {pointer_mask: maxof(u64), frame_limit: 100, ..default};
-        defer { run.thread.frames.dispose(); run.thread.registers.dispose(); }
+        defer { run.thread.frames.dispose(); run.thread.registers.dispose(); interpreter_storage_dispose(&m); }
         run.entries.data = &entries[0]; run.entries.length = countof(entries);
         if run.thread.registers.reserve_result(null, 64) != WorkBudgetError.None { return false; }
         run.thread.registers.length = run.thread.registers.capacity;
         run.thread.here = &main[0]; run.thread.window = run.thread.registers.data; run.thread.entry = &entries[0];
         run.thread.base = convert(u64, InterpreterRootBase);
+        run.thread.window[4] = interpreter_allocate(&m, convert(usize, CountedFill)); run.thread.window[5] = 165; run.thread.window[6] = CountedFill;
         var times: u64 = 0;
         while !m.done && times <= CountedInstructions { bytecode_count_step(&m, &run, budget); times++; }
         var wanted = convert(u64, budget) > CountedInstructions ? 1 : (CountedInstructions + convert(u64, budget) - 1) / convert(u64, budget);
-        if m.failed || !m.done || bits(i64, m.entry_result) != CountedResult || m.steps != CountedInstructions || times != wanted {
+        if m.failed || !m.done || bits(i64, m.entry_result) != CountedResult || m.steps != CountedSteps || times != wanted {
             var line: TextBuilder = default; defer line.dispose();
-            line.format("{} at a time: counted {} instructions in {} turns, and not {} in {}, with the result {}")
-                .value(convert(u64, budget)).value(m.steps).value(times).value(CountedInstructions).value(wanted).value(bits(i64, m.entry_result));
+            line.format("{} at a time: counted {} in {} turns, and not {} in {}, with the result {}")
+                .value(convert(u64, budget)).value(m.steps).value(times).value(CountedSteps).value(wanted).value(bits(i64, m.entry_result));
             puts(line.c_text() ?? "Out of memory");
             return false;
         }
     }
-    puts("43 instructions are 43, all at once, one by one and seven by seven");
-    return CountedInstructions == 43;
+    puts("44 instructions that fill 64 bytes count as 52, all at once, one by one and seven by seven");
+    return CountedSteps == 52;
 }

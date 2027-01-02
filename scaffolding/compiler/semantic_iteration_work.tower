@@ -148,7 +148,7 @@ fn sem_iteration_resolutions(c: SemanticContext*, batch: vector(SemanticBodyWork
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     foreach(var owner in batch) {
         var source = owner.initialization;
-        if owner.done || source == null || !sem_is(owner.expression_header, "TowerForeach")
+        if owner.done || source == null || !sem_is(owner.expression_header, Rule.TowerForeach)
             || work_task(&c.queries, source.query).state != WorkState.Succeeded { continue; }
         var result = &owner.iteration_resolution;
         *result = default;

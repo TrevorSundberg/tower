@@ -100,7 +100,8 @@ fn macho_object_read(object: MachoObject*, cpu: MachoCpu, error: MachoDiagnostic
         } } } } }
         at += size;
     }
-    if at != end || !have_symbols { return macho_fail(error, MachoError.Input, object.name, at); }
+    // A module without functions has no symbol table on x64.
+    if at != end { return macho_fail(error, MachoError.Input, object.name, at); }
     // LC_DATA_IN_CODE locates the table by file offset. Its entries use object
     // addresses. Bind them after all segments are known, in either command order.
     foreach (var & range in &object.data_ranges) {

@@ -27,9 +27,7 @@ fn bi_wide_instruction(instruction: void*): bool {
 
 fn bi_words(c: BackendImport*, op: u32, left: void*, right: void*): void* { return bi_binary(c, op, left, right, SU64); }
 fn bi_word(c: BackendImport*, value: u64): void* { return bi_value(c, LLVMConstInt(c.backend.i64, value, 0)); }
-fn bi_scaled(c: BackendImport*, op: u32, value: void*, bits: u32): void* {
-    return bi_words(c, op, value, bi_const(c, SU64, bi_pow2(bits)));
-}
+fn bi_moved(c: BackendImport*, op: u32, value: void*, count: u32): void* { return bi_move(c, op, value, count, SU64); }
 
 fn bi_wide_value(c: BackendImport*, value: void*): BackendWide {
     var type = LLVMTypeOf(value);
@@ -54,17 +52,17 @@ fn bi_wide_product(c: BackendImport*, a: void*, b: void*): BackendWide {
     var half = bi_word(c, bi_pow2(32) - 1);
     var a_low = bi_words(c, OAnd, a, half);
     var b_low = bi_words(c, OAnd, b, half);
-    var a_high = bi_scaled(c, ODiv, a, 32);
-    var b_high = bi_scaled(c, ODiv, b, 32);
+    var a_high = bi_moved(c, OShiftRight, a, 32);
+    var b_high = bi_moved(c, OShiftRight, b, 32);
     var first = bi_words(c, OMul, a_low, b_high);
     var second = bi_words(c, OMul, a_high, b_low);
-    var middle = bi_scaled(c, ODiv, bi_words(c, OMul, a_low, b_low), 32);
+    var middle = bi_moved(c, OShiftRight, bi_words(c, OMul, a_low, b_low), 32);
     middle = bi_words(c, OAdd, middle, bi_words(c, OAnd, first, half));
     middle = bi_words(c, OAdd, middle, bi_words(c, OAnd, second, half));
     var high = bi_words(c, OMul, a_high, b_high);
-    high = bi_words(c, OAdd, high, bi_scaled(c, ODiv, first, 32));
-    high = bi_words(c, OAdd, high, bi_scaled(c, ODiv, second, 32));
-    return {low: bi_words(c, OMul, a, b), high: bi_words(c, OAdd, high, bi_scaled(c, ODiv, middle, 32))};
+    high = bi_words(c, OAdd, high, bi_moved(c, OShiftRight, first, 32));
+    high = bi_words(c, OAdd, high, bi_moved(c, OShiftRight, second, 32));
+    return {low: bi_words(c, OMul, a, b), high: bi_words(c, OAdd, high, bi_moved(c, OShiftRight, middle, 32))};
 }
 
 fn bi_wide_shift(c: BackendImport*, op: u32, a: BackendWide, count: u32): BackendWide {
@@ -72,14 +70,14 @@ fn bi_wide_shift(c: BackendImport*, op: u32, a: BackendWide, count: u32): Backen
     var left = op == LLVMShiftLeftOpcode;
     var from = left ? a.low : a.high;
     var to = left ? a.high : a.low;
-    var up = left ? OMul : ODiv;
+    var same = left ? OShiftLeft : OShiftRight;
     if count >= 64 {
-        to = bi_scaled(c, up, from, count - 64);
+        to = bi_moved(c, same, from, count - 64);
         from = bi_word(c, 0);
     } else {
-        var over = bi_scaled(c, left ? ODiv : OMul, from, 64 - count);
-        to = bi_words(c, OOr, bi_scaled(c, up, to, count), over);
-        from = bi_scaled(c, up, from, count);
+        var over = bi_moved(c, left ? OShiftRight : OShiftLeft, from, 64 - count);
+        to = bi_words(c, OOr, bi_moved(c, same, to, count), over);
+        from = bi_moved(c, same, from, count);
     }
     if left { return {low: from, high: to}; }
     return {low: to, high: from};

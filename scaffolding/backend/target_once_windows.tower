@@ -1,5 +1,6 @@
 import tower;
 import target_api;
+import library_memory_windows;
 
 // Windows x64/arm64: INIT_ONCE is one pointer-sized opaque word, initially
 // zero. The synchronous protocol admits one writer and publishes its results.
@@ -13,6 +14,7 @@ export fn backend_initialize_targets(): void {
         trap("Cannot initialize LLVM target registry", 0);
     }
     if pending != 0 {
+        llvm_use_heap();
         backend_register_targets();
         if InitOnceComplete(control, 0, null) == 0 {
             trap("Cannot publish LLVM target registry", 0);

@@ -1,0 +1,41 @@
+import tower;
+import ..tests.engines.common;
+import library.flexbox;
+import library.flexbox.config;
+import library.flexbox.model;
+import library.flexbox.pixels;
+import library.flexbox.sizing;
+import library.flexbox.style;
+
+// Places 1,641 boxes as a page with flexible rows does. The input says how often.
+fn boxes(rows: usize, columns: usize, start: usize): i64 {
+    var count = 1 + rows * (columns + 1);
+    var storage = alloc(FlexNode, count); defer free(storage);
+    var tree = flex_tree(storage, count);
+    var root = flex_add(&tree, 0);
+    flex_edit(&tree, root).width = flex_points(convert(f32, 24 * columns));
+    flex_edit(&tree, root).height = flex_points(convert(f32, 40 * rows));
+    for (var i: usize = 0; i < rows; i++) {
+        var row = flex_add(&tree, root);
+        var style = flex_edit(&tree, row);
+        style.axis = FlexAxis.Row;
+        style.height = flex_points(40);
+        style.column_gap = flex_points(1);
+        for (var j: usize = 0; j < columns; j++) {
+            var cell = flex_edit(&tree, flex_add(&tree, row));
+            cell.grow = 1;
+            cell.width = flex_points(convert(f32, 5 + (i * 7 + j * 3 + start) % 16));
+            cell.height = flex_points(24);
+        }
+    }
+    flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    var sum: i64 = 0;
+    for (var at: usize = 0; at < count; at++) {
+        var node = &storage[at];
+        sum = sum * 31 + convert(i64, node.layout.position.left * 100) + convert(i64, node.layout.size.width * 100);
+    }
+    return sum;
+}
+var rounds = number(); var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { result.any(boxes(40, 40, convert(usize, hidden(round)))); }
+show("layout", result.value);

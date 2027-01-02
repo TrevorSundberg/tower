@@ -1,4 +1,0 @@
-// The language service of the page's script runtime, which also saves and loads images.
-import tower;
-import compiler.units.ide;
-import host.ide_script_image;

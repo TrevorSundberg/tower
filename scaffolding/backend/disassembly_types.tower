@@ -1,0 +1,69 @@
+import target_api;
+import tower;
+import bindings;
+import text;
+import .library.hex_text;
+import .library.vector;
+
+// What both listings need: the one of WebAssembly in disassembly.tower, and the one of an object or a
+// program for a processor in instructions_native.tower, which not every compiler has.
+
+struct BackendLabel {
+    address: u64;
+    name: vector(u8);
+    priority: u32;
+}
+
+struct BackendDecoder {
+    triple: u8*;
+    llvm: void*;             // null until something needs it
+    asked: bool;             // whether LLVM has been asked for a disassembler
+    text: vector(u8);
+    data: u8*;
+    length: usize;
+    offset: usize;
+    end: usize;
+    failed: bool;
+    labels: vector(BackendLabel);    // the names of WebAssembly's functions, by their numbers
+}
+var BackendListingLimit: usize = 2097152;
+var LlvmHexadecimal: u64 = 2;
+var LlvmIntelSyntax: u64 = 4;
+
+// At least so many digits. Programs for Windows and macOS lie above 4 GB.
+fn backend_hex(out: vector(u8)*, value: u64, digits: usize): void {
+    var text: HexDigits;
+    while digits < HexDigitCapacity && value >> (digits * 4) != 0 { digits++; }
+    hex_unsigned(&text[0], value, digits);
+    backend_text(out, "0x");
+    backend_text_append(out, &text[0], digits);
+}
+
+fn backend_llvm_decoder(d: BackendDecoder*): bool {
+    if !d.asked {
+        d.asked = true;
+        backend_initialize_targets();
+        d.llvm = LLVMCreateDisasm(d.triple, null, 0, null, null);
+        if d.llvm == null { return false; }
+        // Intel's syntax brings a printer of its own, so the kind of numbers is chosen after it.
+        if backend_prefix(d.triple, "x86") { LLVMSetDisasmOptions(d.llvm, LlvmIntelSyntax); }
+        LLVMSetDisasmOptions(d.llvm, LlvmHexadecimal);
+    }
+    return d.llvm != null;
+}
+
+// Writes the instruction at the beginning of `data` as LLVM shows it. Returns the number of its bytes,
+// or 0 if LLVM doesn't know it.
+fn backend_llvm_instruction(d: BackendDecoder*, data: u8*, count: usize, address: u64): usize {
+    if !backend_llvm_decoder(d) { return 0; }
+    var line: u8[1024];
+    var size = LLVMDisasmInstruction(d.llvm, data, convert(u64, count), address, &line[0], sizeof(decltype(line)));
+    if size != 0 { backend_text(&d.text, &line[0]); }
+    return size;
+}
+// Shows a byte that belongs to no instruction.
+fn backend_lone_byte(d: BackendDecoder*, byte: u8): usize {
+    backend_text(&d.text, ".byte ");
+    backend_hex(&d.text, convert(u64, byte), 2);
+    return 1;
+}

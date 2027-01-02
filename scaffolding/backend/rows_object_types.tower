@@ -1,0 +1,25 @@
+import tower;
+import .library.work_budget_types;
+
+// Makes the object file of a checked program from its rows, without LLVM. rows_object.tower does it.
+struct RowsObject {
+    // The request.
+    root: void*; functions: void**; count: usize;   // All functions of the program. The first one is its own code.
+    pointer_bytes: u32;
+    target: u8*;
+    workers: usize;
+    level: u32;                // --level. 0 leaves the rows as they are.
+    library: bool;             // Nobody runs the program's own code.
+    checks_indices: bool;      // --array-bounds checked
+    quiet: bool;               // --no-tower-imports
+    clean: bool;               // --numeric-semantics deterministic
+    movable: bool;             // The program can lie anywhere in memory.
+    exports: bool;             // An `export fn` is an export of the file, too.
+    features: u8*;             // --target-features
+    // The answer: the file, or why there is none and where. `subject` belongs to the end of the problem.
+    // All of it lasts until rows_object_dispose.
+    file: u8*; size: usize;
+    problem: u8*; subject: u8*; place: usize;
+    error: WorkBudgetError;
+    parts: void*;
+}

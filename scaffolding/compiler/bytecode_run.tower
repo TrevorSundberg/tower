@@ -8,7 +8,9 @@ import foundation_tags;
 import foundation_types;
 import interpreter_types;
 import operation_program;
+import operation_target;
 import operation_types;
+import optimizer_api;
 import type_object_index_api;
 import .library.float_bits;
 import .library.work_budget_types;
@@ -129,13 +131,22 @@ fn byte_prepare(m: IMState*, run: ByteRun*, workers: usize, given: OpProgram*, f
     defer work_pool_close(&pool);
     var rows: OpProgram = {budget: m.budget, kind: CompilerKernelKind.Lower, pointer_bytes: width, checks_indices: m.checked_indexing, ..default};
     defer operation_program_dispose(&rows);
-    var written = given != null || (functions == null ? operation_program(&rows, &pool, im_root(m)) : operation_functions(&rows, &pool, functions, count));
+    var written = given != null || (functions == null ? operation_program(&rows, &pool, im_root(m)) : operation_functions(&rows, &pool, im_root(m), functions, count));
     if !written { return byte_refused(m, rows.problem, rows.place, rows.error); }
+    var program = given ?? &rows;
+    var optimizer: void* = null; defer optimizer_dispose(optimizer);
+    var target = byte_target(width);
+    var error = optimizer_open(program, m.budget, &target, m.level, &optimizer);
+    if error != WorkBudgetError.None { return byte_refused(m, null, 0, error); }
     run.program.budget = m.budget;
     run.program.host = m.host;
     run.program.kind = CompilerKernelKind.CompileUnit;
-    if !bytecode_program(&run.program, &pool, given ?? &rows) { return byte_refused(m, run.program.problem, run.program.place, run.program.error); }
+    if !bytecode_program(&run.program, &pool, program) { return byte_refused(m, run.program.problem, run.program.place, run.program.error); }
     return byte_link(m, run, width);
+}
+// What the optimizer may assume about the bytecode.
+fn byte_target(pointer_bytes: u32): OpTarget {
+    return {pointer_bytes: pointer_bytes, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default};
 }
 // Whether there was enough memory.
 fn byte_stored(m: IMState*, error: WorkBudgetError): bool {
@@ -203,7 +214,7 @@ fn byte_begin(m: IMState*, run: ByteRun*): bool {
     im_frame_pop(m);
     var frame = &m.frames.data[0];
     frame.tasks.dispose(); frame.values.dispose(); frame.addresses.dispose();
-    m.frames.dispose(); m.node_cache.dispose();
+    m.frames.dispose();
     return true;
 }
 fn byte_enter_thread(m: IMState*, run: ByteRun*, entry: ByteEntry*, base: u64, place: usize): bool {
@@ -333,7 +344,11 @@ fn byte_place(entry: ByteEntry*, here: ByteOp*): usize {
         var middle = first + (end - first) / 2;
         if convert(usize, body.sources[middle].op) <= op { first = middle + 1; } else { end = middle; }
     }
-    return bytecode_place(entry.function.entity, first == 0 ? 0 : body.sources[first - 1].place);
+    if first == 0 { return bytecode_place(entry.function.entity, 0); }
+    // The last owner that begins in front of it or with it.
+    var owner: void* = null;
+    for (var i: u32 = 0; i < body.owner_count && body.owners[i].source < convert(usize, first); i++) { owner = bits(void*, body.owners[i].function); }
+    return bytecode_place(owner ?? entry.function.entity, body.sources[first - 1].place);
 }
 
 fn byte_text(m: IMState*, entry: ByteEntry*, number: u32): u64 {

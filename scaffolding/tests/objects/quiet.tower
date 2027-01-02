@@ -1,0 +1,8 @@
+import tower;
+
+extern fn `llvm.wasm.memory.grow.i32`(memory: u32, pages: u32): u32;
+
+// Without Tower's own imports, a trap ends the program without a message. webassembly/quiet.expected has the list.
+export fn divide(a: i32, b: i32): i32 { return a / b; }
+export fn larger(size: u32): u8* { return alloc(u8, size); }
+export fn grow(pages: u32): u32 { return `llvm.wasm.memory.grow.i32`(0, pages); }

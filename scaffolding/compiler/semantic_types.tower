@@ -37,7 +37,7 @@ fn sem_type_binding(c: SemanticContext*, n: void*): bool {
     var value = sem_get(n);
     if value != null { return value.kind == KType && value.global; }
     if c.current != c.program.root { return false; }
-    return sem_is(n, "CoreDeclare") && sem_member(n, "type") != null
+    return sem_is(n, Rule.CoreDeclare) && sem_member(n, "type") != null
         && sem_identifier(c, sem_member(n, "type")) == "type";
 }
 
@@ -75,7 +75,7 @@ fn sem_apply_binary_policy(c: SemanticContext*, type: FoundationType*, policy: v
 }
 
 fn sem_type_arguments(c: SemanticContext*, node: void*): vector(void*)* {
-    return sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+    return sem_collect(c, sem_member(node, "args"), sem_is(node, Rule.CoreCall) ? Rule.CoreCallArgument : Rule.CoreTypeArgument);
 }
 
 // Discovery and checking must agree before either requests an operand.
@@ -281,7 +281,7 @@ fn sem_constant_value(c: SemanticContext*, n: void*, expected_type: FoundationTy
     var prepared = sem_type_value_prepared(c, n);
     n = sem_surface_unwrap(n);
     loop {
-        var step9 =(sem_is(n, "CoreTypeArgument") || sem_is(n, "CoreCallArgument") || sem_is(n, "CoreOperand") || sem_is(n, "CoreArrayCount")) && sem_child_count(n) == 1;
+        var step9 =(sem_is(n, Rule.CoreTypeArgument) || sem_is(n, Rule.CoreCallArgument) || sem_is(n, Rule.CoreOperand) || sem_is(n, Rule.CoreArrayCount)) && sem_child_count(n) == 1;
         if !step9 {
             break;
         }
@@ -450,14 +450,14 @@ fn sem_register_template(c: SemanticContext*, n: void*): void {
     var step7 = sem_member(n, "name");
     var name: u8* = sem_identifier(c, step7);
     if !sem_ok(c) { return; }
-    if !sem_is(n, "CoreFunction") {
+    if !sem_is(n, Rule.CoreFunction) {
         sem_fail(c, n, "Templates cannot be extern or export declarations; export a concrete wrapper");
         return;
     }
     var names: SemanticTable* = sem_table(c);
     if !sem_ok(c) { return; }
     var step12 = sem_member(n, "params");
-    var parameters: vector(void*)* = sem_collect(c, step12, "CoreParameter");
+    var parameters: vector(void*)* = sem_collect(c, step12, Rule.CoreParameter);
     if !sem_ok(c) { return; }
     foreach(var p in parameters) {
         var step16 = sem_member(p, "name");
@@ -534,16 +534,16 @@ fn sem_register_template(c: SemanticContext*, n: void*): void {
 // identity before its fields. An expression may immediately inspect its result,
 // so type spellings inside runtime calls retain ordinary synchronous checking.
 fn sem_type_declaration_context(c: SemanticContext*, node: void*): bool {
-    if c.declaration_subjects == null || !sem_is(node, "CoreType") { return false; }
+    if c.declaration_subjects == null || !sem_is(node, Rule.CoreType) { return false; }
     var annotation = node;
     var parent = sem_parent(annotation);
-    while sem_is(parent, "CoreType") {
+    while sem_is(parent, Rule.CoreType) {
         annotation = parent;
         parent = sem_parent(annotation);
     }
     if parent == null || sem_member(parent, "type") != annotation { return false; }
-    if sem_is(parent, "CoreField") {
-        while parent != null && !sem_is(parent, "CoreStruct") { parent = sem_parent(parent); }
+    if sem_is(parent, Rule.CoreField) {
+        while parent != null && !sem_is(parent, Rule.CoreStruct) { parent = sem_parent(parent); }
     }
     return sem_declaration_query(c, parent) != 0;
 }
@@ -583,9 +583,9 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): 
     }
     var args = sem_type_arguments(c, n);
     if !sem_ok(c) { return default; }
-    if args.length == 0 && !sem_is(n, "CoreCall") {
+    if args.length == 0 && !sem_is(n, Rule.CoreCall) {
         var step15 = sem_member(n, "args");
-        args = sem_collect(c, step15, "CoreType");
+        args = sem_collect(c, step15, Rule.CoreType);
         if !sem_ok(c) { return default; }
     }
     var arity = generic_parameter_count(c.generics, definition);
@@ -596,7 +596,7 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): 
     var arguments: vector(void*)* = sem_list(c);
     if !sem_ok(c) { return default; }
     var step22 = sem_member(definition, "params");
-    var parameters: vector(void*)* = sem_collect(c, step22, "CoreParameter");
+    var parameters: vector(void*)* = sem_collect(c, step22, Rule.CoreParameter);
     if !sem_ok(c) { return default; }
     for (var i = 0 .. args.length) {
         if generic_type_parameter(c.generics, definition, i) {
@@ -628,7 +628,7 @@ fn sem_constructor_arguments(c: SemanticContext*, n: void*, definition: void*): 
 // Base-qualified names and non-name alternatives keep their existing handling.
 fn sem_type_name_shape(c: SemanticContext*, n: void*): bool {
     var name = sem_name_node(n);
-    return !sem_is(name, "CoreTypeName") || sem_member(name, "base") != null
+    return !sem_is(name, Rule.CoreTypeName) || sem_member(name, "base") != null
         || sem_shape(c, name, "name");
 }
 
@@ -735,7 +735,7 @@ fn sem_type_call(c: SemanticContext*, n: void*): FoundationType* {
     if !sem_ok(c) { return default; }
     var step57 = sem_source_base(c, definition);
     step56.number = step57;
-    if sem_is(result, "CoreStruct") {
+    if sem_is(result, Rule.CoreStruct) {
         var step59 = sem_instance_name(c, definition, arguments);
         sem_type_header(c, result, step59);
         if !sem_ok(c) {
@@ -863,7 +863,7 @@ fn sem_resolved_type(c: SemanticContext*, use: void*, declaration: void*, spelli
 fn sem_enclosing_record(c: SemanticContext*, node: void*, name: u8*): void* {
     if generic_origin(c.generics, node) == null { return null; }
     for (var parent = sem_parent(node); parent != null; parent = sem_parent(parent)) {
-        if sem_is(parent, "CoreStruct") && sem_get(parent) != null {
+        if sem_is(parent, Rule.CoreStruct) && sem_get(parent) != null {
             var record_name = sem_identifier(c, sem_member(parent, "name"));
             if !sem_ok(c) { return null; }
             if sem_equal(name, record_name) { return parent; }
@@ -876,18 +876,18 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
     n = sem_surface_unwrap(n);
     var prepared = sem_constructor_prepared(c, n);
     if prepared != null { return prepared; }
-    while sem_is(n, "CoreTypeArgument") && sem_child_count(n) == 1 {
+    while sem_is(n, Rule.CoreTypeArgument) && sem_child_count(n) == 1 {
         n = sem_surface_unwrap(sem_child(n, 0));
     }
     var query = n;
-    while sem_is(query, "CoreType") && sem_child_count(query) == 1 {
+    while sem_is(query, Rule.CoreType) && sem_child_count(query) == 1 {
         query = sem_child(query, 0);
     }
-    if sem_is(query, "CoreExpectedType") {
+    if sem_is(query, Rule.CoreExpectedType) {
         if c.context_type == null { sem_fail(c, query, "This expression requires an expected type"); return null; }
         return sem_type_copy(c, c.context_type);
     }
-    if sem_is(query, "CoreEnclosingResultType") {
+    if sem_is(query, Rule.CoreEnclosingResultType) {
         var body = c.current == null || c.current == c.program.root ? null : sem_member(c.current, "body");
         var inside = query;
         while inside != null && inside != body { inside = sem_parent(inside); }
@@ -895,7 +895,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         sem_query_input(c, c.current, SemanticQuery.Declaration);
         return sem_type_copy(c, &sem_get(c.current).type);
     }
-    if sem_is(query, "CoreStorageType") {
+    if sem_is(query, Rule.CoreStorageType) {
         var input = sem_member(query, "type");
         if input == null { sem_fail(c, query, "Storage type requires a type operand"); return null; }
         var source = sem_type(c, input);
@@ -904,7 +904,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         if storage != null && storage.pointers == 0 && semantic_enum(storage) { storage.record = null; }
         return storage;
     }
-    if sem_is(query, "CoreExpressionType") {
+    if sem_is(query, Rule.CoreExpressionType) {
         var type_input = false;
         var operand = sem_layout_input(c, query, &type_input);
         var input = sem_inspected_type(c, query, operand, type_input);
@@ -916,7 +916,7 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         sem_type_use(c, query, type);
         return type;
     }
-    if sem_is(n, "TowerExpression") {
+    if sem_is(n, Rule.TowerExpression) {
         var left = sem_member(n, "left");
         var present = left != null;
         if present {
@@ -951,12 +951,12 @@ fn sem_type_impl(c: SemanticContext*, n: void*): FoundationType* {
         return invalid;
     }
     loop {
-        if !((sem_is(n, "CoreTypeArgument") || sem_is(n, "CoreCallArgument") || sem_is(n, "CoreOperand")) && sem_child_count(n) == 1) {
+        if !((sem_is(n, Rule.CoreTypeArgument) || sem_is(n, Rule.CoreCallArgument) || sem_is(n, Rule.CoreOperand)) && sem_child_count(n) == 1) {
             break;
         }
         n = sem_child(n, 0);
     }
-    if(sem_is(n, "CoreType") || sem_is(n, "CoreCall")) && sem_member(n, "args") != null {
+    if(sem_is(n, Rule.CoreType) || sem_is(n, Rule.CoreCall)) && sem_member(n, "args") != null {
         return sem_type_call(c, n);
     }
     // A dotted type argument uses the ordinary location tree in call position.
@@ -1062,7 +1062,7 @@ fn sem_type_fields(c: SemanticContext*, n: void*): void {
     var t: FoundationNode* = sem_get(n);
     var names: SemanticTable* = sem_table(c);
     if !sem_ok(c) { return; }
-    var fields: vector(void*)* = sem_collect(c, sem_member(n, "fields"), "CoreField");
+    var fields: vector(void*)* = sem_collect(c, sem_member(n, "fields"), Rule.CoreField);
     if !sem_ok(c) { return; }
     foreach(var field in fields) {
         if !sem_shape(c, field, "name") || !sem_shape(c, field, "type") {
@@ -1221,7 +1221,7 @@ fn sem_function_type(c: SemanticContext*, owner: void*, result: FoundationType*,
 
 fn sem_function_reference(c: SemanticContext*, source: void*, name: void*): bool {
     name = sem_surface_unwrap(name);
-    if !sem_is(name, "CoreLocation") && !sem_is(name, "Identifier") { return false; }
+    if !sem_is(name, Rule.CoreLocation) && !sem_is(name, Rule.Identifier) { return false; }
     if sem_member(name, "base") != null && sem_namespace(c, name) == null { return false; }
     if sem_value_binding(c, name) != null { return false; }
     var function = sem_resolve(c, c.functions, name, sem_identifier(c, name));
@@ -1246,7 +1246,9 @@ fn sem_lookup(c: SemanticContext*, n: void*): void* {
     if found == null { found = sem_resolve(c, c.globals, n, name); }
     if found != null {
         if sem_declaration_type(c, found) {
-            return found;
+            var value = sem_get(found);
+            if value.op != DeclareFixed || value.kind != KDeclare || value.global || value.value != null { return found; }
+            sem_fail(c, n, sem_cat(c, "'", sem_cat(c, name, "' has no value here yet, because this is the value that it gets")));
         }
         return null;
     }

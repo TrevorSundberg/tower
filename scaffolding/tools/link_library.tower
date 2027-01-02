@@ -1,0 +1,69 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.entities;
+import library.entity_types;
+import library.file_system;
+import library.program;
+import library.text_builder;
+import library.vector;
+import .backend.link_inputs;
+import .backend.link_types;
+import .backend.linker_tower_hosted_elf;
+import .backend.linker_tower_macho;
+import .backend.linker_tower_pe;
+
+// link_library TARGET OUT NAME,NAME... INPUT...
+//
+// Links a shared library with Tower's own linkers: a DLL for Windows, or a library for Linux or
+// macOS. It offers the functions with these names. What the inputs need and don't have comes from
+// the program that loads the library. A DLL has to say which program that is, with an import
+// library for it among the inputs.
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { program_exit(3); }
+
+fn link_library(): i32 {
+    var words: vector(u8*) = default;
+    for (var index: usize = 0; ; index++) {
+        var word: ByteBuffer = default;
+        if !program_argument(index, &word) { break; }
+        if !vector_push(&words, word.data) { return 1; }
+    }
+    if words.length < 4 { program_print("Usage: link_library TARGET OUT NAME,NAME... INPUT..."); return 2; }
+    var target = words.data[0]; var output = words.data[1];
+    var windows = span_contains(target, "windows"); var macos = span_contains(target, "apple");
+    var link: BackendLink = default;
+    var options: vector(u8*) = default;
+    if windows { options = make_words("link /dll /noentry /subsystem:console /machine:x64"); }
+    else if macos {
+        options = make_words("link -dylib -undefined dynamic_lookup -platform_version macos 11.0 11.0 -arch");
+        vector_push(&options, span_starts_with(target, "x86_64") ? "x86_64" : "arm64");
+    } else { options = make_words("link -shared"); }
+    foreach (var option in &options) { vector_push(&link.arguments, option); }
+    var names = span_split(words.data[2], ",");
+    foreach (var &name in &names) {
+        var option: TextBuilder = default;
+        if macos { vector_push(&link.arguments, "-exported_symbol"); }
+        option.text(windows ? "/export:" : macos ? "_" : "--export-dynamic-symbol=");
+        vector_push(&link.arguments, option.text(*name).c_text());
+    }
+    for (var index: usize = 3 .. words.length) {
+        var name = words.data[index]; var bytes: ByteBuffer = default; var limit: usize = 1073741824;
+        vector_push(&link.arguments, name);
+        if file_read_all(name, limit, &bytes) != FileError.None || !backend_link_input_store(&link.inputs, name, bytes.data, bytes.length) {
+            program_print("Cannot read an input:"); program_print(name); return 1;
+        }
+        bytes_dispose(&bytes);
+    }
+    var linked = windows ? backend_link_tower_pe(&link, target) : macos ? backend_link_tower_macho(&link, target) : backend_link_tower_hosted_elf(&link, target);
+    if !linked { program_print(link.error.data ?? "Cannot link"); return 1; }
+    if file_write_atomic(output, link.output.data, link.output.length) != FileError.None { program_print("Cannot write the library"); return 1; }
+    return 0;
+}
+// The words of a text, each one with a zero behind it.
+fn make_words(text: u8*): vector(u8*) {
+    var words: vector(u8*) = default; var parts = span_split(text, " ");
+    foreach (var &part in &parts) { var word: TextBuilder = default; vector_push(&words, word.text(*part).c_text()); }
+    return words;
+}
+program_exit(link_library());

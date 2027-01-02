@@ -1,0 +1,63 @@
+import tower;
+import ..tests.engines.common;
+import ..host.memory;
+import library.entities;
+import library.entity_types;
+import library.work_budget;
+import library.work_budget_types;
+
+// The entities in which the compiler keeps a program: makes 600 of them with components and
+// parents, asks for all with a component, and gives them back, 20 times. The input says how often.
+export fn abort(): void { trap("A block of memory is damaged", 1); }
+struct Place { x: i64; y: i64; }
+struct Link { next: u32; kind: u32; }
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { trap("Nothing here needs that", 1); }
+fn need(ok: bool): void { if !ok { trap("An entity is missing", 1); } }
+
+fn work(count: usize, rounds: usize, start: u64): u64 {
+    var budget: WorkBudget = default;
+    need(work_budget_init(&budget, 1, 67108864, 1));
+    var store: EntityStore* = null;
+    need(entity_store_create_result(&budget, &store) == WorkBudgetError.None);
+    var place = entity_create(store); var link = entity_create(store); var mark = entity_create(store);
+    need(entity_register(place, sizeof(Place), alignof(Place), 0));
+    need(entity_register(link, sizeof(Link), alignof(Link), 0));
+    need(entity_register(mark, sizeof(u64), alignof(u64), 0));
+    var nodes = alloc(Entity*, count); defer free(nodes);
+    var sum = start;
+    for (var round: usize = 0; round < rounds; round++) {
+        var root = entity_create(store);
+        for (var i: usize = 0; i < count; i++) {
+            nodes[i] = entity_create(store); need(nodes[i] != null);
+            var parent = i == 0 ? root : nodes[(i - 1) / 4];
+            need(entity_attach_result(nodes[i], parent, null) == WorkBudgetError.None);
+            var here = entity_component_add(nodes[i], place); need(here != null);
+            *bits(Place*, entity_component_data(here)) = { x: convert(i64, i), y: convert(i64, i * round) };
+            if i % 2 == 0 {
+                var other = entity_component_add(nodes[i], link); need(other != null);
+                *bits(Link*, entity_component_data(other)) = { next: convert(u32, (i * 7) % count), kind: convert(u32, i % 5) };
+            }
+            if i % 3 == 0 {
+                var third = entity_component_add(nodes[i], mark); need(third != null);
+                *bits(u64*, entity_component_data(third)) = convert(u64, i * 3);
+            }
+        }
+        for (var i: usize = 0; i < entity_query_count(link); i++) {
+            var item = entity_query_at(link, i);
+            var value = bits(Link*, entity_component_data(item));
+            var target = entity_component_get(nodes[value.next], place);
+            if target != null { sum = sum * 31 + convert(u64, bits(Place*, entity_component_data(target)).x) + value.kind; }
+        }
+        for (var i: usize = 0; i < count; i += 6) { need(entity_component_remove_result(nodes[i], mark) == WorkBudgetError.None); }
+        for (var i: usize = 0; i < entity_query_count(mark); i++) { sum += *bits(u64*, entity_component_data(entity_query_at(mark, i))); }
+        for (var i = count; i > 0; i--) { entity_release(nodes[i - 1]); }
+        entity_release(root);
+    }
+    entity_release(place); entity_release(link); entity_release(mark);
+    need(entity_store_dispose(store));
+    return sum;
+}
+var rounds = number(); var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { result.add(work(600, 20, hidden(round))); }
+show("entities", result.value);

@@ -1,0 +1,48 @@
+Addresses of 4 bytes
+1 public function tower_main
+2 public exported function take, 7, 8, 9, 10, 11
+3 public exported function apply, 12, 6, 13, 14, 15
+4 public exported function same, 16, type 1
+5 private function tower.fn.twice
+6 private function tower.fn.thrice
+7 private data tower.global.room, 40 bytes, aligned 1, zeros
+8 private data tower.global.number, 2 bytes, aligned 2: 1 2
+9 private data tower.global.nothing, 8 bytes, aligned 8, zeros
+10 private data tower.global.pairs, 4 bytes, aligned 4: 0 0 0 0, at 0 the address of 17
+11 private data tower.global.name, 4 bytes, aligned 4: 0 0 0 0, at 0 the address of 18
+12 private data tower.global.ways, 8 bytes, aligned 4: 0 0 0 0 0 0 0 0, at 0 the address of 5, at 4 the address of 6
+13 private data tower.global.computed, 16 bytes, aligned 4: 0 0 0 0 1 0 0 0 4 0 0 0 9 0 0 0
+14 private data tower.global.chain, 4 bytes, aligned 4: 0 0 0 0, at 0 the address of 19
+15 private data tower.global.calls, 4 bytes, aligned 4: 0 0 0 0, at 0 the address of 20
+16 private data tower.global.kinds, 12 bytes, aligned 4: 2 0 0 0 3 0 0 0 2 0 0 0
+17 private data tower.staged, 16 bytes, aligned 4: 1 0 0 0 0 0 0 0 2 0 0 0 0 0 0 0, at 4 the address of 21, at 12 the address of 22
+18 private data , 5 bytes, aligned 1: 110 97 109 101 0
+19 private data tower.staged, 12 bytes, aligned 4: 0 0 0 0 0 0 0 0 0 0 0 0, at 4 the address of 23, at 8 the address of 23 + 12
+20 private data tower.staged, 8 bytes, aligned 4: 0 0 0 0 0 0 0 0, at 4 the address of 5
+21 private data tower.staged, 4 bytes, aligned 1: 111 110 101 0
+22 private data tower.staged, 4 bytes, aligned 1: 116 119 111 0
+23 private data tower.staged, 16 bytes, aligned 4: 0 0 0 0 0 0 0 0 0 0 0 0 5 0 0 0
+Addresses of 8 bytes
+1 public function tower_main
+2 public exported function take, 7, 8, 9, 10, 11
+3 public exported function apply, 12, 6, 13, 14, 15
+4 public exported function same, 16, type 1
+5 private function tower.fn.twice
+6 private function tower.fn.thrice
+7 private data tower.global.room, 40 bytes, aligned 1, zeros
+8 private data tower.global.number, 2 bytes, aligned 2: 1 2
+9 private data tower.global.nothing, 8 bytes, aligned 8, zeros
+10 private data tower.global.pairs, 8 bytes, aligned 8: 0 0 0 0 0 0 0 0, at 0 the address of 17
+11 private data tower.global.name, 8 bytes, aligned 8: 0 0 0 0 0 0 0 0, at 0 the address of 18
+12 private data tower.global.ways, 16 bytes, aligned 8: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0, at 0 the address of 5, at 8 the address of 6
+13 private data tower.global.computed, 16 bytes, aligned 4: 0 0 0 0 1 0 0 0 4 0 0 0 9 0 0 0
+14 private data tower.global.chain, 8 bytes, aligned 8: 0 0 0 0 0 0 0 0, at 0 the address of 19
+15 private data tower.global.calls, 8 bytes, aligned 8: 0 0 0 0 0 0 0 0, at 0 the address of 20
+16 private data tower.global.kinds, 12 bytes, aligned 4: 2 0 0 0 3 0 0 0 2 0 0 0
+17 private data tower.staged, 32 bytes, aligned 8: 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0, at 8 the address of 21, at 24 the address of 22
+18 private data , 5 bytes, aligned 1: 110 97 109 101 0
+19 private data tower.staged, 24 bytes, aligned 8: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0, at 8 the address of 23, at 16 the address of 23 + 12
+20 private data tower.staged, 16 bytes, aligned 8: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0, at 8 the address of 5
+21 private data tower.staged, 4 bytes, aligned 1: 111 110 101 0
+22 private data tower.staged, 4 bytes, aligned 1: 116 119 111 0
+23 private data tower.staged, 16 bytes, aligned 4: 0 0 0 0 0 0 0 0 0 0 0 0 5 0 0 0

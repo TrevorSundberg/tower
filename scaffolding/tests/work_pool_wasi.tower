@@ -1,4 +1,5 @@
 import tower;
+import work_heap;
 import work_pool;
 import .host.work_wasi;
 import .host.work_memory_wasi;

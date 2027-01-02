@@ -9,6 +9,7 @@ import semantic_expression_lowering;
 import semantic_expressions;
 import semantic_defer;
 import semantic_declarations;
+import semantic_regions;
 import semantic_statements;
 import semantic_support;
 import semantic_types;
@@ -355,8 +356,8 @@ fn sem_iteration_finish(c: SemanticContext*, n: void*, cursor: SemanticIteration
 fn sem_iteration(c: SemanticContext*, n: void*, depth: u32): u32 {
     var cursor: SemanticIterationCursor;
     if !sem_iteration_begin(c, n, depth, &cursor) { return FlowNext; }
-    c.loops++;
+    sem_loop_open(c, n);
     var flow = sem_block(c, sem_member(n, "body"), depth + 3);
-    c.loops--;
+    sem_loop_close(c);
     return sem_iteration_finish(c, n, &cursor, flow);
 }

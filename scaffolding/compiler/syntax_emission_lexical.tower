@@ -254,7 +254,7 @@ export fn syntax_emission_lexicon_result(value: SyntaxEmission*, error: WorkBudg
             ok = false;
             break;
         }
-        ok = result.tokens.push(*row);
+        ok = lexicon_entry(result, row);
         if !ok {
             break;
         }

@@ -135,8 +135,8 @@ fn driver_policies_hints(compiler: u8*): void {
         "[optimize(OptimizeNoAlias)] export fn never(out: u32*, limit: u32*): u32 { var a = *limit; *out = 5; return a ^ *limit; }" };
     driver_policies_fixture("driver alias.tower", &alias[0], countof(alias));
     driver_check(driver_policies_compile(compiler, "driver alias.tower", "llvm", "driver alias.ll", &none[0], 0) == 0, "no-alias hint");
-    driver_policies_text("driver alias.ll", "@never(ptr noalias %0, ptr noalias %1)", true);
-    driver_policies_text("driver alias.ll", "@may(ptr %0, ptr %1)", true);
+    driver_policies_text("driver alias.ll", "@never(ptr noalias %out, ptr noalias %limit)", true);
+    driver_policies_text("driver alias.ll", "@may(ptr %out, ptr %limit)", true);
     driver_check(driver_policies_compile(compiler, "driver alias.tower", "llvm-optimized", "driver alias optimized.ll", &none[0], 0) == 0,
         "optimized no-alias hint");
     driver_policies_text("driver alias optimized.ll", "ret i32 0", true);
@@ -273,8 +273,8 @@ fn driver_policies_addressing(compiler: u8*): void {
     var object: u8*[2] = { "--address-semantics", "object" };
     driver_check(driver_policies_compile(compiler, "driver addressing.tower", "llvm-optimized", "driver object.ll", &object[0], 2) == 0,
         "object address semantics");
-    driver_policies_text("driver object.ll", "getelementptr inbounds i8, ptr %0, i32 4", true);
-    driver_policies_text("driver object.ll", "getelementptr inbounds i8, ptr %0, i32 8", true);
+    driver_policies_text("driver object.ll", "getelementptr inbounds i8, ptr %s, i32 4", true);
+    driver_policies_text("driver object.ll", "getelementptr inbounds i8, ptr %s, i32 8", true);
     driver_check(driver_policies_compile(compiler, "driver addressing.tower", "object", "driver object.o", &object[0], 2) == 0,
         "object address semantics object file");
     driver_check(driver_policies_compile(compiler, "driver addressing.tower", "object", "driver wrapping.o", &none[0], 0) == 0,
@@ -320,7 +320,7 @@ fn driver_policies_aggregates(compiler: u8*): void {
     var none: u8*[1] = { "" };
     driver_check(driver_policies_compile(compiler, "driver aggregates.tower", "llvm-optimized", "driver memory.ll", &none[0], 0) == 0,
         "aggregates in memory");
-    driver_policies_text("driver memory.ll", "define internal fastcc void @tower.fn.make(i32 %0, ptr", true);
+    driver_policies_text("driver memory.ll", "define internal fastcc void @tower.fn.make(i32 %h, ptr", true);
     var registers: u8*[2] = { "--small-aggregates", "registers" };
     driver_check(driver_policies_compile(compiler, "driver aggregates.tower", "llvm-optimized", "driver registers.ll", &registers[0], 2) == 0,
         "aggregates in registers");
@@ -376,7 +376,7 @@ fn driver_policies_bit_counts(compiler: u8*): void {
     driver_policies_text("driver bits.ll", "@tower.fn.", false);
 }
 
-enum BoundsRun: u32 { Native, Graph, Bytecode, Count }
+enum BoundsRun: u32 { Native, Graph, Bytecode, Optimized, Count }
 // Run a program built natively (exe) or in an interpreter with the given
 // array-bounds mode. Returns the exit status of the run.
 fn driver_policies_bounds_run(compiler: u8*, source: u8*, way: BoundsRun, mode: u8*): i32 {
@@ -387,8 +387,8 @@ fn driver_policies_bounds_run(compiler: u8*, source: u8*, way: BoundsRun, mode: 
     driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
     driver_argument(&args, "", "--array-bounds"); driver_argument(&args, "", mode);
     if way == BoundsRun.Graph { driver_argument(&args, "", "--interpret"); return driver_test_capture(&args); }
-    if way == BoundsRun.Bytecode {
-        var options: u8*[4] = { "--interpret-fast", "--backend", "tower", "--no-optimize" };
+    if way == BoundsRun.Bytecode || way == BoundsRun.Optimized {
+        var options: u8*[5] = { "--interpret-fast", "--backend", "tower", "--level", way == BoundsRun.Bytecode ? "0" : "2" };
         foreach (var option in &options) { driver_argument(&args, "", option); }
         return driver_test_capture(&args);
     }
@@ -426,6 +426,32 @@ fn driver_policies_array_bounds(compiler: u8*): void {
     var goal: u8*[2] = { "--array-bounds", "sometimes" };
     driver_policies_failure(compiler, "driver bounds plain.tower", &plain[0], countof(plain), &goal[0], 2,
         "Expected --array-bounds unchecked or checked, got: sometimes");
+}
+
+fn driver_policies_words(words: u8**, count: usize): i32 {
+    var args: DriverArguments = default; defer driver_arguments_dispose(&args);
+    driver_arguments_init(&args);
+    for (var i: usize = 0 .. count) { driver_argument(&args, "", words[i]); }
+    return driver_test_capture(&args);
+}
+// A package that LLVM never saw is optimized by whoever runs it, at the level that they choose.
+struct LevelRun { options: u8*[2]; count: usize; text: u8*; }
+fn driver_policies_levels(compiler: u8*): void {
+    var lines: u8*[4] = { "import tower;", "var sum: u32 = 0;", "for (var i: u32 = 0 .. 100) { sum += i * 2 + 1; }", "print(sum);" };
+    driver_policies_fixture("driver levels.tower", &lines[0], countof(lines));
+    var builds: u8*[8] = { compiler, "driver levels.tower", "--emit", "bytecode", "-o", "driver levels.towerbc", "--backend", "tower" };
+    var runs: LevelRun[4] = {{count: 0, text: "Tower bytecode: level 2\n", ..default}, {options: {"--level", "0"}, count: 2, text: "Tower bytecode: level 0\n"},
+        {options: {"--level", "1"}, count: 2, text: "Tower bytecode: level 1\n"}, {options: {"--no-optimize", null}, count: 1, text: "Tower bytecode: level 0\n"}};
+    for (var llvm: usize = 0 .. 2) {
+        driver_check(driver_policies_words(&builds[0], countof(builds) - 2 * llvm) == 0, "package");
+        foreach (var &run in &runs) {
+            var words: u8*[5] = { compiler, "driver levels.towerbc", "--timings", run.options[0], run.options[1] };
+            driver_check(driver_policies_words(&words[0], 3 + run.count) == 0, "run a package at a level");
+            driver_test_read("driver stdout.txt", "10000\n", true);
+            // What LLVM has written stays as it is.
+            driver_test_read("driver stderr.txt", llvm == 0 ? run.text : "Tower bytecode: level 0\n", false);
+        }
+    }
 }
 
 // Four adjacent loads, adds and stores become one vector of each on wasm32
@@ -788,6 +814,44 @@ fn driver_policies_builtins(compiler: u8*): void {
     }
 }
 
+// Parts of Tower's runtime are Tower modules. They define what every program calls.
+fn driver_policies_runtime(compiler: u8*): void {
+    var source = "driver runtime.tower"; var path = "driver runtime.ll";
+    var lines: u8*[7] = { "import tower;", "import library.link_name;",
+        "export fn helper(size: usize): usize { if size > 99 { trap(\"too much\", 0); } return size * 8; }",
+        "[link_name(\"tower_allocate\")] export fn own_allocate(size: usize, alignment: usize): void* { return bits(void*, helper(size) + alignment); }",
+        "[link_name(\"tower_trap\")] export fn own_trap(message: u8*, offset: usize): void { own_print(1, 2, 3); while true { } }",
+        "[link_name(\"tower_print\")] extern fn own_print(low: i32, high: i64, kind: i32): void;",
+        "[link_name(\"memcpy\")] export fn own_copy(to: u8*, from: u8*, count: usize): u8* { var room = alloc(u8, count); return room; }" };
+    var flags: u8*[3] = { "--library", "--runtime", "--no-optimize" };
+    var targets: u8*[2] = { "wasm32-unknown-unknown", "x86_64-pc-windows-msvc" };
+    foreach (var target in &targets) {
+        driver_policies_fixture(source, &lines[0], countof(lines));
+        driver_check(driver_policies_target(compiler, source, target, "llvm", path, &flags[0], countof(flags)) == 0, target);
+        driver_policies_text(path, "define ptr @tower_allocate(", true);
+        driver_policies_text(path, "define void @tower_trap(", true);
+        driver_policies_text(path, "declare void @tower_print(i32, i64, i32)", true);
+        driver_policies_text(path, "define ptr @memcpy(", true);
+        // The compiler's own calls reach these functions, and the helper doesn't leave the object.
+        driver_policies_text(path, "call void @tower_trap(", true);
+        driver_policies_text(path, "call ptr @tower_allocate(", true);
+        driver_policies_text(path, "define internal", true);
+        driver_policies_text(path, "@helper(", false);
+        driver_policies_text(path, "wasm-export-name", false);
+        driver_policies_text(path, "tower_allocate.", false);
+        driver_policies_text(path, "tower_trap.", false);
+    }
+    driver_policies_failure(compiler, source, &lines[0], countof(lines), &flags[0], 1, "Duplicate or reserved foreign symbol: tower_allocate");
+    driver_policies_failure(compiler, source, &lines[0], countof(lines), &flags[1], 1, "--runtime requires a library with LLVM or object output, without a temporal profile");
+    var twice: u8*[4] = { "import tower;", "import library.link_name;",
+        "[link_name(\"tower_allocate\")] export fn one(size: usize, alignment: usize): void* { return null; }",
+        "[link_name(\"tower_allocate\")] export fn two(size: usize, alignment: usize): void* { return null; }" };
+    driver_policies_failure(compiler, source, &twice[0], countof(twice), &flags[0], 2, "Duplicate or reserved foreign symbol: tower_allocate");
+    var other: u8*[3] = { "import tower;", "import library.link_name;",
+        "[link_name(\"tower_allocate\")] export fn one(size: usize): void* { return null; }" };
+    driver_policies_failure(compiler, source, &other[0], countof(other), &flags[0], 2, "The compiler calls this function with other types: tower_allocate");
+}
+
 fn driver_policies_sanitizers(compiler: u8*): void {
     var lines: u8*[5] = { "import tower;", "import library.optimization;",
         "[optimize(OptimizeCold)] extern fn observe(x: u32): void;",
@@ -821,6 +885,7 @@ fn driver_policies_sanitizers(compiler: u8*): void {
 fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_sanitizers(compiler);
     driver_policies_builtins(compiler);
+    driver_policies_runtime(compiler);
     driver_policies_embedded_text(compiler);
     driver_policies_embedded_names(compiler);
     driver_policies_defines(compiler);
@@ -834,6 +899,7 @@ fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_aggregates(compiler);
     driver_policies_bit_counts(compiler);
     driver_policies_array_bounds(compiler);
+    driver_policies_levels(compiler);
     driver_policies_slp(compiler);
     driver_policies_intrinsics(compiler);
 }

@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
+import tower;
+import .library.byte_span;
+import .library.integer_bits;
+import .library.work_vector;
+import .library.work_vector_types;
+import elf_types;
+import machine_parts;
+import machine_types;
+import machine_unwind;
+import object_symbols;
+import pe_types;
+
+// The object file of a program for Windows. coff_object.tower reads such files, and the numbers in
+// them have their names in pe_types.tower.
+
+enum CoffArm64: u16 { Near = 2, Call = 3, Page = 4, Add = 6, Load = 7, Address = 14 }
+var CoffFunction: u64 = 32;     // The type of a symbol that is a function.
+// An entry of the table with all functions: its start, on x64 its end, and how its frame looks.
+fn coff_caller_fields(arm64: bool): u32 { return arm64 ? 2 : 3; }
+fn coff_caller_bytes(arm64: bool): u32 { return coff_caller_fields(arm64) * 4; }
+fn coff_entry(b: FrameBytes*, f: MachineFunction*, arm64: bool): bool { return arm64 ? windows_entry_arm64(b, f) : windows_entry(b, f); }
+
+// Everything in the file but what each symbol has of its own.
+// Upstream: llvm@23.1.8 llvm/lib/MC/WinCOFFObjectWriter.cpp WinCOFFWriter::writeObject, WinCOFFWriter::writeSectionHeaders, WinCOFFWriter::createFileSymbols idea
+fn coff_object_layout(o: MachineObject*): void {
+    var names: u8*[MachinePartCount] = {".text", ".rdata", ".data", ".bss", ".xdata", ".pdata"};
+    var flags: u32[MachinePartCount] = {PeCode | PeExecute | PeRead, PeInitialized | PeRead, PeInitialized | PeRead | PeWrite, PeUninitialized | PeRead | PeWrite, PeInitialized | PeRead, PeInitialized | PeRead};
+    // Nothing is in front of the first name but the size of all of them.
+    machine_word(o, &o.names, 0, 4);
+    machine_append(o, &o.file, null, convert(usize, machine_layout(o, PeObjectHeaderBytes + MachinePartCount * PeSectionBytes, PeRelocationBytes, PeRelocationCountLimit)));
+    // The symbols: the start of each part, and then all that have a name.
+    var symbols = convert(u64, o.file.length); var count: u32 = 0;
+    for (var i: u32 = 0 .. MachinePartCount) {
+        var part = &o.parts[i]; var relocations = coff_count(part);
+        part.number = count;
+        coff_symbol(o, names[i], 0, i + 1, 0, PeStorage.Static, 1);
+        // Behind it stands what the linker may want to know of the section.
+        machine_word(o, &o.file, part.size, 4); machine_word(o, &o.file, relocations, 2); machine_append(o, &o.file, null, convert(usize, PeSymbolBytes) - 6);
+        count += 2;
+    }
+    // On arm64 each part with something in it has its landmarks. The start of a section isn't one, because
+    // the linker must find all of them one behind the other.
+    for (var i: u32 = 0; i < 4 && machine_has_landmarks(o); i++) {
+        var part = &o.parts[i];
+        part.number = count;
+        for (var k: u32 = 0 .. machine_landmarks(o, part)) {
+            var name: u8[16];
+            coff_symbol(o, machine_landmark_name(&name[0], count++), convert(u64, k) << MachineLandmark, i + 1, 0, PeStorage.Static, 0);
+        }
+    }
+    for (var i: u32 = 1; i < o.symbols.symbols.length && machine_object_fine(o); i++) {
+        var symbol = &o.symbols.symbols.data[i]; var spot = &o.spots.data[i];
+        if !machine_has_name(o, i) { continue; }
+        coff_symbol(o, object_name(o.symbols, i), spot.at, spot.part, (symbol.flags & ObjectFunction) != 0 ? CoffFunction : 0, machine_is_public(symbol) ? PeStorage.External : PeStorage.Static, 0);
+        spot.number = count++;
+    }
+    if !machine_object_fine(o) { return; }
+    elf_put(o.names.data, 0, 4, convert(u64, o.names.length));
+    machine_append(o, &o.file, o.names.data, o.names.length);
+    if !machine_object_fine(o) { return; }
+    var header = o.file.data;
+    elf_put(header, convert(u64, PeObjectAt.Machine), 2, o.arm64 ? PeMachineArm64 : PeMachineX64); elf_put(header, convert(u64, PeObjectAt.Sections), 2, MachinePartCount);
+    elf_put(header, convert(u64, PeObjectAt.Symbols), 4, symbols); elf_put(header, convert(u64, PeObjectAt.SymbolCount), 4, count);
+    for (var i: u32 = 0 .. MachinePartCount) {
+        var part = &o.parts[i]; var number = coff_count(part); var at = header + PeObjectHeaderBytes + i * PeSectionBytes;
+        for (var k: usize = 0; names[i][k] != 0; k++) { at[k] = names[i][k]; }
+        elf_put(at, convert(u64, PeSectionAt.Size), 4, part.size); elf_put(at, convert(u64, PeSectionAt.Data), 4, i == convert(u32, MachinePartKind.Zeros) ? 0 : part.at);
+        elf_put(at, convert(u64, PeSectionAt.Relocations), 4, number == 0 ? 0 : part.relocations_at); elf_put(at, convert(u64, PeSectionAt.RelocationCount), 2, number);
+        elf_put(at, convert(u64, PeSectionAt.Flags), 4, flags[i] | (coff_is_full(part) ? PeRelocationOverflow : 0) | (trailing_zeros(part.alignment) + 1) << PeAlignShift);
+        if coff_is_full(part) { elf_put(header, part.relocations_at, 4, part.relocations + 1); }
+    }
+}
+// The header has only 16 bits for how many relocations there are. If that isn't enough, the first one says it.
+fn coff_is_full(part: MachinePart*): bool { return part.relocations >= PeRelocationCountLimit; }
+fn coff_count(part: MachinePart*): u64 { return coff_is_full(part) ? PeRelocationCountLimit : part.relocations; }
+fn coff_symbol(o: MachineObject*, name: u8*, at: u64, part: u32, type: u64, storage: PeStorage, more: u64): void {
+    var length = text_length(name);
+    if convert(u64, length) <= PeNameBytes { machine_append(o, &o.file, name, length); machine_append(o, &o.file, null, convert(usize, PeNameBytes) - length); }
+    else { machine_word(o, &o.file, 0, 4); machine_word(o, &o.file, machine_name(o, "", name), 4); }
+    machine_word(o, &o.file, at, 4); machine_word(o, &o.file, part, 2); machine_word(o, &o.file, type, 2); machine_word(o, &o.file, convert(u64, storage), 1); machine_word(o, &o.file, more, 1);
+}
+
+// What is added to a symbol stands at the place itself. On x64 the distance counts from the end of the
+// instruction there, too.
+// Upstream: llvm@23.1.8 llvm/lib/Target/X86/MCTargetDesc/X86WinCOFFObjectWriter.cpp X86WinCOFFObjectWriter::getRelocType adapted
+// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64WinCOFFObjectWriter.cpp AArch64WinCOFFObjectWriter::getRelocType adapted
+fn coff_object_note(o: MachineObject*, entry: u32, at: u64, note: MachineNote*, target: MachineTarget): void {
+    var place = o.file.data + machine_part(o, MachinePartKind.Code).at + at; var add = bits(u64, target.add);
+    if !o.arm64 {
+        machine_store(place, add, 4);
+        coff_relocation(o, MachinePartKind.Code, entry, at, target, convert(u16, PeRelocation.Relative32) + note.after);
+        return;
+    }
+    var instruction = machine_load(place, 4); var kind = CoffArm64.Call;
+    if note.link == MachineLink.Page { kind = CoffArm64.Page; instruction |= (add & 3) << 29 | (add >> 2 & 524287) << 5; }
+    else if note.link == MachineLink.Low {
+        // A load or store counts in steps of its size.
+        kind = note.size == 0 ? CoffArm64.Add : CoffArm64.Load;
+        instruction |= (add & 4095) / (note.size == 0 ? 1 : convert(u64, note.size)) << 10;
+    }
+    machine_store(place, instruction, 4);
+    coff_relocation(o, MachinePartKind.Code, entry, at, target, convert(u16, kind));
+}
+// At this place in the data stands the address of something.
+fn coff_object_address(o: MachineObject*, entry: u32, at: u64, target: MachineTarget): void {
+    machine_store(o.file.data + machine_part(o, MachinePartKind.Data).at + at, bits(u64, target.add), 8);
+    coff_relocation(o, MachinePartKind.Data, entry, at, target, o.arm64 ? convert(u16, CoffArm64.Address) : convert(u16, PeRelocation.Address64));
+}
+fn coff_object_frame(o: MachineObject*, f: MachineFunction*, spot: MachineSpot*): void {
+    if spot.frame_bytes == 0 { return; }
+    var b: FrameBytes = {at: o.file.data + machine_part(o, MachinePartKind.Frames).at + spot.frame, ..default};
+    coff_entry(&b, f, o.arm64);
+    coff_near(o, spot, 0, MachinePartKind.Code, spot.at);
+    if !o.arm64 { coff_near(o, spot, 1, MachinePartKind.Code, spot.at + spot.size); }
+    coff_near(o, spot, coff_caller_fields(o.arm64) - 1, MachinePartKind.Frames, spot.frame);
+}
+// In the table of functions stands how far something is from the start of the program.
+fn coff_near(o: MachineObject*, spot: MachineSpot*, field: u32, to: MachinePartKind, add: u64): void {
+    var fields = coff_caller_fields(o.arm64); var at = (spot.caller * fields + field) * 4;
+    machine_store(o.file.data + machine_part(o, MachinePartKind.Callers).at + at, add, 4);
+    coff_relocation(o, MachinePartKind.Callers, spot.caller * fields + field, at, {number: machine_part(o, to).number, ..default}, o.arm64 ? convert(u16, CoffArm64.Near) : convert(u16, PeRelocation.Rva32));
+}
+fn coff_relocation(o: MachineObject*, kind: MachinePartKind, entry: u32, at: u64, target: MachineTarget, type: u16): void {
+    var part = machine_part(o, kind);
+    var place = part.relocations_at + (convert(u64, entry) + (coff_is_full(part) ? 1 : 0)) * PeRelocationBytes;
+    elf_put(o.file.data, place, 4, at); elf_put(o.file.data, place + 4, 4, target.number); elf_put(o.file.data, place + 8, 2, type);
+}

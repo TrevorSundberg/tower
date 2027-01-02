@@ -72,25 +72,25 @@ fn generic_literal(a: GenericAnalysis*, node: void*): bool {
     if node == null {
         return false;
     }
-    if sem_is(node, "CoreBinary") {
+    if sem_is(node, Rule.CoreBinary) {
         return false;
     }
-    if sem_is(node, "TowerExpression") {
+    if sem_is(node, Rule.TowerExpression) {
         return false;
     }
-    if sem_is(node, "TowerComma") {
+    if sem_is(node, Rule.TowerComma) {
         return false;
     }
-    if sem_is(node, "CoreLocation") {
+    if sem_is(node, Rule.CoreLocation) {
         return false;
     }
-    if sem_is(node, "CoreCall") {
+    if sem_is(node, Rule.CoreCall) {
         return false;
     }
-    if sem_is(node, "CoreAddress") {
+    if sem_is(node, Rule.CoreAddress) {
         return false;
     }
-    if sem_is(node, "CoreLoad") {
+    if sem_is(node, Rule.CoreLoad) {
         return false;
     }
     return sem_literal(a.context, node);
@@ -108,7 +108,7 @@ fn generic_binding(a: GenericAnalysis*, node: void*, bindings: GenericBinding*):
         }
     }
     node = generic_unwrap(node);
-    if sem_is(node, "CoreType") {
+    if sem_is(node, Rule.CoreType) {
         if sem_member(node, "base") != null {
             return null;
         }
@@ -205,7 +205,7 @@ fn generic_resolve_view(a: GenericAnalysis*, view: GenericInfo*, depth: usize): 
 }
 
 fn generic_primitive(a: GenericAnalysis*, node: void*): void* {
-    if !sem_is(node, "CoreType") {
+    if !sem_is(node, Rule.CoreType) {
         return null;
     }
     if !(sem_child_count(node) == 1) {
@@ -240,7 +240,7 @@ fn generic_record_result(a: GenericAnalysis*, definition: void*): void* {
         return meaning.fixed_record;
     }
     meaning.shape_state = GenericShapeState.Unknown;
-    var statements = sem_collect(a.context, sem_member(definition, "body"), "Statement");
+    var statements = sem_collect(a.context, sem_member(definition, "body"), Rule.Statement);
     if !sem_ok(a.context) { return default; }
     var record: void* = null;
     var i: usize = 0;
@@ -248,7 +248,7 @@ fn generic_record_result(a: GenericAnalysis*, definition: void*): void* {
         var node = generic_unwrap(statements.data[i]);
         var after = i + 1;
         if after == statements.length {
-            if !sem_is(node, "CoreReturn") {
+            if !sem_is(node, Rule.CoreReturn) {
                 return null;
             }
             var value = generic_unwrap(sem_member(node, "value"));
@@ -260,7 +260,7 @@ fn generic_record_result(a: GenericAnalysis*, definition: void*): void* {
                 return null;
             }
             record = info.declaration;
-        } else if !sem_is(node, "CoreStruct") {
+        } else if !sem_is(node, Rule.CoreStruct) {
             return null;
         }
     }
@@ -288,7 +288,7 @@ fn generic_record(a: GenericAnalysis*, source: GenericInfo*, depth: usize): Gene
     generic_normalize(a, view, depth);
     var node = view.annotation;
     // Member access permits exactly one pointer indirection, as sem_location does.
-    if sem_is(node, "CoreType") {
+    if sem_is(node, Rule.CoreType) {
         var base = sem_member(node, "base");
         if base != null {
             if sem_member(node, "count") != null {
@@ -318,9 +318,9 @@ fn generic_record(a: GenericAnalysis*, source: GenericInfo*, depth: usize): Gene
         if record == null {
             return null;
         }
-        var parameters = sem_collect(a.context, sem_member(definition, "params"), "CoreParameter");
+        var parameters = sem_collect(a.context, sem_member(definition, "params"), Rule.CoreParameter);
         if !sem_ok(a.context) { return default; }
-        var arguments = sem_collect(a.context, sem_member(node, "args"), "CoreTypeArgument");
+        var arguments = sem_collect(a.context, sem_member(node, "args"), Rule.CoreTypeArgument);
         if !sem_ok(a.context) { return default; }
         if parameters.length != arguments.length {
             return null;
@@ -347,7 +347,7 @@ fn generic_record(a: GenericAnalysis*, source: GenericInfo*, depth: usize): Gene
     if !sem_ok(a.context) { return default; }
     a.context.program.error.length = 0;
     if a.context.program.resource.error != WorkBudgetError.None { return null; }
-    if sem_is(record, "CoreStruct") {
+    if sem_is(record, Rule.CoreStruct) {
         return generic_view(a, record, view.bindings);
     }
     return null;
@@ -362,7 +362,7 @@ fn generic_member(a: GenericAnalysis*, node: void*, source: GenericInfo*, depth:
     }
     var name = sem_identifier(a.context, sem_member(node, "field"));
     if !sem_ok(a.context) { return; }
-    var fields = sem_collect(a.context, sem_member(record.annotation, "fields"), "CoreField");
+    var fields = sem_collect(a.context, sem_member(record.annotation, "fields"), Rule.CoreField);
     if !sem_ok(a.context) { return; }
     var field: void* = null;
     foreach(var candidate in fields) {
@@ -393,7 +393,7 @@ fn generic_element(a: GenericAnalysis*, node: void*, info: GenericInfo*, source:
     if view == null { return; }
     generic_normalize(a, view, depth);
     var indexing = info.kind == GenericInfoKind.Index;
-    if sem_is(view.annotation, "CoreType") {
+    if sem_is(view.annotation, Rule.CoreType) {
         var base = sem_member(view.annotation, "base");
         if base != null {
             var array = sem_member(view.annotation, "count") != null;
@@ -439,7 +439,7 @@ fn generic_expression_seed(a: GenericAnalysis*, source: void*, copy: void*, dept
     if generic_literal(a, source) {
         return true;
     }
-    if sem_is(source, "CoreLocation") {
+    if sem_is(source, Rule.CoreLocation) {
         var info = generic_info(source, a.component);
         if info == null {
             return false;
@@ -453,7 +453,7 @@ fn generic_expression_seed(a: GenericAnalysis*, source: void*, copy: void*, dept
         sem_set_type(&value.type, &resolved.type);
         return true;
     }
-    if sem_is(source, "CoreCall") {
+    if sem_is(source, Rule.CoreCall) {
         return false;
     }
     var i: usize = 0;
@@ -489,11 +489,11 @@ fn generic_expression_result(a: GenericAnalysis*, source: void*, copy: void*, de
 fn generic_expression_check(a: GenericAnalysis*, node: void*, expected_type: void*, depth: usize): void {
     if a.context.program.resource.error != WorkBudgetError.None { return; }
     node = generic_unwrap(node);
-    var eligible = sem_is(node, "CoreBinary");
-    if sem_is(node, "TowerExpression") {
+    var eligible = sem_is(node, Rule.CoreBinary);
+    if sem_is(node, Rule.TowerExpression) {
         eligible = true;
     }
-    if sem_is(node, "TowerComma") {
+    if sem_is(node, Rule.TowerComma) {
         eligible = true;
     }
     if generic_literal(a, node) {
@@ -518,7 +518,7 @@ fn generic_expression_check(a: GenericAnalysis*, node: void*, expected_type: voi
             type = &resolved.type;
         }
         var result: void* = null;
-        if sem_is(node, "CoreBinary") {
+        if sem_is(node, Rule.CoreBinary) {
             result = sem_expression(a.context, clone, type);
         } else {
             result = sem_operand(a.context, clone, type);
@@ -562,7 +562,7 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
             }
         }
     }
-    if sem_is(node, "CoreLocation") {
+    if sem_is(node, Rule.CoreLocation) {
         var base = sem_member(node, "base");
         if base != null {
             var source = generic_info(base, a.component);
@@ -575,17 +575,17 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
             }
         }
     }
-    if sem_is(node, "CoreLoad") {
+    if sem_is(node, Rule.CoreLoad) {
         info = generic_info_add(a, node, node, GenericInfoKind.Load);
         if info == null { return; }
         generic_element(a, node, info, generic_info(sem_member(node, "name"), a.component), next);
     }
     if a.context.program.resource.error != WorkBudgetError.None { return; }
-    if sem_is(node, "CoreBinary") {
+    if sem_is(node, Rule.CoreBinary) {
         generic_info_add(a, node, node, GenericInfoKind.Binary);
         generic_expression_check(a, node, null, next);
     }
-    if sem_is(node, "TowerExpression") {
+    if sem_is(node, Rule.TowerExpression) {
         var left = sem_member(node, "left");
         var right = sem_member(node, "right");
         if left != null && right != null {
@@ -612,14 +612,14 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
         }
     }
     if a.context.program.resource.error != WorkBudgetError.None { return; }
-    var wrapper = sem_is(node, "CoreOperand");
-    if sem_is(node, "TowerExpression") {
+    var wrapper = sem_is(node, Rule.CoreOperand);
+    if sem_is(node, Rule.TowerExpression) {
         wrapper = true;
     }
-    if sem_is(node, "TowerComma") {
+    if sem_is(node, Rule.TowerComma) {
         wrapper = true;
     }
-    if sem_is(node, "CoreValue") {
+    if sem_is(node, Rule.CoreValue) {
         wrapper = true;
     }
     if wrapper {
@@ -635,7 +635,7 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
             generic_info_bind(a, node, sem_child(node, 0));
         }
     }
-    if sem_is(node, "CoreTarget") {
+    if sem_is(node, Rule.CoreTarget) {
         var name = sem_member(node, "name");
         if sem_child_count(node) == 1 {
             generic_info_bind(a, node, name);
@@ -645,14 +645,14 @@ fn generic_value_walk(a: GenericAnalysis*, node: void*, depth: usize): void {
             generic_element(a, node, info, generic_info(name, a.component), next);
         }
     }
-    if sem_is(node, "CoreAssign") {
+    if sem_is(node, Rule.CoreAssign) {
         info = generic_info_add(a, node, node, GenericInfoKind.Assignment);
         if info == null { return; }
         var target = generic_info(sem_member(node, "target"), a.component);
         generic_view_copy(info, target);
         generic_expression_check(a, sem_member(node, "value"), info.resolved, next);
     }
-    if sem_is(node, "CoreDeclare") {
+    if sem_is(node, Rule.CoreDeclare) {
         var value = sem_member(node, "value");
         info = generic_info(node, a.component);
         generic_expression_check(a, value, info.resolved, next);
@@ -677,11 +677,11 @@ fn generic_format_substitutions(a: GenericAnalysis*, node: void*, bindings: Gene
     var next = depth + 1;
     // The list formatter skips transparent wrappers. Bind the actual type/name
     // or count entity it visits, rather than a generated list/capture parent.
-    var bindable = sem_is(node, "CoreType");
-    if sem_is(node, "CoreTypeName") {
+    var bindable = sem_is(node, Rule.CoreType);
+    if sem_is(node, Rule.CoreTypeName) {
         bindable = true;
     }
-    if sem_is(node, "CoreArrayCount") {
+    if sem_is(node, Rule.CoreArrayCount) {
         bindable = true;
     }
     var binding: GenericBinding* = null;

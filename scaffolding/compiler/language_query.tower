@@ -233,7 +233,7 @@ fn language_leaf(q: CompletionQuery*, leaf: void*, candidate: LanguageCandidate*
             value = null;
         } else if candidate.grammar {
             format_grammar_preview(&formatted, subject, null);
-        } else if sem_is(subject, "TowerExpression") || sem_is(subject, "TowerComma") || sem_is(subject, "TowerNullAccess") {
+        } else if sem_is(subject, Rule.TowerExpression) || sem_is(subject, Rule.TowerComma) || sem_is(subject, Rule.TowerNullAccess) {
             format_dependent_summary(&formatted, subject, null);
         } else {
             format_summary(&formatted, subject, null, null, null);

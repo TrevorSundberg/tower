@@ -32,7 +32,7 @@ fn link_threads(out: u8*, clang: u8*, sdk: u8*): bool {
     var binder: u8*[7] = {"/usr/bin/env", clang, "bind.o", "-lLLVM-19", "-o", "bind", null};
     var memory: u8*[10] = {"./bind", "alloc.ll", "memory.ll", "compiler_runtime_allocate", "tower_allocate",
         "compiler_runtime_reallocate", "tower_reallocate", "compiler_runtime_deallocate", "tower_deallocate", null};
-    var workers: u8*[6] = {"./bind", "workers.ll", "bound.ll", "compiler_runtime_trap", "tower_trap", null};
+    var workers: u8*[8] = {"./bind", "workers.ll", "bound.ll", "compiler_runtime_trap", "tower_trap", "--state", "work-heap", null};
     var link: u8*[12] = {driver.data, "--target=wasm32-wasip1-threads", "-pthread", "-O2",
         "bound.ll", "memory.ll", "-mexec-model=reactor", "-Xlinker", allow.data, "-o", "workers.wasm", null};
     var options: vector(ByteBuffer) = default;

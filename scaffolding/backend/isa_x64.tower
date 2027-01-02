@@ -7,8 +7,8 @@ import text;
 import .library.byte_span;
 import .library.vector;
 
-// Reads x64 instructions by the rows of isa_x64_rows.tower and writes them as text: Intel's
-// order, constants and distances as decimal numbers, exactly like LLVM.
+// Reads x64 instructions by the rows of isa_x64_rows.tower and writes them as text in Intel's order,
+// exactly like LLVM.
 
 // The word that chooses a form, see isa.tower.
 enum X64Word: u32 {
@@ -30,6 +30,33 @@ var X64DigitShift: u32 = 3; var X64PrefixShift: u32 = 11; var X64MapShift: u32 =
 var X64NeedsModRm: u8 = 1;
 var X64NeedsSecond: u8 = 2;    // it has a register in VEX.vvvv
 var X64AddsV: u8 = 4;          // with VEX, a v comes before the name
+// Which prefixes choose the size that its operands share.
+var X64WideSize: u8 = 1;       // W: 8 bytes
+var X64SmallSize: u8 = 2;      // 66: 2 bytes
+var X64LongSize: u8 = 4;       // VEX.L: 32 bytes, else 16
+var X64PointerSize: u8 = 8;    // without a prefix 8 bytes. The others have 4
+
+// What stands for an operand, and where its register is.
+enum X64Role: u8 {
+    Fixed = 1,       // always the same register or address, so it needs no value
+    Number = 2,      // a constant behind the address
+    Memory = 4,      // it can be an address
+    Reg = 8,         // ModRM.reg
+    Second = 16,     // VEX.vvvv
+    Base = 32,       // ModRM.rm or the opcode
+    Byte = 64,       // a general register of 1 byte. Without REX, 4 to 7 mean ah, ch, dh and bh
+    Vector = 128
+}
+fn x64_role(operand: IsaOperand): u8 {
+    var kind = operand.kind;
+    // Names of registers, like AL, stand for themselves.
+    if (operand.detail != 0 && operand.detail < b'a') || kind == b'X' || kind == b'Y' { return X64Role.Fixed; }
+    if isa_has("INJPO", kind) { return X64Role.Number; }
+    var role: u32 = isa_has("GVSCD", kind) ? X64Role.Reg : isa_has("HB", kind) ? X64Role.Second : isa_has("AL", kind) ? 0 : X64Role.Base;
+    if isa_has("EWMK", kind) { role |= X64Role.Memory; }
+    if isa_has("WUVHL", kind) { role |= X64Role.Vector; } else if operand.detail == b'b' { role |= X64Role.Byte; }
+    return convert(u8, role);
+}
 
 fn x64_form(form: IsaForm*, name: ByteSpan, text: ByteSpan): bool {
     form.mask = X64Word.Vex | X64Word.Map | X64Word.Opcode;
@@ -78,10 +105,14 @@ fn x64_operands(form: IsaForm*, text: ByteSpan): bool {
     var words = span_split(text, ",");
     foreach (var &word in &words) {
         if count == IsaOperandCount || word.length == 0 || word.length > 2 { return false; }
-        var operand: IsaOperand = {kind: word.data[0], detail: word.length == 2 ? word.data[1] : 0};
+        var operand: IsaOperand = {kind: word.data[0], detail: word.length == 2 ? word.data[1] : 0, ..default};
+        operand.role = x64_role(operand);
         form.operands[count++] = operand;
-        // Names of registers, like AL, stand for themselves.
         if operand.detail < b'a' && operand.detail != 0 { continue; }
+        if operand.detail == b'v' || operand.detail == b'y' { form.sizes |= X64WideSize; }
+        if operand.detail == b'v' || operand.detail == b'z' || operand.detail == b'p' { form.sizes |= X64SmallSize; }
+        if operand.detail == b'p' { form.sizes |= X64PointerSize; }
+        if isa_has("xhife", operand.detail) { form.sizes |= X64LongSize; }
         if isa_has("EGMRVWUSCDK", operand.kind) { form.rule |= X64NeedsModRm; }
         if operand.kind == b'H' || operand.kind == b'B' { form.rule |= X64NeedsSecond; }
         if operand.kind == b'M' || operand.kind == b'K' { form.mask |= X64Word.Register; }
@@ -91,9 +122,9 @@ fn x64_operands(form: IsaForm*, text: ByteSpan): bool {
 }
 fn x64_condition(form: IsaForm*, word: ByteSpan): bool {
     if span_equal(word, "+v") { form.mask &= ~X64Word.Vex; form.rule |= X64AddsV; return true; }
-    var masks: u32[9] = {X64Word.Vex, X64Word.Wide, X64Word.Wide, X64Word.Long, X64Word.Long, X64Word.Small | X64Word.Wide, X64Word.Small | X64Word.Wide, X64Word.Address32, X64Word.High};
-    var codes: u32[9] = {X64Word.Vex, 0, X64Word.Wide, 0, X64Word.Long, X64Word.Small, 0, X64Word.Address32, 0};
-    var number = isa_number("v w0 w1 l0 l1 o16 o32 a32 b0", word);
+    var masks: u32[10] = {X64Word.Vex, X64Word.Wide, X64Word.Wide, X64Word.Long, X64Word.Long, X64Word.Small | X64Word.Wide, X64Word.Small | X64Word.Wide, X64Word.Address32, X64Word.Address32, X64Word.High};
+    var codes: u32[10] = {X64Word.Vex, 0, X64Word.Wide, 0, X64Word.Long, X64Word.Small, 0, X64Word.Address32, 0, 0};
+    var number = isa_number("v w0 w1 l0 l1 o16 o32 a32 a64 b0", word);
     if number < 0 { return false; }
     form.mask |= masks[number];
     form.code |= codes[number];
@@ -105,11 +136,44 @@ fn x64_table(table: IsaTable*): bool {
     return table.wrong.length == 0 && isa_index(table);
 }
 
-// An instruction while it is read.
-var X64None: u8 = 16;      // no register, where 0 to 15 are registers
+// Registers have the numbers 0 to 15, and these:
+var X64None: u8 = 16;      // an address has none here
 var X64Rip: u8 = 17;
 var X64Riz: u8 = 18;       // no index either, but the bytes could have been shorter. LLVM shows that
-struct X64Code {
+var X64High: u8 = 20;      // ah, ch, dh and bh. Beside a REX prefix nobody can write them
+
+// The size of an operand in bytes, 0 if it has none. `shared` is the one of the instruction.
+fn x64_size(shared: u32, detail: u8): u32 {
+    if detail == b'b' { return 1; }
+    if detail == b'w' { return 2; }
+    if detail == b'd' { return 4; }
+    if detail == b'q' { return 8; }
+    if detail == b'o' { return 16; }
+    if detail == b'v' || detail == b'p' || detail == b'x' { return shared; }
+    if detail == b'z' { return shared == 2 ? 2 : 4; }
+    if detail == b'y' { return shared == 8 ? 8 : 4; }
+    if detail == b'h' || detail == b'i' { return shared / 2; }
+    if detail == b'f' { return shared / 4; }
+    if detail == b'e' { return shared / 8; }
+    return 0;
+}
+// How many bytes a constant has, and whether it has a sign.
+// Upstream: llvm@23.1.8 llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp translateImmediate adapted
+fn x64_constant_bytes(code: IsaCode*, operand: IsaOperand): u32 {
+    if operand.kind == b'N' || operand.kind == b'P' { return 1; }
+    if operand.kind == b'O' { return code.address32 ? 4 : 8; }
+    // At most 4 bytes, but for the one move that has 8.
+    var size = x64_size(code.size, operand.detail);
+    return size == 8 && operand.detail != b'q' ? 4 : size;
+}
+fn x64_constant_signed(code: IsaCode*, operand: IsaOperand): bool {
+    if operand.kind == b'O' { return !code.address32; }
+    // One as large as its operand has none.
+    return operand.kind == b'J' || (operand.kind == b'I' && ((operand.detail != b'z' && operand.detail != b'p') || code.size == 8));
+}
+
+// What the bytes of an instruction say, while they are read.
+struct X64Bytes {
     data: u8*; count: usize; at: usize;
     short: bool;           // the bytes end before the instruction does
     form: IsaForm*;
@@ -120,131 +184,159 @@ struct X64Code {
     reg: u8; index: u8; base: u8;      // 8 for one of the second eight registers, then the whole number
     second: u8;                        // VEX.vvvv
     opcode: u8; modrm: u8; map: u8;
-    scale: u32; displacement: i64;
+    scale: u8; distance: i64; distance_at: usize; distance_bytes: u32;
 }
 
-fn x64_byte(code: X64Code*): u8 {
-    if code.at >= code.count { code.short = true; return 0; }
-    code.at++;
-    return code.data[code.at - 1];
+fn x64_byte(bytes: X64Bytes*): u8 {
+    if bytes.at >= bytes.count { bytes.short = true; return 0; }
+    bytes.at++;
+    return bytes.data[bytes.at - 1];
 }
 // A number of 1, 2, 4 or 8 bytes.
-fn x64_number(code: X64Code*, bytes: u32, signed: bool): i64 {
+fn x64_number(bytes: X64Bytes*, count: u32, signed: bool): i64 {
     var value: u64 = 0;
-    for (var i: u32 = 0 .. bytes) { value |= convert(u64, x64_byte(code)) << (i * 8); }
-    var unused = 64 - bytes * 8;
+    for (var i: u32 = 0 .. count) { value |= convert(u64, x64_byte(bytes)) << (i * 8); }
+    var unused = 64 - count * 8;
     return signed ? bits(i64, value << unused) >> unused : bits(i64, value);
 }
 
 // Reads up to the ModRM byte and finds the form.
-fn x64_head(table: IsaTable*, code: X64Code*): bool {
-    var byte = x64_byte(code);
+fn x64_head(table: IsaTable*, bytes: X64Bytes*): bool {
+    var byte = x64_byte(bytes);
     loop {
-        if byte == 0x66 { code.operand16 = true; }
-        else if byte == 0x67 { code.address32 = true; }
-        else if byte == 0xf0 { code.lock = true; }
-        else if byte == 0xf2 || byte == 0xf3 { code.repeat = byte; }
+        if byte == 0x66 { bytes.operand16 = true; }
+        else if byte == 0x67 { bytes.address32 = true; }
+        else if byte == 0xf0 { bytes.lock = true; }
+        else if byte == 0xf2 || byte == 0xf3 { bytes.repeat = byte; }
         // 0x26, 46, 0x36 and 62 are es, cs, ss and ds. The checked-in compiler for Linux takes an e in
         // a hexadecimal number for an exponent.
-        else if (byte & 231) == 0x26 || byte == 0x64 || byte == 0x65 { code.segment = byte; }
+        else if (byte & 231) == 0x26 || byte == 0x64 || byte == 0x65 { bytes.segment = byte; }
         else { break; }
-        byte = x64_byte(code);
+        byte = x64_byte(bytes);
     }
-    var prefix: u32 = code.repeat == 0xf3 ? 2 : code.repeat == 0xf2 ? 3 : code.operand16 ? 1 : 0;
+    var prefix: u32 = bytes.repeat == 0xf3 ? 2 : bytes.repeat == 0xf2 ? 3 : bytes.operand16 ? 1 : 0;
     if (byte & 0xf0) == 0x40 {
-        code.rex = true;
-        code.wide = (byte & 8) != 0;
-        code.reg = (byte & 4) << 1; code.index = (byte & 2) << 2; code.base = (byte & 1) << 3;
-        byte = x64_byte(code);
+        bytes.rex = true;
+        bytes.wide = (byte & 8) != 0;
+        bytes.reg = (byte & 4) << 1; bytes.index = (byte & 2) << 2; bytes.base = (byte & 1) << 3;
+        byte = x64_byte(bytes);
     } else if byte == 0xc4 || byte == 0xc5 {
-        code.vex = true;
+        bytes.vex = true;
         // The bits for the second eight registers are inverted here.
-        var first = ~x64_byte(code);
-        code.reg = (first & 0x80) >> 4;
-        code.map = 1;
+        var first = ~x64_byte(bytes);
+        bytes.reg = (first & 0x80) >> 4;
+        bytes.map = 1;
         if byte == 0xc4 {
-            code.index = (first & 0x40) >> 3; code.base = (first & 0x20) >> 2;
-            code.map = ~first & 31;
-            first = ~x64_byte(code);
-            code.wide = (first & 0x80) == 0;
+            bytes.index = (first & 0x40) >> 3; bytes.base = (first & 0x20) >> 2;
+            bytes.map = ~first & 31;
+            first = ~x64_byte(bytes);
+            bytes.wide = (first & 0x80) == 0;
         }
-        code.second = (first >> 3) & 15;
-        code.long = (first & 4) == 0;
+        bytes.second = (first >> 3) & 15;
+        bytes.long = (first & 4) == 0;
         prefix = ~first & 3;
-        if code.map == 0 || code.map > 3 { return false; }
+        if bytes.map == 0 || bytes.map > 3 { return false; }
     }
-    if code.vex { byte = x64_byte(code); }
+    if bytes.vex { byte = x64_byte(bytes); }
     else if byte == 0x0f {
-        code.map = 1;
-        byte = x64_byte(code);
-        if byte == 0x38 || byte == 0x3a { code.map = byte == 0x38 ? 2 : 3; byte = x64_byte(code); }
+        bytes.map = 1;
+        byte = x64_byte(bytes);
+        if byte == 0x38 || byte == 0x3a { bytes.map = byte == 0x38 ? 2 : 3; byte = x64_byte(bytes); }
     }
-    code.opcode = byte;
-    if code.short { return false; }
-    code.modrm = code.at < code.count ? code.data[code.at] : 0;
-    var word = (convert(u32, code.opcode) << X64OpcodeShift) | (convert(u32, code.map) << X64MapShift) | (prefix << X64PrefixShift);
-    word |= convert(u32, code.modrm & 63) | (code.modrm >= 0xc0 ? X64Word.Register : 0);
-    word |= (code.vex ? X64Word.Vex : 0) | (code.wide ? X64Word.Wide : 0) | (code.long ? X64Word.Long : 0);
-    word |= (code.address32 ? X64Word.Address32 : 0) | (code.operand16 && !code.wide ? X64Word.Small : 0) | (code.base != 0 ? X64Word.High : 0);
+    bytes.opcode = byte;
+    if bytes.short { return false; }
+    bytes.modrm = bytes.at < bytes.count ? bytes.data[bytes.at] : 0;
+    var word = (convert(u32, bytes.opcode) << X64OpcodeShift) | (convert(u32, bytes.map) << X64MapShift) | (prefix << X64PrefixShift);
+    word |= convert(u32, bytes.modrm & 63) | (bytes.modrm >= 0xc0 ? X64Word.Register : 0);
+    word |= (bytes.vex ? X64Word.Vex : 0) | (bytes.wide ? X64Word.Wide : 0) | (bytes.long ? X64Word.Long : 0);
+    word |= (bytes.address32 ? X64Word.Address32 : 0) | (bytes.operand16 && !bytes.wide ? X64Word.Small : 0) | (bytes.base != 0 ? X64Word.High : 0);
     var search = isa_search(table, word);
     loop {
-        code.form = isa_next(&search);
-        if code.form == null { return false; }
-        if code.second == 0 || (code.form.rule & X64NeedsSecond) != 0 { break; }
+        bytes.form = isa_next(&search);
+        if bytes.form == null { return false; }
+        if bytes.second == 0 || (bytes.form.rule & X64NeedsSecond) != 0 { break; }
     }
-    return (code.form.rule & X64NeedsModRm) == 0 || x64_address(code);
+    return (bytes.form.rule & X64NeedsModRm) == 0 || x64_address(bytes);
 }
 // Reads ModRM and everything of the address.
 // Upstream: llvm@23.1.8 llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp readModRM, readSIB, translateRMMemory adapted
-fn x64_address(code: X64Code*): bool {
-    code.modrm = x64_byte(code);
-    code.reg |= (code.modrm >> 3) & 7;
-    var mode = code.modrm >> 6;
-    var low = code.modrm & 7;
-    code.scale = 1;
-    if mode == 3 { code.base |= low; return !code.short; }
-    var far = mode == 2;      // a displacement of 4 bytes
-    var vectors = code.form.operands[1].kind == b'K';
+fn x64_address(bytes: X64Bytes*): bool {
+    bytes.modrm = x64_byte(bytes);
+    bytes.reg |= (bytes.modrm >> 3) & 7;
+    var mode = bytes.modrm >> 6;
+    var low = bytes.modrm & 7;
+    bytes.scale = 1;
+    if mode == 3 { bytes.base |= low; return !bytes.short; }
+    var far = mode == 2;      // a distance of 4 bytes
+    var vectors = bytes.form.operands[1].kind == b'K';
     if low == 4 {
-        var sib = x64_byte(code);
-        code.scale = 1 << (sib >> 6);
-        code.index |= (sib >> 3) & 7;
+        var sib = x64_byte(bytes);
+        bytes.scale = 1 << (sib >> 6);
+        bytes.index |= (sib >> 3) & 7;
         low = sib & 7;
-        if low == 5 && mode == 0 { code.base = X64None; far = true; } else { code.base |= low; }
-        if code.index == 4 && !vectors { code.index = code.scale != 1 || (code.base != X64None && low != 4) ? X64Riz : X64None; }
+        if low == 5 && mode == 0 { bytes.base = X64None; far = true; } else { bytes.base |= low; }
+        if bytes.index == 4 && !vectors { bytes.index = bytes.scale != 1 || (bytes.base != X64None && low != 4) ? X64Riz : X64None; }
     } else {
         if vectors { return false; }
-        code.index = X64None;
-        if low == 5 && mode == 0 { code.base = X64Rip; far = true; } else { code.base |= low; }
+        bytes.index = X64None;
+        if low == 5 && mode == 0 { bytes.base = X64Rip; far = true; } else { bytes.base |= low; }
     }
-    if mode == 1 || far { code.displacement = x64_number(code, far ? 4 : 1, true); }
-    return !code.short;
+    if mode == 1 || far {
+        bytes.distance_at = bytes.at; bytes.distance_bytes = far ? 4 : 1;
+        bytes.distance = x64_number(bytes, bytes.distance_bytes, true);
+    }
+    return !bytes.short;
 }
 
-// The size of an operand in bytes, 0 if it has none.
-fn x64_size(code: X64Code*, detail: u8): u32 {
-    var small = code.operand16 && !code.wide;
-    var whole: u32 = code.long ? 32 : 16;
-    if detail == b'b' { return 1; }
-    if detail == b'w' { return 2; }
-    if detail == b'd' { return 4; }
-    if detail == b'q' { return 8; }
-    if detail == b'o' { return 16; }
-    if detail == b'v' { return code.wide ? 8 : small ? 2 : 4; }
-    if detail == b'z' { return small ? 2 : 4; }
-    if detail == b'y' { return code.wide ? 8 : 4; }
-    if detail == b'p' { return small ? 2 : 8; }
-    if detail == b'x' { return whole; }
-    if detail == b'h' || detail == b'i' { return whole / 2; }
-    if detail == b'f' { return whole / 4; }
-    if detail == b'e' { return whole / 8; }
-    return 0;
+// Reads the instruction at the beginning of `data`. Returns the number of its bytes, or 0 if they
+// are no instruction that is in the table.
+fn x64_read(table: IsaTable*, data: u8*, count: usize, code: IsaCode*): usize {
+    var bytes: X64Bytes = {data: data, count: count, ..default};
+    if !x64_head(table, &bytes) { return 0; }
+    var form = bytes.form;
+    *code = {form: form, vex: bytes.vex, lock: bytes.lock, address32: bytes.address32, segment: bytes.segment, ..default};
+    // W and 66 together make 8 bytes, but the distance of a jump gets 2.
+    var small = bytes.operand16 && (!bytes.wide || form.operands[0].kind == b'J');
+    code.size = (form.sizes & X64LongSize) != 0 ? bytes.long ? 32 : 16
+        : (form.sizes & X64SmallSize) != 0 && small ? 2
+        : ((form.sizes & X64WideSize) != 0 && bytes.wide) || (form.sizes & X64PointerSize) != 0 ? 8 : form.sizes != 0 ? 4 : 0;
+    if (form.mask >> X64OpcodeShift & 15) == 0 { code.condition = bytes.opcode & 15; }
+    // Elsewhere f2 and f3 belong to the opcode, or they mean nothing.
+    if bytes.map == 0 && (form.mask & X64Word.Prefix) == 0 { code.repeat = bytes.repeat; }
+    for (var at: usize = 0; at != IsaOperandCount && form.operands[at].kind != 0; at++) {
+        if !x64_value(&bytes, code, form.operands[at], &code.values[at]) { return 0; }
+    }
+    return bytes.short ? 0 : bytes.at;
 }
-fn x64_register(code: X64Code*, number: u8, size: u32, out: vector(u8)*): void {
+fn x64_value(bytes: X64Bytes*, code: IsaCode*, operand: IsaOperand, value: IsaValue*): bool {
+    var kind = operand.kind; var role = operand.role;
+    if (role & X64Role.Fixed) != 0 { return true; }
+    if (role & X64Role.Number) != 0 {
+        var size = x64_constant_bytes(code, operand);
+        value.kind = IsaValueKind.Number; value.at = convert(u8, bytes.at); value.bytes = convert(u8, size);
+        value.number = x64_number(bytes, size, x64_constant_signed(code, operand));
+        return true;
+    }
+    if (role & X64Role.Memory) != 0 && bytes.modrm < 0xc0 {
+        *value = {number: bytes.distance, kind: IsaValueKind.Address, base: bytes.base, index: bytes.index, scale: bytes.scale,
+            at: convert(u8, bytes.distance_at), bytes: convert(u8, bytes.distance_bytes), ..default};
+        return true;
+    }
+    value.kind = IsaValueKind.Register;
+    value.base = (role & X64Role.Reg) != 0 ? bytes.reg : kind == b'B' ? bytes.second
+        // Without VEX this is also the first one.
+        : kind == b'H' ? bytes.vex ? bytes.second : code.form.operands[0].kind == b'V' ? bytes.reg : bytes.base
+        : kind == b'Z' ? bytes.base | (bytes.opcode & 7) : kind == b'A' ? 0 : kind == b'L' ? x64_byte(bytes) >> 4 : bytes.base;
+    if kind == b'S' { value.base &= 7; return value.base < 6; }
+    if (role & X64Role.Byte) != 0 && !bytes.rex && value.base >= 4 { value.base += X64High - 4; }
+    return true;
+}
+
+fn x64_register(number: u8, size: u32, out: vector(u8)*): void {
     var names = size == 8 ? "rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15"
         : size == 4 ? "eax ecx edx ebx esp ebp esi edi r8d r9d r10d r11d r12d r13d r14d r15d"
         : size == 2 ? "ax cx dx bx sp bp si di r8w r9w r10w r11w r12w r13w r14w r15w"
-        : code.rex ? "al cl dl bl spl bpl sil dil r8b r9b r10b r11b r12b r13b r14b r15b" : "al cl dl bl ah ch dh bh";
+        : "al cl dl bl spl bpl sil dil r8b r9b r10b r11b r12b r13b r14b r15b ? ? ? ? ah ch dh bh";
     isa_word(out, names, number);
 }
 fn x64_numbered(name: u8*, number: u32, out: vector(u8)*): void { backend_text(out, name); backend_decimal(out, number); }
@@ -260,120 +352,117 @@ fn x64_pointer(size: u32, segment: u8, out: vector(u8)*): void {
     isa_word(out, "es cs ss ds fs gs", segment < 0x40 ? segment >> 3 & 3 : segment - 0x60);
     backend_text(out, ":");
 }
-// `vectors` is the size of an index that is a vector.
+// `vectors` is the size of an index that is a vector. A name replaces the distance.
 // Upstream: llvm@23.1.8 llvm/lib/Target/X86/MCTargetDesc/X86IntelInstPrinter.cpp X86IntelInstPrinter::printMemReference adapted
-fn x64_memory(code: X64Code*, size: u32, vectors: u32, out: vector(u8)*): void {
+fn x64_memory(code: IsaCode*, place: IsaValue*, size: u32, vectors: u32, name: ByteSpan, out: vector(u8)*): void {
     x64_pointer(size, code.segment, out);
     backend_text(out, "[");
-    var bare = code.base == X64None;
-    if code.base == X64Rip { backend_text(out, code.address32 ? "eip" : "rip"); }
-    else if !bare { x64_register(code, code.base, code.address32 ? 4 : 8, out); }
-    if code.index != X64None {
+    var bare = place.base == X64None;
+    if place.base == X64Rip { backend_text(out, code.address32 ? "eip" : "rip"); }
+    else if !bare { x64_register(place.base, code.address32 ? 4 : 8, out); }
+    if place.index != X64None {
         if !bare { backend_text(out, " + "); }
-        if bare || code.scale != 1 { backend_decimal(out, code.scale); backend_text(out, "*"); }
-        if code.index == X64Riz { backend_text(out, code.address32 ? "eiz" : "riz"); }
-        else if vectors != 0 { x64_vector(code.index, vectors, out); }
-        else { x64_register(code, code.index, code.address32 ? 4 : 8, out); }
+        if bare || place.scale != 1 { backend_decimal(out, place.scale); backend_text(out, "*"); }
+        if place.index == X64Riz { backend_text(out, code.address32 ? "eiz" : "riz"); }
+        else if vectors != 0 { x64_vector(place.index, vectors, out); }
+        else { x64_register(place.index, code.address32 ? 4 : 8, out); }
         bare = false;
     }
-    if bare { isa_signed(out, code.displacement); }
-    else if code.displacement != 0 {
-        backend_text(out, code.displacement < 0 ? " - " : " + ");
-        isa_signed(out, code.displacement < 0 ? -code.displacement : code.displacement);
+    if name.length != 0 {
+        if !bare { backend_text(out, " + "); }
+        backend_text_append(out, name.data, name.length);
+    }
+    else if bare { isa_signed(out, place.number); }
+    else if place.number != 0 {
+        backend_text(out, place.number < 0 ? " - " : " + ");
+        isa_signed(out, place.number < 0 ? -place.number : place.number);
     }
     backend_text(out, "]");
 }
 
-// Upstream: llvm@23.1.8 llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp translateImmediate, translateSrcIndex, translateDstIndex adapted
-fn x64_operand(code: X64Code*, operand: IsaOperand, out: vector(u8)*): bool {
+fn x64_constant(value: IsaValue*, before: u8*, name: ByteSpan, out: vector(u8)*): void {
+    if name.length == 0 { isa_signed(out, value.number); return; }
+    backend_text(out, before); backend_text_append(out, name.data, name.length);
+}
+
+// Upstream: llvm@23.1.8 llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp translateSrcIndex, translateDstIndex adapted
+fn x64_operand(code: IsaCode*, operand: IsaOperand, value: IsaValue*, name: ByteSpan, out: vector(u8)*): void {
     var kind = operand.kind;
-    if operand.detail != 0 && operand.detail < b'a' {
-        var name: u8[2] = {kind | 32, operand.detail | 32};
-        if kind == b'X' { backend_text(out, "xmm0"); } else { backend_text_append(out, &name[0], 2); }
-        return true;
-    }
-    var size = x64_size(code, operand.detail);
-    if kind == b'K' {
-        // The values and the index have the same size, or one of them has half of it.
-        x64_memory(code, x64_size(code, operand.detail == b'h' ? b'h' : b'x'), x64_size(code, operand.detail == b'i' ? b'h' : b'x'), out);
-    }
-    else if (kind == b'E' || kind == b'W' || kind == b'M') && code.modrm < 0xc0 { x64_memory(code, size, 0, out); }
-    else if kind == b'E' || kind == b'R' { x64_register(code, code.base, size, out); }
-    else if kind == b'G' { x64_register(code, code.reg, size, out); }
-    else if kind == b'B' { x64_register(code, code.second, size, out); }
-    else if kind == b'Z' { x64_register(code, code.base | (code.opcode & 7), size, out); }
-    else if kind == b'A' { x64_register(code, 0, size, out); }
-    else if kind == b'W' || kind == b'U' { x64_vector(code.base, size, out); }
-    else if kind == b'V' { x64_vector(code.reg, size, out); }
-    else if kind == b'H' { x64_vector(code.second, size, out); }
-    else if kind == b'L' { x64_vector(x64_byte(code) >> 4, size, out); }
-    else if kind == b'S' {
-        if (code.reg & 7) > 5 { return false; }
-        isa_word(out, "es cs ss ds fs gs", code.reg & 7);
-    }
-    else if kind == b'C' { x64_numbered("cr", code.reg, out); }
-    else if kind == b'D' { x64_numbered("dr", code.reg, out); }
-    else if kind == b'I' {
-        // At most 4 bytes, but for the one move that has 8. A constant as large as its operand has no sign.
-        if size == 8 && operand.detail != b'q' { size = 4; }
-        isa_signed(out, x64_number(code, size, operand.detail != b'z' || code.wide));
-    }
-    else if kind == b'N' || kind == b'P' { isa_signed(out, x64_number(code, 1, false)); }
-    else if kind == b'J' { isa_signed(out, x64_number(code, operand.detail == b'z' && code.operand16 ? 2 : size, true)); }
-    else if kind == b'O' {
-        x64_pointer(size, code.segment, out);
-        backend_text(out, "["); isa_signed(out, x64_number(code, code.address32 ? 4 : 8, !code.address32)); backend_text(out, "]");
-    }
-    else if kind == b'X' { x64_pointer(size, code.segment, out); backend_text(out, code.address32 ? "[esi]" : "[rsi]"); }
+    var size = x64_size(code.size, operand.detail);
+    if kind == b'X' && operand.detail >= b'a' { x64_pointer(size, code.segment, out); backend_text(out, code.address32 ? "[esi]" : "[rsi]"); }
     else if kind == b'Y' { x64_pointer(size, 0x26, out); backend_text(out, code.address32 ? "[edi]" : "[rdi]"); }
-    else { return false; }
-    return true;
+    else if (operand.role & X64Role.Fixed) != 0 {
+        var register: u8[2] = {kind | 32, operand.detail | 32};
+        if kind == b'X' { backend_text(out, "xmm0"); } else { backend_text_append(out, &register[0], 2); }
+    }
+    else if kind == b'O' { x64_pointer(size, code.segment, out); backend_text(out, "["); x64_constant(value, "", name, out); backend_text(out, "]"); }
+    else if value.kind == IsaValueKind.Number { x64_constant(value, kind == b'J' ? "" : "offset ", name, out); }
+    // The values and the index have the same size, or one of them has half of it.
+    else if kind == b'K' { x64_memory(code, value, operand.detail == b'h' ? size : code.size, operand.detail == b'i' ? size : code.size, name, out); }
+    else if value.kind == IsaValueKind.Address { x64_memory(code, value, size, 0, name, out); }
+    else if (operand.role & X64Role.Vector) != 0 { x64_vector(value.base, size, out); }
+    else if kind == b'S' { isa_word(out, "es cs ss ds fs gs", value.base); }
+    else if kind == b'C' { x64_numbered("cr", value.base, out); }
+    else if kind == b'D' { x64_numbered("dr", value.base, out); }
+    else { x64_register(value.base, size, out); }
 }
 
 // Does the prefix for addresses of 32 bits change anything here?
-fn x64_uses_address(code: X64Code*): bool {
+fn x64_uses_address(code: IsaCode*): bool {
     if (code.form.mask & X64Word.Address32) != 0 { return true; }
-    foreach (var &operand in &code.form.operands) { if operand.detail >= b'a' && isa_has("XY", operand.kind) { return true; } }
-    return (code.form.rule & X64NeedsModRm) != 0 && code.modrm < 0xc0 && (code.base != X64None || code.index != X64None);
+    for (var at: usize = 0 .. IsaOperandCount) {
+        var operand = code.form.operands[at]; var value = &code.values[at];
+        if operand.detail >= b'a' && (operand.kind == b'X' || operand.kind == b'Y') { return true; }
+        if value.kind == IsaValueKind.Address && (value.base != X64None || value.index != X64None) { return true; }
+    }
+    return false;
 }
+// Writes an instruction behind `out`, see IsaProcessor. `names` can be null.
 // Upstream: llvm@23.1.8 llvm/lib/Target/X86/MCTargetDesc/X86InstPrinterCommon.cpp X86InstPrinterCommon::printInstFlags, X86InstPrinterCommon::printCondCode, X86InstPrinterCommon::printSSEAVXCC adapted
-fn x64_text(table: IsaTable*, code: X64Code*, out: vector(u8)*): bool {
+fn x64_text(table: IsaTable*, code: IsaCode*, names: ByteSpan*, out: vector(u8)*): void {
     var form = code.form;
     backend_text(out, "\t");
     if code.lock { backend_text(out, "lock\t\t"); }
-    if code.repeat != 0 && code.map == 0 && (form.mask & X64Word.Prefix) == 0 { backend_text(out, code.repeat == 0xf3 ? "rep\t\t" : "repne\t\t"); }
+    if code.repeat != 0 { backend_text(out, code.repeat == 0xf3 ? "rep\t\t" : "repne\t\t"); }
     if code.address32 && !x64_uses_address(code) { backend_text(out, "addr32\t\t"); }
     if code.vex && (form.rule & X64AddsV) != 0 { backend_text(out, "v"); }
     // Some names contain a condition, or the kind of a comparison that is the last byte.
     var compares = form.operands[IsaOperandCount - 1].kind == b'P';
-    var known = compares && code.at < code.count && code.data[code.at] < (code.vex ? 32 : 8);
+    var comparison = code.values[IsaOperandCount - 1].number;
+    var known = compares && comparison < (code.vex ? 32 : 8);
     for (var name = &table.names.data[form.name]; *name != 0; name += 1) {
         if *name != b'%' { backend_text_append(out, name, 1); }
-        else if !compares { isa_word(out, "o no b ae e ne be a s ns p np l ge le g", code.opcode & 15); }
+        else if !compares { isa_word(out, "o no b ae e ne be a s ns p np l ge le g", code.condition); }
         else if known {
-            isa_word(out, "eq lt le unord neq nlt nle ord eq_uq nge ngt false neq_oq ge gt true eq_os lt_oq le_oq unord_s neq_us nlt_uq nle_uq ord_s eq_us nge_uq ngt_uq false_os neq_os ge_oq gt_oq true_us", code.data[code.at]);
+            isa_word(out, "eq lt le unord neq nlt nle ord eq_uq nge ngt false neq_oq ge gt true eq_os lt_oq le_oq unord_s neq_us nlt_uq nle_uq ord_s eq_us nge_uq ngt_uq false_os neq_os ge_oq gt_oq true_us", convert(u32, comparison));
         }
     }
     var first = true;
-    foreach (var &operand in &form.operands) {
-        if operand.kind == 0 { break; }
-        if (operand.kind == b'H' && !code.vex) || (operand.kind == b'R' && operand.detail == 0) { continue; }
-        if operand.kind == b'P' && known { x64_byte(code); continue; }
+    for (var at: usize = 0; at != IsaOperandCount && form.operands[at].kind != 0; at++) {
+        var operand = form.operands[at];
+        if (operand.kind == b'H' && !code.vex) || (operand.kind == b'R' && operand.detail == 0) || (operand.kind == b'P' && known) { continue; }
         backend_text(out, first ? "\t" : ", ");
         first = false;
-        if !x64_operand(code, *operand, out) { return false; }
+        x64_operand(code, operand, &code.values[at], names == null ? default : names[at], out);
     }
-    return true;
+}
+fn x64_target(code: IsaCode*, at: usize, end: u64, target: u64*): IsaTarget {
+    var value = &code.values[at];
+    *target = end + bits(u64, value.number);
+    return code.form.operands[at].kind == b'J' ? IsaTarget.Place : value.kind == IsaValueKind.Address && value.base == X64Rip ? IsaTarget.Distance : IsaTarget.None;
+}
+fn x64_number_at(code: IsaCode*, offset: usize): usize {
+    for (var at: usize = 0 .. IsaOperandCount) { if code.values[at].bytes != 0 && code.values[at].at == offset { return at; } }
+    return IsaOperandCount;
 }
 
-// Writes the instruction at the beginning of `data` behind `out`: a tab, its name, a tab and its
-// operands. Returns the number of its bytes, or 0 if they are no instruction that is in the table.
+// Reads the instruction at the beginning of `data` and writes it behind `out`. Returns the number
+// of its bytes, or 0 if they are no instruction that is in the table.
 fn x64_instruction(table: IsaTable*, data: u8*, count: usize, out: vector(u8)*): usize {
     // LLVM returns this prefix as an instruction of its own.
     if count != 0 && data[0] == 0xf0 { backend_text(out, "\tlock"); return 1; }
-    var start = out.length;
-    var code: X64Code = {data: data, count: count, ..default};
-    if x64_head(table, &code) && x64_text(table, &code, out) && !code.short { return code.at; }
-    out.length = start;
-    return 0;
+    var code: IsaCode;
+    var length = x64_read(table, data, count, &code);
+    if length != 0 { x64_text(table, &code, null, out); }
+    return length;
 }

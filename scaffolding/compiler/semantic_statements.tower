@@ -14,6 +14,7 @@ import semantic_context;
 import semantic_definitions;
 import semantic_enums;
 import semantic_layout;
+import semantic_regions;
 import semantic_modules;
 import semantic_defines;
 import semantic_hidden_imports;
@@ -39,7 +40,7 @@ extern fn node_match_set_label_result(value: ParserMatchData*, label: u8*): Work
 // Temporary indexes and scratch allocations are scoped to one compilation.
 
 fn sem_function_declare(c: SemanticContext*, n: void*, name: u8*): void {
-    var external = sem_is(n, "CoreExternal");
+    var external = sem_is(n, Rule.CoreExternal);
     if !sem_shape(c, n, "name") || !sem_shape(c, n, "type") {
         return;
     }
@@ -54,7 +55,7 @@ fn sem_function_declare(c: SemanticContext*, n: void*, name: u8*): void {
         if !sem_ok(c) { return; }
     }
     var published = external;
-    if sem_is(n, "CoreExport") {
+    if sem_is(n, Rule.CoreExport) {
         published = true;
     }
     if published {
@@ -94,7 +95,7 @@ fn sem_function_declare(c: SemanticContext*, n: void*, name: u8*): void {
     }
     if !sem_push_checked(c, &c.program.functions, n) { return; }
     function_node.external = external;
-    function_node.exported = sem_is(n, "CoreExport");
+    function_node.exported = sem_is(n, Rule.CoreExport);
 }
 
 // Bind the entire signature before requesting its types. Parameter entities
@@ -112,7 +113,7 @@ fn sem_parameters(c: SemanticContext*, n: void*, definition: void*): SemanticSco
     if definition != null && generic_argument_count(c.generics, n) == generic_parameter_count(c.generics, definition) {
         return state.scope;
     }
-    var params = sem_collect(c, sem_member(n, "params"), "CoreParameter");
+    var params = sem_collect(c, sem_member(n, "params"), Rule.CoreParameter);
     if !sem_ok(c) { return default; }
     for(var i: usize = 0; i < params.length && sem_ok(c); ++i) {
         if definition != null && generic_type_parameter(c.generics, definition, i) {
@@ -145,7 +146,7 @@ fn sem_parameters(c: SemanticContext*, n: void*, definition: void*): SemanticSco
 }
 
 fn sem_header(c: SemanticContext*, n: void*, name: u8*, definition: void*): void {
-    var external = sem_is(n, "CoreExternal");
+    var external = sem_is(n, Rule.CoreExternal);
     if !sem_shape(c, n, "name") || !sem_shape(c, n, "type") {
         return;
     }
@@ -164,6 +165,7 @@ fn sem_header(c: SemanticContext*, n: void*, name: u8*, definition: void*): void
     c.scope = sem_parameters(c, n, definition);
     if c.scope == null { c.scope = saved_scope; return; }
     c.current = n;
+    sem_function_frame(c, n, sem_member(sem_function_mark(n), "frame"));
     for(var i: usize = 0; i < function_node.parameters.length && sem_ok(c); ++i) {
         var p = function_node.parameters.data[i];
         if !sem_declaration_type(c, p) {
@@ -210,7 +212,8 @@ fn sem_header(c: SemanticContext*, n: void*, name: u8*, definition: void*): void
         }
     }
     function_node.external = external;
-    function_node.exported = sem_is(n, "CoreExport");
+    function_node.exported = sem_is(n, Rule.CoreExport);
+    sem_function_instruction(c, n);
     c.scope = saved_scope;
     c.current = saved_current;
 }
@@ -299,9 +302,9 @@ fn sem_scope_locals_filtered(c: SemanticContext*, scope: SemanticScope*, locals:
 }
 
 fn sem_control_call(c: SemanticContext*, statement: void*, name: u8*): void* {
-    if sem_is(statement, "TowerExpressionStatement") {
+    if sem_is(statement, Rule.TowerExpressionStatement) {
         var call = sem_surface_unwrap(sem_member(statement, "value"));
-        if sem_is(call, "CoreCall") {
+        if sem_is(call, Rule.CoreCall) {
             var spelling = sem_identifier(c, sem_member(call, "name"));
             if !sem_ok(c) { return default; }
             if sem_equal(spelling, name) {
@@ -309,8 +312,11 @@ fn sem_control_call(c: SemanticContext*, statement: void*, name: u8*): void* {
             }
         }
     }
-    if sem_is(statement, "CoreCallStatement") {
-        var call = sem_member(statement, "call");
+    // Only a label names values with their types.
+    var label = sem_is(statement, Rule.CoreLabel);
+    if label && !sem_equal(name, "label") { return null; }
+    if label || sem_is(statement, Rule.CoreCallStatement) {
+        var call = label ? statement : sem_member(statement, "call");
         var identifier = sem_member(call, "name");
         var spelling = sem_identifier(c, identifier);
         if !sem_ok(c) { return default; }
@@ -321,13 +327,20 @@ fn sem_control_call(c: SemanticContext*, statement: void*, name: u8*): void* {
     return null;
 }
 
+// Whether this is `jump(label, a, b);`, which hands values to the label.
+fn sem_label_arguments(c: SemanticContext*, statement: void*): bool {
+    var call = sem_control_call(c, statement, "jump");
+    var arguments = call == null ? null : sem_collect(c, sem_member(call, "args"), Rule.CoreCallArgument);
+    return arguments != null && arguments.length > 1;
+}
+
 fn sem_label_identifier(c: SemanticContext*, call: void*): void* {
-    var arguments = sem_collect(c, sem_member(call, "args"), "CoreCallArgument");
+    var arguments = sem_collect(c, sem_member(call, "args"), Rule.CoreCallArgument);
     if !sem_ok(c) { return default; }
-    var one = arguments.length == 1;
+    var one = arguments.length == 1 || arguments.length > 1 && sem_equal(sem_identifier(c, sem_member(call, "name")), "jump");
     if one {
         var argument = arguments.data[0];
-        var names = sem_collect(c, argument, "CoreLocation");
+        var names = sem_collect(c, argument, Rule.CoreLocation);
         if !sem_ok(c) { return default; }
         one = names.length == 1;
         if one {
@@ -355,7 +368,7 @@ fn sem_labels(c: SemanticContext*, body: void*): void {
             return;
         }
         var item = sem_child(body, i);
-        if sem_is(item, "Statement") {
+        if sem_is(item, Rule.Statement) {
             item = sem_unwrap(item);
             var call = sem_control_call(c, item, "label");
             if call != null {
@@ -396,7 +409,7 @@ fn sem_block_begin(c: SemanticContext*, n: void*, depth: u32, cursor: SemanticBl
     cursor.flow = FlowNext;
     cursor.deferred = c.deferred;
     // An else-if branch is a block holding one conditional.
-    if n == null || !sem_is(n, "CoreBlock") && !sem_is(n, "TowerElseIf") {
+    if n == null || !sem_is(n, Rule.CoreBlock) && !sem_is(n, Rule.TowerElseIf) {
         sem_fail(c, n, "Expected a CoreBlock tree");
         return false;
     }
@@ -410,7 +423,7 @@ fn sem_block_begin(c: SemanticContext*, n: void*, depth: u32, cursor: SemanticBl
 // Completion is shared by immediate statements and resumed nested blocks.
 fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*, next: u32): void {
     at = sem_run_actual(c, at);
-    if sem_is(at, "CoreCallStatement") {
+    if sem_is(at, Rule.CoreCallStatement) {
         at = sem_member(at, "call");
     }
     var control = sem_control_call(c, at, "label");
@@ -421,6 +434,7 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
         at = control;
     }
     sem_push_checked(c, &sem_get(cursor.subject).items, at);
+    sem_region_behind(c, cursor.subject, at);
     if(cursor.flow &FlowNext) != 0 {
         cursor.flow =(cursor.flow & ~FlowNext) | next;
     }
@@ -429,7 +443,7 @@ fn sem_block_accept(c: SemanticContext*, cursor: SemanticBlockCursor*, at: void*
 fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
     var at = sem_child(cursor.subject, cursor.next);
     cursor.next++;
-    if sem_is(at, "Statement") || sem_is(at, "CoreIf") {
+    if sem_is(at, Rule.Statement) || sem_is(at, Rule.CoreIf) {
         at = sem_run_actual(c, sem_unwrap(at));
         var label_call = sem_control_call(c, at, "label");
         if label_call != null {
@@ -438,12 +452,15 @@ fn sem_block_step(c: SemanticContext*, cursor: SemanticBlockCursor*): void {
                     sem_fail(c, at, "A labeled block must end with jump or return before the next label");
                 }
             }
+            if sem_member(at, "values") != null && (cursor.flow & FlowNext) != 0 && c.flow_dependencies.length == 0 {
+                sem_fail(c, at, "Only a jump can lead to a label that takes values");
+            }
             cursor.labeled = true;
             cursor.flow = FlowNext;
         }
         var next = sem_statement_in(c, at, cursor.depth + 1, cursor.subject);
         sem_block_accept(c, cursor, at, next);
-    } else if !sem_is(at, "{") && !sem_is(at, "}") {
+    } else if !sem_spelled(at, "{") && !sem_spelled(at, "}") {
         sem_fail(c, at, "Malformed CoreBlock tree");
     }
 }
@@ -477,7 +494,7 @@ fn sem_if_begin_value(c: SemanticContext*, n: void*, condition: void*, block: vo
         return false;
     }
     var source = sem_member(n, "condition");
-    var materialize = sem_is(source, "CoreValue");
+    var materialize = sem_is(source, Rule.CoreValue);
     condition ??= sem_control_expression(c, source,
         sem_type_new(c, SBool, 0, null), materialize ? SemanticExpressionMode.Value : SemanticExpressionMode.Operand);
     if !sem_ok(c) { return false; }
@@ -529,6 +546,7 @@ fn sem_declaration_bind(c: SemanticContext*, n: void*): bool {
         sem_fail(c, n, sem_cat(c, "Missing or duplicate local '", sem_cat(c, name, "'")));
         return false;
     }
+    if sem_member(n, "fixed") != null { value.op = DeclareFixed; }
     if !value.global { return sem_set_name(c, value, mark == null ? name : sem_control_name(c)); }
     return true;
 }
@@ -540,7 +558,12 @@ fn sem_declaration_storage(c: SemanticContext*, n: void*): void {
     var state = sem_declaration_state(c, n);
     if state == null { return; }
     if state.storage_ready { return; }
+    if value.op == DeclareFixed && semantic_aggregate(&value.type) {
+        sem_fail(c, n, "let names a single value. Use var for a struct or array");
+        return;
+    }
     if !value.global { sem_add_local(c, n); }
+    sem_frame_place(c, n);
     state.storage_ready = sem_ok(c);
 }
 
@@ -567,11 +590,11 @@ fn sem_statement_in(c: SemanticContext*, n: void*, depth: u32, block: void*): u3
             action = sem_run_handler(c, n);
         }
     }
-    if sem_is(n, "TowerConditionalDeclaration") {
+    if sem_is(n, Rule.TowerConditionalDeclaration) {
         sem_fail(c, n, "Use comptime if at module scope or inside a function body");
         return FlowNext;
     }
-    if sem_is(n, "TowerTest") {
+    if sem_is(n, Rule.TowerTest) {
         sem_fail(c, n, "Test declarations require module scope");
         return FlowNext;
     }
@@ -585,9 +608,9 @@ fn sem_statement_in(c: SemanticContext*, n: void*, depth: u32, block: void*): u3
     // Worker/query continuations retain their existing suspension path.
     if sem_ok(c) && c.current == c.program.root && c.declaration_subjects == null
         && c.entity_stage == null && c.query_reads == null && depth <= ControlBlockNestingLimit
-        && (sem_is(n, "CoreCallStatement") || sem_is(n, "TowerExpressionStatement"))
+        && (sem_is(n, Rule.CoreCallStatement) || sem_is(n, Rule.TowerExpressionStatement))
         && sem_control_call(c, n, "label") == null && sem_control_call(c, n, "jump") == null {
-        var discarded = sem_is(n, "TowerExpressionStatement");
+        var discarded = sem_is(n, Rule.TowerExpressionStatement);
         var capture = discarded ? "value" : "call";
         // A parsed grammar override may omit the executable shape. Reject it
         // before an operand query tries to attach ownership to a missing node.
@@ -615,8 +638,8 @@ fn sem_statement_complete(c: SemanticContext*, n: void*, flow: u32): u32 {
 export fn sem_exit(c: SemanticContext*, owner: void*, keyword: void*, returned: void*, flow: u32*): void* {
     *flow = FlowStop;
     if !sem_ok(c) { return null; }
-    var leaving = sem_is(keyword, "break");
-    var kind = sem_is(keyword, "return") ? KReturn : leaving ? KBreak : KContinue;
+    var leaving = sem_spelled(keyword, "break");
+    var kind = sem_spelled(keyword, "return") ? KReturn : leaving ? KBreak : KContinue;
     var exit = sem_control_node(c, owner, kind);
     if exit == null { return null; }
     var value = sem_get(exit);
@@ -629,7 +652,7 @@ export fn sem_exit(c: SemanticContext*, owner: void*, keyword: void*, returned: 
         if returned != null {
             c.surface_expressions = true;
             var source = sem_surface_unwrap(returned);
-            var initializer = sem_is(source, "TowerInitializer") || sem_is(source, "TowerStorageFill");
+            var initializer = sem_is(source, Rule.TowerInitializer) || sem_is(source, Rule.TowerStorageFill);
             value.value = initializer ? sem_initial_value(c, returned, function) : sem_operand(c, returned, function);
         }
         *flow = FlowReturn;
@@ -676,7 +699,7 @@ fn sem_return_source(c: SemanticContext*, n: void*): void* {
         sem_fail(c, n, "A non-void function must return a value");
         return null;
     }
-    var operands = sem_collect(c, returned, "CoreOperand");
+    var operands = sem_collect(c, returned, Rule.CoreOperand);
     if !sem_ok(c) { return default; }
     if operands.length != 1 {
         sem_fail(c, n, "A return value must contain one Foundation operand");
@@ -716,7 +739,7 @@ fn sem_assignment_target(c: SemanticContext*, n: void*): void* {
         else { expected_type.pointers--; }
         destination.type = *expected_type;
         value.target = target;
-    }
+    } else if sem_region_refuses(c, n, value.target) { return null; }
     return value.target;
 }
 
@@ -733,6 +756,7 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32, block: void*): 
         var found = sem_get(label_call) != null;
         if direct {
             if found {
+                sem_label_enter(c, label_call);
                 return 1;
             }
         }
@@ -750,10 +774,17 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32, block: void*): 
         value.binding = sem_owned(c.labels, sem_lexical_mark(identifier), name);
         if value.binding == null {
             sem_fail(c, n, "Unknown function label");
+        } else if sem_label_arguments(c, n) || sem_member(value.binding, "values") != null {
+            sem_label_jump(c, jump_call, value.binding);
         } else {
             sem_set_name(c, value, sem_name(sem_get(value.binding)));
         }
         return 0;
+    }
+    if sem_is(n, Rule.CoreLabel) { sem_fail(c, n, "Only a label names values with their types"); return 1; }
+    if sem_is(n, Rule.CoreFrame) {
+        if sem_frame_name(c, n) { sem_fail(c, n, "The frame of a function stands behind its type: fn name(): void frame(8)"); }
+        return 1;
     }
     if depth > 128 {
         sem_fail(c, n, "Foundation block nesting limit is 128");
@@ -762,24 +793,25 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32, block: void*): 
     if !sem_ok(c) {
         return 1;
     }
-    if sem_is(n, "TowerDefer") {
+    if sem_is(n, Rule.TowerDefer) {
         return sem_defer_register(c, n, depth);
     }
-    if sem_is(n, "TowerForeach") {
+    if sem_is(n, Rule.TowerForeach) {
         return sem_iteration(c, n, depth);
     }
-    if sem_is(n, "TowerFor") {
+    if sem_is(n, Rule.TowerFor) {
         return sem_control_for(c, n, depth);
     }
-    if sem_is(n, "TowerExpressionStatement") {
+    if sem_region_syntax(n) { return sem_region(c, n, depth, block); }
+    if sem_is(n, Rule.TowerExpressionStatement) {
         return sem_expression_statement(c, n, null);
     }
-    if sem_is(n, "CoreEnum") {
+    if sem_is(n, Rule.CoreEnum) {
         sem_fail(c, n, "Enum types must be declared at top level");
         return FlowNext;
     }
-    var kind: u8* = sem_label(n);
-    if kind == "CoreDeclare" {
+    var rule = sem_rule(n);
+    if rule == Rule.CoreDeclare {
         if !sem_declaration_bind(c, n) { return FlowNext; }
         if c.current == c.program.root && !sem_get(n).global && c.declaration_subjects == null
             && c.entity_stage == null && c.query_reads == null {
@@ -788,20 +820,20 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32, block: void*): 
         }
         if !sem_declaration_type(c, n) { return FlowNext; }
         sem_declaration_finish(c, n);
-    } else if kind == "CoreAssign" {
+    } else if rule == Rule.CoreAssign {
         if sem_assignment_target(c, n) != null && sem_ok(c) { return sem_assignment_value(c, n, null); }
         return FlowNext;
-    } else if kind == "CoreCallStatement" {
+    } else if rule == Rule.CoreCallStatement {
         return sem_call_statement(c, n, null);
-    } else if kind == "CoreReturn" {
+    } else if rule == Rule.CoreReturn {
         return sem_return_statement(c, n, null);
     } else if sem_function_syntax(n) {
         sem_fail(c, n, "Functions must be declared at top level");
-    } else if kind == "CoreStruct" {
+    } else if rule == Rule.CoreStruct {
         sem_fail(c, n, "Struct types must be declared at top level");
-    } else if kind == "CoreBlock" {
+    } else if rule == Rule.CoreBlock {
         return sem_block(c, n, depth);
-    } else if kind == "CoreIf" {
+    } else if rule == Rule.CoreIf {
         if !sem_if_begin_value(c, n, null, block) {
             return FlowNext;
         }
@@ -812,38 +844,42 @@ fn sem_statement_impl(c: SemanticContext*, n: void*, depth: u32, block: void*): 
             no = sem_block(c, value.otherwise, depth);
         }
         return sem_if_finish(c, n, yes, no);
-    } else if kind == "CoreLoop" {
+    } else if rule == Rule.CoreLoop {
         var value: FoundationNode* = sem_node_result(c, n, KLoop);
         if value == null { return default; }
         var step99 = sem_member(n, "body");
         value.body = step99;
-        c.loops++;
+        sem_loop_open(c, n);
         var flow: u32 = sem_block(c, value.body, depth);
-        c.loops--;
+        sem_loop_close(c);
         return sem_loop_finish(flow);
-    } else if kind == "CoreBreak" || kind == "CoreContinue" {
+    } else if rule == Rule.CoreYield || (rule == Rule.CoreBreak || rule == Rule.CoreContinue)
+        && (c.region != null || sem_member(n, "target") != null || sem_member(n, "values") != null) {
+        return sem_region_exit(c, n);
+    } else if rule == Rule.CoreBreak || rule == Rule.CoreContinue {
         var op: u32 = 16;
         var result: u32 = 4;
-        if kind == "CoreBreak" {
+        if rule == Rule.CoreBreak {
             op = 15;
             result = 2;
         }
         if sem_node_result(c, n, op) == null { return default; }
         if c.loops == 0 {
-            sem_fail(c, n, sem_cat(c, kind, " requires an enclosing loop"));
+            sem_fail(c, n, sem_cat(c, sem_label(n), " requires an enclosing loop"));
         }
         return result;
     } else {
-        var step112 = sem_cat(c, "No execution semantics for '", kind);
+        var step112 = sem_cat(c, "No execution semantics for '", sem_label(n));
         if !sem_ok(c) { return default; }
         sem_fail(c, n, sem_cat(c, step112, "'; replace it with a foundation operation"));
     }
     return 1;
 }
 
-fn sem_function_syntax(n: void*): bool {
-    return sem_is(n, "CoreFunction") || sem_is(n, "CoreExternal") || sem_is(n, "CoreExport");
+fn sem_function_rule(rule: Rule): bool {
+    return rule == Rule.CoreFunction || rule == Rule.CoreExternal || rule == Rule.CoreExport;
 }
+fn sem_function_syntax(n: void*): bool { return sem_function_rule(sem_rule(n)); }
 
 fn sem_function_begin(c: SemanticContext*, n: void*, cursor: SemanticBlockCursor*): bool {
     var function_node = sem_get(n);
@@ -857,6 +893,7 @@ fn sem_function_begin(c: SemanticContext*, n: void*, cursor: SemanticBlockCursor
     c.scope = sem_scope(c, null);
     if !sem_ok(c) { return default; }
     c.loops = 0;
+    c.region = null;
     c.flow_dependencies.length = 0;
     foreach(var parameter in &function_node.parameters) {
         var identifier = sem_member(parameter, "name");
@@ -873,6 +910,7 @@ fn sem_function_begin(c: SemanticContext*, n: void*, cursor: SemanticBlockCursor
 fn sem_function_finish(c: SemanticContext*, n: void*, cursor: SemanticBlockCursor*): void {
     var function_node = sem_get(n);
     var flow = sem_block_finish(c, cursor);
+    if c.labels != null && c.labels.count != 0 && sem_ok(c) { sem_label_variables(c, cursor.subject); }
     if c.flow_dependencies.length != 0 {
         if c.entity_stage == null {
             sem_flow_request(c, n, &c.flow_dependencies);
@@ -913,11 +951,11 @@ fn sem_select_tests(c: SemanticContext*): void {
     var body: void* = null;
     var kept: usize = 0;
     foreach(var node in items) {
-        if sem_is(node, "TowerTest") {
+        if sem_is(node, Rule.TowerTest) {
             var head = sem_member(node, "head");
             var spelling = sem_token_text(c, head);
             if !sem_ok(c) { return; }
-            if spelling != "test()" || !sem_is(sem_member(node, "body"), "CoreBlock") {
+            if spelling != "test()" || !sem_is(sem_member(node, "body"), Rule.CoreBlock) {
                 sem_fail(c, node, "Expected test() followed by a block");
                 return;
             }
@@ -925,7 +963,7 @@ fn sem_select_tests(c: SemanticContext*): void {
             items.data[kept++] = node;
             continue;
         }
-        if !c.program.test_mode || sem_declaration_subject(node) || sem_is(node, "CoreAttributed") {
+        if !c.program.test_mode || sem_declaration_subject(node) || sem_is(node, Rule.CoreAttributed) {
             items.data[kept++] = node;
             continue;
         }
@@ -945,9 +983,9 @@ fn sem_select_tests(c: SemanticContext*): void {
         }
         // The block checker consumes Statement children. Keep source roots in
         // place even when an imported grammar uses Statement as its root.
-        var statement = sem_is(node, "Statement") ? node : sem_parent(node);
+        var statement = sem_is(node, Rule.Statement) ? node : sem_parent(node);
         var parent = body;
-        if !sem_is(statement, "Statement") || sem_parent(statement) == c.program.root {
+        if !sem_is(statement, Rule.Statement) || sem_parent(statement) == c.program.root {
             parent = sem_test_container(c, body, null, "Statement", node);
             if parent == null { return; }
             statement = node;
@@ -977,7 +1015,7 @@ fn sem_declare_test(c: SemanticContext*, node: void*): void {
 // Identify a selected declaration in the checked function table without
 // interpreting its generated Foundation name.
 export fn semantic_is_test_declaration(function_node: void*): bool {
-    return sem_is(function_node, "TowerTest");
+    return sem_is(function_node, Rule.TowerTest);
 }
 
 // Use the same staged bool in a declaration group and a function. The
@@ -1000,7 +1038,7 @@ fn sem_condition_stage(c: SemanticContext*, branch: void*): void* {
 fn sem_select_module_items(c: SemanticContext*): void {
     var items = &sem_get(c.program.root).items;
     var first: usize = 0;
-    while first < items.length && !sem_is(items.data[first], "TowerConditionalDeclaration") { first++; }
+    while first < items.length && !sem_is(items.data[first], Rule.TowerConditionalDeclaration) { first++; }
     if first == items.length { sem_select_tests(c); return; }
 
     // Closed guard expressions have no module bindings. Their private
@@ -1012,7 +1050,7 @@ fn sem_select_module_items(c: SemanticContext*): void {
     defer selected.dispose();
     for (var i = 0 .. items.length) {
         var node = items.data[i];
-        if i < first || !sem_is(node, "TowerConditionalDeclaration") {
+        if i < first || !sem_is(node, Rule.TowerConditionalDeclaration) {
             if !sem_push_checked(c, &selected, node) { return; }
             continue;
         }
@@ -1024,15 +1062,15 @@ fn sem_select_module_items(c: SemanticContext*): void {
             sem_evaluations(c);
             if !sem_ok(c) { return; }
             group = sem_member(branch, sem_get(branch).bits != 0 ? "body" : "otherwise");
-            if group == null || !sem_is(group, "TowerElseIf") { break; }
+            if group == null || !sem_is(group, Rule.TowerElseIf) { break; }
             branch = sem_member(group, "statement");
         }
         if group == null { continue; }
         for (var j = 0 .. sem_child_count(group)) {
             var member = sem_child(group, j);
-            if sem_is(member, "{") || sem_is(member, "}") { continue; }
+            if sem_spelled(member, "{") || sem_spelled(member, "}") { continue; }
             var declaration = sem_unwrap(member);
-            if !sem_declaration_subject(declaration) && !sem_is(declaration, "TowerTest") && !sem_is(declaration, "CoreAttributed") {
+            if !sem_declaration_subject(declaration) && !sem_is(declaration, Rule.TowerTest) && !sem_is(declaration, Rule.CoreAttributed) {
                 sem_fail(c, declaration, "Expected a declaration in the selected comptime if block");
                 return;
             }
@@ -1080,7 +1118,8 @@ fn sem_run(c: SemanticContext*): void {
     var count: usize = 0;
     for(; i < statements.length; i++) {
         var n: void* = statements.data[i];
-        if !sem_has(&c.template_nodes, n) {
+        // What `var frame(48);` says counts from here on, and nothing of it runs.
+        if !sem_has(&c.template_nodes, n) && !sem_module_frame(c, n) {
             statements.data[count] = n;
             count++;
         }
@@ -1095,10 +1134,10 @@ fn sem_run(c: SemanticContext*): void {
             break;
         }
         var n: void* = statements.data[i];
-        if sem_is(n, "CoreStruct") {
+        if sem_is(n, Rule.CoreStruct) {
             sem_type_header(c, n, "");
         }
-        if sem_is(n, "CoreEnum") {
+        if sem_is(n, Rule.CoreEnum) {
             sem_enum_header(c, n);
         }
         i++;
@@ -1109,7 +1148,7 @@ fn sem_run(c: SemanticContext*): void {
             break;
         }
         var n: void* = statements.data[i];
-        if sem_is(n, "CoreDeclare") && !sem_type_binding(c, n) {
+        if sem_is(n, Rule.CoreDeclare) && !sem_type_binding(c, n) {
             if !sem_shape(c, n, "name") {
                 break;
             }
@@ -1137,7 +1176,7 @@ fn sem_run(c: SemanticContext*): void {
         if sem_function_syntax(n) {
             sem_function_declare(c, n, "");
         }
-        if sem_is(n, "TowerTest") { sem_declare_test(c, n); }
+        if sem_is(n, Rule.TowerTest) { sem_declare_test(c, n); }
         i++;
     }
     sem_direct_shader_protocol(c);
@@ -1149,27 +1188,24 @@ fn sem_run(c: SemanticContext*): void {
     sem_link_functions(c);
     sem_layout_all(c);
     i = 0;
-    loop {
-        if !(i < statements.length && sem_ok(c)) {
-            break;
-        }
+    for(; i < statements.length && sem_ok(c); i++) {
         var n: void* = statements.data[i];
-        if sem_is(n, "CoreDeclare") && !sem_type_binding(c, n) {
+        if sem_is(n, Rule.CoreDeclare) && !sem_type_binding(c, n) {
             if !sem_declaration_type(c, n) {
                 break;
             }
             sem_add_local(c, n);
+            sem_frame_place(c, n);
         }
-        i++;
     }
     i = 0;
     var initializers_until: usize = 0;
     for(; i < statements.length; i++) {
         var n: void* = statements.data[i];
-        var step59 = !sem_function_syntax(n) && !sem_is(n, "TowerTest");
+        var step59 = !sem_function_syntax(n) && !sem_is(n, Rule.TowerTest);
         if step59 {
-            var step60 = sem_is(n, "CoreStruct");
-            if sem_is(n, "CoreEnum") {
+            var step60 = sem_is(n, Rule.CoreStruct);
+            if sem_is(n, Rule.CoreEnum) {
                 step60 = true;
             }
             step59 = !step60;
@@ -1180,19 +1216,19 @@ fn sem_run(c: SemanticContext*): void {
                 n = sem_run_module_statement(c, n, action, 0);
                 if n == null || !sem_ok(c) { return; }
                 // Module storage was collected before statement handlers ran.
-                if sem_is(n, "CoreDeclare") {
+                if sem_is(n, Rule.CoreDeclare) {
                     sem_fail(c, statements.data[i], "Use '=> replace' to declare a module variable before statement checking");
                     return;
                 }
                 statements.data[i] = n;
             }
-            if sem_ok(c) && sem_is(n, "CoreDeclare") {
+            if sem_ok(c) && sem_is(n, Rule.CoreDeclare) {
                 if i >= initializers_until { initializers_until = sem_module_initializer_range(c, statements, i); }
                 sem_module_initializer_finish(c, n);
             }
             sem_statement(c, n, 0);
             if sem_ok(c) && c.run_outputs != null { n = sem_run_actual(c, n); statements.data[i] = n; }
-            if sem_ok(c) && sem_is(n, "CoreCallStatement") {
+            if sem_ok(c) && sem_is(n, Rule.CoreCallStatement) {
                 var step63 = sem_member(n, "call");
                 statements.data[i] = step63;
             }
@@ -1208,7 +1244,7 @@ fn sem_run(c: SemanticContext*): void {
         var declarations = statements.length;
         for (var index = 0 .. declarations) {
             var node = statements.data[index];
-            if !sem_is(node, "TowerTest") { continue; }
+            if !sem_is(node, Rule.TowerTest) { continue; }
             var head = sem_member(node, "head");
             if head == null {
                 head = sem_control_node(c, node, KCall);

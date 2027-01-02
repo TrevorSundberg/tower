@@ -1,4 +1,5 @@
 import .library.vector;
+import rule_names;
 import tower;
 
 // Components stored on the same compiler entities. The native adapter borrows
@@ -28,6 +29,7 @@ struct ParserRangeData {
 
 struct ParserMatchData {
     id: u32;
+    name: Rule; // The same as the label, where that is the name of a rule that the compiler asks for.
     start: usize;
     length: usize;
     rule: usize;

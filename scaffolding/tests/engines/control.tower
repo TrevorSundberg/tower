@@ -25,6 +25,16 @@ fn turned(a: u32, b: u32): u64 {
     }
     return convert(u64, x * 3 + y * 5) << 32 | z * 7 + w * 11;
 }
+// The same where nobody needs them behind the loop.
+var inside: u64 = 1;
+fn turned_inside(a: u32, b: u32): u64 {
+    var x = a; var y = b + 100; var z = a * b;
+    for (var i: u32 = 0 .. a) {
+        inside = inside * 31 + convert(u64, x + z * 5);
+        var first = x; x = y; y = z; z = first;
+    }
+    return inside;
+}
 fn fibonacci(a: u32, b: u32): u64 {
     var low: u64 = b; var high: u64 = 1;
     for (var i: u32 = 0 .. a * b) { var next = low + high; low = high; high = next; }
@@ -143,6 +153,6 @@ fn counted(a: u32, b: u32): u64 {
     return sum + i;
 }
 
-sums("swapped", swapped); sums("turned", turned); sums("fibonacci", fibonacci); sums("nested", nested);
-sums("guarded", guarded); sums("early", early); sums("put off", put_off); sums("left out", left_out);
+sums("swapped", swapped); sums("turned", turned); sums("turned inside", turned_inside); sums("fibonacci", fibonacci);
+sums("nested", nested); sums("guarded", guarded); sums("early", early); sums("put off", put_off); sums("left out", left_out);
 sums("matched", matched); sums("tabled", tabled); sums("recursive", recursive); sums("counted", counted);

@@ -15,6 +15,7 @@ import semantic_definitions;
 import semantic_enums;
 import semantic_layout;
 import semantic_modules;
+import semantic_regions;
 import semantic_statements;
 import semantic_support;
 import semantic_types;
@@ -33,10 +34,10 @@ import .library.float_text;
 
 fn sem_location_base(c: SemanticContext*, n: void*, depth: u32): void* {
     n = sem_surface_unwrap(n);
-    if sem_is(n, "CoreLocation") {
+    if sem_is(n, Rule.CoreLocation) {
         return sem_location(c, n, depth);
     }
-    if sem_is(n, "TowerExpression") && sem_member(n, "left") == null
+    if sem_is(n, Rule.TowerExpression) && sem_member(n, "left") == null
     && sem_member(n, "right") != null && sem_tokens(c, sem_child(n, 0)) == "*" {
         return sem_surface_place(c, n);
     }
@@ -54,8 +55,8 @@ fn sem_take_address(value: FoundationNode*, place: FoundationNode*): void {
 fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     if c.program.resource.error != WorkBudgetError.None { return null; }
     n = sem_surface_unwrap(n);
-    var label = sem_label(n);
-    if sem_equal(label, "CorePointerArgument") {
+    var rule = sem_rule(n);
+    if rule == Rule.CorePointerArgument {
         if sem_node_result(c, n, KOperand) == null { return default; }
         sem_fail(c, n, "Expected a value argument, got a type spelling");
         return n;
@@ -92,9 +93,9 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         sem_fail(c, n, "An enum member is a value, not an addressable location");
         return n;
     }
-    if !(sem_equal(label, "CoreLocation") || sem_equal(label, "TowerNullAccess")) || sem_member(n, "base") == null {
+    if !(rule == Rule.CoreLocation || rule == Rule.TowerNullAccess) || sem_member(n, "base") == null {
         var name: void* = n;
-        if sem_equal(label, "CoreLocation") {
+        if rule == Rule.CoreLocation {
             name = sem_member(n, "name");
         }
         if name == null {
@@ -118,7 +119,7 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         var step30 = sem_member(n, "base");
         var step31 = depth + 1;
         var step32: void* = null;
-        if sem_equal(label, "TowerNullAccess") {
+        if rule == Rule.TowerNullAccess {
             step32 = sem_surface_nullable(c, step30, null);
         }
         else {
@@ -187,14 +188,14 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
     }
     var step59 = sem_member(n, "base");
     var field_name = sem_member(n, "field");
-    if !sem_equal(label, "TowerNullAccess") && sem_checked_info_call(c, step59) {
+    if rule != Rule.TowerNullAccess && sem_checked_info_call(c, step59) {
         return sem_checked_info(c, n, step59, field_name);
     }
     var value: FoundationNode* = sem_node_result(c, n, KField);
     if value == null { return default; }
     var step60 = depth + 1;
     var step61: void* = null;
-    if sem_equal(label, "TowerNullAccess") {
+    if rule == Rule.TowerNullAccess {
         step61 = sem_surface_nullable(c, step59, null);
     }
     else {
@@ -284,7 +285,7 @@ fn sem_operand_with_peer(c: SemanticContext*, n: void*, expected_type: Foundatio
     c.value_depth++;
     var result: void* = null;
     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0
-        && !sem_is(sem_surface_unwrap(n), "CoreSyntaxCapture") && !sem_is(sem_surface_unwrap(n), "CoreSyntaxOperand") {
+        && !sem_is(sem_surface_unwrap(n), Rule.CoreSyntaxCapture) && !sem_is(sem_surface_unwrap(n), Rule.CoreSyntaxOperand) {
         result = sem_syntax_operand(c, n, expected_type, comparison);
     } else { result = sem_operand_impl(c, n, expected_type); }
     c.value_depth--;
@@ -316,9 +317,8 @@ fn sem_query_expression(c: SemanticContext*, operand: void*): void* {
 
 // These forms denote a type in a layout query. In value position they
 // produce a reference whose own static type is `type`.
-fn sem_type_reference_label(label: u8*): bool {
-    return sem_equal(label, "CoreExpressionType") || sem_equal(label, "CoreExpectedType")
-        || sem_equal(label, "CoreEnclosingResultType") || sem_equal(label, "CoreStorageType");
+fn sem_type_reference_rule(rule: Rule): bool {
+    return rule == Rule.CoreExpressionType || rule == Rule.CoreExpectedType || rule == Rule.CoreEnclosingResultType || rule == Rule.CoreStorageType;
 }
 
 // Classify the existing operand tree before demanding a value or a type.
@@ -326,16 +326,16 @@ fn sem_type_reference_label(label: u8*): bool {
 fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
     node = sem_surface_unwrap(node);
     while sem_array_syntax(node) { node = sem_surface_unwrap(sem_member(node, "base")); }
-    var label = sem_label(node);
-    if sem_type_reference_label(label) || sem_equal(label, "CoreType") || sem_equal(label, "CorePointerArgument") { return true; }
-    if sem_is(node, "TowerExpression") {
+    var rule = sem_rule(node);
+    if sem_type_reference_rule(rule) || rule == Rule.CoreType || rule == Rule.CorePointerArgument { return true; }
+    if rule == Rule.TowerExpression {
         var left = sem_member(node, "left");
         if left == null || sem_surface_operator(c, node, left) != "*" { return false; }
         var tail = sem_tokens(c, sem_member(node, "right"));
         for (var i: usize = 0; tail[i] != 0; i++) { if tail[i] != 42 { return false; } }
         return true;
     }
-    if sem_is(node, "CoreCall") {
+    if sem_is(node, Rule.CoreCall) {
         var callee = sem_member(node, "name");
         var name = sem_identifier(c, callee);
         if sem_call_uses_value(c, callee) { return false; }
@@ -350,7 +350,7 @@ fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
         var function = sem_resolve(c, c.functions, callee, name) ?? sem_resolve(c, c.templates, callee, name);
         return function != null && sem_tokens(c, sem_member(function, "type")) == "type";
     }
-    if !sem_is(node, "CoreLocation") { return false; }
+    if !sem_is(node, Rule.CoreLocation) { return false; }
     var binding = sem_value_binding(c, node);
     if binding != null { return sem_type_query_binding(c, node, binding); }
     if sem_member(node, "base") != null && sem_namespace(c, node) == null { return false; }
@@ -378,7 +378,7 @@ fn sem_layout_input(c: SemanticContext*, n: void*, type_input: bool*): void* {
 fn sem_inspected_type(c: SemanticContext*, n: void*, operand: void*, type_input: bool): FoundationType* {
     if sem_editor_contains(c, operand) && sem_member(n, "operand") != null {
         var place = sem_surface_unwrap(operand);
-        if sem_is(place, "CoreLocation") && (sem_member(place, "base") == null || sem_namespace(c, place) != null)
+        if sem_is(place, Rule.CoreLocation) && (sem_member(place, "base") == null || sem_namespace(c, place) != null)
             && sem_editor_symbol(c, place, EditorTypeOrValue) {
             c.editor.has_expected = false;
             c.editor.require_pointer = false;
@@ -395,8 +395,8 @@ fn sem_inspected_type(c: SemanticContext*, n: void*, operand: void*, type_input:
 
 // Point through an expression type query at the value or type it inspected.
 fn sem_layout_subject(operand: void*): void* {
-    while sem_is(operand, "CoreType") && sem_child_count(operand) == 1 { operand = sem_child(operand, 0); }
-    if sem_is(operand, "CoreExpressionType") { return sem_member(operand, "value") ?? sem_member(operand, "operand"); }
+    while sem_is(operand, Rule.CoreType) && sem_child_count(operand) == 1 { operand = sem_child(operand, 0); }
+    if sem_is(operand, Rule.CoreExpressionType) { return sem_member(operand, "value") ?? sem_member(operand, "operand"); }
     return operand;
 }
 
@@ -472,8 +472,8 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
     }
     n = sem_surface_unwrap(n);
     if !sem_check_expression_rewrite(c, n) { return n; }
-    var label = sem_label(n);
-    if sem_equal(label, "TowerSourceOffset") {
+    var rule = sem_rule(n);
+    if rule == Rule.TowerSourceOffset {
         var value = sem_node_result(c, n, KOperand);
         if value == null { return null; }
         if value.start > convert(usize, maxof(u32)) {
@@ -485,8 +485,8 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         value.constant = true;
         return sem_surface_expected(c, n, expected_type);
     }
-    if sem_equal(label, "CoreRequiredValue") { return sem_required_operand(c, n, sem_member(n, "value"), expected_type); }
-    if sem_type_reference_label(label) {
+    if rule == Rule.CoreRequiredValue { return sem_required_operand(c, n, sem_member(n, "value"), expected_type); }
+    if sem_type_reference_rule(rule) {
         var type = sem_type(c, n);
         if !sem_ok(c) || type == null { return n; }
         var value = sem_node_result(c, n, KTypeReference);
@@ -495,20 +495,20 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         value.type = sem_type_value(c, SType, 0, null);
         return sem_surface_expected(c, n, expected_type);
     }
-    if sem_equal(label, "TowerTypeProperty") { return sem_type_property(c, n, expected_type); }
-    if sem_equal(label, "CoreSyntaxCapture") { return sem_explicit_capture(c, n, expected_type); }
-    if sem_equal(label, "CoreSyntaxOperand") {
+    if rule == Rule.TowerTypeProperty { return sem_type_property(c, n, expected_type); }
+    if rule == Rule.CoreSyntaxCapture { return sem_explicit_capture(c, n, expected_type); }
+    if rule == Rule.CoreSyntaxOperand {
         var template = sem_member(n, "template");
         if template != null { return sem_syntax_build(c, n, template, expected_type); }
         var splice = sem_member(n, "splice");
         if splice != null { return sem_syntax_forward(c, n, splice, expected_type); }
         return sem_syntax_operand_capture(c, n, sem_member(n, "tree"), expected_type);
     }
-    if sem_equal(label, "CoreSyntaxProperty") { return sem_syntax_property(c, n, expected_type); }
-    if sem_equal(label, "CoreMetadataValue") { return sem_metadata_literal(c, n, expected_type); }
-    if sem_equal(label, "TowerStorageFill") { return sem_storage_fill(c, n, expected_type); }
-    if sem_equal(label, "TowerInitializer") { return sem_aggregate_initialization(c, n, expected_type); }
-    if sem_equal(label, "TowerNullAccess") {
+    if rule == Rule.CoreSyntaxProperty { return sem_syntax_property(c, n, expected_type); }
+    if rule == Rule.CoreMetadataValue { return sem_metadata_literal(c, n, expected_type); }
+    if rule == Rule.TowerStorageFill { return sem_storage_fill(c, n, expected_type); }
+    if rule == Rule.TowerInitializer { return sem_aggregate_initialization(c, n, expected_type); }
+    if rule == Rule.TowerNullAccess {
         var result = sem_surface_nullable(c, n, expected_type);
         if sem_ok(c) {
             var value = sem_get(result);
@@ -520,8 +520,8 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         }
         return result;
     }
-    var surface = sem_equal(label, "TowerExpression");
-    surface ||= sem_equal(label, "TowerComma");
+    var surface = rule == Rule.TowerExpression;
+    surface ||= rule == Rule.TowerComma;
     if surface {
         var result = sem_surface(c, n, expected_type);
         if sem_ok(c) {
@@ -589,7 +589,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
         return n;
     }
     loop {
-        if !((sem_is(n, "CoreCallArgument") || sem_is(n, "CoreOperand")) && sem_child_count(n) == 1) {
+        if !((sem_is(n, Rule.CoreCallArgument) || sem_is(n, Rule.CoreOperand)) && sem_child_count(n) == 1) {
             break;
         }
         n = sem_child(n, 0);
@@ -603,15 +603,15 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
         value.constant = true;
         return sem_surface_expected(c, n, expected_type);
     }
-    var step11 = sem_value_call_syntax(n) || sem_is(n, "TowerInvoke");
+    var step11 = sem_value_call_syntax(n) || sem_is(n, Rule.TowerInvoke);
     if sem_editor_contains(c, n) {
         if c.editor.has_expected {
-            if sem_is(n, "CoreAddress") {
+            if sem_is(n, Rule.CoreAddress) {
                 if c.editor.type.pointers != 0 {
                     c.editor.type.pointers--;
                 }
             }
-            if sem_is(n, "CoreLoad") {
+            if sem_is(n, Rule.CoreLoad) {
                 c.editor.type.pointers++;
             }
         }
@@ -625,11 +625,11 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
             sem_fail(c, n, "A void call cannot be used as a value");
             return n;
         }
-    } else if sem_is(n, "CoreAddress") || sem_is(n, "CoreLoad") {
+    } else if sem_is(n, Rule.CoreAddress) || sem_is(n, Rule.CoreLoad) {
         if !sem_shape(c, n, "name") {
             return n;
         }
-        var address: bool = sem_is(n, "CoreAddress");
+        var address: bool = sem_is(n, Rule.CoreAddress);
         var kind: u32 = KLoad;
         if address && sem_function_reference(c, n, sem_member(n, "name")) {
             return sem_surface_expected(c, n, expected_type);
@@ -643,6 +643,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
             var step33 = sem_member(n, "name");
             var step34 = sem_location(c, step33, 0);
             value.value = step34;
+            if sem_region_refuses(c, n, step34) { return n; }
         } else {
             var step35 = sem_member(n, "name");
             var load_expected: FoundationType* = null;
@@ -709,7 +710,8 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
                     sem_set_type(&value.type, step60);
                 }
                 value.bits = 0;
-                if value.type.pointers == 0 && value.type.scalar != SFunction {
+                // For a type value it means no type, as in a variable without a first value.
+                if value.type.pointers == 0 && value.type.scalar != SFunction && value.type.scalar != SType {
                     sem_fail(c, n, "null requires a pointer or function type");
                 }
             } else {
@@ -1171,7 +1173,7 @@ fn sem_prepare_call(c: SemanticContext*, use: void*, arguments: vector(void*)*):
     sem_require(definition != null && c.declaration_subjects != null);
     var values = sem_list(c);
     if !sem_ok(c) { return default; }
-    var args = sem_collect(c, sem_member(use, "args"), sem_is(use, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
+    var args = sem_collect(c, sem_member(use, "args"), sem_is(use, Rule.CoreType) ? Rule.CoreTypeArgument : Rule.CoreCallArgument);
     if !sem_ok(c) { return null; }
     if arguments == null { arguments = sem_call_arguments(c, definition, use, args, values); }
     else { foreach(var argument in args) { sem_push_checked(c, values, argument); } }
@@ -1206,7 +1208,7 @@ export fn sem_prepare_method_call(c: SemanticContext*, use: void*, definition: v
     if prepared != null { return prepared; }
     sem_require(c.declaration_subjects != null);
     // Readiness reads the written arguments; the receiver is in the callee.
-    var values = sem_collect(c, sem_member(use, "args"), "CoreCallArgument");
+    var values = sem_collect(c, sem_member(use, "args"), Rule.CoreCallArgument);
     if !sem_ok(c) { return null; }
     var registrations = c.declaration_jobs.length;
     var instance = sem_prepare_signature(c, definition, use, arguments);
@@ -1218,8 +1220,8 @@ export fn sem_prepare_method_call(c: SemanticContext*, use: void*, definition: v
 
 fn sem_call(c: SemanticContext*, n: void*): void* {
     if !sem_check_expression_rewrite(c, n) { return null; }
-    if sem_is(n, "TowerInvoke") {
-        return sem_indirect_call(c, n, sem_member(n, "callee"), sem_collect(c, sem_member(n, "args"), "CoreCallArgument"));
+    if sem_is(n, Rule.TowerInvoke) {
+        return sem_indirect_call(c, n, sem_member(n, "callee"), sem_collect(c, sem_member(n, "args"), Rule.CoreCallArgument));
     }
     if sem_editor_symbol(c, sem_member(n, "name"), 4) {
         if sem_node_result(c, n, KCall) == null { return default; }
@@ -1232,7 +1234,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
     var name: u8* = sem_identifier(c, step3);
     if !sem_ok(c) { return default; }
     var step5 = sem_member(n, "args");
-    var args: vector(void*)* = sem_collect(c, step5, sem_is(n, "CoreType") ? "CoreTypeArgument" : "CoreCallArgument");
+    var args: vector(void*)* = sem_collect(c, step5, sem_is(n, Rule.CoreType) ? Rule.CoreTypeArgument : Rule.CoreCallArgument);
     if !sem_ok(c) { return default; }
     if sem_method_call(c, n, args) { return n; }
     if sem_call_uses_value(c, step3) {
@@ -1324,9 +1326,9 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
 // Its callee depends on the receiver's checked type, so declaration queries
 // prepare it once the receiver and arguments are admitted.
 export fn sem_method_shape(c: SemanticContext*, call: void*): bool {
-    if !sem_is(call, "CoreCall") { return false; }
+    if !sem_is(call, Rule.CoreCall) { return false; }
     var callee = sem_member(call, "name");
-    return sem_is(callee, "CoreLocation") && sem_member(callee, "base") != null && sem_member(callee, "field") != null
+    return sem_is(callee, Rule.CoreLocation) && sem_member(callee, "base") != null && sem_member(callee, "field") != null
         && sem_namespace(c, callee) == null;
 }
 
@@ -1415,7 +1417,7 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
     var by_address = type.pointers == 0
         && (function == null || sem_get(function).parameters.length == 0 || sem_get(sem_get(function).parameters.data[0]).type.pointers != 0);
     if by_address && plan.definition != null {
-        var parameters = sem_collect(c, sem_member(plan.definition, "params"), "CoreParameter");
+        var parameters = sem_collect(c, sem_member(plan.definition, "params"), Rule.CoreParameter);
         if !sem_ok(c) { return true; }
         for (var i = 0 .. parameters.length) {
             if generic_type_parameter(c.generics, plan.definition, i) { continue; }
@@ -1430,10 +1432,11 @@ export fn sem_method_plan(c: SemanticContext*, n: void*, args: vector(void*)*, p
     }
     plan.first = receiver;
     if by_address {
-        if !sem_is(sem_surface_unwrap(base), "CoreLocation") {
+        if !sem_is(sem_surface_unwrap(base), Rule.CoreLocation) {
             sem_fail(c, base, "A method receiver passed by address must be a variable, field or element");
             return true;
         }
+        if sem_region_refuses(c, base, receiver) { return true; }
         plan.first = sem_control_node(c, n, KAddress);
         if plan.first == null { return true; }
         var address = sem_get(plan.first);
@@ -1667,7 +1670,7 @@ fn sem_swizzle_fetch(c: SemanticContext*, n: void*, value: FoundationNode*, pare
 // Brace initializers take their type from the vector operator. Numeric
 // literals and non-struct values select T_op_scalar.
 fn sem_operator_scalar_right(c: SemanticContext*, right: void*): bool {
-    if sem_literal(c, right) { return !sem_is(sem_surface_unwrap(right), "TowerInitializer"); }
+    if sem_literal(c, right) { return !sem_is(sem_surface_unwrap(right), Rule.TowerInitializer); }
     var probed = sem_operand(c, right, null);
     if !sem_ok(c) || probed == null { return false; }
     var type = &sem_get(probed).type;
@@ -1677,14 +1680,14 @@ fn sem_operator_scalar_right(c: SemanticContext*, right: void*): bool {
 // A worker can consume finished signatures, but only the coordinator can
 // publish a new one. Skip this check entirely for programs without such
 // templates and only defer expressions with a matching operator.
-fn sem_operator_pending(c: SemanticContext*, node: void*, label: u8*): bool {
+fn sem_operator_pending(c: SemanticContext*, node: void*, rule: Rule): bool {
     // A compound store can need a generic operator even when both swizzle
     // helpers are concrete. Check its selector during the same traversal.
-    if (c.generic_swizzles || c.generic_arithmetic != 0) && (sem_equal(label, "CoreLocation") || sem_equal(label, "TowerNullAccess")) {
+    if (c.generic_swizzles || c.generic_arithmetic != 0) && (rule == Rule.CoreLocation || rule == Rule.TowerNullAccess) {
         var field = sem_member(node, "field");
         if field != null && sem_swizzle_width(sem_identifier(c, field)) != 0 { return true; }
     }
-    if c.generic_arithmetic == 0 || !sem_equal(label, "TowerExpression") || sem_member(node, "right") == null { return false; }
+    if c.generic_arithmetic == 0 || rule != Rule.TowerExpression || sem_member(node, "right") == null { return false; }
     var left = sem_member(node, "left");
     if left == null {
         var prefix = sem_surface_operator(c, node, null);
@@ -1881,23 +1884,23 @@ fn sem_expression(c: SemanticContext*, n: void*, expected_type: FoundationType*)
 }
 
 fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
-    if sem_is(n, "CoreValue") && sem_child_count(n) == 1 {
+    if sem_is(n, Rule.CoreValue) && sem_child_count(n) == 1 {
         n = sem_child(n, 0);
     }
-    var kind: u8* = sem_label(n);
-    if kind == "CoreOperand" || kind == "CoreAddress" || kind == "CoreLoad" {
+    var rule = sem_rule(n);
+    if rule == Rule.CoreOperand || rule == Rule.CoreAddress || rule == Rule.CoreLoad {
         return sem_operand(c, n, expected_type);
     }
     if n == null {
         sem_fail(c, n, "Missing expression");
         return null;
     }
-    if kind == "CoreCall" {
+    if rule == Rule.CoreCall {
         if sem_call(c, n) == null {
             return null;
         }
     } else {
-        if kind == "CoreBinary" {
+        if rule == Rule.CoreBinary {
             if !sem_shape(c, n, "left") || !sem_shape(c, n, "op") || !sem_shape(c, n, "right") {
                 return null;
             }
@@ -2000,7 +2003,7 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
                 }
             }
         } else {
-            var step82 = sem_cat(c, "Unsupported foundation expression '", kind);
+            var step82 = sem_cat(c, "Unsupported foundation expression '", sem_label(n));
             if !sem_ok(c) { return default; }
             sem_fail(c, n, sem_cat(c, step82, "'"));
             return null;

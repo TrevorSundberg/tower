@@ -19,7 +19,8 @@ import .tools.tool_failure;
 //
 //     engines_list list LIST TRACKED FILE...      all parts as one. Counts that are as good as
 //                                those in TRACKED stay, see CountedWithin
-//     engines_list same LIST TRACKED              fails if LIST is not TRACKED
+//     engines_list same LIST TRACKED              fails if LIST is not TRACKED. benchmarks.tower makes
+//                                a list of this form, too
 //     engines_list programs LIST NAME TARGET FILE FILE NAME TARGET...    the part with whole programs:
 //                                for each target one without and one with optimizing
 //     engines_list object LIST PROGRAM TARGET LEVEL FILE    fails if FILE, which the driver has
@@ -32,9 +33,9 @@ import .tools.tool_failure;
 var CountedWithin: u64 = 100;
 var CountedNoise: u64 = 100000;
 // A line of the list: PROGRAM, TARGET, and for each level BYTES DIGEST, a number of instructions,
-// or why there is no code.
-struct CodeLine { program: ByteSpan; target: ByteSpan; code: ByteSpan[2]; }
-struct CodeChange { target: ByteSpan; programs: usize; changed: usize[2]; before: u64[2]; after: u64[2]; }
+// or why there is no code. LLVM has only the levels 0 and 2, so two of them are these.
+struct CodeLine { program: ByteSpan; target: ByteSpan; levels: usize; code: ByteSpan[3]; }
+struct CodeChange { target: ByteSpan; levels: usize; programs: usize; changed: usize[3]; before: u64[3]; after: u64[3]; }
 
 fn stop(problem: u8*, detail: u8*, why: u8*): void { tool_failed(problem, detail, why); program_exit(1); }
 fn need(ok: bool, problem: u8*, detail: u8*): void { if !ok { stop(problem, detail, ""); } }
@@ -57,11 +58,11 @@ fn read_list(path: u8*, file: ByteBuffer*): vector(CodeLine) {
     var lines = span_lines(read_file(path, file));
     foreach (var &line in &lines) {
         if line.length == 0 || span_starts_with(*line, "#") { continue; }
-        var parts: ByteSpan[4] = default; var count: usize = 0;
+        var parts: ByteSpan[5] = default; var count: usize = 0;
         var cells = span_split(*line, "\t");
-        foreach (var &cell in &cells) { if count < 4 { parts[count] = *cell; } count++; }
-        need(count == 4, "This line needs a program, a target and two levels:", text_copy(*line) ?? "");
-        need(vector_push(&all, {program: parts[0], target: parts[1], code: {parts[2], parts[3]}}), "Out of memory", "");
+        foreach (var &cell in &cells) { if count < countof(parts) { parts[count] = *cell; } count++; }
+        need(count > 2 && count <= countof(parts), "This line needs a program, a target and one to three levels:", text_copy(*line) ?? "");
+        need(vector_push(&all, {program: parts[0], target: parts[1], levels: count - 2, code: {parts[2], parts[3], parts[4]}}), "Out of memory", "");
     }
     return all;
 }
@@ -88,13 +89,15 @@ fn join_lists(words: vector(u8*)*): bool {
         foreach (var &line in &lines) {
             var before = find_line(&old, line);
             if before != null && line.counts() && span_contains(line.target, "linux") {
-                for (var level: usize = 0 .. 2) {
+                for (var level: usize = 0 .. line.levels) {
                     var old_count = number_of(before.code[level]); var new_count = number_of(line.code[level]);
                     var difference = old_count > new_count ? old_count - new_count : new_count - old_count;
                     if difference * CountedWithin < old_count || difference < CountedNoise { line.code[level] = before.code[level]; }
                 }
             }
-            out.text(line.program).text("\t").text(line.target).text("\t").text(line.code[0]).text("\t").text(line.code[1]).text("\n");
+            out.text(line.program).text("\t").text(line.target);
+            for (var level: usize = 0 .. line.levels) { out.text("\t").text(line.code[level]); }
+            out.text("\n");
         }
     }
     write_list(words.data[1], &out);
@@ -167,12 +170,12 @@ fn same_lists(new_path: u8*, old_path: u8*): bool {
     foreach (var &line in &old) { if find_line(&new, line) == null { alone++; } }
     foreach (var &line in &new) {
         var before = find_line(&old, line);
-        if before == null { alone++; continue; }
+        if before == null || before.levels != line.levels { alone++; continue; }
         var change: CodeChange* = null;
         foreach (var &known in &changes) { if span_equal(known.target, line.target) { change = known; } }
-        if change == null { change = vector_extend(&changes); need(change != null, "Out of memory", ""); change.target = line.target; }
+        if change == null { change = vector_extend(&changes); need(change != null, "Out of memory", ""); change.target = line.target; change.levels = line.levels; }
         change.programs++;
-        for (var i: usize = 0 .. 2) {
+        for (var i: usize = 0 .. line.levels) {
             if span_equal(before.code[i], line.code[i]) { continue; }
             change.changed[i]++; change.before[i] += number_of(before.code[i]); change.after[i] += number_of(line.code[i]);
             different = true;
@@ -182,9 +185,9 @@ fn same_lists(new_path: u8*, old_path: u8*): bool {
     var out: TextBuilder = default; defer out.dispose();
     out.text("The compiler writes other code than ").text(old_path).text(" says:");
     foreach (var &change in &changes) {
-        for (var i: usize = 0 .. 2) {
+        for (var i: usize = 0 .. change.levels) {
             if change.changed[i] == 0 { continue; }
-            out.format("\n    {}{}: {} of {} programs, {}{} instead of {}").text(change.target).text(engine_level(i * 2))
+            out.format("\n    {}{}: {} of {} programs, {}{} instead of {}").text(change.target).text(engine_level(change.levels == 2 ? i * 2 : i))
                 .value(convert(u64, change.changed[i])).value(convert(u64, change.programs)).value(change.after[i])
                 .text(span_starts_with(change.target, "instructions of ") ? "" : " bytes").value(change.before[i]);
         }

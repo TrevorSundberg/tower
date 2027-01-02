@@ -9,6 +9,15 @@ import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 import { sourceFileOffset } from './offsets.mjs';
 
+// The accepted page and the one of a candidate. Whole names, because the compilers export only the
+// functions whose names stand in a script.
+const opcodePages = {
+  rows: ['tw_exec_graph_opcode_rows','tw_exec_graph_opcode_preview_rows'],
+  wide: ['tw_exec_graph_opcode_rows_wide','tw_exec_graph_opcode_preview_rows_wide'],
+  edges: ['tw_exec_graph_opcode_edges','tw_exec_graph_opcode_preview_edges'],
+  dispatches: ['tw_exec_graph_opcode_dispatches','tw_exec_graph_opcode_preview_dispatches'],
+};
+
 // The trace transport owns this freshly decoded snapshot. Resolve both ends
 // against the immutable module receipt from the corresponding compilation.
 export function locateSourceTrace(trace, map) {
@@ -176,7 +185,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           if (!wide) first = Number(first);
         } else if (!Number.isInteger(first) || first < 0 || first > 0xffffffff) throw new Error('Invalid opcode page');
         const candidate = input !== undefined;
-        const read = exports['tw_exec_graph_opcode_' + (candidate ? 'preview_' : '') + table + (wide ? '_wide' : '')];
+        const read = exports[opcodePages[wide ? 'wide' : table][candidate ? 1 : 0]];
         if (!read) throw new Error(`Selected ${backendName} compiler lacks opcode page ${table}`);
         const ptr = candidate ? read(handle,sourceRevision,input,first,count) : read(handle,first,count);
         if (!ptr) throw new Error('Opcode page is unavailable for the requested revision');
@@ -331,15 +340,9 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     },
     testCount: handle => exports.tw_exec_test_count(handle),
     mappedScriptImage(handle) {
-      if (!exports.ide_script_mapped_program) return {source:host.scriptImage(handle)};
-      const pointer = exports.ide_script_mapped_program(handle);
-      if (!pointer) throw new Error(string(exports.tw_last_error()));
-      return {...JSON.parse(string(pointer)),sourceMap:sourceMaps.get(handle)};
-    },
-    scriptImage(handle) {
       const pointer = exports.ide_script_program(handle);
       if (!pointer) throw new Error(string(exports.tw_last_error()));
-      return string(pointer);
+      return {...JSON.parse(string(pointer)),sourceMap:sourceMaps.get(handle)};
     },
     setExecutionImports(handle, imports) {
       if (!sourceMaps.has(handle)) throw new Error('Invalid execution handle');

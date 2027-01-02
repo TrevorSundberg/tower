@@ -1,0 +1,90 @@
+import tower;
+import result_store;
+import result_store_types;
+import .library.atomics;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.sha256;
+
+// A store for somebody who makes his results with a library, in one piece of memory.
+struct OpenResultStore { store: ResultStore; folder: ResultFolder; used: u32; made: u32; }
+
+var LibraryPiece: usize = 1 << 20;
+
+// Null without memory, or if nobody can read the library. `version` is what the library says of itself.
+export fn result_store_open(path: u8*, limit: u64, library: u8*, version: u8*): ResultStore* {
+    var open = alloc(OpenResultStore, 1);
+    if open == null { return null; }
+    *open = default;
+    var maker: Sha256Digest = default;
+    if !open.folder.open(path, limit) || !library_digest(&open.folder, library, &maker) { result_store_close(&open.store); return null; }
+    var state: Sha256;
+    sha256_init(&state);
+    sha256_update(&state, &maker.bytes[0], Sha256DigestBytes);
+    sha256_update(&state, version, text_length(version));
+    maker = sha256_finish(&state);
+    open.store = {context: open, find: open_find, keep: open_keep, maker: maker};
+    return &open.store;
+}
+// Several workers ask at once.
+fn open_find(context: void*, key: Sha256Digest*, memory: ByteBuffer*, result: ByteSpan*): bool {
+    var open = bits(OpenResultStore*, context);
+    if !open.folder.find(key, memory, result) { return false; }
+    tower_atomic_fetch_add_acq_rel_u32(&open.used, 1);
+    return true;
+}
+fn open_keep(context: void*, key: Sha256Digest*, result: ByteSpan): void {
+    var open = bits(OpenResultStore*, context);
+    open.folder.keep(key, result);
+    tower_atomic_fetch_add_acq_rel_u32(&open.made, 1);
+}
+// How many results came from the store, and how many are new in it.
+export fn result_store_counts(store: ResultStore*, used: u32*, made: u32*): void {
+    var open = bits(OpenResultStore*, store);
+    *used = open.used; *made = open.made;
+}
+export fn result_store_close(store: ResultStore*): void {
+    if store == null { return; }
+    var open = bits(OpenResultStore*, store);
+    open.folder.dispose();
+    free(open);
+}
+
+// The digest of a file with a hundred megabytes takes half a second. So it is a result too, and its key is the
+// file's path, size and time. Who puts another library in the place of this one changes them.
+fn library_digest(folder: ResultFolder*, library: u8*, digest: Sha256Digest*): bool {
+    var status: FileStatus = default;
+    if file_status(library, &status) != 0 || status.directory { return false; }
+    var state: Sha256;
+    sha256_init(&state);
+    var size = status.size; var modified = status.modified;
+    sha256_update(&state, "A library by its path, size and time", 36);
+    sha256_update(&state, bits(u8*, &size), sizeof(u64));
+    sha256_update(&state, bits(u8*, &modified), sizeof(i64));
+    sha256_update(&state, library, text_length(library));
+    var key = sha256_finish(&state);
+    var memory: ByteBuffer = default; defer bytes_dispose(&memory);
+    var known: ByteSpan = default;
+    if folder.find(&key, &memory, &known) && known.length == Sha256DigestBytes { copy(&digest.bytes[0], known.data, Sha256DigestBytes); return true; }
+    if !file_digest(library, &memory, digest) { return false; }
+    folder.keep(&key, {data: &digest.bytes[0], length: Sha256DigestBytes});
+    return true;
+}
+fn file_digest(path: u8*, memory: ByteBuffer*, digest: Sha256Digest*): bool {
+    var file: void* = null; var size: u64 = 0;
+    if !bytes_reserve(memory, LibraryPiece) || file_open(path, &file, &size) != 0 { return false; }
+    defer file_close(file);
+    var state: Sha256;
+    sha256_init(&state);
+    var at: u64 = 0;
+    while at < size {
+        var count = size - at < convert(u64, LibraryPiece) ? convert(usize, size - at) : LibraryPiece;
+        if file_read_at(file, at, memory.data, count) != 0 { return false; }
+        sha256_update(&state, memory.data, count);
+        at += convert(u64, count);
+    }
+    *digest = sha256_finish(&state);
+    return true;
+}

@@ -1,0 +1,274 @@
+import tower;
+import .library.graph_components;
+import .library.random;
+import .library.testing;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .tests.operation_runs;
+import .tests.operation_scratch_watch;
+import .tests.operation_walks;
+import operation_body;
+import operation_callees;
+import operation_meaning;
+import operation_optimize;
+import operation_ranges;
+import operation_scratch;
+import operation_types;
+
+var walks: Walks;
+var watch: Watch;
+
+// Runs the program, and compares each access to memory with what was said about its function.
+fn watched(t: Walks*, seen: Seen*): u8* {
+    watch_program(&watch, &t.program);
+    t.model.looks = watch_row; t.model.watcher = bits(void*, &watch);
+    walks_meaning(t, CountedRows, seen);
+    watch_end(&watch, &t.meaning);
+    return watch.fault;
+}
+
+// Random programs, as they were written and after the optimizer. Half of them leave bytes of their variables
+// out, so some read what nobody has written. In half of them addresses go through choices, loops and { }.
+test() {
+    var t = &walks; defer walks_dispose(t); defer watch_dispose(&watch);
+    walks_prepare(t);
+    var sizes: u32[5] = {6, 10, 20, 40, 90}; var undefined: u32 = 0;
+    for (var seed: u64 = 1 .. 21) {
+        foreach (var size in &sizes) {
+            for (var way: u32 = 0 .. 8) {
+                t.random.leaves_out = (way & 1) != 0; t.random.moves_addresses = (way & 2) != 0;
+                t.target.pointer_bytes = (way & 4) != 0 ? 4 : 8; t.random.pointer_bytes = t.target.pointer_bytes;
+                t.random.random.seed(seed, convert(u64, size));
+                run_program(&t.random, 1 + t.random.random.below(5), size);
+                var seen: Seen = default; defer seen.output.dispose();
+                walks_program(t, false);
+                var fault = watched(t, &seen);
+                assert(fault == null, fault);
+                if seen.undefined { undefined++; }
+                walks_program(t, false);
+                t.target.limits = optimize_limits(1 + convert(u32, seed & 1));
+                var optimizer: OpOptimizer = {target: t.target, ..default}; defer operation_optimizer_dispose(&optimizer);
+                assert(operation_optimize(&optimizer, &t.program) == WorkBudgetError.None, "the optimizer");
+                fault = watched(t, &seen);
+                assert(fault == null, fault);
+            }
+        }
+    }
+    // Without these, nothing would have been compared.
+    var counts = &watch.counts;
+    assert(undefined > 20 && counts.endings > 100, "programs that go wrong");
+    assert(counts.private_reads > 5000 && counts.private_writes > 5000 && counts.private > 1000, "private variables");
+    assert(counts.behind_reads > 500 && counts.behind_writes > 500 && counts.passed > 500 && counts.promised > 200, "bytes behind addresses");
+    assert(counts.alone > 100, "functions that depend on nothing else");
+    // tests/private_scratch.tower has the other reasons.
+    var reasons: ScratchWhy[4] = {ScratchWhy.Kept, ScratchWhy.Stored, ScratchWhy.Number, ScratchWhy.Mixed};
+    foreach (var why in &reasons) { assert(counts.stops[convert(u32, why)] != 0, scratch_text(why)); }
+}
+
+// A loop that counts from one number to another and uses the count as an index into an array of its own and one of
+// the caller. It counts up or down, by ones or more, with the test in any place, and some of the indices are far off.
+var CountedElements: u32 = 24;
+var CountedRoom: u32 = 200000;
+var CountedRows: usize = 30000;
+fn counted_use(r: RunRandom*, class: OpClass, i: u32, own: u32, given: u32): void {
+    var random = &r.random; var number = convert(u16, class); var index = i;
+    match random.below(6) {
+        0 => { index = run_add(r, {code: OpCode.Add, type: number, a: i, b: run_number(r, class, convert(u64, random.below(3))), c: 0}); }
+        1 => { index = run_add(r, {code: OpCode.Sub, type: number, a: i, b: run_number(r, class, convert(u64, random.below(3))), c: 0}); }
+        2 => { index = run_add(r, {code: OpCode.And, type: number, a: i, b: run_number(r, class, 15), c: 0}); }
+        3 => { index = run_add(r, {code: OpCode.ShiftRight, type: number, a: i, b: run_number(r, class, 1), c: 0}); }
+        _ => {}
+    }
+    var place = run_add(r, {code: OpCode.Index, type: run_class_pointer(r, OpClass.U32), a: random.below(2) == 0 ? own : given, b: index, c: 0});
+    if random.below(2) == 0 { run_add(r, {code: OpCode.Store, type: 0, a: place, b: run_number(r, OpClass.U32, 5), c: 0}); } else { run_add(r, {code: OpCode.Load, type: convert(u16, OpClass.U32), a: place, ..default}); }
+}
+fn counted(r: RunRandom*): void {
+    run_clear(r);
+    r.rows = 300; r.place = 1;
+    var writer = &r.writer; var random = &r.random;
+    var classes: OpClass[6] = {OpClass.U32, OpClass.I32, OpClass.U8, OpClass.I8, OpClass.USize, OpClass.I64};
+    var class = classes[random.below(6)]; var number = convert(u16, class); var truth = convert(u16, OpClass.Bool);
+    var callee = run_begin(r, false);
+    callee.take_count = 3;
+    var array = body_type(writer, {class: OpClass.Pointer, scalar: OpClass.Array, pointers: 1, symbol: body_symbol(writer, &r.shapes[convert(u32, RunShape.Words)]), bytes: convert(u64, CountedElements) * 4, alignment: 4, ..default});
+    var given = run_add(r, {code: OpCode.Param, type: array, a: 0, ..default});
+    var some: u32[2]; for (var i: u32 = 0 .. 2) { some[i] = run_add(r, {code: OpCode.Param, type: number, a: 1 + i, ..default}); }
+    writer.frame_bytes = convert(u64, CountedElements) * 4;
+    var own = run_add(r, {code: OpCode.Local, type: array, a: 0, b: 1, c: 0});
+    run_add(r, {code: OpCode.Fill, type: 0, a: own, b: run_number(r, OpClass.U8, 1), c: run_number(r, OpClass.USize, writer.frame_bytes)});
+    // What is asked in front of the loop holds in it.
+    for (var i: u32 = 0 .. 2) {
+        if random.below(3) == 0 { continue; }
+        var asks = run_add(r, {code: random.below(2) == 0 ? OpCode.Gt : OpCode.Ge, type: truth, a: some[i], b: run_number(r, class, convert(u64, random.below(CountedElements + 4))), c: 0});
+        run_add(r, {code: OpCode.If, a: asks, ..default});
+        run_add(r, {code: OpCode.Return, ..default});
+        run_add(r, {code: OpCode.End, ..default});
+    }
+    // So deep that nobody keeps track any more. What one of them asks says nothing about the rows behind it.
+    var deep: u32 = random.below(6) == 0 ? 31 + random.below(3) : 0;
+    for (var i: u32 = 0 .. deep) { run_add(r, {code: OpCode.Block, ..default}); }
+    if deep != 0 {
+        run_add(r, {code: OpCode.If, a: run_add(r, {code: OpCode.Lt, type: truth, a: some[random.below(2)], b: run_number(r, class, 3), c: 0}), ..default});
+        if random.below(2) == 0 { run_add(r, {code: OpCode.Else, ..default}); }
+        run_add(r, {code: OpCode.End, ..default});
+    }
+    var mask = run_mask(r, class);
+    var down = random.below(3) == 0;
+    var step = run_number(r, class, down ? mask - convert(u64, random.below(2)) : 1 + convert(u64, random.below(3)));
+    var from = random.below(3) == 0 ? some[0] : run_number(r, class, convert(u64, random.below(8) + (down ? CountedElements - 8 : 0)));
+    var limit = random.below(3) == 0 ? some[1] : run_number(r, class, convert(u64, random.below(8) + (down ? 0 : CountedElements - 8)));
+    var loops = run_add(r, {code: OpCode.Loop, type: 0, a: body_list(writer, &from, 1), b: 1, c: 0});
+    var i = run_add(r, {code: OpCode.Param, type: number, a: 0, ..default});
+    var codes: OpCode[6] = {OpCode.Lt, OpCode.Le, OpCode.Ne, OpCode.Gt, OpCode.Ge, OpCode.Ne};
+    var code = codes[random.below(3) + (down ? 3 : 0)];
+    if random.below(12) == 0 { code = codes[random.below(6)]; }
+    // In front of the test, the count can already be too far.
+    if random.below(3) == 0 { counted_use(r, class, i, own, given); }
+    // The last round is asked for, or any other one.
+    var form = random.below(3);
+    var compared: u32[2] = {i, limit};
+    if random.below(2) == 0 { compared = {limit, i}; code = range_mirror(code); }
+    var holds = run_add(r, {code: form == 0 ? range_inverse(code) : code, type: truth, a: compared[0], b: compared[1], c: 0});
+    run_add(r, {code: OpCode.If, a: holds, ..default});
+    if form == 1 { run_add(r, {code: OpCode.Else, ..default}); }
+    if form != 2 { run_add(r, {code: OpCode.Leave, type: 0, a: 0, b: 0, c: loops}); run_add(r, {code: OpCode.End, ..default}); }
+    for (var uses = 1 + random.below(3); uses != 0; uses--) { counted_use(r, class, i, own, given); }
+    for (var ways: u32 = random.below(4) == 0 ? 2 : 1; ways != 0; ways--) {
+        if ways == 2 { run_add(r, {code: OpCode.If, a: run_add(r, {code: OpCode.Eq, type: truth, a: run_add(r, {code: OpCode.And, type: number, a: i, b: run_number(r, class, 3), c: 0}), b: run_number(r, class, 1), c: 0}), ..default}); }
+        // Once in a while the next round counts in another way.
+        var by = random.below(ways == 2 ? 3 : 20) == 0 ? run_number(r, class, 2) : step;
+        var next = run_add(r, {code: OpCode.Add, type: number, a: i, b: by, c: 0});
+        run_add(r, {code: OpCode.Next, type: 0, a: body_list(writer, &next, 1), b: 1, c: loops});
+        if ways == 2 { run_add(r, {code: OpCode.End, ..default}); }
+    }
+    if form == 2 { run_add(r, {code: OpCode.End, ..default}); run_add(r, {code: OpCode.Leave, type: 0, a: 0, b: 0, c: loops}); }
+    run_add(r, {code: OpCode.End, ..default});
+    for (var i: u32 = 0 .. deep) { run_add(r, {code: OpCode.End, ..default}); }
+    run_add(r, {code: OpCode.Return, ..default});
+    run_finish(r);
+    // The program calls it with some small numbers.
+    run_begin(r, true);
+    array = body_type(writer, {class: OpClass.Pointer, scalar: OpClass.Array, pointers: 1, symbol: body_symbol(writer, &r.shapes[convert(u32, RunShape.Words)]), bytes: convert(u64, CountedElements) * 4, alignment: 4, ..default});
+    // There is so much room on both sides of its array that no loop gets to the end of it in CountedRows.
+    writer.frame_bytes = convert(u64, CountedRoom) * 2;
+    var outer = run_add(r, {code: OpCode.Local, type: array, a: CountedRoom, b: 1, c: 0});
+    run_add(r, {code: OpCode.Fill, type: 0, a: outer, b: run_number(r, OpClass.U8, 2), c: run_number(r, OpClass.USize, convert(u64, CountedElements) * 4)});
+    for (var calls: u32 = 0 .. 3) {
+        var arguments: u32[3] = {outer, run_number(r, class, convert(u64, random.below(8))), run_number(r, class, convert(u64, random.below(CountedElements + 2)))};
+        run_add(r, {code: OpCode.Call, type: 0, a: run_callee(r, 0), b: body_list(writer, &arguments[0], 3), c: 3});
+    }
+    var zero = run_number(r, OpClass.U32, 0);
+    run_add(r, {code: OpCode.Return, type: 0, a: body_list(writer, &zero, 1), b: 1, c: 0});
+    run_finish(r);
+}
+
+// Each index has to stay where the walk says, whatever the loop looks like, and for most loops it has to know that.
+test() {
+    var t = &walks; defer walks_dispose(t); defer watch_dispose(&watch);
+    walks_prepare(t);
+    var inside: u32 = 0; var bounded: u32 = 0; var rounds: usize = 0;
+    for (var seed: u64 = 1 .. 6000) {
+        t.target.pointer_bytes = (seed & 1) != 0 ? 4 : 8; t.random.pointer_bytes = t.target.pointer_bytes;
+        t.random.random.seed(seed, 3);
+        counted(&t.random);
+        walks_program(t, false);
+        var seen: Seen = default; defer seen.output.dispose();
+        var fault = watched(t, &seen);
+        assert(fault == null, fault);
+        rounds += seen.rows;
+        var s = &watch.claims.data[1]; var given = &s.owners.data[0];
+        if s.owners.data[1].leaves == 0 { inside++; }
+        if !watch_any(s, given.reads) && !watch_any(s, given.writes) { bounded++; }
+    }
+    assert(inside > 3000 && bounded > 3000, "loops whose counters stay inside");
+    assert(rounds > 1000000, "loops that run");
+}
+
+// Lists of bytes, compared with a mark for each byte. With too many pieces, a list of what is certain has less than
+// was put into it, and one of what may be has more.
+var ListedBytes: u32 = 160;
+struct Listed { list: u32; marks: bool[160]; whole: bool; }
+fn listed_has(s: Scratch*, list: u32, byte: u32): bool {
+    for (; list != 0; list = s.pieces.data[list].next) { if byte >= s.pieces.data[list].first && byte < s.pieces.data[list].end { return true; } }
+    return false;
+}
+fn listed_right(s: Scratch*, l: Listed*, certain: bool): void {
+    var pieces: u32 = 0;
+    for (var k: u32 = 0 .. ListedBytes) { if l.marks[k] && (k == 0 || !l.marks[k - 1]) { pieces++; } }
+    l.whole = l.whole && pieces <= ScratchPiecesMost;
+    for (var k: u32 = 0 .. ListedBytes) {
+        var there = listed_has(s, l.list, k);
+        assert(there == l.marks[k] || !l.whole && there != certain, "a list and its bytes");
+    }
+    var count: u32 = 0;
+    for (var at = l.list; at != 0; at = s.pieces.data[at].next) {
+        var piece = s.pieces.data[at];
+        assert(piece.first < piece.end && (piece.next == 0 || piece.end < s.pieces.data[piece.next].first) && piece.count == s.pieces.data[l.list].count - count, "the order of a list");
+        count++;
+    }
+    assert(count == s.pieces.data[l.list].count && count <= ScratchPiecesMost, "the length of a list");
+}
+test() {
+    var s: Scratch = default; defer scratch_dispose(&s);
+    var random: Random = default; var whole: u32 = 0; var less: u32 = 0;
+    for (var seed: u64 = 1 .. 300) {
+        random.seed(seed, 9);
+        s.pieces.length = 0; scratch_push(&s, &s.pieces, default);
+        var two: Listed[2] = default; two[0].whole = true; two[1].whole = true;
+        var certain = (seed & 1) != 0; var longest = 1 + random.below(12);
+        for (var adds: u32 = 0 .. 60) {
+            var l = &two[random.below(2)];
+            var first = random.below(ListedBytes - longest); var end = first + 1 + random.below(longest);
+            l.list = scratch_with(&s, l.list, first, end, certain);
+            for (var k = first .. end) { l.marks[k] = true; }
+            listed_right(&s, l, certain);
+            // What a read asks: the first byte that is missing, and the next one that isn't.
+            var byte = random.below(ListedBytes); end = byte + random.below(ListedBytes - byte + 1);
+            var missing = scratch_missing(&s, l.list, byte, end);
+            while byte < end && listed_has(&s, l.list, byte) { byte++; }
+            assert(missing == byte, "the first byte that is missing");
+            if byte == end { continue; }
+            var next = scratch_written_from(&s, l.list, byte, end);
+            while byte < end && !listed_has(&s, l.list, byte) { byte++; }
+            assert(next == byte, "the next byte that is there");
+            if !certain { continue; }
+            var both: Listed = {list: scratch_both(&s, two[0].list, two[1].list), whole: two[0].whole && two[1].whole, ..default};
+            for (var k: u32 = 0 .. ListedBytes) { both.marks[k] = two[0].marks[k] && two[1].marks[k]; }
+            listed_right(&s, &both, true);
+            if both.whole { whole++; } else { less++; }
+        }
+    }
+    assert(whole > 1000 && less > 1000, "short and long lists");
+}
+
+// Whatever memory the budget refuses, the walk says so and gives everything back.
+test() {
+    var t = &walks; defer walks_dispose(t); defer watch_dispose(&watch);
+    walks_prepare(t);
+    t.random.leaves_out = true; t.random.moves_addresses = true;
+    t.random.random.seed(5, 1);
+    run_program(&t.random, 1, 200);
+    var body = &t.random.functions[0].body;
+    var refused: u32 = 0; var whole: FunctionSummary = default; defer work_vector_dispose(&whole.bytes);
+    // The first time there is no budget.
+    for (var bytes: usize = 0;; bytes += 64) {
+        var budget: WorkBudget = default;
+        assert(bytes == 0 || work_budget_init(&budget, 1, bytes, 1), "a budget");
+        var s: Scratch = {budget: bytes != 0 ? &budget : null, ..default};
+        var summary: FunctionSummary = default;
+        scratch(&s, body, null, 8);
+        scratch_summary(&s, bytes == 0 ? &whole : &summary);
+        var error = s.error;
+        assert((error == WorkBudgetError.None) == (bytes == 0 ? whole.listed : summary.listed), "nobody believes half of an answer");
+        scratch_dispose(&s);
+        work_vector_dispose(&summary.bytes);
+        assert(bytes == 0 || budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+        if bytes == 0 { assert(error == WorkBudgetError.None, "without a budget"); continue; }
+        if error == WorkBudgetError.None { assert(summary.alone == whole.alone && summary.bytes.length == whole.bytes.length, "the same as without a budget"); break; }
+        assert(error == WorkBudgetError.Capacity && !summary.alone, "the reason");
+        refused++;
+    }
+    assert(refused > 30, "many places");
+}

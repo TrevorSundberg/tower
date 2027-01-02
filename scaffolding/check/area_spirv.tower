@@ -18,10 +18,8 @@ fn area_spirv(check: Check*): void {
     step(check, {name: "spirv/table is the one that the compiler has", silent: true,
         run: "{check} do same {build}/spirv/table.tower {scaffolding}/backend/spirv_table.tower", ..default});
 
-    native_tests(check, "spirv/assembler", "backend/spirv_assembler_test.tower", 3, "");
-    native_tests(check, "spirv/reader", "backend/spirv_reader_test.tower", 2, "");
-    native_test_rows(check, {name: "spirv/validator", ..default}, "backend/spirv_validator_test.tower", "--no-optimize", 9, "");
-    native_test_rows(check, {name: "spirv/writer", ..default}, "backend/spirv_writer_test.tower", "--no-optimize", 8, "core/utf8");
+    joined_tests(check, {name: "spirv/tests of its modules", ..default},
+        "backend.spirv_assembler_test backend.spirv_reader_test backend.spirv_validator_test backend.spirv_writer_test", "--no-optimize", "core/utf8");
     tool(check, "spirv/every_name", "tests/spirv_every_name.tower");
     step(check, {name: "spirv/every name", makes: "spirv/every_name.spvasm spirv/every_name.spv", shows: "7afd880fe4f2f52a5c5f48366ad439a77c0a374d4a83d52dd154fe8956d49dff",
         run: "{build}/spirv/every_name{exe} {build}/spirv/every_name.spvasm {build}/spirv/every_name.spv", ..default});

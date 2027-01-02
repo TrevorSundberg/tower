@@ -1,0 +1,25 @@
+import tower;
+
+// Windows removes no program that still runs. This one starts itself once more and ends, and
+// the second one stays for a moment. On Windows for Arm every program is held like that after
+// its end, because the system translates it.
+extern fn GetModuleFileNameA(module: void*, name: u8*, capacity: u32): u32;
+extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;
+extern fn SetEnvironmentVariableA(name: u8*, value: u8*): i32;
+extern fn CreateProcessA(program: u8*, command: u8*, security: void*, thread: void*, inherit: i32, flags: u32,
+    environment: void*, folder: u8*, startup: u64*, process: u64*): i32;
+extern fn Sleep(milliseconds: u32): void;
+
+fn stays(): void {
+    var name: u8[1024] = default;
+    if GetEnvironmentVariableA("TOWER_STAYS", &name[0], 1024) != 0 { Sleep(500); return; }
+    var startup: u64[13] = default; startup[0] = sizeof(startup); // STARTUPINFOA begins with its size
+    var process: u64[3] = default; // PROCESS_INFORMATION
+    var no_window: u32 = 134217728;
+    if SetEnvironmentVariableA("TOWER_STAYS", "1") == 0 || GetModuleFileNameA(null, &name[0], 1024) == 0
+        || CreateProcessA(&name[0], null, null, null, 0, no_window, null, null, &startup[0], &process[0]) == 0 {
+        trap("Could not start itself once more", 1);
+    }
+    print(42);
+}
+stays();

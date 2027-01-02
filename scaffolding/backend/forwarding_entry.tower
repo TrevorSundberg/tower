@@ -1,6 +1,7 @@
 import tower;
 import bindings;
 import import_bindings;
+import ordinary_passes;
 import text;
 
 extern fn LLVMGetTarget(module: void*): u8*;
@@ -86,7 +87,7 @@ fn split_forwarding_entry(context: void*, module: void*, function: void*): bool 
     if argc == 0 || argc > 4 || LLVMGetLinkage(function) != 0 || LLVMCountBasicBlocks(function) < 16
         || LLVMGetFunctionCallConv(function) != 0 || LLVMHasPersonalityFn(function) != 0
         || LLVMGetSubprogram(function) != null || backend_length(LLVMGetSection(function)) != 0
-        || LLVMGetAttributeCountAtIndex(function,BackendFunctionAttributeIndex) != 0 { return false; }
+        || has_function_attributes(function) { return false; }
     var type = LLVMGlobalGetValueType(function);
     if LLVMIsFunctionVarArg(type) != 0 || !forward_register(LLVMGetReturnType(type)) { return false; }
     var entry = LLVMGetFirstBasicBlock(function);

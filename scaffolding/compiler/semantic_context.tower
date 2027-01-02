@@ -207,7 +207,7 @@ fn sem_editor_capture(c: SemanticContext*, n: void*, kind: u32, receiver: Founda
         if parent == null {
             break;
         }
-        if sem_is(parent, "CoreBlock") {
+        if sem_is(parent, Rule.CoreBlock) {
             c.editor.blocks++;
         }
         parent = sem_parent(parent);
@@ -466,9 +466,14 @@ fn sem_label(node: void*): u8* {
     return "";
 }
 
-fn sem_is(node: void*, name: u8*): bool {
-    return sem_equal(sem_label(node), name);
+// Which rule of the grammar a node is made by. For the name as a text, see sem_label.
+fn sem_rule(node: void*): Rule {
+    var parsed = sem_match(node);
+    return parsed == null ? Rule.Other : parsed.name;
 }
+fn sem_is(node: void*, rule: Rule): bool { return sem_rule(node) == rule; }
+// For a token, such as a brace or a keyword.
+fn sem_spelled(node: void*, text: u8*): bool { return sem_equal(sem_label(node), text); }
 
 extern fn foundation_name_append(value: vector(u8)*, byte: u8): bool;
 

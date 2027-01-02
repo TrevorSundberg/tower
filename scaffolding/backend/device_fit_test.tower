@@ -112,7 +112,7 @@ test() {
     var items = variable(&h, OpClass.Array, 3 * ItemBytes, true);
     var i = take(&h, &entry, 0);
     var it = element(&h, items, OpClass.Struct, ItemBytes, i, 3);
-    run(&h, OpCode.Fill, items, known(&h, OpClass.U8, 255), word(&h, 3 * ItemBytes));
+    run(&h, OpCode.Fill, items, known(&h, OpClass.U8, 255), known(&h, OpClass.USize, 3 * ItemBytes));
     store(&h, field(&h, it, ItemBytes, OpClass.U8, 1, 0), known(&h, OpClass.U8, 200));
     store(&h, field(&h, it, ItemBytes, OpClass.I16, 2, 2), known(&h, OpClass.I16, 65531));
     store(&h, field(&h, it, ItemBytes, OpClass.U32, 4, 4), word(&h, 7));
@@ -122,7 +122,7 @@ test() {
     // The same item again, through a constant index and as a copy.
     var other = element(&h, items, OpClass.Struct, ItemBytes, word(&h, 1), 3);
     var mine = variable(&h, OpClass.Struct, ItemBytes, true);
-    run(&h, OpCode.Copy, mine, other, word(&h, ItemBytes));
+    run(&h, OpCode.Copy, mine, other, known(&h, OpClass.USize, ItemBytes));
     give(&h, &entry, 0, row(&h, OpCode.Convert, plain(OpClass.U32), load(&h, OpClass.U8, field(&h, mine, ItemBytes, OpClass.U8, 1, 0)), 0, 0));
     give(&h, &entry, 1, row(&h, OpCode.Convert, plain(OpClass.U32), load(&h, OpClass.I16, field(&h, mine, ItemBytes, OpClass.I16, 2, 2)), 0, 0));
     give(&h, &entry, 2, load(&h, OpClass.U32, field(&h, other, ItemBytes, OpClass.U32, 4, 4)));
@@ -155,17 +155,17 @@ test() {
             hand_open(&h);
             var entry = begin_entry(&h);
             var all = variable(&h, OpClass.Array, 256, true);
-            run(&h, OpCode.Copy, all, entry.input, word(&h, 256));
+            run(&h, OpCode.Copy, all, entry.input, known(&h, OpClass.USize, 256));
             var to = element(&h, all, OpClass.U8, 1, dynamic != 0 ? load(&h, OpClass.U32, element(&h, entry.output, OpClass.U32, 4, word(&h, 0), 0)) : word(&h, move.to), 256);
             var from = element(&h, all, OpClass.U8, 1, dynamic != 0 ? load(&h, OpClass.U32, element(&h, entry.output, OpClass.U32, 4, word(&h, 1), 0)) : word(&h, move.from), 256);
-            run(&h, OpCode.Copy, to, from, word(&h, move.bytes));
-            run(&h, OpCode.Fill, element(&h, all, OpClass.U8, 1, word(&h, 230), 256), known(&h, OpClass.U8, 171), word(&h, 21));
-            run(&h, OpCode.Fill, element(&h, all, OpClass.U8, 1, word(&h, 200), 256), known(&h, OpClass.U8, 90), word(&h, 7));
-            run(&h, OpCode.Fill, all, known(&h, OpClass.U8, 0), word(&h, 0));
+            run(&h, OpCode.Copy, to, from, known(&h, OpClass.USize, move.bytes));
+            run(&h, OpCode.Fill, element(&h, all, OpClass.U8, 1, word(&h, 230), 256), known(&h, OpClass.U8, 171), known(&h, OpClass.USize, 21));
+            run(&h, OpCode.Fill, element(&h, all, OpClass.U8, 1, word(&h, 200), 256), known(&h, OpClass.U8, 90), known(&h, OpClass.USize, 7));
+            run(&h, OpCode.Fill, all, known(&h, OpClass.U8, 0), known(&h, OpClass.USize, 0));
             // The bytes as records of 8 bytes, from a place that only the card may know.
             var fourth = element(&h, from, OpClass.Struct, 8, load(&h, OpClass.U32, element(&h, entry.output, OpClass.U32, 4, word(&h, 2), 0)), 0);
             store(&h, field(&h, fourth, 8, OpClass.U8, 1, 3), known(&h, OpClass.U8, 77));
-            run(&h, OpCode.Copy, entry.output, all, word(&h, 256));
+            run(&h, OpCode.Copy, entry.output, all, known(&h, OpClass.USize, 256));
             give_back(&h);
             finish(&h, 0);
             var wanted: u32[64]; var random: u32 = 77;
@@ -292,7 +292,7 @@ test() {
     call(&h, 2, OpClass.None, &values[0], 2);
     values[1] = element(&h, entry.output, OpClass.U32, 4, word(&h, 1), 0);
     call(&h, 2, OpClass.None, &values[0], 2);
-    run(&h, OpCode.Copy, element(&h, entry.output, OpClass.U32, 4, word(&h, 20), 0), all, word(&h, 32));
+    run(&h, OpCode.Copy, element(&h, entry.output, OpClass.U32, 4, word(&h, 20), 0), all, known(&h, OpClass.USize, 32));
     give_back(&h);
     finish(&h, 0);
     // fn add(at: u32*, more: u32): u32 { *at = *at + more; return *at; }
@@ -566,7 +566,7 @@ test() {
 
 enum Wrong: u32 {
     Print, Heap, Text, Module, Null, Wide, Double, FunctionValue, External, Compare, FromNumber, ToNumber, Outside, PointerVariable, ReadOnly, SmallWrite, SizeInBuffer,
-    Trap, Label, MakeType, Barrier, WideParameter, OtherType, PointerStored, PointerReturned, PointerFromCall,
+    Trap, Label, MakeType, Barrier, Atomic, Turned, Counted, WideParameter, OtherType, PointerStored, PointerReturned, PointerFromCall,
     Recursion, Derivatives, Discard, Large, LargeSize, UnknownCopy, UnknownFill, Less, Empty, Odd, NoRows, FewPointers, ManyPointers,
     TextureElement, TextureField, TextureRead, ImageWrite, NoTexture
 }
@@ -584,7 +584,9 @@ fn refusal(wrong: Wrong): u8* {
     var text = body_constant(&h.w, {kind: OpConstantKind.Text, type: words, symbol: body_symbol(&h.w, hand_symbol(&h, 22)), ..default});
     match wrong {
         Wrong.Print => { run(&h, OpCode.Print, n, 0, 0); }
-        Wrong.Heap => { row(&h, OpCode.Allocate, words, n, 0, 0); }
+        Wrong.Turned => { give(&h, &entry, 0, row(&h, OpCode.RotateLeft, plain(OpClass.U32), n, n, 0)); }
+        Wrong.Counted => { give(&h, &entry, 0, row(&h, OpCode.CountOnes, plain(OpClass.U32), n, 0, 0)); }
+        Wrong.Heap => { row(&h, OpCode.Allocate, words, known(&h, OpClass.USize, 4), 0, 0); }
         Wrong.Text => { load(&h, OpClass.U32, text); }
         Wrong.Module => { load(&h, OpClass.U32, module); }
         Wrong.Null => { load(&h, OpClass.U32, body_constant(&h.w, {type: words, ..default})); }
@@ -604,6 +606,7 @@ fn refusal(wrong: Wrong): u8* {
         Wrong.Label => { run(&h, OpCode.Label, 0, 0, 0); }
         Wrong.MakeType => { row(&h, OpCode.MakeType, plain(OpClass.Type), 0, 0, 0); }
         Wrong.Barrier => { run(&h, OpCode.Barrier, 0, 0, 0); }
+        Wrong.Atomic => { row(&h, OpCode.AtomicAdd, plain(OpClass.U32), entry.output, n, 0); }
         Wrong.OtherType => { load(&h, OpClass.Type, entry.input); }
         Wrong.PointerStored => { store(&h, element(&h, entry.output, OpClass.Pointer, 8, n, 0), entry.input); }
         Wrong.PointerReturned => { run(&h, OpCode.Return, body_list(&h.w, &entry.input, 1), 1, 0); }
@@ -621,10 +624,10 @@ fn refusal(wrong: Wrong): u8* {
         Wrong.Discard => { run(&h, OpCode.Discard, 0, 0, 0); }
         Wrong.Large => { variable(&h, OpClass.Array, 65540, true); }
         Wrong.LargeSize => { row(&h, OpCode.Add, plain(OpClass.USize), known(&h, OpClass.USize, 4294967296), known(&h, OpClass.USize, 1), 0); }
-        Wrong.UnknownCopy => { run(&h, OpCode.Copy, entry.output, entry.input, n); }
-        Wrong.Less => { run(&h, OpCode.Copy, variable(&h, OpClass.Array, 16, true), variable(&h, OpClass.U32, 4, true), word(&h, 16)); }
+        Wrong.UnknownCopy => { run(&h, OpCode.Copy, entry.output, entry.input, row(&h, OpCode.Convert, plain(OpClass.USize), n, 0, 0)); }
+        Wrong.Less => { run(&h, OpCode.Copy, variable(&h, OpClass.Array, 16, true), variable(&h, OpClass.U32, 4, true), known(&h, OpClass.USize, 16)); }
         Wrong.Empty => { element(&h, entry.input, OpClass.Struct, 0, n, 0); }
-        Wrong.UnknownFill => { run(&h, OpCode.Fill, entry.output, known(&h, OpClass.U8, 0), n); }
+        Wrong.UnknownFill => { run(&h, OpCode.Fill, entry.output, known(&h, OpClass.U8, 0), row(&h, OpCode.Convert, plain(OpClass.USize), n, 0, 0)); }
         Wrong.Odd => { load(&h, OpClass.U32, element(&h, entry.input, OpClass.U8, 1, n, 0)); }
         Wrong.NoRows => { call(&h, 5, OpClass.None, &n, 1); }
         Wrong.FewPointers => { call(&h, 3, OpClass.None, &n, 1); }
@@ -673,6 +676,8 @@ test() {
         {Wrong.ImageWrite, "Write an image with store_texel"}, {Wrong.NoTexture, "Expected a texture, sampler or image parameter of the entry"},
         {Wrong.Trap, "trap is unavailable in a shader"}, {Wrong.Label, "label and jump are unavailable in a shader"},
         {Wrong.MakeType, "This statement is unavailable in a shader"}, {Wrong.Barrier, "workgroup_barrier needs a compute stage"},
+        {Wrong.Atomic, "Atomic operations are unavailable in a shader"}, {Wrong.Turned, "A shader can't rotate, count or turn around bits yet"},
+        {Wrong.Counted, "A shader can't rotate, count or turn around bits yet"},
         {Wrong.WideParameter, "64-bit integers are unavailable in a shader; use u32 or i32"},
         {Wrong.OtherType, "This type is unavailable in a shader"}, {Wrong.PointerStored, "A shader pointer cannot be reassigned"}, {Wrong.PointerReturned, "A shader function cannot return a pointer"},
         {Wrong.PointerFromCall, "A shader function cannot return a pointer"}};

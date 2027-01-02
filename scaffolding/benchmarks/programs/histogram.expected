@@ -1,0 +1,6 @@
+# the size of pointers does not matter
+histogram 0000000000000000
+<fast 400
+histogram 78d201411d6c5904
+<native 40000
+histogram 860b48722d799753

@@ -48,7 +48,7 @@ fn area_check(check: Check*): void {
     foreach (var &system in &systems) {
         set(check, "host", check_copy(*system));
         set(check, "for", triples[index++]);
-        step(check, {name: "check/host modules of {host}", run: "{tower} {scaffolding}/tests/host_modules_{host}.tower --target {for} --emit object -o {build}/check/host_modules_{host}.o --foundation {scaffolding}/foundation.tower --depfile {build}/check/host_modules_{host}.d",
+        step(check, {name: "check/host modules of {host}", run: "{tower} {scaffolding}/tests/host_modules_{host}.tower --target {for} --emit object --no-optimize -o {build}/check/host_modules_{host}.o --foundation {scaffolding}/foundation.tower --depfile {build}/check/host_modules_{host}.d",
             makes: "check/host_modules_{host}.o", depfile: "{build}/check/host_modules_{host}.d", ..default});
         // The check program itself runs here, and for macOS it is also linked. That is all that a
         // system can do differently: the rows are in another program, and need no more than it does.
@@ -65,8 +65,9 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/without graphics cards", run: "{table} do no-cards {repo}", shows: "--no-cards changes the \n steps that use a graphics card, and no other one", ..default});
     step(check, {name: "check/folders with odd names", run: "{table} do odd-folders {repo}", shows: "Every row keeps the names of folders whole", ..default});
     // These tests open no files and don't look at a clock, but some of the modules do.
-    modules_tests(check, "check/tests of its modules", "check",
-        "steps rows build digests order depfile used_files systems parity forgotten tested_lists lines times first_run packages only_asks used_parts", "{host-files} clock_{os}");
+    set(check, "tested", "check.steps_test check.rows_test check.build_test check.digests_test check.order_test check.depfile_test check.used_files_test");
+    set(check, "tested", "{tested} check.systems_test check.parity_test check.forgotten_test check.tested_lists_test check.lines_test check.times_test");
+    joined_tests(check, {name: "check/tests of its modules", ..default}, "{tested} check.first_run_test check.packages_test check.only_asks_test check.used_parts_test host.{host-files} host.clock_{os}", "--no-optimize", null);
     step(check, {name: "check/again until it passes", run: "{check} do again 0 0 0 -- {build}/check/engine{exe} child third tries.txt",
         prints: "Exit status 4. The next try begins in 0 seconds.\nExit status 4. The next try begins in 0 seconds.\n", ..default});
     step(check, {name: "check/again but not for ever", run: "{check} do again 0 -- {build}/check/engine{exe} child exit 5", status: 5,

@@ -135,6 +135,7 @@ fn pack(entry: LexiconToken*, source: u8*, size: usize, start: usize, incumbent:
         hdr.table.alphabet.data = bits(u32*,base + a); hdr.table.alphabet.length = t.alphabet.length;
         hdr.table.transitions.data = bits(i32*,base + tr); hdr.table.transitions.length = t.transitions.length;
         hdr.table.accepting.data = base + ac; hdr.table.accepting.length = t.accepting.length;
+        copy(&hdr.table.ascii,&t.ascii,sizeof(decltype(t.ascii)));
         copy(buf + sizeof(Header),source,size);
         copy(buf + a,t.alphabet.data,t.alphabet.length * sizeof(u32));
         copy(buf + tr,t.transitions.data,t.transitions.length * sizeof(i32));

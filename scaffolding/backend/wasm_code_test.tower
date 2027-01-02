@@ -1,0 +1,514 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_check;
+import .compiler.operation_types;
+import .library.decimal_text;
+import .library.integer_bits;
+import .library.libc;
+import .library.testing;
+import .library.work_budget;
+import .library.work_budget_types;
+import .tests.operation_random;
+import .tests.wasm_signatures;
+import wasm_bytes;
+import wasm_code;
+import wasm_object_types;
+import wasm_places;
+import wasm_rules;
+import wasm_validate;
+
+struct Trial {
+    rows: RandomRows; writer: BodyWriter; checker: OpChecker; body: Body;
+    coder: WasmCoder; table: WasmRules; signatures: WasmSignatures; validator: WasmValidator;
+    text: u8[2048]; length: usize;
+}
+fn trial_begin(pointer_bytes: u32): Trial* {
+    var t = alloc(Trial, 1);
+    *t = default;
+    wasm_rules(&t.table);
+    t.rows.processor = true; t.rows.soon = true; t.rows.alone = true;
+    t.rows.random.seed(1, 1);
+    trial_pointers(t, pointer_bytes);
+    return t;
+}
+fn trial_pointers(t: Trial*, pointer_bytes: u32): void {
+    t.coder.places.pointer_bytes = pointer_bytes;
+    signatures_runtime(&t.signatures, pointer_bytes);
+}
+fn trial_end(t: Trial*): void {
+    random_rows_dispose(&t.rows); body_writer_dispose(&t.writer); operation_checker_dispose(&t.checker); body_dispose(&t.body);
+    wasm_coder_dispose(&t.coder); signatures_dispose(&t.signatures); wasm_validator_dispose(&t.validator);
+    free(t);
+}
+// Writes the code of the function, fills its gaps and lets the validator read it.
+fn trial_code(t: Trial*): void {
+    var fault = operation_check(&t.checker, &t.body, t.coder.places.pointer_bytes);
+    assert(fault.rule == null, fault.rule ?? "");
+    var w = &t.coder; var s = &t.signatures;
+    assert(wasm_code(w, &t.body), "every function of this kind has code");
+    signatures_shorten(s, WasmRuntimeCount);
+    var own = signatures_own(s, &t.body);
+    foreach (var &gap in &w.gaps) {
+        var value: u64 = 0;
+        if gap.kind == WasmGapKind.Call || gap.kind == WasmGapKind.Signature { value = signatures_call(s, &t.body, gap.what); }
+        else if gap.kind == WasmGapKind.Runtime { value = gap.what; }
+        else if gap.kind == WasmGapKind.Base { value = 1; }
+        else if gap.kind == WasmGapKind.TableBase { value = 2; }
+        assert(signatures_fill(s, w.code.data, gap, value), "the number fits");
+    }
+    var names = signatures_names(s);
+    t.validator.table = &t.table; t.validator.names = &names;
+    var problem = wasm_validate(&t.validator, own, {data: w.code.data, length: w.code.length});
+    if problem != null { trial_say(t, t.validator.r.at); puts(&t.text[0]); puts(problem); }
+    assert(problem == null, "WebAssembly accepts the code");
+}
+
+// Random functions with pointers of both sizes, and with every choice that the writer has.
+test() {
+    var t = trial_begin(4); defer trial_end(t);
+    var bytes: u64 = 0; var gaps: u64 = 0;
+    for (var round: u32 = 0 .. 4000) {
+        var pointer_bytes: u32 = (round & 1) != 0 ? 8 : 4;
+        trial_pointers(t, pointer_bytes);
+        t.coder.quiet = (round & 2) != 0; t.coder.clean = (round & 4) != 0; t.coder.movable = (round & 8) != 0;
+        body_dispose(&t.body);
+        random_rows(&t.rows, 10 + t.rows.random.below(200), pointer_bytes, &t.body);
+        trial_code(t);
+        bytes += t.coder.code.length; gaps += t.coder.gaps.length;
+        // Every place of the code comes from somewhere in the source, one after the other.
+        for (var i: usize = 1; i < t.coder.marks.length; i++) { assert(t.coder.marks.data[i].at >= t.coder.marks.data[i - 1].at, "the marks are in order"); }
+    }
+    assert(bytes > 1000000 && gaps > 20000, "enough code");
+}
+
+// The instructions of the function in words, up to this byte. A gap has the name of its kind.
+fn trial_word(t: Trial*, word: WasmBytes): void {
+    assert(t.length + word.length + 32 < sizeof(u8[2048]), "the words fit");
+    if t.length != 0 { t.text[t.length++] = 32; }
+    copy(&t.text[t.length], word.data, word.length);
+    t.length += word.length;
+    t.text[t.length] = 0;
+}
+fn trial_number(t: Trial*, value: u64): void {
+    var digits: u8[24];
+    trial_word(t, {data: &digits[0], length: decimal_unsigned(&digits[0], value)});
+}
+fn trial_say(t: Trial*, end: usize): void {
+    var w = &t.coder;
+    var types: u8*[4] = {"i32", "i64", "f32", "f64"};
+    var kinds: u8*[12] = {"<call>", "<runtime>", "<signature>", "<table>", "<stack>", "<base>", "<table-base>", "<address>", "<message>", "<function>", "<type>", "<place>"};
+    t.length = 0; t.text[0] = 0;
+    var r: WasmReader = {bytes: {data: w.code.data, length: w.code.length}, ..default};
+    for (var runs = wasm_read_index(&r); runs != 0; runs--) { trial_number(t, wasm_read_index(&r)); trial_word(t, wasm_text_bytes(types[127 - wasm_read_byte(&r)])); }
+    var gap: usize = 0;
+    while r.at < end && t.length < 1900 {
+        var found: WasmInstruction;
+        wasm_read_instruction(&t.table, &r, &found);
+        var name = found.rule.name; var follows = found.rule.follows[0];
+        trial_word(t, name);
+        if follows == *"b" { if found.values[0] != ~convert(u64, 63) { trial_word(t, wasm_text_bytes(types[127 - (found.values[0] & 127)])); } continue; }
+        var waits = false;
+        for (; gap < w.gaps.length && w.gaps.data[gap].at < r.at; gap++) {
+            waits = true;
+            var kind = w.gaps.data[gap].kind;
+            trial_word(t, wasm_text_bytes(kinds[convert(u32, kind)]));
+            if kind == WasmGapKind.Runtime || kind == WasmGapKind.Message { trial_number(t, w.gaps.data[gap].what); }
+        }
+        if waits || found.rule.code >> 16 == 252 { continue; }
+        // Of an access, only a distance. Of a constant, the number with its sign.
+        if follows == *"m" { if found.values[2] != 0 { trial_number(t, found.values[2]); } continue; }
+        if follows == *"i" && found.values[0] > 2147483647 || follows == *"j" && bits(i64, found.values[0]) < 0 {
+            trial_word(t, wasm_text_bytes("-"));
+            trial_number(t, follows == *"i" ? 4294967296 - found.values[0] : 0 - found.values[0]);
+            continue;
+        }
+        if follows == *"L" {
+            var list: WasmReader = {bytes: r.bytes, at: convert(usize, found.values[1]), ..default};
+            for (var i: u64 = 0 .. found.values[0] + 1) { trial_number(t, wasm_read_index(&list)); }
+            continue;
+        }
+        for (var i: u32 = 0 .. found.count) { trial_number(t, found.values[i]); }
+    }
+}
+
+var Pointer: u16 = 32;   // The first types that are no classes: of a number, and of 12 bytes.
+var Record: u16 = 33;
+fn type_of(class: OpClass): u16 { return class == OpClass.Pointer ? Pointer : convert(u16, class); }
+// Begins an example with parameters of these types.
+fn example(t: Trial*, first: u16, second: u16): BodyWriter* {
+    var w = &t.writer;
+    body_begin(w, 8);
+    body_type(w, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 1, bytes: 4, alignment: 4, ..default});
+    body_type(w, {class: OpClass.Pointer, scalar: OpClass.Struct, pointers: 1, bytes: 12, alignment: 4, symbol: body_symbol(w, &t.rows.entities[0]), ..default});
+    add(w, OpCode.Param, first, 0, 0, 0);
+    add(w, OpCode.Param, second, 1, 0, 0);
+    return w;
+}
+fn add(w: BodyWriter*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return body_add(w, {code: code, type: type, a: a, b: b, c: c}, 0); }
+fn number(w: BodyWriter*, class: OpClass, bits: u64): u32 { return body_constant(w, {bits: bits, type: type_of(class), kind: OpConstantKind.Number, ..default}); }
+fn leave_with(w: BodyWriter*, code: OpCode, value: u32, target: u32): void { add(w, code, 0, body_list(w, &value, 1), 1, target); }
+fn same_text(left: u8*, right: u8*): bool {
+    var i: usize = 0;
+    while left[i] == right[i] && left[i] != 0 { i++; }
+    return left[i] == right[i];
+}
+// Ends it, and compares.
+fn expect(t: Trial*, result: u32, words: u8*): void {
+    if result == 0 { add(&t.writer, OpCode.Return, 0, 0, 0, 0); } else { leave_with(&t.writer, OpCode.Return, result, 0); }
+    body_dispose(&t.body);
+    assert(body_finish(&t.writer, &t.body) == WorkBudgetError.None, "a whole function");
+    trial_code(t);
+    trial_say(t, t.coder.code.length);
+    if !same_text(&t.text[0], words) { puts(words); puts(&t.text[0]); }
+    assert(same_text(&t.text[0], words), "the code in words");
+}
+// One row with both parameters.
+fn expect_two(t: Trial*, code: OpCode, class: OpClass, words: u8*): void {
+    var w = example(t, type_of(class), type_of(class));
+    var type = convert(u32, code) >= convert(u32, OpCode.Eq) && convert(u32, code) <= convert(u32, OpCode.Ge) ? OpClass.Bool : class;
+    expect(t, add(w, code, type_of(type), 1, 2, 0), words);
+}
+// One row with the first parameter and a number.
+fn expect_number(t: Trial*, code: OpCode, class: OpClass, bits: u64, words: u8*): void {
+    var w = example(t, type_of(class), type_of(class));
+    var type = convert(u32, code) >= convert(u32, OpCode.Eq) && convert(u32, code) <= convert(u32, OpCode.Ge) ? OpClass.Bool : class;
+    expect(t, add(w, code, type_of(type), 1, number(w, class, bits), 0), words);
+}
+fn expect_change(t: Trial*, code: OpCode, from: OpClass, to: OpClass, words: u8*): void {
+    var w = example(t, type_of(from), type_of(from));
+    expect(t, add(w, code, type_of(to), 1, 0, 0), words);
+}
+
+// Numbers.
+test() {
+    var t = trial_begin(4); defer trial_end(t);
+    t.coder.quiet = true;
+    expect_two(t, OpCode.Add, OpClass.I32, "local.get 0 local.get 1 i32.add end");
+    expect_two(t, OpCode.Sub, OpClass.U64, "local.get 0 local.get 1 i64.sub end");
+    expect_two(t, OpCode.Div, OpClass.F32, "local.get 0 local.get 1 f32.div end");
+    // Narrow numbers stay in their range. Only what can leave it is brought back.
+    expect_two(t, OpCode.Add, OpClass.U8, "local.get 0 local.get 1 i32.add i32.const 255 i32.and end");
+    expect_two(t, OpCode.Mul, OpClass.I8, "local.get 0 local.get 1 i32.mul i32.extend8_s end");
+    expect_two(t, OpCode.Sub, OpClass.I16, "local.get 0 local.get 1 i32.sub i32.extend16_s end");
+    expect_two(t, OpCode.Xor, OpClass.I16, "local.get 0 local.get 1 i32.xor end");
+    expect_two(t, OpCode.Lt, OpClass.I16, "local.get 0 local.get 1 i32.lt_s end");
+    expect_two(t, OpCode.Lt, OpClass.USize, "local.get 0 local.get 1 i32.lt_u end");
+    expect_two(t, OpCode.Ge, OpClass.F64, "local.get 0 local.get 1 f64.ge end");
+    expect_number(t, OpCode.Eq, OpClass.U32, 0, "local.get 0 i32.eqz end");
+    expect_number(t, OpCode.Eq, OpClass.I64, 0, "local.get 0 i64.eqz end");
+    expect_number(t, OpCode.Eq, OpClass.F32, 0, "local.get 0 f32.const 0 f32.eq end");
+    expect_number(t, OpCode.Add, OpClass.I8, 255, "local.get 0 i32.const - 1 i32.add i32.extend8_s end");
+    // A count is taken modulo the width.
+    expect_two(t, OpCode.ShiftLeft, OpClass.U32, "local.get 0 local.get 1 i32.shl end");
+    expect_two(t, OpCode.ShiftRight, OpClass.U8, "local.get 0 local.get 1 i32.const 7 i32.and i32.shr_u end");
+    expect_two(t, OpCode.ShiftLeft, OpClass.I16, "local.get 0 local.get 1 i32.const 15 i32.and i32.shl i32.extend16_s end");
+    expect_number(t, OpCode.ShiftRight, OpClass.I16, 3, "local.get 0 i32.const 3 i32.shr_s end");
+    // A division is tested only where it can fail.
+    expect_two(t, OpCode.Div, OpClass.U32, "local.get 0 local.get 1 i32.eqz if unreachable end local.get 1 i32.div_u end");
+    expect_two(t, OpCode.Rem, OpClass.I64, "local.get 1 i64.eqz if unreachable end local.get 0 i64.const - 9223372036854775808 i64.eq local.get 1 i64.const - 1 i64.eq i32.and if unreachable end local.get 0 local.get 1 i64.rem_s end");
+    expect_number(t, OpCode.Div, OpClass.I32, 10, "local.get 0 i32.const 10 i32.div_s end");
+    expect_number(t, OpCode.Div, OpClass.I8, 255, "local.get 0 i32.const - 128 i32.eq if unreachable end local.get 0 i32.const - 1 i32.div_s end");
+    expect_number(t, OpCode.Rem, OpClass.U16, 0, "local.get 0 i32.const 0 unreachable i32.rem_u end");
+    expect_two(t, OpCode.Min, OpClass.U8, "local.get 0 local.get 1 local.get 0 local.get 1 i32.lt_u select end");
+
+    // The same number in another type.
+    expect_change(t, OpCode.Convert, OpClass.U8, OpClass.I32, "local.get 0 end");
+    expect_change(t, OpCode.Convert, OpClass.I16, OpClass.I64, "local.get 0 i64.extend_i32_s end");
+    expect_change(t, OpCode.Convert, OpClass.U32, OpClass.F64, "local.get 0 f64.convert_i32_u end");
+    expect_change(t, OpCode.Convert, OpClass.F64, OpClass.F32, "local.get 0 f32.demote_f64 end");
+    expect_change(t, OpCode.Convert, OpClass.F64, OpClass.F64, "local.get 0 end");
+    // A root, a choice and a whole number never have another NaN than Tower's own.
+    expect_change(t, OpCode.Sqrt, OpClass.F32, OpClass.F32, "1 f32 local.get 0 f32.sqrt local.tee 2 f32.const 2143289344 local.get 2 local.get 2 f32.eq select end");
+    expect_change(t, OpCode.Abs, OpClass.F32, OpClass.F32, "local.get 0 f32.abs end");
+    expect_change(t, OpCode.Convert, OpClass.U32, OpClass.Bool, "local.get 0 i32.eqz i32.eqz end");
+    expect_change(t, OpCode.Convert, OpClass.F32, OpClass.Bool, "local.get 0 f32.const 0 f32.ne end");
+    expect_change(t, OpCode.Convert, OpClass.U32, OpClass.U8, "local.get 0 i32.const 255 i32.gt_u if unreachable end local.get 0 end");
+    expect_change(t, OpCode.Convert, OpClass.U32, OpClass.I8, "local.get 0 i32.const 127 i32.gt_u if unreachable end local.get 0 end");
+    expect_change(t, OpCode.Convert, OpClass.I32, OpClass.U64, "local.get 0 i32.const 0 i32.lt_s if unreachable end local.get 0 i64.extend_i32_s end");
+    expect_change(t, OpCode.Convert, OpClass.I64, OpClass.I32, "local.get 0 i64.const 2147483648 i64.add i64.const 4294967295 i64.gt_u if unreachable end local.get 0 i32.wrap_i64 end");
+    expect_change(t, OpCode.Convert, OpClass.U64, OpClass.I64, "local.get 0 i64.const 9223372036854775807 i64.gt_u if unreachable end local.get 0 end");
+    expect_change(t, OpCode.Convert, OpClass.F64, OpClass.U8,
+        "local.get 0 f64.const 13830554455654793216 f64.gt local.get 0 f64.const 4643211215818981376 f64.lt i32.and i32.eqz if unreachable end local.get 0 i32.trunc_f64_u end");
+    expect_change(t, OpCode.Convert, OpClass.F32, OpClass.I32,
+        "local.get 0 f32.const 3472883712 f32.ge local.get 0 f32.const 1325400064 f32.lt i32.and i32.eqz if unreachable end local.get 0 i32.trunc_f32_s end");
+    // And the same bits.
+    expect_change(t, OpCode.Bits, OpClass.F32, OpClass.U32, "local.get 0 i32.reinterpret_f32 end");
+    expect_change(t, OpCode.Bits, OpClass.U8, OpClass.I8, "local.get 0 i32.extend8_s end");
+    expect_change(t, OpCode.Bits, OpClass.I16, OpClass.U16, "local.get 0 i32.const 65535 i32.and end");
+    expect_change(t, OpCode.Bits, OpClass.I32, OpClass.U32, "local.get 0 end");
+
+    // Bits that move. A narrow number has others around it then, which don't count.
+    expect_two(t, OpCode.RotateLeft, OpClass.U64, "local.get 0 local.get 1 i64.rotl end");
+    expect_two(t, OpCode.RotateLeft, OpClass.I8, "local.get 0 i32.const 255 i32.and i32.const 16843009 i32.mul local.get 1 i32.rotl i32.extend8_s end");
+    expect_change(t, OpCode.CountOnes, OpClass.I16, OpClass.U64, "local.get 0 i32.const 65535 i32.and i32.popcnt i64.extend_i32_u end");
+    expect_change(t, OpCode.LeadingZeros, OpClass.U8, OpClass.U32, "local.get 0 i32.clz i32.const 24 i32.sub end");
+    expect_change(t, OpCode.TrailingZeros, OpClass.I8, OpClass.I8, "local.get 0 i32.const 256 i32.or i32.ctz end");
+    expect_change(t, OpCode.TrailingZeros, OpClass.U64, OpClass.U32, "local.get 0 i64.ctz i32.wrap_i64 end");
+    expect_change(t, OpCode.ReverseBytes, OpClass.U16, OpClass.U16, "local.get 0 local.tee 0 i32.const 8 i32.shr_u i32.const 255 i32.and local.get 0 i32.const 255 i32.and i32.const 8 i32.shl i32.or local.tee 0 end");
+    expect_change(t, OpCode.ReverseBytes, OpClass.I8, OpClass.I8, "local.get 0 i32.const 255 i32.and i32.extend8_s local.tee 0 end");
+    // The nearest number that the type has.
+    expect_change(t, OpCode.TruncSat, OpClass.F32, OpClass.U64, "local.get 0 i64.trunc_sat_f32_u end");
+    expect_change(t, OpCode.TruncSat, OpClass.F64, OpClass.I8, "local.get 0 f64.const 4638637247447433216 f64.min f64.const 13862079653046386688 f64.max i32.trunc_sat_f64_s end");
+    expect_change(t, OpCode.TruncSat, OpClass.F32, OpClass.U16, "local.get 0 f32.const 1199570688 f32.min i32.trunc_sat_f32_u end");
+
+    // Where the program asks for it, the others don't either.
+    t.coder.clean = true;
+    expect_change(t, OpCode.Convert, OpClass.F32, OpClass.F64, "1 f64 local.get 0 f64.promote_f32 local.tee 2 f64.const 9221120237041090560 local.get 2 local.get 2 f64.eq select end");
+    expect_change(t, OpCode.Convert, OpClass.F64, OpClass.F64, "1 f64 local.get 0 local.tee 2 f64.const 9221120237041090560 local.get 2 local.get 2 f64.eq select end");
+    expect_two(t, OpCode.Add, OpClass.F32, "1 f32 local.get 0 local.get 1 f32.add local.tee 2 f32.const 2143289344 local.get 2 local.get 2 f32.eq select end");
+}
+
+// Memory.
+test() {
+    var t = trial_begin(4); defer trial_end(t);
+    t.coder.quiet = true;
+    var int = type_of(OpClass.I32); var size = type_of(OpClass.USize); var pointer = Pointer;
+    var w = example(t, pointer, int);
+    expect(t, add(w, OpCode.Load, type_of(OpClass.I8), 1, 0, 0), "local.get 0 i32.load8_s end");
+    w = example(t, pointer, int);
+    add(w, OpCode.Store, 0, 1, 2, 0);
+    expect(t, 0, "local.get 0 local.get 1 i32.store end");
+    w = example(t, Record, size);
+    expect(t, add(w, OpCode.Index, Record, 1, 2, 0), "local.get 0 local.get 1 i32.const 12 i32.mul i32.add end");
+    w = example(t, pointer, size);
+    expect(t, add(w, OpCode.Back, pointer, 1, 2, 0), "local.get 0 local.get 1 i32.const 2 i32.shl i32.sub end");
+    w = example(t, pointer, size);
+    expect(t, add(w, OpCode.Index, pointer, 1, number(w, OpClass.USize, 4294967295), 0), "local.get 0 i32.const - 4 i32.add end");
+    // A negative index leads back, whatever its width, also from the middle of a variable. 255 is -1 only for a number with a sign.
+    var classes: OpClass[4] = {OpClass.I8, OpClass.I16, OpClass.I32, OpClass.U8};
+    var minus: u64[4] = {255, 65535, 4294967295, 255};
+    for (var i: u32 = 0 .. 4) {
+        w = example(t, pointer, size);
+        expect(t, add(w, OpCode.Index, pointer, 1, number(w, classes[i], minus[i]), 0), i == 3 ? "local.get 0 i32.const 1020 i32.add end" : "local.get 0 i32.const - 4 i32.add end");
+        w = example(t, pointer, size);
+        expect(t, add(w, OpCode.Back, pointer, 1, number(w, classes[i], minus[i]), 0), i == 3 ? "local.get 0 i32.const - 1020 i32.add end" : "local.get 0 i32.const 4 i32.add end");
+        w = example(t, pointer, int);
+        w.frame_bytes = 2000;
+        var middle = add(w, OpCode.Index, pointer, add(w, OpCode.Local, pointer, 400, 1, 0), number(w, OpClass.USize, 10), 0);
+        add(w, OpCode.Store, 0, add(w, OpCode.Index, pointer, middle, number(w, classes[i], minus[i]), 0), 2, 0);
+        expect(t, 0, i == 3 ? "1 i32 global.get <stack> i32.const 2000 i32.sub local.tee 2 local.get 1 i32.store 1460 end"
+            : "1 i32 global.get <stack> i32.const 2000 i32.sub local.tee 2 local.get 1 i32.store 436 end");
+        w = example(t, pointer, type_of(classes[i]));
+        expect(t, add(w, OpCode.Index, pointer, 1, 2, 0), "local.get 0 local.get 1 i32.const 2 i32.shl i32.add end");
+    }
+    w = example(t, pointer, size);
+    expect(t, add(w, OpCode.Index, pointer, 1, 2, 10), "local.get 0 local.get 1 i32.const 10 i32.ge_u if unreachable end local.get 1 i32.const 2 i32.shl i32.add end");
+    w = example(t, pointer, type_of(OpClass.I64));
+    expect(t, add(w, OpCode.Index, pointer, 1, 2, 0), "local.get 0 local.get 1 i32.wrap_i64 i32.const 2 i32.shl i32.add end");
+
+    // Variables lie in the function's part of the stack. Only a function that calls others says where it ends.
+    w = example(t, int, int);
+    w.frame_bytes = 20;
+    var place = add(w, OpCode.Local, pointer, 16, 0, 0);
+    add(w, OpCode.Store, 0, place, 1, 0);
+    expect(t, add(w, OpCode.Load, int, place, 0, 0), "1 i32 global.get <stack> i32.const 32 i32.sub local.tee 2 local.get 0 i32.store 16 local.get 2 i32.load 16 end");
+    w = example(t, pointer, int);
+    w.frame_bytes = 16;
+    place = add(w, OpCode.Local, pointer, 8, 1, 0);
+    add(w, OpCode.Free, 0, 1, 0, 0);
+    expect(t, place, "1 i32 global.get <stack> i32.const 16 i32.sub local.tee 2 global.set <stack> local.get 0 call <runtime> 5 local.get 2 i32.const 8 i32.add local.get 2 i32.const 16 i32.add global.set <stack> end");
+
+    // Few bytes are loaded and stored. More, or a number that isn't known, takes an instruction of its own.
+    w = example(t, pointer, pointer);
+    add(w, OpCode.Copy, 0, 1, 2, number(w, OpClass.USize, 15));
+    expect(t, 0, "local.get 0 local.get 1 i64.load local.get 0 local.get 1 i32.load 8 local.get 0 local.get 1 i32.load16_u 12 local.get 0 local.get 1 i32.load8_u 14 i32.store8 14 i32.store16 12 i32.store 8 i64.store end");
+    w = example(t, pointer, pointer);
+    add(w, OpCode.Fill, 0, 1, number(w, OpClass.U8, 255), number(w, OpClass.USize, 12));
+    expect(t, 0, "local.get 0 i64.const - 1 local.get 0 i32.const - 1 i32.store 8 i64.store end");
+    w = example(t, pointer, pointer);
+    add(w, OpCode.Copy, 0, 1, 2, number(w, OpClass.USize, 100));
+    expect(t, 0, "local.get 0 local.get 1 i32.const 100 memory.copy end");
+    w = example(t, pointer, size);
+    add(w, OpCode.Fill, 0, 1, number(w, OpClass.U8, 0), 2);
+    add(w, OpCode.Copy, 0, 1, 1, number(w, OpClass.USize, 0));
+    expect(t, 0, "local.get 1 if local.get 0 i32.const 0 local.get 1 memory.fill end end");
+
+    // What lies somewhere in the program.
+    w = example(t, pointer, int);
+    expect(t, body_constant(w, {bits: 3, type: pointer, kind: OpConstantKind.Text, symbol: body_symbol(w, &t.rows.entities[1]), ..default}), "i32.const <address> end");
+    t.coder.movable = true;
+    w = example(t, pointer, int);
+    expect(t, body_constant(w, {bits: 3, type: pointer, kind: OpConstantKind.Variable, symbol: body_symbol(w, &t.rows.entities[1]), ..default}), "global.get <base> i32.const <address> i32.add end");
+    w = example(t, pointer, int);
+    expect(t, body_constant(w, {type: type_of(OpClass.Function), kind: OpConstantKind.Function, symbol: body_symbol(w, &t.rows.entities[1]), ..default}), "global.get <table-base> i32.const <function> i32.add end");
+
+    // Pointers of 64 bits.
+    trial_pointers(t, 8);
+    w = example(t, pointer, int);
+    expect(t, add(w, OpCode.Index, pointer, 1, 2, 0), "local.get 0 local.get 1 i64.extend_i32_s i64.const 2 i64.shl i64.add end");
+    w = example(t, pointer, size);
+    add(w, OpCode.Fill, 0, 1, number(w, OpClass.U8, 0), 2);
+    expect(t, 0, "local.get 1 i64.eqz i32.eqz if local.get 0 i32.const 0 local.get 1 memory.fill end end");
+}
+
+fn grows(function: void*): WasmOpcode { return WasmOpcode.MemoryGrow; }
+
+// Calls and messages.
+test() {
+    var t = trial_begin(4); defer trial_end(t);
+    var int = type_of(OpClass.I32); var float = type_of(OpClass.F32);
+    var w = example(t, int, int);
+    var other = body_constant(w, {type: type_of(OpClass.Function), kind: OpConstantKind.Function, symbol: body_symbol(w, &t.rows.entities[1]), ..default});
+    var values: u32[2] = {2, 1};
+    expect(t, add(w, OpCode.Call, int, other, body_list(w, &values[0], 2), 2), "local.get 1 local.get 0 call <call> end");
+    w = example(t, int, int);
+    other = body_constant(w, {type: type_of(OpClass.Function), kind: OpConstantKind.Host, symbol: body_symbol(w, &t.rows.entities[1]), ..default});
+    add(w, OpCode.Call, int, other, 0, 0);
+    expect(t, 0, "call <call> drop end");
+    // A function from outside that is an instruction.
+    t.coder.own = grows;
+    w = example(t, int, int);
+    other = body_constant(w, {type: type_of(OpClass.Function), kind: OpConstantKind.Host, symbol: body_symbol(w, &t.rows.entities[1]), ..default});
+    values[0] = number(w, OpClass.U32, 0);
+    expect(t, add(w, OpCode.Call, int, other, body_list(w, &values[0], 2), 2), "i32.const 0 local.get 0 memory.grow 0 i32.add end");
+    t.coder.own = null; values[0] = 2;
+    // Null is found before the call.
+    w = example(t, type_of(OpClass.Function), int);
+    add(w, OpCode.Call, 0, 1, body_list(w, &values[0], 1), 1);
+    add(w, OpCode.Result, int, 0, 0, 0); var second = add(w, OpCode.Result, float, 1, 0, 0);
+    expect(t, second, "1 f32 local.get 1 local.get 0 i32.eqz if i32.const <message> 4 i32.const <place> call <runtime> 2 unreachable end local.get 0 call_indirect <signature> <table> local.set 2 drop local.get 2 end");
+    w = example(t, type_of(OpClass.I8), float);
+    add(w, OpCode.Print, 0, 1, 0, 0);
+    add(w, OpCode.Print, 0, 2, 0, 0);
+    expect(t, 0, "i32.const 12 local.get 0 i32.const 255 i32.and i64.extend_i32_u i32.const 4 call <runtime> 0 local.get 1 i32.reinterpret_f32 i64.extend_i32_u i32.const 32 call <runtime> 1 end");
+    w = example(t, Pointer, type_of(OpClass.USize));
+    expect(t, add(w, OpCode.Allocate, Record, 2, 0, 0), "local.get 1 i32.const 12 call <runtime> 3 end");
+    // A program of the source says itself what the message is.
+    w = example(t, Pointer, type_of(OpClass.USize));
+    add(w, OpCode.If, 0, add(w, OpCode.Eq, type_of(OpClass.Bool), 2, number(w, OpClass.USize, 5), 0), 0, 0);
+    add(w, OpCode.Trap, 0, 1, 2, 0);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    expect(t, 0, "local.get 1 i32.const 5 i32.eq if local.get 0 local.get 1 call <runtime> 2 unreachable end end");
+}
+
+// Parts and jumps.
+test() {
+    var t = trial_begin(4); defer trial_end(t);
+    t.coder.quiet = true;
+    var int = type_of(OpClass.I32); var word = type_of(OpClass.U32); var size = type_of(OpClass.USize); var truth = type_of(OpClass.Bool);
+    var pointer = Pointer;
+
+    // The sum of some numbers, as the optimizer leaves it.
+    var w = example(t, pointer, size);
+    var first: u32[2] = {number(w, OpClass.U32, 0), number(w, OpClass.USize, 0)};
+    var round = add(w, OpCode.Loop, 0, body_list(w, &first[0], 2), 2, 0);
+    var sum = add(w, OpCode.Param, word, 0, 0, 0); var i = add(w, OpCode.Param, size, 1, 0, 0);
+    add(w, OpCode.If, 0, add(w, OpCode.Ge, truth, i, 2, 0), 0, 0);
+    leave_with(w, OpCode.Leave, sum, round);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    var element = add(w, OpCode.Load, word, add(w, OpCode.Index, pointer, 1, i, 0), 0, 0);
+    var next: u32[2] = {add(w, OpCode.Add, word, sum, element, 0), add(w, OpCode.Add, size, i, number(w, OpClass.USize, 1), 0)};
+    add(w, OpCode.Next, 0, body_list(w, &next[0], 2), 2, round);
+    expect(t, add(w, OpCode.End, word, 0, 1, 0), "2 i32 i32.const 0 i32.const 0 local.set 3 local.set 2 block i32 loop i32 local.get 3 local.get 1 i32.ge_u if local.get 2 br 2 end local.get 2 local.get 0 local.get 3 i32.const 2 i32.shl i32.add i32.load i32.add local.get 3 i32.const 1 i32.add local.set 3 local.set 2 br 0 end end end");
+
+    // An if that only leaves is one instruction. So is the other half of one.
+    w = example(t, int, int);
+    var block = add(w, OpCode.Block, 0, 0, 0, 0);
+    add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, 1, 2, 0), 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, block);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Print, 0, 1, 0, 0);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    expect(t, 0, "block local.get 0 local.get 1 i32.lt_s br_if 0 i32.const 0 local.get 0 i64.extend_i32_u i32.const 4 call <runtime> 0 end end");
+    w = example(t, int, int);
+    block = add(w, OpCode.Loop, 0, 0, 0, 0);
+    add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, 1, 2, 0), 0, 0);
+    add(w, OpCode.Print, 0, 1, 0, 0);
+    add(w, OpCode.Else, 0, 0, 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, block);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Next, 0, 0, 0, block);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    expect(t, 0, "block loop local.get 0 local.get 1 i32.ge_s br_if 1 i32.const 0 local.get 0 i64.extend_i32_u i32.const 4 call <runtime> 0 br 0 end end end");
+    // The opposite of `a < b` is not `a >= b` if one of them can be a NaN.
+    w = example(t, type_of(OpClass.F64), type_of(OpClass.F64));
+    block = add(w, OpCode.Loop, 0, 0, 0, 0);
+    add(w, OpCode.If, 0, add(w, OpCode.Lt, truth, 1, 2, 0), 0, 0);
+    add(w, OpCode.Print, 0, number(w, OpClass.I64, 7), 0, 0);
+    add(w, OpCode.Else, 0, 0, 0, 0);
+    add(w, OpCode.Leave, 0, 0, 0, block);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    add(w, OpCode.Next, 0, 0, 0, block);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    expect(t, 0, "block loop local.get 0 local.get 1 f64.lt i32.eqz br_if 1 i32.const 6 i64.const 7 i32.const 4 call <runtime> 0 br 0 end end end");
+    // A value of both halves goes over the stack.
+    w = example(t, int, int);
+    var which = add(w, OpCode.If, 0, add(w, OpCode.Ne, truth, 1, 2, 0), 0, 0);
+    leave_with(w, OpCode.Leave, 1, which);
+    add(w, OpCode.Else, 0, 0, 0, 0);
+    leave_with(w, OpCode.Leave, number(w, OpClass.I32, 7), which);
+    expect(t, add(w, OpCode.End, int, 0, 1, 0), "local.get 0 local.get 1 i32.ne if i32 local.get 0 else i32.const 7 end end");
+
+    // Cases that lie close together get a table. The others are compared one after the other.
+    for (var far: u32 = 0 .. 2) {
+        w = example(t, int, int);
+        var choice = add(w, OpCode.Switch, 0, 1, 0, 0);
+        for (var part: u32 = 0 .. 4) {
+            var number_of = number(w, OpClass.I32, far == 0 ? 10 + part : part * 1000);
+            add(w, OpCode.Case, 0, body_list(w, &number_of, part == 3 ? 0 : 1), part == 3 ? 0 : 1, 0);
+            leave_with(w, OpCode.Leave, number(w, OpClass.I32, part), choice);
+        }
+        var result = add(w, OpCode.End, int, 0, 1, 0);
+        expect(t, result, far == 0
+            ? "block i32 block block block block local.get 0 i32.const 10 i32.sub br_table 0 1 2 3 end i32.const 0 br 3 end i32.const 1 br 2 end i32.const 2 br 1 end i32.const 3 end end"
+            : "block i32 block block block block local.get 0 i32.const 0 i32.eq br_if 0 local.get 0 i32.const 1000 i32.eq br_if 1 local.get 0 i32.const 2000 i32.eq br_if 2 br 3 end i32.const 0 br 3 end i32.const 1 br 2 end i32.const 2 br 1 end i32.const 3 end end");
+    }
+    // The numbers of the cases keep their signs, too: -1, 0 and 1, and then -100, 0 and 100.
+    var classes: OpClass[3] = {OpClass.I8, OpClass.I16, OpClass.I32};
+    for (var i: u32 = 0 .. 6) {
+        var class = classes[i % 3];
+        w = example(t, type_of(class), int);
+        var choice = add(w, OpCode.Switch, 0, 1, 0, 0);
+        for (var part: u32 = 0 .. 4) {
+            var number_of = number(w, class, convert(u64, (part - 1) * (i < 3 ? 1 : 100)) & low_bits_mask(operation_bytes(class, 4) * 8));
+            add(w, OpCode.Case, 0, body_list(w, &number_of, part == 3 ? 0 : 1), part == 3 ? 0 : 1, 0);
+            leave_with(w, OpCode.Leave, number(w, OpClass.I32, part), choice);
+        }
+        var result = add(w, OpCode.End, int, 0, 1, 0);
+        expect(t, result, i < 3
+            ? "block i32 block block block block local.get 0 i32.const - 1 i32.sub br_table 0 1 2 3 end i32.const 0 br 3 end i32.const 1 br 2 end i32.const 2 br 1 end i32.const 3 end end"
+            : "block i32 block block block block local.get 0 i32.const - 100 i32.eq br_if 0 local.get 0 i32.const 0 i32.eq br_if 1 local.get 0 i32.const 100 i32.eq br_if 2 br 3 end i32.const 0 br 3 end i32.const 1 br 2 end i32.const 2 br 1 end i32.const 3 end end");
+    }
+    // Nothing leads behind this loop, and WebAssembly can't see that.
+    w = example(t, int, int);
+    block = add(w, OpCode.Loop, 0, 0, 0, 0);
+    add(w, OpCode.Print, 0, 1, 0, 0);
+    add(w, OpCode.Next, 0, 0, 0, block);
+    add(w, OpCode.End, 0, 0, 0, 0);
+    body_dispose(&t.body);
+    assert(body_finish(w, &t.body) == WorkBudgetError.None, "a whole function");
+    trial_code(t);
+    trial_say(t, t.coder.code.length);
+    assert(same_text(&t.text[0], "loop i32.const 0 local.get 0 i64.extend_i32_u i32.const 4 call <runtime> 0 br 0 end unreachable end"), &t.text[0]);
+}
+
+// Atomic operations come later. Until then nobody gets code that isn't atomic.
+test() {
+    var t = trial_begin(4); defer trial_end(t);
+    var w = example(t, Pointer, type_of(OpClass.I32));
+    leave_with(w, OpCode.Return, add(w, OpCode.Load, type_of(OpClass.I32), 1, 0, body_access(w, {order: OpOrder.Acquire, ..default})), 0);
+    assert(body_finish(w, &t.body) == WorkBudgetError.None, "a whole function");
+    assert(!wasm_code(&t.coder, &t.body) && t.coder.places.error == WorkBudgetError.Invalid, "refused");
+}
+
+// Whatever allocation the budget refuses, it says so, and everything comes back.
+test() {
+    var t = trial_begin(4); defer trial_end(t);
+    while t.body.op_count < 200 { body_dispose(&t.body); random_rows(&t.rows, 10 + t.rows.random.below(200), 4, &t.body); }
+    trial_code(t);
+    var refused: u32 = 0;
+    for (var bytes: usize = 16;; bytes += 64) {
+        var budget: WorkBudget = default;
+        assert(work_budget_init(&budget, 1, bytes, 1), "a budget");
+        var w = alloc(WasmCoder, 1);
+        *w = default;
+        w.places.budget = &budget; w.places.pointer_bytes = 4;
+        var fits = wasm_code(w, &t.body);
+        if fits { assert(w.code.length == t.coder.code.length && w.gaps.length == t.coder.gaps.length, "the same as without a budget"); }
+        else { refused++; assert(w.places.error != WorkBudgetError.None && w.places.error != WorkBudgetError.Invalid, "the budget refused it"); }
+        wasm_coder_dispose(w); free(w);
+        assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+        if fits { break; }
+    }
+    assert(refused > 20, "many places");
+}

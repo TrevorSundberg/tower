@@ -1,0 +1,323 @@
+import tower;
+import .backend.machine_object;
+import .backend.machine_parts;
+import .backend.machine_types;
+import .backend.machine_unwind;
+import .backend.object_symbols;
+import .compiler.compiler_kernel;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.libc;
+import .library.program;
+import .library.random;
+import .library.text_builder;
+import .library.vector;
+import .library.work_budget;
+import .library.work_pool;
+import .library.work_vector_types;
+import link_fixture_file;
+import machine_calls;
+import machine_frames;
+
+// Clang makes the tables of the same functions from a text. Both have to say the same.
+//
+//     machine-tables text SYSTEM PROCESSOR FILE     writes the text
+//     machine-tables same SYSTEM PROCESSOR FILE     FILE is the object that Clang has made of it
+
+var rounds: MachineCalls[100]; var all: MachineCalls;
+var starts: vector(vector(u32)*);
+var system: MachineSystem; var arm64: bool;
+
+fn make_functions(): void {
+    var random: Random; random.seed(2027, 2);
+    all.copies = 1;
+    work_budget_init(&all.budget, 1, maxof(usize), 1);
+    var o = &all.symbols; o.budget = &all.budget; o.pointer_bytes = 8;
+    object_push(o, &o.texts, 0); object_push(o, &o.symbols, init(ObjectSymbol) {..default});
+    foreach (var &c in &rounds) {
+        for (var k: u32 = 0 .. 5) { c.now = k + 1; if arm64 { random_frame_arm64(c, &random); } else { random_frame_x64(c, &random); } }
+        c.copies = 1; machine_calls_functions(c);
+        for (var k: usize = 0 .. 5) {
+            vector_push(&all.functions, c.functions.data[k]); vector_push(&all.places, 0); vector_push(&starts, &c.starts[k]);
+            machine_calls_symbol(&all, convert(u32, all.functions.length), "f", {flags: ObjectFunction, ..default}, null, 0);
+            object_push(o, &o.starts, 0);
+        }
+    }
+    all.object = {budget: &all.budget, kind: CompilerKernelKind.CompileUnit, system: system, arm64: arm64, symbols: o, functions: all.functions.data, places: all.places.data, ..default};
+}
+
+// A register as the directives of Windows name it.
+fn register_text(out: TextBuilder*, register: u32): void {
+    var names: u8*[8] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"}; var float = register >= MachineFloats;
+    if arm64 { out.format("{}{}").text(float ? "d" : "x").value(register & 31); }
+    else if float { out.format("%xmm{}").value(register & 31); } else if register < 8 { out.format("%{}").text(names[register]); } else { out.format("%r{}").value(register); }
+}
+fn directive(out: TextBuilder*, name: u8*): TextBuilder* { return out.format("    .{} ").text(name); }
+// What a step of the start means for Windows on x64. `most` is the whole frame.
+fn windows_text_x64(out: TextBuilder*, f: MachineFunction*, i: u32, before: u32, most: u32): void {
+    var step = f.steps[i]; var next = i + 1 < f.step_count ? f.steps[i + 1] : step; var float = step.register >= MachineFloats;
+    if step.kind == MachineFrameKind.Base {
+        if step.register != X64Stack { directive(out, "seh_setframe"); register_text(out, step.register); out.format(", {}\n").value(most - step.amount); return; }
+        // A push is one instruction with two steps.
+        if i + 1 < f.step_count && next.at == step.at && next.kind == MachineFrameKind.Saved { directive(out, "seh_pushreg"); register_text(out, next.register); out.text("\n"); return; }
+        directive(out, "seh_stackalloc").value(step.amount - before).text("\n");
+    } else if i == 0 || f.steps[i - 1].at != step.at || f.steps[i - 1].kind != MachineFrameKind.Base {
+        directive(out, float ? "seh_savexmm" : "seh_savereg"); register_text(out, step.register); out.format(", {}\n").value(most - step.amount);
+    }
+}
+// What an instruction of a start or an end means for Windows on arm64.
+fn windows_text_arm64(out: TextBuilder*, word: u32): void {
+    var top = word >> 24; var to = word & 31; var from = word >> 5 & 31; var float = (word >> 26 & 1) != 0;
+    var number = (word >> 10 & 4095) << ((word >> 22 & 1) * 12);
+    if top == 209 || top == 145 {
+        if to == from { directive(out, "seh_stackalloc").value(number).text("\n"); } else if number == 0 { directive(out, "seh_set_fp").text("\n"); } else { directive(out, "seh_add_fp").value(number).text("\n"); }
+        return;
+    }
+    var pair = word >> 25 == 84 || word >> 25 == 54; var second = word >> 10 & 31; var load = (word >> 22 & 1) != 0;
+    var place = (word >> 10 & 4095) * 8; var moves = pair ? (word >> 23 & 3) != 2 : (word >> 24 & 1) == 0;
+    if pair { place = (word >> 15 & 127) * 8; if moves && !load { place = 1024 - place; } } else if moves { place = word >> 12 & 511; if !load { place = 512 - place; } }
+    var record = pair && to == 29 && !float; var link = pair && second == 30 && !record && !float;
+    directive(out, record ? "seh_save_fplr" : link ? "seh_save_lrpair" : pair ? float ? "seh_save_fregp" : "seh_save_regp" : float ? "seh_save_freg" : "seh_save_reg");
+    // The name goes on, so the space behind it has to go.
+    out.buffer.length--;
+    out.text(moves ? "_x " : " ");
+    if !record { register_text(out, to + (float ? MachineFloats : 0)); out.text(", "); }
+    out.value(place).text("\n");
+}
+// What a step means for all others, just as machine_unwind.tower says it.
+struct CommonText { base: FrameBase; before: FrameBase; saved: u64; short_form: bool; }
+fn common_text(out: TextBuilder*, c: CommonText*, f: MachineFunction*, start: u32, i: u32): void {
+    var step = f.steps[i]; var next = frame_begin(arm64);
+    if frame_ends_at(f, start, i) && frame_goes_on(f, i) { directive(out, "cfi_remember_state").text("\n"); c.before = c.base; }
+    // Clang finds the short form for the record of a frame only in this order.
+    if c.short_form && step.kind == MachineFrameKind.Saved { return; }
+    if c.short_form && step.kind == MachineFrameKind.Base && step.register != c.base.register {
+        c.base = {register: step.register, amount: step.amount};
+        out.text("    .cfi_def_cfa 29, 16\n    .cfi_offset 30, -8\n    .cfi_offset 29, -16\n");
+        return;
+    }
+    if step.kind == MachineFrameKind.Saved {
+        directive(out, "cfi_offset"); out.format("{}, -{}\n").value(dwarf_register(arm64, step.register)).value(step.amount);
+        c.saved |= convert(u64, 1) << step.register;
+        return;
+    }
+    if step.kind == MachineFrameKind.Again { directive(out, "cfi_restore_state").text("\n"); c.base = c.before; return; }
+    if step.kind == MachineFrameKind.Base { next = {register: step.register, amount: step.amount}; }
+    var register = dwarf_register(arm64, next.register);
+    // Clang would write a step that changes nothing.
+    if c.base.register == next.register && c.base.amount == next.amount { }
+    else if c.base.register == next.register { directive(out, "cfi_def_cfa_offset").value(next.amount).text("\n"); }
+    else if c.base.amount == next.amount { directive(out, "cfi_def_cfa_register").value(register).text("\n"); }
+    else { directive(out, "cfi_def_cfa"); out.format("{}, {}\n").value(register).value(next.amount); }
+    c.base = next;
+    if step.kind != MachineFrameKind.Gone { return; }
+    for (var k: u32 = 0 .. 64) { if (c.saved >> k & 1) != 0 { directive(out, "cfi_restore").value(dwarf_register(arm64, k)).text("\n"); } }
+}
+fn function_text(out: TextBuilder*, number: usize): void {
+    var f = &all.functions.data[number]; var places = starts.data[number]; var windows = system == MachineSystem.Windows;
+    var name: TextBuilder = default; defer name.dispose();
+    name.text(system == MachineSystem.MacOS ? "_f" : "f").value(number + 1);
+    out.format("    .globl {}\n    .p2align 4\n{}:\n    .{}\n").text(name.span()).text(name.span()).text(windows ? "seh_proc" : "cfi_startproc");
+    if windows { out.buffer.length--; out.format(" {}\n").text(name.span()); }
+    var start = frame_start_steps(f, arm64); var step: u32 = 0; var ending = false; var amount = frame_begin(arm64).amount; var most = amount;
+    for (var i: u32 = 0 .. start) { if f.steps[i].kind == MachineFrameKind.Base && f.steps[i].register == X64Stack { most = f.steps[i].amount; } }
+    // A short form says nothing about an end, so Clang doesn't write any for its own functions.
+    var short_form = system == MachineSystem.MacOS && compact_frame(f, arm64) != compact_more(arm64); var said = short_form ? start : f.step_count;
+    var common: CommonText = {base: frame_begin(arm64), before: frame_begin(arm64), short_form: short_form, ..default};
+    for (var i: usize = 0 .. places.length) {
+        var at = places.data[i]; var end = i + 1 < places.length ? places.data[i + 1] : f.bytes;
+        if windows && arm64 && step >= start && step < f.step_count && f.steps[step].at == end && frame_ends_at(f, start, step) { directive(out, "seh_startepilogue").text("\n"); ending = true; }
+        if end - at > 16 { directive(out, "zero").value(end - at); }
+        else { directive(out, "byte"); for (var k = at .. end) { if k != at { out.text(","); } out.value(f.code[k]); } }
+        out.text("\n");
+        if windows && arm64 && (ending || step < start) { windows_text_arm64(out, convert(u32, machine_load(f.code + at, 4))); }
+        var begun = step < start;
+        while step < f.step_count && f.steps[step].at == end {
+            if !windows { if step < said { common_text(out, &common, f, start, step); } }
+            else if arm64 { if f.steps[step].kind == MachineFrameKind.Gone { directive(out, "seh_endepilogue").text("\n"); ending = false; } }
+            else if step < start { windows_text_x64(out, f, step, amount, most); if f.steps[step].kind == MachineFrameKind.Base { amount = f.steps[step].amount; } }
+            step++;
+        }
+        if windows && begun && step >= start { directive(out, "seh_endprologue").text("\n"); }
+    }
+    // With this, every function on arm64 has the long form of its table.
+    if windows && arm64 { out.text("    .seh_handlerdata\n    .text\n"); }
+    out.text(windows ? "    .seh_endproc\n" : "    .cfi_endproc\n");
+}
+
+fn section_named(file: u8*, at: u64, name: u8*, most: usize): bool { return strncmp(file + at, name, most) == 0; }
+fn section_of(file: u8*, name: u8*): ByteSpan {
+    if system == MachineSystem.Linux {
+        var table = machine_load(file + 40, 8); var texts = machine_load(file + table + machine_load(file + 62, 2) * 64 + 24, 8);
+        for (var i: u64 = 0 .. machine_load(file + 60, 2)) {
+            var at = table + i * 64;
+            if section_named(file, texts + machine_load(file + at, 4), name, 64) { return {data: file + machine_load(file + at + 24, 8), length: convert(usize, machine_load(file + at + 32, 8))}; }
+        }
+    } else if system == MachineSystem.Windows {
+        for (var i: u64 = 0 .. machine_load(file + 2, 2)) {
+            var at = 20 + i * 40;
+            if section_named(file, at, name, 8) { return {data: file + machine_load(file + at + 20, 4), length: convert(usize, machine_load(file + at + 16, 4))}; }
+        }
+    } else {
+        var at: u64 = 32;
+        for (var i: u64 = 0 .. machine_load(file + 16, 4)) {
+            if machine_load(file + at, 4) == 25 {
+                for (var k: u64 = 0 .. machine_load(file + at + 64, 4)) {
+                    var part = at + 72 + k * 80;
+                    if section_named(file, part, name, 16) { return {data: file + machine_load(file + part + 48, 4), length: convert(usize, machine_load(file + part + 40, 8))}; }
+                }
+            }
+            at += machine_load(file + at + 4, 4);
+        }
+    }
+    return {data: null, length: 0};
+}
+
+fn wrong(number: usize, what: u8*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    program_print(line.format("Function f{}: {}").value(number + 1).text(what).c_text());
+    return false;
+}
+// The entries of .eh_frame. The first one is what all others have in common.
+struct Entries { section: ByteSpan; at: u64; }
+fn next_entry(e: Entries*): u8* {
+    if e.at >= convert(u64, e.section.length) { return null; }
+    var entry = e.section.data + e.at;
+    e.at += machine_load(entry, 4) + 4;
+    return entry;
+}
+fn take_number(at: u8**): u64 {
+    var value: u64 = 0;
+    for (var shift: u32 = 0; ; shift += 7) { var byte = (*at)[0]; *at += 1; value |= convert(u64, byte & 127) << shift; if byte < 128 { return value; } }
+    return value;
+}
+// What the program of an entry says: where, what, and its numbers. Distances become bytes, because each table can count
+// them in units of its own. `common` is the first entry.
+fn explain(out: vector(u64)*, entry: u8*, from: u64, common: u8*): void {
+    var at = entry + from; var end = entry + machine_load(entry, 4) + 4; var place: u64 = 0; var code = convert(u64, common[12]); var data = convert(u64, 128 - common[13]);
+    out.length = 0;
+    while at != end {
+        var step = at[0]; var high = step & 192; var low = convert(u64, step & 63); at += 1;
+        if step == 0 { continue; }
+        if high == 64 { place += low * code; continue; }
+        if step >= 2 && step <= 4 { var size: u32 = step == 2 ? 1 : step == 3 ? 2 : 4; place += machine_load(at, size) * code; at += size; continue; }
+        vector_push(out, place);
+        // A saved register, and one that is back, have a short and a long form.
+        if high == 128 || step == 5 { vector_push(out, 5); vector_push(out, high == 128 ? low : take_number(&at)); vector_push(out, take_number(&at) * data); continue; }
+        if high == 192 || step == 6 { vector_push(out, 6); vector_push(out, high == 192 ? low : take_number(&at)); continue; }
+        vector_push(out, convert(u64, step));
+        if step >= 12 && step <= 14 { vector_push(out, take_number(&at)); }
+        if step == 12 { vector_push(out, take_number(&at)); }
+    }
+}
+fn same_entry(a: u8*, b: u8*, from: u64, common: u8*, other: u8*): bool {
+    explain(&first, a, from, common); explain(&second, b, from, other);
+    if first.length != second.length || first.length == 0 { return false; }
+    for (var i: usize = 0 .. first.length) { if first.data[i] != second.data[i] { return false; } }
+    return true;
+}
+var first: vector(u64); var second: vector(u64);
+fn same_common(ours: u8*, theirs: u8*): bool {
+    var a: Entries = {section: section_of(ours, system == MachineSystem.Linux ? ".eh_frame" : "__eh_frame"), at: 0};
+    var b: Entries = {section: section_of(theirs, system == MachineSystem.Linux ? ".eh_frame" : "__eh_frame"), at: 0};
+    var compact = section_of(ours, "__compact_unwind"); var other = section_of(theirs, "__compact_unwind"); var width: u64 = system == MachineSystem.Linux ? 4 : 8;
+    if a.section.length == 0 || b.section.length == 0 { return wrong(0, "one of both has no table"); }
+    var common = next_entry(&a); var its_common = next_entry(&b);
+    // The same version and form, the same register with the address to return to, and the same way to write addresses.
+    if machine_load(common + 8, 4) != machine_load(its_common + 8, 4) || common[14] != its_common[14] || common[16] != its_common[16] || !same_entry(common, its_common, 17, common, its_common) {
+        return wrong(0, "the beginnings of the tables differ");
+    }
+    var short: u32 = 0;
+    for (var i: usize = 0 .. all.functions.length) {
+        var short_form = false;
+        if system == MachineSystem.MacOS {
+            if convert(usize, CompactBytes) * (i + 1) > compact.length || compact.length != other.length { return wrong(i, "one of both has no short form"); }
+            var mine = compact.data + i * CompactBytes; var its = other.data + i * CompactBytes; var form = machine_load(mine + 12, 4);
+            short_form = form != compact_more(arm64);
+            if machine_load(mine + 8, 4) != machine_load(its + 8, 4) { return wrong(i, "its length differs"); }
+            if short_form && form != machine_load(its + 12, 4) { return wrong(i, "its short form differs"); }
+            if short_form { short++; }
+        }
+        // Clang was asked for both. Ours has an entry only if there is no short form.
+        var its_entry = next_entry(&b);
+        if short_form { continue; }
+        var entry = next_entry(&a);
+        if entry == null || its_entry == null { return wrong(i, "one of both has no entry"); }
+        if machine_load(entry + 8 + width, convert(u32, width)) != machine_load(its_entry + 8 + width, convert(u32, width)) { return wrong(i, "its length differs"); }
+        if !same_entry(entry, its_entry, 9 + width * 2, common, its_common) { return wrong(i, "its entry differs"); }
+    }
+    if system == MachineSystem.MacOS && short == 0 { return wrong(0, "no function had a short form"); }
+    return true;
+}
+// A table of Windows on arm64. When a function ends only once, and with its last instruction, Clang leaves out the
+// place of this end. Ours never does.
+struct WindowsTable { length: u32; single: bool; ends: u32; scopes: u8*; codes: u8*; next: u8*; }
+fn windows_table(at: u8*): WindowsTable {
+    var head = convert(u32, machine_load(at, 4)); var t: WindowsTable = {length: head & 262143, single: (head >> 21 & 1) != 0, ends: head >> 22 & 31, ..default};
+    var words = head >> 27; t.scopes = at + 4;
+    if t.ends == 0 && words == 0 { t.ends = convert(u32, machine_load(at + 4, 2)); words = at[6]; t.scopes += 4; }
+    t.codes = t.scopes + (t.single ? 0 : t.ends * 4);
+    t.next = t.codes + words * 4;
+    return t;
+}
+fn code_length(code: u8): u32 { return code == 224 ? 4 : code == 226 || code >= 192 && code < 224 ? 2 : 1; }
+// The codes up to the end as numbers. Clang writes two of them shorter: x19 and x20 when they make room, and a pair
+// that follows the one before it in both the registers and the place.
+fn explain_codes(out: vector(u64)*, codes: u8*): void {
+    out.length = 0; var at = codes; var following: u32 = 0;
+    loop {
+        var code: u32 = 0; var length = code_length(at[0]);
+        for (var i: u32 = 0 .. length) { code = code << 8 | at[i]; }
+        at += length;
+        if code == 230 { following++; continue; }
+        if code >= 32 && code < 64 { code = 52224 | (code & 31) - 1; }
+        // The pairs behind this one. 52224 is the form that makes room, so the pair lies at the lower end of it.
+        for (; following != 0; following--) { vector_push(out, convert(u64, 51200 | (code >> 6 & 15) + following * 2 << 6 | (code >= 52224 ? 0 : code & 63) + following * 2)); }
+        vector_push(out, convert(u64, code));
+        if code == 228 { return; }
+    }
+}
+// So many instructions have the same codes in both. 0 if one is different.
+fn same_codes(a: u8*, b: u8*): u32 {
+    explain_codes(&first, a); explain_codes(&second, b);
+    if first.length != second.length { return 0; }
+    for (var i: usize = 0 .. first.length) { if first.data[i] != second.data[i] { return 0; } }
+    return convert(u32, first.length);
+}
+fn same_windows(ours: u8*, theirs: u8*): bool {
+    var a = section_of(ours, ".xdata"); var b = section_of(theirs, ".xdata");
+    if a.length == 0 || b.length == 0 { return wrong(0, "one of both has no table"); }
+    if !arm64 { return span_equal(a, b) || wrong(0, "the tables differ"); }
+    var one = a.data; var two = b.data;
+    for (var i: usize = 0 .. all.functions.length) {
+        var mine = windows_table(one); var its = windows_table(two); one = mine.next; two = its.next;
+        if mine.length != its.length || mine.ends != (its.single ? 1 : its.ends) { return wrong(i, "its length differs, or how often it ends"); }
+        if same_codes(mine.codes, its.codes) == 0 { return wrong(i, "its start differs"); }
+        for (var k: u32 = 0 .. mine.ends) {
+            var scope = convert(u32, machine_load(mine.scopes + k * 4, 4)); var other: u32 = its.single ? 0 : convert(u32, machine_load(its.scopes + k * 4, 4));
+            var count = same_codes(mine.codes + (scope >> 22), its.codes + (its.single ? its.ends : other >> 22));
+            if count == 0 || (scope & 262143) != (its.single ? its.length - count : other & 262143) { return wrong(i, "one of its ends differs"); }
+        }
+    }
+    return true;
+}
+
+fn machine_tables(argc: i32, argv: u8**): i32 {
+    if argc != 5 { puts("machine-tables text|same SYSTEM PROCESSOR FILE"); return 1; }
+    system = argv[2] == "windows" ? MachineSystem.Windows : argv[2] == "macos" ? MachineSystem.MacOS : MachineSystem.Linux; arm64 = argv[3] == "arm64";
+    make_functions();
+    if argv[1] == "text" {
+        var out: TextBuilder = default; defer out.dispose();
+        out.text("    .text\n");
+        for (var i: usize = 0 .. all.functions.length) { function_text(&out, i); }
+        return out.ok() && link_fixture_write(argv[4], out.buffer.data, out.buffer.length) ? 0 : 1;
+    }
+    var pool: WorkPool = default; defer work_pool_close(&pool); var file: ByteBuffer = default;
+    if !work_pool_open_kernel(&pool, 4, machine_calls_kernel) { puts("There is no thread for it"); return 1; }
+    if !machine_object(&all.object, &pool) { puts(all.object.problem == null ? "There is no object" : all.object.problem); return 1; }
+    if !link_fixture_read(argv[4], &file) { return 1; }
+    var same = system == MachineSystem.Windows ? same_windows(all.object.file.data, file.data) : same_common(all.object.file.data, file.data);
+    if same { var line: TextBuilder = default; program_print(line.format("{} functions have the same tables").value(all.functions.length).c_text()); }
+    return same ? 0 : 1;
+}
+program_exit(link_fixture_main(machine_tables));

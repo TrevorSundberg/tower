@@ -8,12 +8,17 @@ import .library.byte_span;
 import .library.hex_text;
 import .library.vector;
 
-// Reads arm64 instructions by the rows of isa_arm64_rows.tower and writes them as text, exactly
-// like LLVM does for Linux.
+// Arm64 instructions by the rows of isa_arm64_rows.tower: words become instructions and the other
+// way round, and instructions become text, exactly like LLVM writes it for Linux.
 
+// The rule of a form in its two lowest bits, and which bits the letters of its name stand for.
 enum Arm64Rule: u8 { None, Same, Stack }
+var Arm64RuleMask: u8 = 3;
+var Arm64Conditional: u8 = 4;
+var Arm64Ordered: u8 = 8;
+var Arm64Released: u8 = 16;
+var Arm64Bytes: u8 = 32;
 var Arm64Zero: u32 = 31;       // this register is always zero, or it is the stack pointer
-var Arm64Wide: u32 = 2147483648;
 var Arm64WholeS: u8 = 16;      // in the sizes of a form: elements of 4 bytes only if there are four
 
 // The bits that only this operand reads. All ones is no operand. The list has those that are no simple register.
@@ -26,12 +31,15 @@ fn arm64_places(text: ByteSpan): u32 {
         "000703e0 #8 #d #w", "000763e0 #j", "000723e0 #g", "000713e0 #a", "00007be0 xn", "000063e0 tn", "003f0800 mv mg mh mb",
         "40000c1f u1 u2 u3 u4", "4000dc1f w1 w2 w3 w4"
     };
+    if text.length != 2 { return ~convert(u32, 0); }
     foreach (var &row in &operands) {
-        var places: u32 = 0; var names: ByteSpan = *row;
-        isa_hex(isa_take(&names), &places);
-        while names.length != 0 { if span_equal(isa_take(&names), text) { return places; } }
+        // Behind the digits an operand comes every three characters. This is asked some thousand times.
+        for (var at: usize = 9; ; at += 3) {
+            if (*row)[at] == text.data[0] && (*row)[at + 1] == text.data[1] { var places: u32 = 0; isa_hex({data: *row, length: 8}, &places); return places; }
+            if (*row)[at + 2] == 0 { break; }
+        }
     }
-    if text.length != 2 || !isa_has("WXRZTYBHSDQFEPVLGIKObhsdvlpgiko8421yzfe", text.data[0]) || !isa_has("dnam", text.data[1] | 32) { return ~convert(u32, 0); }
+    if !isa_has("WXRZTYBHSDQFEPVLGIKObhsdvlpgiko8421yzfe", text.data[0]) || !isa_has("dnam", text.data[1] | 32) { return ~convert(u32, 0); }
     return Arm64Zero << arm64_place(text.data[1]);
 }
 // Where the number of a register begins.
@@ -49,16 +57,19 @@ fn arm64_sizes(kind: u8): u32 {
         : kind == b'i' ? 0x40780000 : kind == b'I' || kind == b'K' || kind == b'k' ? 0x00780000
         : kind == b'o' ? 0x401f0000 : kind == b'O' || kind == b'e' || kind == b'x' ? 0x001f0000 : 0;
 }
-// The bits that letters of the name stand for.
-fn arm64_letters(name: ByteSpan): u32 {
+// The bits that letters of the name stand for, and the rule that says which ones the name has.
+fn arm64_letters(name: ByteSpan, rule: u8*): u32 {
     var letters: u32 = 0;
     for (var at: usize = 0 .. name.length) {
-        if name.data[at] == b'%' { letters |= 0x0000000f; }
+        if name.data[at] == b'%' { letters |= 0x0000000f; *rule |= Arm64Conditional; }
         if name.data[at] != b'{' || at + 2 >= name.length { continue; }
-        if name.data[at + 1] == b'a' { letters |= 0x00c00000; }
-        if name.data[at + 1] == b'l' { letters |= 0x00400000; }
+        if name.data[at + 1] == b'a' { letters |= 0x00c00000; *rule |= Arm64Ordered; }
+        if name.data[at + 1] == b'l' { letters |= 0x00400000; *rule |= Arm64Released; }
         if name.data[at + 1] == b'2' { letters |= 0x40000000; }
-        if name.data[at + 1] == b'b' { letters |= name.data[at + 3] == b'w' ? 0xc0000000 : 0x40000000; }
+        if name.data[at + 1] == b'b' {
+            letters |= name.data[at + 3] == b'w' ? 0xc0000000 : 0x40000000;
+            if name.data[at + 3] != b'w' { *rule |= Arm64Bytes; }
+        }
     }
     return letters;
 }
@@ -67,7 +78,7 @@ fn arm64_form(form: IsaForm*, name: ByteSpan, text: ByteSpan): bool {
     var rest = text;
     if !isa_hex(isa_take(&rest), &form.code) { return false; }
     var places: u32 = 0;
-    var sizes = arm64_letters(name);
+    var sizes = arm64_letters(name, &form.rule);
     var word = isa_take(&rest);
     if word.length != 0 && !span_equal(word, "if") && word.data[0] != b':' {
         var count: usize = 0;
@@ -78,7 +89,7 @@ fn arm64_form(form: IsaForm*, name: ByteSpan, text: ByteSpan): bool {
             if bits == ~convert(u32, 0) || (places & bits) != 0 || count == IsaOperandCount { return false; }
             places |= bits;
             sizes |= arm64_sizes(part.data[0]);
-            var operand: IsaOperand = {kind: part.data[0], detail: part.data[1]};
+            var operand: IsaOperand = {kind: part.data[0], detail: part.data[1], ..default};
             form.operands[count++] = operand;
         }
         word = isa_take(&rest);
@@ -86,8 +97,8 @@ fn arm64_form(form: IsaForm*, name: ByteSpan, text: ByteSpan): bool {
     if span_equal(word, "if") {
         var rule = isa_number("same stack", isa_take(&rest));
         if rule < 0 { return false; }
-        form.rule = convert(u8, rule + 1);
-        if form.rule == Arm64Rule.Same { places |= Arm64Zero << 16; }
+        form.rule |= convert(u8, rule + 1);
+        if rule + 1 == Arm64Rule.Same { places |= Arm64Zero << 16; }
         word = isa_take(&rest);
     }
     form.sizes = 15;
@@ -110,30 +121,85 @@ fn arm64_table(table: IsaTable*): bool {
 }
 
 fn arm64_part(word: u32, low: u32, count: u32): u32 { return (word >> low) & ((1 << count) - 1); }
-fn arm64_signed(word: u32, low: u32, count: u32): i64 { return bits(i32, word << (32 - low - count)) >> (32 - count); }
 
-// A number with its sign: #0x10, #-0x10.
-fn arm64_number(value: i64, out: vector(u8)*): void {
-    backend_text(out, value < 0 ? "#-" : "#");
-    isa_hexadecimal(out, value < 0 ? ~bits(u64, value) + 1 : bits(u64, value));
+// ---- Between a word and its instruction ----
+//
+// Every part of a word has its place only once here, for the reader and for the writer. A part that
+// is written is read again at once, and if that gives something else, the word is wrong.
+struct Arm64Word { word: u32; writes: bool; wrong: bool; }
+fn arm64_field(w: Arm64Word*, low: u32, count: u32, value: u32): u32 {
+    if w.writes { w.word |= (value & ((1 << count) - 1)) << low; }
+    return arm64_part(w.word, low, count);
 }
-fn arm64_decimal(before: u8*, value: u32, out: vector(u8)*): void { backend_text(out, before); backend_decimal(out, value); }
+fn arm64_flag(w: Arm64Word*, bit: u32, value: bool): bool { return arm64_field(w, bit, 1, value ? 1 : 0) != 0; }
+// A number with a sign, in steps.
+fn arm64_steps(w: Arm64Word*, low: u32, count: u32, step: i64, value: i64): i64 {
+    var steps = value / step;
+    arm64_field(w, low, count, convert(u32, steps & ((1 << count) - 1)));
+    return (bits(i32, w.word << (32 - low - count)) >> (32 - count)) * step;
+}
+fn arm64_keep(w: Arm64Word*, place: u8*, value: u32): void {
+    if !w.writes { *place = convert(u8, value); } else if *place != value { w.wrong = true; }
+}
+fn arm64_say(w: Arm64Word*, value: IsaValue*, number: i64): void {
+    if !w.writes { value.number = number; value.kind = IsaValueKind.Number; }
+    else if value.number != number || value.kind != IsaValueKind.Number { w.wrong = true; }
+}
+// For numbers without a sign.
+fn arm64_plain(w: Arm64Word*, low: u32, count: u32, value: IsaValue*): void {
+    arm64_say(w, value, arm64_field(w, low, count, convert(u32, value.number & 0xffffffff)));
+}
 
-fn arm64_general(number: u32, wide: bool, stack: bool, out: vector(u8)*): void {
-    if number == Arm64Zero { backend_text(out, stack ? wide ? "sp" : "wsp" : wide ? "xzr" : "wzr"); }
-    else { arm64_decimal(wide ? "x" : "w", number, out); }
+var Arm64Stack: u8 = 32;   // sp, where number 31 is the register that is always zero
+var Arm64None: u8 = 33;    // an address has no second register
+fn arm64_register(w: Arm64Word*, detail: u8, number: u8*): void {
+    var stack = detail < b'a';
+    var read = arm64_field(w, arm64_place(detail), 5, *number == Arm64Stack ? Arm64Zero : *number);
+    arm64_keep(w, number, stack && read == Arm64Zero ? Arm64Stack : read);
 }
-fn arm64_is_wide(kind: u8, word: u32): bool {
-    return kind == b'X' || (kind == b'R' && word >= Arm64Wide) || (kind == b'Z' && word >> 30 == 3)
-        || (kind == b'Y' && arm64_part(word, 30, 1) != 0) || (kind == b'T' && arm64_part(word, 22, 1) == 0);
-}
-// The letter of a register for floating point, or a question mark if the bits mean none.
-fn arm64_letter(kind: u8, word: u32): u8 {
-    var alone = "sd?h"; var pair = "sdq?"; var memory = "bhsdq???";
-    if kind == b'F' { return alone[arm64_part(word, 22, 2)]; }
-    if kind == b'P' { return pair[word >> 30]; }
-    if kind == b'E' { return memory[word >> 30 | arm64_part(word, 23, 1) << 2]; }
-    return kind | 32;
+
+// A power of two, or 5 if this is none of 1 to 16.
+fn arm64_power(size: u8): u32 { return size == 1 ? 0 : size == 2 ? 1 : size == 4 ? 2 : size == 8 ? 3 : size == 16 ? 4 : 5; }
+// The size that the kind of an operand chooses. False if its bits mean none, or none that the form has.
+fn arm64_choose(w: Arm64Word*, code: IsaCode*, kind: u8): bool {
+    if kind == b'R' { arm64_keep(w, &code.size, arm64_flag(w, 31, code.size == 8) ? 8 : 4); return true; }
+    if kind == b'T' { arm64_keep(w, &code.size, arm64_flag(w, 22, code.size == 4) ? 4 : 8); return true; }
+    if kind == b'Y' { arm64_keep(w, &code.size, arm64_flag(w, 30, code.size == 8) ? 8 : 4); return true; }
+    if kind == b'Z' { arm64_keep(w, &code.size, 1 << arm64_field(w, 30, 2, arm64_power(code.size))); return true; }
+    if kind == b'P' {
+        var size = arm64_field(w, 30, 2, arm64_power(code.size) - 2);
+        arm64_keep(w, &code.size, 4 << size);
+        return size != 3;
+    }
+    if kind == b'E' {
+        var power = arm64_power(code.size);
+        power = arm64_field(w, 30, 2, power & 3) | arm64_field(w, 23, 1, power >> 2) << 2;
+        arm64_keep(w, &code.size, 1 << (power & 7));
+        return power < 5;
+    }
+    if kind == b'F' {
+        var size = arm64_field(w, 22, 2, code.element == 2 ? 3 : arm64_power(code.element) - 2);
+        arm64_keep(w, &code.element, size == 3 ? 2 : 4 << size);
+        return size != 2;
+    }
+    if isa_has("bhsdzvpgio", kind) { arm64_keep(w, &code.whole, arm64_flag(w, 30, code.whole == 16) ? 16 : 8); }
+    var letter = kind | 32;
+    if letter == b'g' {
+        arm64_keep(w, &code.element, arm64_flag(w, 22, code.element == 8) ? 8 : 4);
+        return kind == b'G' || code.element == 4 || code.whole == 16;
+    }
+    if isa_has("vlp", letter) { arm64_keep(w, &code.element, 1 << arm64_field(w, 22, 2, arm64_power(code.element))); }
+    else if isa_has("iko", letter) || kind == b'e' || kind == b'x' {
+        // The highest bit that is set says the size of a shift, the lowest one that of a copy.
+        var shift = letter == b'i' || letter == b'k';
+        var set = arm64_field(w, shift ? 19 : 16, 4, code.element);
+        if set == 0 { return false; }
+        if !w.writes { while (set & (set - 1)) != 0 { set = shift ? set & (set - 1) : set & ~(set - 1); } code.element = convert(u8, set); }
+    }
+    else { return true; }
+    if (code.form.sizes & code.element) == 0 || arm64_power(code.element) > 3 { return false; }
+    // A vector has more than one element of 8 bytes, and in some forms more than two of 4.
+    return !isa_has("vpio", kind) || code.whole == 16 || (code.element != 8 && (code.element != 4 || (code.form.sizes & Arm64WholeS) == 0));
 }
 
 // A pattern of bits that repeats every 2 to `size` bits, 0 if the fields mean none.
@@ -153,87 +219,323 @@ fn arm64_pattern(word: u32, size: u32): u64 {
     while width != size { value |= value << width; width *= 2; }
     return value;
 }
+// The fields for a pattern, or any others if it is none.
+fn arm64_pattern_fields(value: u64, size: u32): u32 {
+    var width = size;
+    while width > 2 && ((value ^ value >> (width / 2)) & ((convert(u64, 1) << (width / 2)) - 1)) == 0 { width /= 2; }
+    var all = ~convert(u64, 0) >> (64 - width);
+    var ones: u32 = 0; var turn: u32 = 0;
+    for (var rest = value & all; rest != 0; rest &= rest - 1) { ones++; }
+    // Turned left so often, the ones are the lowest bits.
+    var turned = value & all;
+    while turn != width && (turned & (turned + 1)) != 0 { turned = (turned << 1 | turned >> (width - 1)) & all; turn++; }
+    return (width == 64 ? 1 << 12 : 0) | (turn & 63) << 6 | ((~(width - 1) << 1 | (ones - 1)) & 63);
+}
 // Does movz or movn make this number? Then mov stands for that and not for orr.
 // Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h isAnyMOVWMovAlias adapted
 fn arm64_is_move(value: u64, size: u32): bool {
     var all = ~convert(u64, 0) >> (64 - size);
-    for (var shift: u32 = 0; shift < size; shift += 16) {
-        var part = convert(u64, 65535) << shift;
-        if (value & ~part) == 0 || (~value & all & ~part) == 0 { return true; }
-    }
-    return false;
+    return arm64_shift_of(value, size) < size || arm64_shift_of(~value & all, size) < size;
 }
+// By how much 16 bits are shifted in this number, or its size if there are more.
+fn arm64_shift_of(value: u64, size: u32): u32 {
+    var shift: u32 = 0;
+    while shift < size && (value & ~(convert(u64, 65535) << shift)) != 0 { shift += 16; }
+    return shift;
+}
+fn arm64_with_sign(value: u64, size: u32): i64 { return bits(i64, value << (64 - size)) >> (64 - size); }
 
-// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp AArch64InstPrinter::printInst adapted
-fn arm64_constant(form: IsaForm*, detail: u8, word: u32, out: vector(u8)*): bool {
-    if isa_has("RSZBE8jgadw", detail) { return arm64_repeated(form, detail, word, out); }
-    var wide = word >= Arm64Wide;
-    var size: u32 = wide ? 64 : 32;
+// Reads or writes a constant.
+fn arm64_constant(w: Arm64Word*, code: IsaCode*, detail: u8, value: IsaValue*): bool {
+    // Only these have a shift beside the number.
+    if w.writes && value.scale != 0 && !isa_has("imjga", detail) { return false; }
+    if detail == b'0' || detail == b'Z' || detail == b'B' { return true; }
+    var size: u32 = w.word >> 31 != 0 ? 64 : 32;
+    var given = value.number;
     if detail == b'i' {
-        arm64_number(arm64_part(word, 10, 12), out);
-        if arm64_part(word, 22, 1) != 0 { backend_text(out, ", lsl #12"); }
+        if w.writes && value.scale != 0 && value.scale != 12 { return false; }
+        var shifted = arm64_flag(w, 22, value.scale == 12 || given > 4095);
+        var number = arm64_field(w, 10, 12, convert(u32, (shifted ? given >> 12 : given) & 0xffffffff));
+        if !w.writes && shifted { value.scale = 12; }
+        arm64_say(w, value, shifted ? number << 12 : number);
     } else if detail == b'l' || detail == b'o' {
-        var value = arm64_pattern(word, size);
-        if value == 0 || (detail == b'o' && arm64_is_move(value, size)) { return false; }
-        if detail == b'o' { arm64_number(bits(i64, value << (64 - size)) >> (64 - size), out); }
-        else { backend_text(out, "#"); isa_hexadecimal(out, value); }
-    } else if detail == b'm' || detail == b'z' || detail == b'n' {
-        var shift = arm64_part(word, 21, 2) * 16;
-        var number = arm64_part(word, 5, 16);
-        if shift >= size { return false; }
-        if detail == b'm' {
-            arm64_number(number, out);
-            if shift != 0 { arm64_decimal(", lsl #", shift, out); }
-            return true;
-        }
+        var all = ~convert(u64, 0) >> (64 - size);
+        if w.writes { arm64_field(w, 10, 13, arm64_pattern_fields(bits(u64, given) & all, size)); }
+        var pattern = arm64_pattern(w.word, size);
+        if pattern == 0 || (detail == b'o' && arm64_is_move(pattern, size)) { return false; }
+        // One that is as large as the register can have a sign or not.
+        var signed = arm64_with_sign(pattern, size);
+        arm64_say(w, value, w.writes && given == signed || !w.writes && detail == b'o' ? signed : bits(i64, pattern));
+    } else if detail == b'm' {
+        arm64_plain(w, 5, 16, value);
+        arm64_keep(w, &value.scale, arm64_field(w, 21, 2, value.scale / 16) * 16);
+        return value.scale < size;
+    } else if detail == b'z' || detail == b'n' {
+        var all = ~convert(u64, 0) >> (64 - size);
+        var wanted = (detail == b'n' ? ~bits(u64, given) : bits(u64, given)) & all;
+        var shift = arm64_shift_of(wanted, size) & 63;
+        shift = arm64_field(w, 21, 2, shift / 16) * 16;
+        var number = arm64_field(w, 5, 16, convert(u32, wanted >> shift & 65535));
         // Zero has only one form, and movz goes before movn.
-        if (number == 0 && shift != 0) || (detail == b'n' && !wide && number == 65535) { return false; }
-        var value = convert(u64, number) << shift;
-        if detail == b'n' { value = ~value; }
-        arm64_number(bits(i64, value << (64 - size)) >> (64 - size), out);
+        if shift >= size || (number == 0 && shift != 0) || (detail == b'n' && size == 32 && number == 65535) { return false; }
+        var result = convert(u64, number) << shift;
+        var signed = arm64_with_sign(detail == b'n' ? ~result : result, size);
+        arm64_say(w, value, w.writes && given == (signed & bits(i64, all)) ? given : signed);
     } else if isa_has("rsftx", detail) {
-        var first = arm64_part(word, 16, 6);
-        var last = arm64_part(word, 10, 6);
-        if arm64_part(word, 22, 1) != word >> 31 || (last | (detail == b'x' ? 0 : first)) >= size { return false; }
-        if detail == b'x' { arm64_number(last, out); }
-        else if detail == b'r' { arm64_decimal("#", first, out); }
-        else if detail == b's' {
-            if last + 1 != first { return false; }
-            arm64_decimal("#", size - first, out);
-        } else {
-            if (last < first) != (detail == b't') { return false; }
-            arm64_decimal("#", detail == b't' ? size - first : first, out);
-            arm64_decimal(", #", detail == b't' ? last + 1 : last - first + 1, out);
-        }
-    } else if detail == b'b' { arm64_number(word >> 31 << 5 | arm64_part(word, 19, 5), out); }
-    else if detail == b'c' { arm64_number(arm64_part(word, 16, 5), out); }
-    else if detail == b'q' { arm64_number(arm64_part(word, 0, 4), out); }
-    else if detail == b'e' {
-        var number = arm64_part(word, 5, 16);
-        // Only here LLVM writes zero as #0.
-        if number == 0 { backend_text(out, "#0"); } else { arm64_number(number, out); }
+        // The first bit of a part, and how many bits it has.
+        var wide = arm64_flag(w, 22, size == 64);
+        var width: i64 = value.index;
+        var first = detail == b'r' || detail == b'f' ? given : size - given;
+        var last = detail == b's' ? size - 1 - given : detail == b't' ? width - 1 : detail == b'x' ? given : given + width - 1;
+        if detail != b'x' { first = arm64_field(w, 16, 6, convert(u32, first & 63)); }
+        if detail != b'r' { last = arm64_field(w, 10, 6, convert(u32, last & 63)); }
+        if wide != (size == 64) || last >= size || (detail != b'x' && first >= size) || (isa_has("ft", detail) && (last < first) != (detail == b't')) { return false; }
+        if detail == b'x' { arm64_say(w, value, last); return true; }
+        if detail == b'r' { arm64_say(w, value, first); return true; }
+        if detail == b's' { arm64_say(w, value, size - first); return last + 1 == first; }
+        arm64_say(w, value, detail == b't' ? size - first : first);
+        arm64_keep(w, &value.index, convert(u32, detail == b't' ? last + 1 : last - first + 1));
     }
-    else if detail == b'u' { arm64_number(arm64_part(word, 0, 16), out); }
-    else if detail == b'h' { arm64_number(arm64_part(word, 5, 7), out); }
-    else if detail == b'k' { arm64_number(arm64_part(word, 8, 4), out); }
-    else if detail == b'y' {
-        arm64_number(arm64_part(word, 16, 3), out);
-        arm64_decimal(", c", arm64_part(word, 12, 4), out); arm64_decimal(", c", arm64_part(word, 8, 4), out);
-        backend_text(out, ", "); arm64_number(arm64_part(word, 5, 3), out);
-    } else if detail == b'v' { arm64_float(arm64_part(word, 13, 8), out); }
-    else if detail == b'0' { backend_text(out, "#0.0"); }
+    else if detail == b'b' { arm64_say(w, value, arm64_part(w.word, 31, 1) << 5 | arm64_field(w, 19, 5, convert(u32, given & 31))); }
+    else if detail == b'c' { arm64_plain(w, 16, 5, value); }
+    else if detail == b'q' { arm64_plain(w, 0, 4, value); }
+    else if detail == b'e' { arm64_plain(w, 5, 16, value); }
+    else if detail == b'u' { arm64_plain(w, 0, 16, value); }
+    else if detail == b'h' { arm64_plain(w, 5, 7, value); }
+    else if detail == b'k' { arm64_plain(w, 8, 4, value); }
+    else if detail == b'y' { arm64_plain(w, 5, 14, value); }
+    else if detail == b'v' { arm64_plain(w, 13, 8, value); }
     else if detail == b'p' {
-        var point = 64 - arm64_part(word, 10, 6);
-        if point > size { return false; }
-        arm64_number(point, out);
+        arm64_say(w, value, 64 - arm64_field(w, 10, 6, convert(u32, 64 - given & 63)));
+        return value.number <= size;
+    }
+    else if detail == b'R' || detail == b'S' {
+        // The highest bit is the size of the elements, and what is below it counts from there.
+        var bits: i64 = code.element * 8;
+        var amount = arm64_field(w, 16, 7, convert(u32, (detail == b'R' ? bits * 2 - given : bits + given) & 127));
+        arm64_say(w, value, detail == b'R' ? bits * 2 - amount : amount - bits);
+        return detail == b'R' ? value.number > 0 && value.number <= bits : value.number >= 0 && value.number < bits;
+    }
+    else if detail == b'E' { arm64_plain(w, 11, 4, value); return value.number < 8 || code.whole == 16; }
+    else {
+        // Eight bits for all elements, which some instructions shift. In movi each bit can stand for a byte of ones.
+        var eight = given;
+        if detail == b'd' { eight = 0; for (var i: u32 = 0 .. 8) { eight |= (given >> (i * 8) & 1) << i; } }
+        eight = arm64_field(w, 16, 3, convert(u32, eight >> 5 & 7)) << 5 | arm64_field(w, 5, 5, convert(u32, eight & 31));
+        if detail == b'd' { var bytes: i64 = 0; for (var i: u32 = 0 .. 8) { if (eight >> i & 1) != 0 { bytes |= convert(i64, 255) << (i * 8); } } eight = bytes; }
+        arm64_say(w, value, eight);
+        if detail == b'j' { arm64_keep(w, &value.scale, arm64_field(w, 13, 2, value.scale / 8) * 8); }
+        if detail == b'g' { arm64_keep(w, &value.scale, arm64_field(w, 13, 1, value.scale / 8) * 8); }
+        if detail == b'a' { arm64_keep(w, &value.scale, 8 << arm64_field(w, 12, 1, value.scale == 16 ? 1 : 0)); }
     }
     return true;
 }
+
+// The address of a load or store. Bit 26 says that it is one of floating point.
+fn arm64_address(w: Arm64Word*, code: IsaCode*, detail: u8, value: IsaValue*): bool {
+    if !w.writes { value.kind = IsaValueKind.Address; } else if value.kind != IsaValueKind.Address { return false; }
+    arm64_register(w, b'N', &value.base);
+    var letter = detail | 32;
+    var two = letter != detail;
+    var floating = arm64_part(w.word, 26, 1) != 0;
+    // The size of what is loaded, as a power of two.
+    var scale: u32 = two ? 2 + (floating ? w.word >> 30 : w.word >> 31) : w.word >> 30 | (floating ? arm64_part(w.word, 23, 1) << 2 : 0);
+    var index = Arm64None; var distance: i64 = 0;
+    if detail == b'l' {
+        // Afterwards the address grows by the size of the list, or by a register.
+        var added = arm64_field(w, 16, 5, value.index == Arm64None ? Arm64Zero : value.index);
+        if added == Arm64Zero { distance = arm64_list_bytes(code, code.form.operands[0]); } else { index = convert(u8, added); }
+    }
+    else if detail == b'x' {
+        arm64_keep(w, &value.change, arm64_field(w, 13, 3, value.change));
+        if (value.change & 2) == 0 { return false; }
+        index = convert(u8, arm64_field(w, 16, 5, value.index));
+        arm64_keep(w, &value.scale, arm64_flag(w, 12, value.scale != 0) ? 1 << scale : 0);
+    }
+    else if detail == b'u' { distance = convert(i64, arm64_field(w, 10, 12, convert(u32, value.number >> scale & 4095))) << scale; }
+    else if two { distance = arm64_steps(w, 15, 7, 1 << scale, value.number); }
+    else if detail != b'0' { distance = arm64_steps(w, 12, 9, 1, value.number); }
+    arm64_keep(w, &value.index, index);
+    if w.writes { return value.number == distance; }
+    value.number = distance;
+    return true;
+}
+
+// Registers in braces, one after the other from d on, or one element of each.
+fn arm64_list(w: Arm64Word*, code: IsaCode*, operand: IsaOperand, value: IsaValue*): bool {
+    var power = arm64_power(code.element);
+    if operand.kind == b'u' {
+        arm64_keep(w, &code.whole, arm64_flag(w, 30, code.whole == 16) ? 16 : 8);
+        arm64_keep(w, &code.element, 1 << arm64_field(w, 10, 2, power));
+        // Only ld1, st1 and those that repeat one element have vectors of one element.
+        return code.element != 8 || code.whole == 16 || (code.form.code & 0x01002000) != 0;
+    }
+    // The bits below the size of an element are its index.
+    var number = convert(u32, value.index) * code.element | (power == 3 ? 1 : 0);
+    var size = arm64_field(w, 14, 2, power == 3 ? 2 : power);
+    number = arm64_field(w, 30, 1, number >> 3) << 3 | arm64_field(w, 10, 3, number & 7);
+    if size == 3 || (size == 1 && (number & 1) != 0) || (size == 2 && (number & 2) != 0) { return false; }
+    if size == 2 && (number & 1) != 0 { if (number & 4) != 0 { return false; } size = 3; }
+    arm64_keep(w, &code.element, 1 << size);
+    arm64_keep(w, &value.index, number >> size);
+    return true;
+}
+fn arm64_list_bytes(code: IsaCode*, operand: IsaOperand): u32 {
+    // ld1r and its family read one element for each register.
+    return (operand.detail - b'0') * (operand.kind == b'w' || (code.form.code & 0x01000000) != 0 ? code.element : code.whole);
+}
+
+// One element of register m that all elements of another vector meet.
+fn arm64_common(w: Arm64Word*, code: IsaCode*, detail: u8, value: IsaValue*): bool {
+    var size = arm64_common_size(code, detail);
+    var index = convert(u32, value.index);
+    arm64_keep(w, &value.base, arm64_field(w, 16, size == 2 ? 4 : 5, value.base));
+    if size == 8 {
+        if arm64_part(w.word, 21, 1) != 0 { return false; }
+        index = arm64_field(w, 11, 1, index);
+    } else {
+        if size == 2 { arm64_field(w, 20, 1, index & 1); index >>= 1; }
+        index = arm64_field(w, 11, 1, index >> 1) << 1 | arm64_field(w, 21, 1, index & 1);
+        if size == 2 { index = index << 1 | arm64_part(w.word, 20, 1); }
+    }
+    arm64_keep(w, &value.index, index);
+    return true;
+}
+fn arm64_common_size(code: IsaCode*, detail: u8): u32 { return detail == b'h' ? 2 : detail == b'b' ? 4 : code.element; }
+
+// Reads or writes one operand. False if its bits mean nothing in this form, or if it can't have its value.
+fn arm64_operand(w: Arm64Word*, code: IsaCode*, operand: IsaOperand, value: IsaValue*): bool {
+    var kind = operand.kind; var detail = operand.detail;
+    if kind == b'#' { return arm64_constant(w, code, detail, value); }
+    if kind == b'@' { return arm64_address(w, code, detail, value); }
+    if kind == b'J' { arm64_say(w, value, detail == b'b' ? arm64_steps(w, 0, 26, 4, value.number) : arm64_steps(w, 5, detail == b'c' ? 19 : 14, 4, value.number)); return true; }
+    if kind == b'A' {
+        var step: i64 = detail == b'p' ? 4096 : 1;
+        var steps = value.number / step;
+        var low = arm64_field(w, 29, 2, convert(u32, steps & 3));
+        arm64_say(w, value, (arm64_steps(w, 5, 19, 4, steps & ~3) + low) * step);
+        return true;
+    }
+    if kind == b'N' { arm64_plain(w, detail == b's' ? 5 : detail == b'f' ? 0 : 8, detail == b's' ? 15 : detail == b'f' ? 5 : 4, value); return true; }
+    if kind == b'C' {
+        var opposite: u32 = detail == b'i' ? 1 : 0;
+        arm64_say(w, value, arm64_field(w, 12, 4, convert(u32, value.number & 15) ^ opposite) ^ opposite);
+        return detail != b'i' || value.number < 14;
+    }
+    if !isa_has("mMuwt", kind) && !arm64_choose(w, code, kind) { return false; }
+    if !w.writes { value.kind = IsaValueKind.Register; } else if value.kind != IsaValueKind.Register { return false; }
+    if kind == b'm' { return arm64_common(w, code, detail, value); }
+    if kind == b'M' {
+        arm64_register(w, b'm', &value.base);
+        var extended = detail == b'x';
+        arm64_keep(w, &value.change, extended ? arm64_field(w, 13, 3, value.change) : arm64_field(w, 22, 2, value.change));
+        var amount = arm64_field(w, 10, extended ? 3 : 6, convert(u32, value.number & 63));
+        if !w.writes { value.number = amount; } else if value.number != amount { return false; }
+        return extended ? amount < 5 : (code.size == 8 || amount < 32) && (detail != b'a' || value.change != 3);
+    }
+    arm64_register(w, kind == b'u' || kind == b'w' ? b'd' : detail, &value.base);
+    if kind == b'u' || kind == b'w' { return arm64_list(w, code, operand, value); }
+    if kind == b't' { arm64_keep(w, &value.index, arm64_field(w, 13, 2, convert(u32, value.index) - 1) + 1); return true; }
+    if kind == b'e' {
+        // The lowest bit that is set says the size, and the bits above it are the number of the element.
+        var number = arm64_field(w, 16, 5, (value.index * 2 + 1) * code.element);
+        arm64_keep(w, &value.index, number / code.element / 2);
+    }
+    if kind == b'x' { arm64_keep(w, &value.index, arm64_field(w, 11, 4, value.index * code.element) / code.element); }
+    return kind != b'Y' || (value.base & 1) == 0;
+}
+
+// Reads a word by a form, or writes it.
+fn arm64_parts(w: Arm64Word*, code: IsaCode*): bool {
+    var form = code.form; var rule = form.rule;
+    if (rule & Arm64Conditional) != 0 { arm64_keep(w, &code.condition, arm64_field(w, 0, 4, code.condition)); }
+    if (rule & Arm64Ordered) != 0 { arm64_keep(w, &code.order, arm64_field(w, 22, 2, code.order)); }
+    if (rule & Arm64Released) != 0 { arm64_keep(w, &code.order, arm64_field(w, 22, 1, code.order)); }
+    if (rule & Arm64Bytes) != 0 { arm64_keep(w, &code.element, arm64_flag(w, 30, code.element == 2) ? 2 : 1); }
+    for (var at: usize = 0; at != IsaOperandCount && form.operands[at].kind != 0; at++) {
+        if !arm64_operand(w, code, form.operands[at], &code.values[at]) { return false; }
+    }
+    var d = arm64_part(w.word, 0, 5); var n = arm64_part(w.word, 5, 5); var second = arm64_part(w.word, 10, 5);
+    if (rule & Arm64RuleMask) == Arm64Rule.Same { if w.writes { w.word |= n << 16; } if n != arm64_part(w.word, 16, 5) { return false; } }
+    if (rule & Arm64RuleMask) == Arm64Rule.Stack && d != Arm64Zero && n != Arm64Zero { return false; }
+    // Two registers can't be loaded if they are the same one.
+    var load = arm64_part(w.word, 22, 1) != 0; var two = form.operands[1].detail == b'a' && isa_has("RXZP", form.operands[1].kind);
+    if two && load && d == second { return false; }
+    // A register can't get both a new address and what was loaded. LLVM shows single ones that are
+    // stored, and those that are loaded with a sign.
+    foreach (var &operand in &form.operands) {
+        if operand.kind != b'@' || !isa_has("abAB", operand.detail) || arm64_part(w.word, 26, 1) != 0 || n == Arm64Zero { continue; }
+        if (d == n && (two || load)) || (two && second == n) { return false; }
+    }
+    return true;
+}
+
+// Finds the instruction that a word is. False if it is none that is in the table.
+fn arm64_read(table: IsaTable*, word: u32, code: IsaCode*): bool {
+    var search = isa_search(table, word);
+    loop {
+        var form = isa_next(&search);
+        if form == null { return false; }
+        if arm64_read_by(form, word, code) { return true; }
+    }
+}
+// Reads a word by this form. False if the form can't have written it.
+fn arm64_read_by(form: IsaForm*, word: u32, code: IsaCode*): bool {
+    var w: Arm64Word = {word: word, ..default};
+    *code = {form: form, ..default};
+    return arm64_parts(&w, code);
+}
+// Writes an instruction. False if a register, a size or a number is not possible in its form.
+fn arm64_write(code: IsaCode*, word: u32*): bool {
+    var w: Arm64Word = {word: code.form.code, writes: true, ..default};
+    var good = arm64_parts(&w, code) && !w.wrong && (w.word & code.form.mask) == code.form.code;
+    *word = w.word;
+    return good;
+}
+
+// An address that is a register and a distance.
+fn arm64_at(base: u8, distance: i64): IsaValue { return {kind: IsaValueKind.Address, base: base, index: Arm64None, number: distance, ..default}; }
+
+// ---- From an instruction to its text ----
+
+fn arm64_number(value: i64, out: vector(u8)*): void { backend_text(out, "#"); isa_signed(out, value); }
+fn arm64_decimal(before: u8*, value: u32, out: vector(u8)*): void { backend_text(out, before); backend_decimal(out, value); }
+fn arm64_general(number: u8, wide: bool, out: vector(u8)*): void {
+    if number == Arm64Stack { backend_text(out, wide ? "sp" : "wsp"); }
+    else if number == Arm64Zero { backend_text(out, wide ? "xzr" : "wzr"); }
+    else { arm64_decimal(wide ? "x" : "w", number, out); }
+}
+fn arm64_condition(number: u32, out: vector(u8)*): void { isa_word(out, "eq ne hs lo mi pl vs vc hi ls ge lt gt le al nv", number); }
+
+// The letter of an element or a register with so many bytes.
+fn arm64_letter(size: u32, out: vector(u8)*): void { backend_text(out, size == 1 ? "b" : size == 2 ? "h" : size == 4 ? "s" : size == 8 ? "d" : "q"); }
+fn arm64_vector(register: u32, size: u32, whole: u32, out: vector(u8)*): void {
+    arm64_decimal("v", register & 31, out);
+    arm64_decimal(".", whole / size, out);
+    arm64_letter(size, out);
+}
+fn arm64_element(register: u32, size: u32, index: u32, out: vector(u8)*): void {
+    arm64_decimal("v", register & 31, out);
+    backend_text(out, "."); arm64_letter(size, out);
+    arm64_decimal("[", index, out); backend_text(out, "]");
+}
+fn arm64_braces(operand: IsaOperand, count: u32, size: u32, whole: u32, value: IsaValue*, out: vector(u8)*): void {
+    backend_text(out, "{ ");
+    for (var at: u32 = 0 .. count) {
+        if at != 0 { backend_text(out, ", "); }
+        if operand.kind != b'w' { arm64_vector(value.base + at, size, whole, out); continue; }
+        arm64_decimal("v", (value.base + at) & 31, out);
+        backend_text(out, "."); arm64_letter(size, out);
+    }
+    backend_text(out, " }");
+    if operand.kind == b'w' { arm64_decimal("[", value.index, out); backend_text(out, "]"); }
+}
+
 // A constant of floating point in 8 bits: its sign, 3 bits for the power and 4 for the digits.
-fn arm64_float(value: u32, out: vector(u8)*): void {
+fn arm64_float(value: i64, out: vector(u8)*): void {
     backend_text(out, (value & 128) != 0 ? "#-" : "#");
     // The smallest one is 0.125, so this many units of 0.00000001 are exact.
-    var units = (convert(u64, value & 15 | 16) * 781250) << (value >> 4 & 7 ^ 4);
+    var units = (bits(u64, value & 15 | 16) * 781250) << bits(u64, value >> 4 & 7 ^ 4);
     var unit: u64 = 100000000;
     backend_decimal(out, units / unit);
     backend_text(out, ".");
@@ -242,335 +544,187 @@ fn arm64_float(value: u32, out: vector(u8)*): void {
     backend_decimal(out, rest);
 }
 
-// The address of a load or store. Bit 26 says that it is one of floating point.
-fn arm64_address(form: IsaForm*, detail: u8, word: u32, out: vector(u8)*): bool {
-    var base = arm64_part(word, 5, 5);
-    var first = arm64_part(word, 0, 5); var second = arm64_part(word, 10, 5);
-    var floating = arm64_part(word, 26, 1) != 0;
+// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp AArch64InstPrinter::printInst adapted
+fn arm64_show_constant(code: IsaCode*, detail: u8, value: IsaValue*, out: vector(u8)*): void {
+    var number = value.number;
+    if detail == b'0' { backend_text(out, "#0.0"); }
+    else if detail == b'Z' { backend_text(out, "#0"); }
+    else if detail == b'B' { arm64_decimal("#", convert(u32, code.element) * 8, out); }
+    else if detail == b'v' || detail == b'w' { arm64_float(number, out); }
+    // Only here LLVM writes zero as #0.
+    else if detail == b'e' && number == 0 { backend_text(out, "#0"); }
+    else if isa_has("rsft", detail) {
+        arm64_decimal("#", convert(u32, number), out);
+        if detail == b'f' || detail == b't' { arm64_decimal(", #", value.index, out); }
+    }
+    else if detail == b'y' {
+        arm64_number(number >> 11, out);
+        arm64_decimal(", c", convert(u32, number >> 7 & 15), out); arm64_decimal(", c", convert(u32, number >> 3 & 15), out);
+        backend_text(out, ", "); arm64_number(number & 7, out);
+    }
+    else if detail == b'd' {
+        // C's format "#%#016llx" counts "0x" among its 16 characters, and has none in front of 0.
+        var digits: HexDigits;
+        hex_unsigned(&digits[0], bits(u64, number), HexDigitCapacity);
+        var unused: usize = number != 0 && bits(u64, number) >> 56 == 0 ? 2 : 0;
+        backend_text(out, number == 0 ? "#" : "#0x"); backend_text_append(out, &digits[unused], HexDigitCapacity - unused);
+    }
+    else if detail == b'i' && value.scale == 12 { arm64_number(number >> 12, out); backend_text(out, ", lsl #12"); }
+    else if detail == b'l' { backend_text(out, "#"); isa_hexadecimal(out, bits(u64, number)); }
+    else {
+        arm64_number(number, out);
+        if detail == b'a' { arm64_decimal(", msl #", value.scale, out); }
+        else if value.scale != 0 { arm64_decimal(", lsl #", value.scale, out); }
+    }
+}
+
+fn arm64_show_address(code: IsaCode*, detail: u8, value: IsaValue*, name: ByteSpan, out: vector(u8)*): void {
     var letter = detail | 32;
-    var two = letter != detail;
-    // A register can't get both a new address and what was loaded. LLVM shows single ones that are
-    // stored, and those that are loaded with a sign.
-    if (letter == b'a' || letter == b'b') && !floating && base != Arm64Zero
-        && ((base == first && (two || arm64_part(word, 22, 1) != 0)) || (two && base == second)) { return false; }
-    var scale: u32 = detail == b'0' ? 0 : two ? 2 + (floating ? word >> 30 : word >> 31) : word >> 30 | (floating ? arm64_part(word, 23, 1) << 2 : 0);
     backend_text(out, "[");
-    arm64_general(base, true, true, out);
-    if detail == b'l' {
-        var list: Arm64List;
-        arm64_list(form.operands[0], word, &list);
-        var added = arm64_part(word, 16, 5);
-        backend_text(out, "], ");
-        if added == Arm64Zero { arm64_decimal("#", arm64_bytes(&list, word), out); } else { arm64_general(added, true, false, out); }
-        return true;
-    }
-    var distance: i64 = 0;
+    arm64_general(value.base, true, out);
     if detail == b'x' {
-        var extend = arm64_part(word, 13, 3); var shifted = arm64_part(word, 12, 1) != 0;
-        if (extend & 2) == 0 { return false; }
         backend_text(out, ", ");
-        arm64_general(arm64_part(word, 16, 5), (extend & 1) != 0, false, out);
-        if extend != 3 || shifted { backend_text(out, ", "); isa_word(out, "uxtw lsl ? ? sxtw sxtx", extend - 2); }
-        if shifted { arm64_decimal(" #", scale, out); }
+        arm64_general(value.index, (value.change & 1) != 0, out);
+        if value.change != 3 || value.scale != 0 { backend_text(out, ", "); isa_word(out, "uxtw lsl ? ? sxtw sxtx", value.change - 2); }
+        if value.scale != 0 { arm64_decimal(" #", arm64_power(value.scale), out); }
     }
-    else if detail == b'u' { distance = arm64_part(word, 10, 12) << scale; }
-    else if two && detail != b'0' { distance = arm64_signed(word, 15, 7) << scale; }
-    else if detail != b'0' { distance = arm64_signed(word, 12, 9); }
-    if letter == b'a' { backend_text(out, "], "); arm64_number(distance, out); return true; }
-    if distance != 0 || letter == b'b' { backend_text(out, ", "); arm64_number(distance, out); }
+    else if name.length != 0 { backend_text(out, ", "); backend_text_append(out, name.data, name.length); }
+    else if (value.number != 0 && letter != b'a' && letter != b'l') || letter == b'b' { backend_text(out, ", "); arm64_number(value.number, out); }
     backend_text(out, letter == b'b' ? "]!" : "]");
-    return true;
+    if letter == b'a' { backend_text(out, ", "); arm64_number(value.number, out); }
+    if letter != b'l' { return; }
+    backend_text(out, ", ");
+    if value.index == Arm64None { arm64_decimal("#", convert(u32, value.number), out); } else { arm64_general(value.index, true, out); }
 }
 
 // Register m with a shift, or a part of it.
 // Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp AArch64InstPrinter::printShifter, AArch64InstPrinter::printArithExtend adapted
-fn arm64_changed(form: IsaForm*, detail: u8, word: u32, out: vector(u8)*): bool {
-    var wide = word >= Arm64Wide;
-    var register = arm64_part(word, 16, 5);
+fn arm64_show_changed(code: IsaCode*, detail: u8, value: IsaValue*, out: vector(u8)*): void {
+    var wide = code.size == 8; var amount = convert(u32, value.number);
     if detail != b'x' {
-        var shift = arm64_part(word, 22, 2); var amount = arm64_part(word, 10, 6);
-        if (!wide && amount > 31) || (detail == b'a' && shift == 3) { return false; }
-        arm64_general(register, wide, false, out);
-        if (shift | amount) != 0 { backend_text(out, ", "); isa_word(out, "lsl lsr asr ror", shift); arm64_decimal(" #", amount, out); }
-        return true;
+        arm64_general(value.base, wide, out);
+        if value.change != 0 || amount != 0 { backend_text(out, ", "); isa_word(out, "lsl lsr asr ror", value.change); arm64_decimal(" #", amount, out); }
+        return;
     }
-    var extend = arm64_part(word, 13, 3); var amount = arm64_part(word, 10, 3);
-    if amount > 4 { return false; }
-    arm64_general(register, wide && (extend & 3) == 3, false, out);
+    arm64_general(value.base, wide && (value.change & 3) == 3, out);
     // Beside sp the whole register is written like one that is shifted.
-    var stack = arm64_part(word, 5, 5) == Arm64Zero || (arm64_part(word, 0, 5) == Arm64Zero && form.operands[0].detail == b'D');
-    var whole = stack && extend == (wide ? 3 : 2);
-    if whole && amount == 0 { return true; }
+    var whole = value.change == (wide ? 3 : 2) && (code.values[0].base == Arm64Stack || code.values[1].base == Arm64Stack);
+    if whole && amount == 0 { return; }
     backend_text(out, ", ");
-    isa_word(out, whole ? "lsl" : "uxtb uxth uxtw uxtx sxtb sxth sxtw sxtx", whole ? 0 : extend);
+    isa_word(out, whole ? "lsl" : "uxtb uxth uxtw uxtx sxtb sxth sxtw sxtx", whole ? 0 : value.change);
     if amount != 0 { arm64_decimal(" #", amount, out); }
-    return true;
 }
 
-// How many bytes an element of a vector has, as a power of two, and how many the whole register.
-struct Arm64Shape { size: u32; bytes: u32; }
-fn arm64_size(size: u32): u8 { var letters = "bhsdq"; return letters[size]; }
-// Capital letters are one element alone. False if the bits mean no size, or none that the form has.
-fn arm64_shape(form: IsaForm*, kind: u8, word: u32, shape: Arm64Shape*): bool {
-    var letter = kind | 32;
-    shape.bytes = 8 << arm64_part(word, 30, 1);
-    for (var size: u32 = 0 .. 4) {
-        if letter == arm64_size(size) { shape.size = size; return true; }
-        if letter == b'0' + (8 >> size) { shape.size = size + 1; shape.bytes = 16; return true; }
-    }
-    if letter == b'g' { shape.size = 2 + arm64_part(word, 22, 1); return kind == b'G' || shape.size == 2 || shape.bytes == 16; }
-    if isa_has("vlp", letter) { shape.size = arm64_part(word, 22, 2); }
-    else {
-        // The highest bit that is set says the size of a shift, the lowest one that of a copy.
-        var shift = isa_has("ik", letter);
-        var set = arm64_part(word, shift ? 19 : 16, 4);
-        if set == 0 { return false; }
-        shape.size = shift ? 3 : 0;
-        while (set >> shape.size & 1) == 0 { shape.size = shift ? shape.size - 1 : shape.size + 1; }
-    }
-    if (form.sizes >> shape.size & 1) == 0 { return false; }
-    if letter == b'l' || letter == b'k' { shape.bytes = 16; }
-    // A vector has more than one element of 8 bytes, and in some forms more than two of 4.
-    if kind >= b'a' && shape.bytes == 8 && (shape.size == 3 || (shape.size == 2 && (form.sizes & Arm64WholeS) != 0)) { return false; }
-    if isa_has("lkp", letter) { shape.size++; }
-    return true;
-}
-fn arm64_vector(register: u32, shape: Arm64Shape*, out: vector(u8)*): void {
-    arm64_decimal("v", register & 31, out);
-    arm64_decimal(".", shape.bytes >> shape.size, out);
-    var letter = arm64_size(shape.size);
-    backend_text_append(out, &letter, 1);
-}
-fn arm64_element(register: u32, size: u32, index: u32, out: vector(u8)*): void {
-    var letter = arm64_size(size);
-    arm64_decimal("v", register, out);
-    backend_text(out, "."); backend_text_append(out, &letter, 1);
-    arm64_decimal("[", index, out); backend_text(out, "]");
-}
-
-// One element of register m that all elements of another vector meet.
-fn arm64_common(detail: u8, word: u32, out: vector(u8)*): bool {
-    var high = arm64_part(word, 11, 1); var middle = arm64_part(word, 21, 1);
-    var size = detail == b'v' ? arm64_part(word, 22, 2) : detail == b'g' ? 2 + arm64_part(word, 22, 1) : detail == b'h' ? 1 : 2;
-    if size == 1 { arm64_element(arm64_part(word, 16, 4), 1, high << 2 | middle << 1 | arm64_part(word, 20, 1), out); return true; }
-    if size == 3 && middle != 0 { return false; }
-    if detail == b'b' { arm64_decimal("v", arm64_part(word, 16, 5), out); arm64_decimal(".4b[", high << 1 | middle, out); backend_text(out, "]"); }
-    else { arm64_element(arm64_part(word, 16, 5), size, size == 3 ? high : high << 1 | middle, out); }
-    return true;
-}
-
-// Registers in braces, one after the other from d on, or one element of each.
-struct Arm64List { count: u32; element: bool; shape: Arm64Shape; index: u32; }
-fn arm64_list(operand: IsaOperand, word: u32, list: Arm64List*): bool {
-    list.count = operand.detail - b'0';
-    list.element = operand.kind == b'w';
-    list.shape = {size: arm64_part(word, 10, 2), bytes: 8 << arm64_part(word, 30, 1)};
-    // Only ld1, st1 and those that repeat one element have vectors of one element.
-    if !list.element { return list.shape.size != 3 || list.shape.bytes == 16 || arm64_part(word, 24, 1) != 0 || (word & 0x2000) != 0; }
-    // The bits below the size of an element are its index.
-    var bits = arm64_part(word, 30, 1) << 3 | arm64_part(word, 10, 3);
-    var size = arm64_part(word, 14, 2);
-    if size == 3 || (size == 1 && (bits & 1) != 0) || (size == 2 && (bits & 2) != 0) { return false; }
-    if size == 2 && (bits & 1) != 0 { if (bits & 4) != 0 { return false; } size = 3; }
-    list.shape.size = size;
-    list.index = bits >> size;
-    return true;
-}
-fn arm64_braces(register: u32, list: Arm64List*, out: vector(u8)*): bool {
-    backend_text(out, "{ ");
-    for (var at: u32 = 0 .. list.count) {
-        if at != 0 { backend_text(out, ", "); }
-        if !list.element { arm64_vector(register + at, &list.shape, out); continue; }
-        var letter = arm64_size(list.shape.size);
-        arm64_decimal("v", (register + at) & 31, out);
-        backend_text(out, "."); backend_text_append(out, &letter, 1);
-    }
-    backend_text(out, " }");
-    if list.element { arm64_decimal("[", list.index, out); backend_text(out, "]"); }
-    return true;
-}
-fn arm64_bytes(list: Arm64List*, word: u32): u32 {
-    // ld1r and its family read one element for each register.
-    return list.count * (list.element || arm64_part(word, 24, 1) != 0 ? 1 << list.shape.size : list.shape.bytes);
-}
-
-// A constant for all elements: 8 bits, which some instructions shift.
-fn arm64_repeated(form: IsaForm*, detail: u8, word: u32, out: vector(u8)*): bool {
-    if detail == b'Z' { backend_text(out, "#0"); return true; }
-    if detail == b'B' { arm64_decimal("#", 8 << arm64_part(word, 22, 2), out); return true; }
-    if detail == b'R' || detail == b'S' {
-        // The highest bit is the size of the elements, and what is below it counts from there.
-        var shape: Arm64Shape = default;
-        if !arm64_shape(form, b'I', word, &shape) { return false; }
-        var amount = arm64_part(word, 16, 7); var bits: u32 = 8 << shape.size;
-        arm64_number(detail == b'R' ? bits * 2 - amount : amount - bits, out);
-        return true;
-    }
-    if detail == b'E' {
-        var first = arm64_part(word, 11, 4);
-        if first > 7 && arm64_part(word, 30, 1) == 0 { return false; }
-        arm64_number(first, out);
-        return true;
-    }
-    var value = arm64_part(word, 16, 3) << 5 | arm64_part(word, 5, 5);
-    if detail == b'w' { arm64_float(value, out); return true; }
-    if detail == b'd' {
-        // Each bit stands for a byte of ones. C's format "#%#016llx" counts "0x" among its 16 characters,
-        // and has none in front of 0.
-        var digits: HexDigits;
-        for (var at: u32 = 0 .. 8) { digits[at * 2] = (value << at & 128) != 0 ? b'f' : b'0'; digits[at * 2 + 1] = digits[at * 2]; }
-        var unused: usize = value != 0 && value < 128 ? 2 : 0;
-        backend_text(out, value == 0 ? "#" : "#0x"); backend_text_append(out, &digits[unused], HexDigitCapacity - unused);
-        return true;
-    }
-    arm64_number(value, out);
-    var shift = detail == b'j' ? arm64_part(word, 13, 2) * 8 : detail == b'g' ? arm64_part(word, 13, 1) * 8 : 0;
-    if detail == b'a' { arm64_decimal(", msl #", 8 << arm64_part(word, 12, 1), out); }
-    else if shift != 0 { arm64_decimal(", lsl #", shift, out); }
-    return true;
-}
-
-fn arm64_vectors(form: IsaForm*, operand: IsaOperand, word: u32, out: vector(u8)*): bool {
-    var kind = operand.kind;
-    if kind == b'm' { return arm64_common(operand.detail, word, out); }
-    if kind == b'u' || kind == b'w' {
-        var list: Arm64List;
-        return arm64_list(operand, word, &list) && arm64_braces(arm64_part(word, 0, 5), &list, out);
-    }
-    var register = arm64_part(word, arm64_place(operand.detail), 5);
-    if kind == b't' {
-        var list: Arm64List = {count: arm64_part(word, 13, 2) + 1, shape: {size: 0, bytes: 16}, ..default};
-        return arm64_braces(register, &list, out);
-    }
-    if kind == b'f' { arm64_element(register, 3, 1, out); return true; }
-    var shape: Arm64Shape = default;
-    if kind == b'y' {
-        shape.size = arm64_part(word, 29, 1) == 0 ? 1 : 2 + arm64_part(word, 22, 1);
-        shape.bytes = 2 << shape.size;
-    }
-    else if kind == b'z' { shape.size = 1; shape.bytes = 4 << arm64_part(word, 30, 1); }
-    else if kind == b'e' || kind == b'x' {
-        if !arm64_shape(form, b'O', word, &shape) { return false; }
-        arm64_element(register, shape.size, kind == b'e' ? arm64_part(word, 16, 5) >> (shape.size + 1) : arm64_part(word, 11, 4) >> shape.size, out);
-        return true;
-    }
-    else if !arm64_shape(form, kind, word, &shape) { return false; }
-    arm64_vector(register, &shape, out);
-    return true;
-}
-
-fn arm64_name(detail: u8, word: u32, out: vector(u8)*): bool {
+fn arm64_show_name(detail: u8, number: u32, out: vector(u8)*): void {
     if detail == b'b' || detail == b'i' {
-        var barrier = arm64_part(word, 8, 4);
-        if (barrier & 3) == 0 || detail == b'i' { arm64_decimal("#", barrier, out); }
-        else { isa_word(out, "oshld oshst osh ? nshld nshst nsh ? ishld ishst ish ? ld st sy", barrier - 1); }
+        if (number & 3) == 0 || detail == b'i' { arm64_decimal("#", number, out); }
+        else { isa_word(out, "oshld oshst osh ? nshld nshst nsh ? ishld ishst ish ? ld st sy", number - 1); }
     } else if detail == b'f' {
-        var fetch = arm64_part(word, 0, 5);
-        if fetch >> 3 == 3 || (fetch & 6) == 6 { arm64_number(fetch, out); return true; }
-        isa_word(out, "pld pli pst", fetch >> 3);
-        arm64_decimal("l", (fetch >> 1 & 3) + 1, out);
-        backend_text(out, (fetch & 1) == 0 ? "keep" : "strm");
+        if number >> 3 == 3 || (number & 6) == 6 { arm64_number(number, out); return; }
+        isa_word(out, "pld pli pst", number >> 3);
+        arm64_decimal("l", (number >> 1 & 3) + 1, out);
+        backend_text(out, (number & 1) == 0 ? "keep" : "strm");
     } else {
         // The registers that programs can use without being the kernel.
         var numbers: u32[9] = {56962, 56963, 55824, 55840, 55841, 57088, 57090, 55297, 55303};
-        var number = arm64_part(word, 5, 15) | 0x8000;
+        number |= 0x8000;
         for (var at: usize = 0 .. countof(numbers)) {
-            if numbers[at] == number { isa_word(out, "TPIDR_EL0 TPIDRRO_EL0 NZCV FPCR FPSR CNTFRQ_EL0 CNTVCT_EL0 CTR_EL0 DCZID_EL0", convert(u32, at)); return true; }
+            if numbers[at] == number { isa_word(out, "TPIDR_EL0 TPIDRRO_EL0 NZCV FPCR FPSR CNTFRQ_EL0 CNTVCT_EL0 CTR_EL0 DCZID_EL0", convert(u32, at)); return; }
         }
         arm64_decimal("S", number >> 14, out); arm64_decimal("_", number >> 11 & 7, out);
         arm64_decimal("_C", number >> 7 & 15, out); arm64_decimal("_C", number >> 3 & 15, out); arm64_decimal("_", number & 7, out);
     }
-    return true;
 }
 
-// Writes an operand. Returns false if its bits mean nothing in this form.
-fn arm64_operand(form: IsaForm*, operand: IsaOperand, word: u32, out: vector(u8)*): bool {
+fn arm64_show(code: IsaCode*, operand: IsaOperand, value: IsaValue*, name: ByteSpan, out: vector(u8)*): void {
     var kind = operand.kind; var detail = operand.detail;
-    if kind == b'#' { return arm64_constant(form, detail, word, out); }
-    if kind == b'@' { return arm64_address(form, detail, word, out); }
-    if kind >= b'a' || kind < b'9' { return arm64_vectors(form, operand, word, out); }
-    if kind == b'M' { return arm64_changed(form, detail, word, out); }
-    if kind == b'N' { return arm64_name(detail, word, out); }
-    if kind == b'C' {
-        var condition = arm64_part(word, 12, 4);
-        if detail == b'i' { if condition > 13 { return false; } condition ^= 1; }
-        arm64_condition(condition, out);
-        return true;
+    var element = convert(u32, code.element); var whole = convert(u32, code.whole); var base = convert(u32, value.base);
+    if kind == b'@' { arm64_show_address(code, detail, value, name, out); }
+    else if name.length != 0 { backend_text_append(out, name.data, name.length); }
+    else if kind == b'#' { arm64_show_constant(code, detail, value, out); }
+    else if kind == b'M' { arm64_show_changed(code, detail, value, out); }
+    else if kind == b'N' { arm64_show_name(detail, convert(u32, value.number), out); }
+    else if kind == b'C' { arm64_condition(convert(u32, value.number), out); }
+    else if kind == b'J' { arm64_number(value.number, out); }
+    // Only here LLVM writes a decimal number.
+    else if kind == b'A' { backend_text(out, value.number < 0 ? "#-" : "#"); backend_decimal(out, bits(u64, value.number < 0 ? -value.number : value.number)); }
+    else if isa_has("WXRZTY", kind) {
+        var wide = kind == b'X' || (kind != b'W' && code.size == 8);
+        arm64_general(value.base, wide, out);
+        if kind == b'Y' { backend_text(out, ", "); arm64_general(value.base + 1, wide, out); }
     }
-    if kind == b'J' { arm64_number((detail == b'b' ? arm64_signed(word, 0, 26) : detail == b'c' ? arm64_signed(word, 5, 19) : arm64_signed(word, 5, 14)) * 4, out); return true; }
-    if kind == b'A' {
-        var distance = arm64_signed(word, 5, 19) * 4 + arm64_part(word, 29, 2);
-        backend_text(out, "#"); isa_signed(out, detail == b'p' ? distance * 4096 : distance);
-        return true;
+    else if isa_has("BHSDQFEPVLGIKO", kind) {
+        arm64_letter(kind == b'B' ? 1 : kind == b'H' ? 2 : kind == b'S' ? 4 : kind == b'D' ? 8 : kind == b'Q' ? 16
+            : kind == b'E' || kind == b'P' ? code.size : kind == b'L' || kind == b'K' ? element * 2 : element, out);
+        backend_decimal(out, base);
     }
-    var number = arm64_part(word, arm64_place(detail), 5);
-    if isa_has("WXRZTY", kind) {
-        var wide = arm64_is_wide(kind, word);
-        if kind == b'Y' {
-            if (number & 1) != 0 { return false; }
-            arm64_general(number, wide, false, out); backend_text(out, ", ");
-            number++;
-        }
-        arm64_general(number, wide, detail < b'a', out);
-        return true;
+    else if kind == b'm' {
+        if detail == b'b' { arm64_decimal("v", base, out); arm64_decimal(".4b[", value.index, out); backend_text(out, "]"); }
+        else { arm64_element(base, arm64_common_size(code, detail), value.index, out); }
     }
-    var letter = arm64_letter(kind, word);
-    if isa_has("VLGIKO", kind) {
-        var shape: Arm64Shape = default;
-        letter = arm64_shape(form, kind, word, &shape) ? arm64_size(shape.size) : b'?';
+    else if kind == b'u' || kind == b'w' { arm64_braces(operand, detail - b'0', element, whole, value, out); }
+    else if kind == b't' { arm64_braces(operand, value.index, 1, 16, value, out); }
+    else if kind == b'f' { arm64_element(base, 8, 1, out); }
+    else if kind == b'e' || kind == b'x' { arm64_element(base, element, value.index, out); }
+    else if kind >= b'1' && kind <= b'8' { arm64_vector(base, 16 / convert(u32, kind - b'0'), 16, out); }
+    else if kind == b'y' { arm64_vector(base, element == 0 ? 2 : element, element == 0 ? 4 : element * 2, out); }
+    else if kind == b'z' { arm64_vector(base, 2, whole / 2, out); }
+    else {
+        arm64_vector(base, kind == b'b' ? 1 : kind == b'h' ? 2 : kind == b's' ? 4 : kind == b'd' ? 8 : kind == b'p' || kind == b'l' || kind == b'k' ? element * 2 : element,
+            kind == b'l' || kind == b'k' ? 16 : whole, out);
     }
-    if letter == b'?' { return false; }
-    backend_text_append(out, &letter, 1);
-    backend_decimal(out, number);
-    return true;
 }
-fn arm64_condition(number: u32, out: vector(u8)*): void { isa_word(out, "eq ne hs lo mi pl vs vc hi ls ge lt gt le al nv", number); }
 
-fn arm64_text(table: IsaTable*, form: IsaForm*, word: u32, out: vector(u8)*): bool {
-    if form.rule == Arm64Rule.Same && arm64_part(word, 5, 5) != arm64_part(word, 16, 5) { return false; }
-    if form.rule == Arm64Rule.Stack && arm64_part(word, 0, 5) != Arm64Zero && arm64_part(word, 5, 5) != Arm64Zero { return false; }
-    // Two registers can't be loaded if they are the same one.
-    var second = form.operands[1];
-    if second.detail == b'a' && isa_has("RXZP", second.kind) && arm64_part(word, 22, 1) != 0 && arm64_part(word, 0, 5) == arm64_part(word, 10, 5) { return false; }
+// Writes an instruction behind `out`, see IsaProcessor. `names` can be null.
+fn arm64_text(table: IsaTable*, code: IsaCode*, names: ByteSpan*, out: vector(u8)*): void {
     backend_text(out, "\t");
     var between = "\t";
-    for (var name = &table.names.data[form.name]; *name != 0; name += 1) {
-        if *name == b'%' { arm64_condition(word & 15, out); }
+    for (var name = &table.names.data[code.form.name]; *name != 0; name += 1) {
+        if *name == b'%' { arm64_condition(code.condition, out); }
         else if *name == b'_' { backend_text(out, "\t"); between = ", "; }
         else if *name != b'{' { backend_text_append(out, name, 1); }
         else {
             name += 1;
-            if *name == b'a' && arm64_part(word, 23, 1) != 0 { backend_text(out, "a"); }
-            if (*name == b'a' || *name == b'l') && arm64_part(word, 22, 1) != 0 { backend_text(out, "l"); }
-            if *name == b'2' && arm64_part(word, 30, 1) != 0 { backend_text(out, "2"); }
-            if *name == b'b' && word >> 30 < 2 { backend_text(out, word >> 30 == 0 ? "b" : "h"); }
+            if *name == b'a' && (code.order & 2) != 0 { backend_text(out, "a"); }
+            if (*name == b'a' || *name == b'l') && (code.order & 1) != 0 { backend_text(out, "l"); }
+            if *name == b'2' && code.whole == 16 { backend_text(out, "2"); }
+            var size = *name != b'b' ? 0 : name[2] == b'w' ? code.size : code.element;
+            if size == 1 || size == 2 { arm64_letter(size, out); }
             while *name != b'}' { name += 1; }
         }
     }
-    foreach (var &operand in &form.operands) {
-        if operand.kind == 0 { break; }
+    for (var at: usize = 0; at != IsaOperandCount && code.form.operands[at].kind != 0; at++) {
         backend_text(out, between);
         between = ", ";
-        if !arm64_operand(form, *operand, word, out) { return false; }
+        arm64_show(code, code.form.operands[at], &code.values[at], names == null ? default : names[at], out);
     }
-    return true;
+}
+fn arm64_target(code: IsaCode*, at: usize, end: u64, target: u64*): IsaTarget {
+    var operand = code.form.operands[at]; var address = end - Arm64WordBytes;
+    if operand.kind != b'J' && operand.kind != b'A' { return IsaTarget.None; }
+    // adrp leads to a whole page.
+    if operand.detail == b'p' { address &= ~convert(u64, 4095); }
+    *target = address + bits(u64, code.values[at].number);
+    return IsaTarget.Place;
+}
+// What a linker fills in is the last number of an instruction.
+fn arm64_number_at(code: IsaCode*, offset: usize): usize {
+    var found = IsaOperandCount;
+    for (var at: usize = 0 .. IsaOperandCount) { if code.values[at].kind == IsaValueKind.Number || code.values[at].kind == IsaValueKind.Address { found = at; } }
+    return offset == 0 ? found : IsaOperandCount;
 }
 
-// Writes an instruction behind `out`: a tab, its name, a tab and its operands. Returns its form, or
-// null if it is none that is in the table.
-fn arm64_read(table: IsaTable*, word: u32, out: vector(u8)*): IsaForm* {
-    var start = out.length;
-    var search = isa_search(table, word);
-    loop {
-        var form = isa_next(&search);
-        if form == null || arm64_text(table, form, word, out) { return form; }
-        out.length = start;
-    }
-}
+var Arm64WordBytes: usize = 4;
 fn arm64_word(data: u8*): u32 {
     return convert(u32, data[0]) | convert(u32, data[1]) << 8 | convert(u32, data[2]) << 16 | convert(u32, data[3]) << 24;
 }
-// The same with the interface of x64_instruction: it returns the number of bytes, or 0.
+// Reads the word at the beginning of `data`, see IsaProcessor.
+fn arm64_read_bytes(table: IsaTable*, data: u8*, count: usize, code: IsaCode*): usize {
+    return count >= Arm64WordBytes && arm64_read(table, arm64_word(data), code) ? Arm64WordBytes : 0;
+}
 fn arm64_instruction(table: IsaTable*, data: u8*, count: usize, out: vector(u8)*): usize {
-    return count >= 4 && arm64_read(table, arm64_word(data), out) != null ? 4 : 0;
+    var code: IsaCode;
+    var length = arm64_read_bytes(table, data, count, &code);
+    if length != 0 { arm64_text(table, &code, null, out); }
+    return length;
 }

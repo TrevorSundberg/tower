@@ -130,7 +130,7 @@ fn sem_constructor_dispose(c: SemanticContext*): void {
 fn sem_constructor_prepared(c: SemanticContext*, node: void*): FoundationType* {
     if c.type_constructors == null { return null; }
     node = sem_surface_unwrap(node);
-    while (sem_is(node, "CoreTypeArgument") || sem_is(node, "CoreCallArgument") || sem_is(node, "CoreOperand"))
+    while (sem_is(node, Rule.CoreTypeArgument) || sem_is(node, Rule.CoreCallArgument) || sem_is(node, Rule.CoreOperand))
         && sem_child_count(node) == 1 { node = sem_surface_unwrap(sem_child(node, 0)); }
     var result = bits(SemanticConstructor*, entity_component_data(entity_component_get(node, c.type_constructors)));
     if result == null || result.phase != SemanticConstructorPhase.Ready { return null; }
@@ -153,7 +153,7 @@ fn sem_type_query_binding(c: SemanticContext*, node: void*, value: void*): bool 
             if type.scalar == SType && type.pointers == 0 { return true; }
         }
     }
-    if (!sem_is(node, "CoreType") && !sem_is(node, "CoreCall")) || sem_member(node, "args") == null { return false; }
+    if (!sem_is(node, Rule.CoreType) && !sem_is(node, Rule.CoreCall)) || sem_member(node, "args") == null { return false; }
     var name_node = sem_member(node, "name");
     var name = sem_identifier(c, name_node);
     if !sem_ok(c) { return default; }
@@ -194,10 +194,10 @@ fn sem_constructor_wrapper_definition(c: SemanticContext*, definition: void*): v
         if !sem_push_checked(c, seen, definition) { return null; }
         var error: u8* = null;
         var returned = generic_type_result_read(definition, &error);
-        if error != null || !sem_is(returned, "CoreCall") { return null; }
+        if error != null || !sem_is(returned, Rule.CoreCall) { return null; }
         var callee = sem_member(returned, "name");
         var called = sem_identifier(c, callee);
-        var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
+        var parameters = sem_collect(c, sem_member(definition, "params"), Rule.CoreParameter);
         if !sem_ok(c) { return null; }
         var numeric = false;
         for (var i = 0 .. parameters.length) {
@@ -259,7 +259,7 @@ export fn sem_constructor_add(c: SemanticContext*, node: void*, parent: Semantic
 fn sem_constructor_roots(c: SemanticContext*, result: SemanticDeclaration*, scan: vector(DeclarationScan)*): void {
     var work = result.constructor;
     if work.phase == SemanticConstructorPhase.Parameters {
-        var parameters = sem_collect(c, sem_member(work.definition, "params"), "CoreParameter");
+        var parameters = sem_collect(c, sem_member(work.definition, "params"), Rule.CoreParameter);
         if !sem_ok(c) { return; }
         for (var i = 0 .. parameters.length) {
             if !generic_type_parameter(c.generics, work.definition, i) {
@@ -277,7 +277,7 @@ fn sem_constructor_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
     }
     if work.phase != SemanticConstructorPhase.Call { return; }
     var node = result.subject;
-    var args = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+    var args = sem_collect(c, sem_member(node, "args"), sem_is(node, Rule.CoreCall) ? Rule.CoreCallArgument : Rule.CoreTypeArgument);
     if !sem_ok(c) { return; }
     var definition = work.definition;
     if definition == null && sem_type_identity_call(c, node) {
@@ -285,7 +285,7 @@ fn sem_constructor_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
         return;
     }
     if definition == null || args.length != generic_parameter_count(c.generics, definition) { return; }
-    var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
+    var parameters = sem_collect(c, sem_member(definition, "params"), Rule.CoreParameter);
     if !sem_ok(c) { return; }
     for (var i = 0 .. args.length) {
         var type = generic_type_parameter(c.generics, definition, i);
@@ -328,7 +328,7 @@ fn sem_constructor_step(c: SemanticContext*, result: SemanticDeclaration*): bool
     var work = result.constructor;
     match work.phase {
         SemanticConstructorPhase.Parameters => {
-            var parameters = sem_collect(c, sem_member(work.definition, "params"), "CoreParameter");
+            var parameters = sem_collect(c, sem_member(work.definition, "params"), Rule.CoreParameter);
             if !sem_ok(c) { return false; }
             work.phase = SemanticConstructorPhase.Call;
             for (var i = 0 .. parameters.length) {
@@ -424,7 +424,7 @@ fn sem_constructor_step(c: SemanticContext*, result: SemanticDeclaration*): bool
             var scratch_entry81 = sem_state(c, c.source_bases, work.syntax);
             if scratch_entry81 == null { return default; }
             scratch_entry81.number = sem_source_base(c, work.definition);
-            if sem_is(work.syntax, "CoreStruct") {
+            if sem_is(work.syntax, Rule.CoreStruct) {
                 sem_type_header(c, work.syntax, sem_instance_name(c, work.definition, work.arguments));
                 if !sem_ok(c) { return false; }
                 work.type = sem_get(work.syntax).type;

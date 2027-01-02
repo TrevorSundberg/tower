@@ -1,0 +1,25 @@
+import tower;
+import ..tests.engines.common;
+import library.intgine.simulation_entities;
+
+// Copies a tree of 257 entities with its parents and children, and removes the copy again. The
+// input says how often. ../intgine/crude_port has the comparison with C#.
+var Members: usize = 257;
+fn work(rounds: u64, sum: Sum*): void {
+    var entities: CrudeEntityStore = default; var ids: CrudeEntityHandle[257];
+    crude_entity_store_init(&entities, convert(usize, hidden(1984))); defer crude_entity_store_dispose(&entities);
+    for (var i: usize = 0 .. Members) {
+        ids[i] = crude_entity_store_create(&entities);
+        if i > 0 { crude_entity_store_set_parent(&entities, ids[i], ids[(i - 1) / 4]); }
+    }
+    for (var round: u64 = 0 .. rounds) {
+        var clone = crude_entity_store_clone_subtree(&entities, ids[0]);
+        crude_entity_store_mark_destroy_recursive(&entities, clone);
+        if entities.destruction_queue.length != Members { trap("The copy has another size", 1); }
+        for (var i: usize = 0 .. Members) { var member = entities.destruction_queue.data[i]; sum.any(member.index); sum.any(member.generation); }
+        if crude_entity_store_flush_destroy(&entities) != Members { trap("The copy is not gone", 1); }
+    }
+}
+var result: Sum = default;
+work(number(), &result);
+show("entity_clones", result.value);

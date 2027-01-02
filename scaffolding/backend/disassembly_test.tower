@@ -2,11 +2,12 @@ import tower;
 import library.testing;
 import .library.byte_span;
 import .library.vector;
+import bindings;
 import disassembly;
 import elf_types;
+import instructions_native;
 import macho_types;
 import object_code;
-import object_code_types;
 import pe_types;
 import targets_native;
 import text;
@@ -39,13 +40,19 @@ fn found(bytes: ByteSpan, out: vector(u8)*): bool {
     var good = object_open(&object, bytes);
     out.length = 0;
     backend_text(out, "");
-    foreach (var &section in &object.sections) {
+    for (var number: usize = 0 .. object.sections.length) {
+        var section = &object.sections.data[number];
+        if section.bytes.length == 0 { continue; }
         backend_text_append(out, section.name.data, section.name.length);
         backend_text(out, " "); backend_decimal(out, section.address); backend_text(out, ":");
         for (var i: usize = 0 .. section.bytes.length) { backend_text(out, " "); backend_decimal(out, section.bytes.data[i]); }
         foreach (var &name in &object.names) {
-            if name.section != section.number { continue; }
+            if name.section != number { continue; }
             backend_text(out, ", "); backend_text_append(out, name.name.data, name.name.length); backend_text(out, " "); backend_decimal(out, name.address);
+        }
+        foreach (var &link in &object.links) {
+            if link.section != number { continue; }
+            backend_text(out, ", "); backend_decimal(out, link.address); backend_text(out, " gets "); backend_link_text(&object, link, link.address, out);
         }
     }
     return good;
@@ -54,14 +61,19 @@ fn expect_code(file: TestFile*, wanted: u8*): void {
     var out: vector(u8) = default; defer vector_dispose(&out);
     assert(found({data: &file.bytes[0], length: file.length}, &out));
     assert(backend_equal(out.data, wanted));
-    // Files that end too early. What stands behind their end must not matter.
-    var other: vector(u8) = default; defer vector_dispose(&other);
+    expect_no_more({data: &file.bytes[0], length: file.length});
+}
+// Files that end too early. What stands behind their end must not matter.
+fn expect_no_more(file: ByteSpan): void {
+    var shorter: vector(u8) = default; var out: vector(u8) = default; var other: vector(u8) = default;
+    defer { vector_dispose(&shorter); vector_dispose(&out); vector_dispose(&other); }
     for (var length: usize = 0 .. file.length) {
-        var shorter: TestFile = *file;
-        fill(&shorter.bytes[length], 0, sizeof(decltype(shorter.bytes)) - length);
-        var good = found({data: &shorter.bytes[0], length: length}, &out);
-        fill(&shorter.bytes[length], 255, sizeof(decltype(shorter.bytes)) - length);
-        assert(found({data: &shorter.bytes[0], length: length}, &other) == good && backend_equal(out.data, other.data));
+        shorter.length = 0;
+        backend_text_append(&shorter, file.data, file.length);
+        fill(shorter.data + length, 0, file.length - length);
+        var good = found({data: shorter.data, length: length}, &out);
+        fill(shorter.data + length, 255, file.length - length);
+        assert(found({data: shorter.data, length: length}, &other) == good && backend_equal(out.data, other.data));
     }
 }
 
@@ -131,6 +143,13 @@ test() {
     expect_code(&file, ".text$long_name 0: 1 2 3 4 5 6 7 8, start 0, again 0, end 4");
     coff_file(&file, true);
     expect_code(&file, ".text$long_name 0: 1 2 3 4 5 6 7 8, start 0, again 0, end 4");
+    // Visual C++ says by the kind that the instruction goes on for one more byte behind the address.
+    // LLVM's assembler never does.
+    coff_file(&file, false);
+    var patch = convert(u64, file.length);
+    put(&file, PeObjectHeaderBytes + PeSectionAt.Relocations, 4, patch); put(&file, PeObjectHeaderBytes + PeSectionAt.RelocationCount, 2, 1);
+    put(&file, patch, 4, 2); put(&file, patch + PeRelocationAt.Symbol, 4, 5); put(&file, patch + PeRelocationAt.Kind, 2, PeRelocation.Relative32_1);
+    expect_code(&file, ".text$long_name 0: 1 2 3 4 5 6 7 8, start 0, again 0, end 4, 2 gets other+0x60503fe");
 }
 
 // A program for Windows. Its code ends before the page does, and it has no names.
@@ -197,8 +216,82 @@ test() {
     // Nobody knows the first byte.
     put(&file, 64, 8, 0x90909090c3909006);
     expect_listing(&file, "x86_64-unknown-linux-gnu", "\n.text$long_name:\nagain:\n0x00000000  .byte 0x06\n0x00000001  \tnop\n0x00000002  \tnop\n0x00000003  \tret\nend:\n0x00000004  \tnop\n0x00000005  \tnop\n0x00000006  \tnop\n0x00000007  \tnop\n");
+    // Without a name at its target a jump shows the address.
+    put(&file, 64, 8, 0xe8f8ebfaeb00eb00);
+    expect_listing(&file, "x86_64-unknown-linux-gnu", "\n.text$long_name:\nagain:\n0x00000000  \tadd\tbl, ch\n0x00000002  \tadd\tbl, ch\nend:\n0x00000004  \tcli\n0x00000005  \tjmp\t0xffffffffffffffff\n0x00000007  .byte 0xe8\n");
     // LLVM reads the first one, because our table has no AVX-512. A name within an instruction isn't
     // shown, but the one behind it.
     put(&file, 64, 8, 0x90c3c158487cf162); put(&file, 120 + 4 * ElfSymbolBytes + ElfSymbolAt.Value, 8, 6);
     expect_listing(&file, "x86_64-unknown-linux-gnu", "\n.text$long_name:\nstart:\n0x00000000  \tvaddps\tzmm0, zmm0, zmm1\nagain:\n0x00000006  \tret\n0x00000007  \tnop\n");
+}
+
+extern fn LLVMInitializeAArch64AsmParser(): void;
+extern fn LLVMSetModuleInlineAsm2(module: void*, text: u8*, length: usize): void;
+// Makes an object of a text with LLVM's assembler, and returns it in a buffer of LLVM.
+fn assembled(triple: u8*, before: u8*, body: u8*): void* {
+    backend_initialize_targets(); LLVMInitializeAArch64AsmParser();
+    var text: vector(u8) = default; defer vector_dispose(&text);
+    backend_text(&text, before); backend_text(&text, body);
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var module = LLVMModuleCreateWithNameInContext("listing", context); defer LLVMDisposeModule(module);
+    var target: void* = null; var error: u8* = null; var object: void* = null;
+    assert(LLVMGetTargetFromTriple(triple, &target, &error) == 0);
+    var machine = LLVMCreateTargetMachine(target, triple, "", "", 0, 0, 0); defer LLVMDisposeTargetMachine(machine);
+    LLVMSetTarget(module, triple); LLVMSetModuleInlineAsm2(module, text.data, text.length);
+    var object_file: u32 = 1;
+    assert(LLVMTargetMachineEmitToMemoryBuffer(machine, module, object_file, &error, &object) == 0);
+    return object;
+}
+// The listing of an assembled text, without its addresses. It has to be the text again, or `wanted`.
+fn expect_assembled(triple: u8*, before: u8*, body: u8*, wanted: u8*): void {
+    var object = assembled(triple, before, body); defer LLVMDisposeMemoryBuffer(object);
+    var bytes: ByteSpan = {data: LLVMGetBufferStart(object), length: LLVMGetBufferSize(object)};
+    var decoder = backend_disassemble(bytes.data, bytes.length, triple); defer backend_disassembly_close(decoder);
+    var out: vector(u8) = default; defer vector_dispose(&out);
+    var lines = span_lines(backend_disassembly_text(decoder));
+    foreach (var &line in &lines) {
+        // An empty line and the name of the section come first.
+        if line.length == 0 || span_equal(*line, ".text:") || span_equal(*line, "__text:") { continue; }
+        var begin: usize = span_starts_with(*line, "0x") ? text_length("0x00000000  ") : 0;
+        backend_text_append(&out, line.data + begin, line.length - begin); backend_text(&out, "\n");
+    }
+    if !backend_equal(out.data, wanted == null ? body : wanted) { puts(out.data); assert(false); }
+    if bytes.length < 4096 { expect_no_more(bytes); }
+}
+extern fn puts(text: u8*): i32;
+
+// What an assembler says about a number comes back as it was, for each kind that our compilers write.
+var X64Before: u8* = ".intel_syntax noprefix\n.data\n.quad 0\ncounter: .quad 0\n.quad 0\n.text\n";
+test() {
+    expect_assembled("x86_64-unknown-linux-gnu", X64Before,
+        "start:\n\tcall\tmemcpy\n\tjmp\texit\n\tmov\trax, qword ptr [rip + stdout@GOTPCREL]\n\tcall\tqword ptr [rip + puts@GOTPCREL]\n\tlea\trdi, [rip + other+0x10]\n\tlea\trdi, [rip + other-0x10]\n\tcmp\tdword ptr [rip + other], 0x5\n\tmov\tedi, offset other\n\tmov\tqword ptr [rip + other], offset exit\n\tmovabs\trdi, offset other+0x1\n\tmov\teax, dword ptr [4*rcx + other]\n\tmov\tdword ptr [rax + 8*rcx + other+0x4], 0x7\n\tcall\tstart\n\tret\n", null);
+    // A name of its own file becomes the place in its section, unless a name stands exactly there.
+    expect_assembled("x86_64-unknown-linux-gnu", X64Before,
+        "start:\n\tlea\trdi, [rip + counter]\n\tlea\trdi, [rip + counter+0x4]\n\tcmp\tbyte ptr [rip + counter-0x8], 0x5\n\tjmp\t.Lend\n\tjne\tstart\n.Lend:\n\tret\n",
+        "start:\n\tlea\trdi, [rip + counter]\n\tlea\trdi, [rip + .data+0xc]\n\tcmp\tbyte ptr [rip + .data], 0x5\n\tjmp\t0x19\n\tjne\tstart\n\tret\n");
+}
+test() {
+    expect_assembled("x86_64-pc-windows-msvc", X64Before,
+        "start:\n\tcall\tmemcpy\n\tjmp\texit\n\tmov\trax, qword ptr [rip + __imp_puts]\n\tlea\trcx, [rip + other+0x10]\n\tcmp\tdword ptr [rip + other], 0x5\n\tcmp\tbyte ptr [rip + other], 0x5\n\tcmp\tword ptr [rip + other], 0x500\n\tmovabs\trdi, offset other+0x100000001\n\tmov\teax, dword ptr [rdx + 4*rcx + other@IMGREL]\n\tcall\tstart\n\tret\n", null);
+    // A rare kind stands behind the instruction.
+    expect_assembled("x86_64-pc-windows-msvc", X64Before, "start:\n\tmov\teax, dword ptr [rcx + other@SECREL32+0x4]\n\tret\n",
+        "start:\n\tmov\teax, dword ptr [rcx + 0x4]\t; other+0x4 by relocation 11\n\tret\n");
+}
+test() {
+    expect_assembled("x86_64-apple-macosx11.0.0", X64Before,
+        "start:\n\tcall\t_memcpy\n\tjmp\t_exit\n\tmov\trax, qword ptr [rip + _puts@GOTPCREL]\n\tlea\trdi, [rip + _other+0x10]\n\tcmp\tdword ptr [rip + _other], 0x5\n\tcmp\tbyte ptr [rip + _other], 0x5\n\tcmp\tword ptr [rip + _other], 0x500\n\tmovabs\trdi, offset _other+0x100000001\n\tmov\trdi, qword ptr [rip + _lane@TLVP]\n\tcall\tstart\n\tret\n", null);
+    // Here the sections of an object have addresses. This name doesn't get into the file.
+    expect_assembled("x86_64-apple-macosx11.0.0", ".intel_syntax noprefix\n.data\n.quad 0\nLplace: .quad 0\n.text\n",
+        "start:\n\tlea\trdi, [rip + Lplace]\n\tret\n", "start:\n\tlea\trdi, [rip + __data+0x8]\n\tret\n");
+}
+test() {
+    expect_assembled("aarch64-unknown-linux-gnu", ".data\n.xword 0\ncounter: .xword 0\n.text\n",
+        "start:\n\tbl\tmemcpy\n\tb\texit\n\tadrp\tx8, :got:stdout\n\tldr\tx8, [x8, :got_lo12:stdout]\n\tadrp\tx0, other+0x10\n\tadd\tx0, x0, :lo12:other+0x10\n\tldrb\tw1, [x0, :lo12:other]\n\tldrh\tw1, [x0, :lo12:other]\n\tldr\tw1, [x0, :lo12:other]\n\tldr\tx1, [x0, :lo12:other]\n\tldr\tq1, [x0, :lo12:other]\n\tadr\tx2, other\n\tldr\tx3, other\n\tb.ne\tother\n\tcbz\tx3, other\n\ttbz\tw3, #0x4, other\n\tbl\tstart\n\tret\n", null);
+    expect_assembled("aarch64-unknown-linux-gnu", ".data\n.xword 0\ncounter: .xword 0\n.text\n",
+        "start:\n\tadrp\tx0, counter\n\tadd\tx0, x0, :lo12:counter\n\tldr\tx0, [x0, :lo12:counter-0x8]\n\tcbz\tx0, .Lend\n\tmovz\tx1, #:abs_g1:other+0x4\n.Lend:\n\tret\n",
+        "start:\n\tadrp\tx0, counter\n\tadd\tx0, x0, :lo12:counter\n\tldr\tx0, [x0, :lo12:.data]\n\tcbz\tx0, 0x14\n\tmovz\tx1, #0x0, lsl #16\t; other+0x4 by relocation 265\n\tret\n");
+}
+test() {
+    expect_assembled("arm64-apple-macosx11.0.0", "",
+        "start:\n\tbl\t_memcpy\n\tb\t_exit\n\tadrp\tx8, _stdout@GOTPAGE\n\tldr\tx8, [x8, _stdout@GOTPAGEOFF]\n\tadrp\tx0, _other+0x10@PAGE\n\tadd\tx0, x0, _other+0x10@PAGEOFF\n\tldr\tx1, [x0, _other@PAGEOFF]\n\tldr\tq1, [x0, _other@PAGEOFF]\n\tbl\tstart\n\tret\n", null);
 }

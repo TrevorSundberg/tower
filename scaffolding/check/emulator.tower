@@ -64,6 +64,7 @@ struct Emulator {
     options: EmulatorOptions;
     process: ChildProcess;      // QEMU, while a program runs or the machine waits for one
     running: bool;
+    ended: bool;                // QEMU ended by itself, and process.status says how
     helped: bool;               // the processor's help is on
     listener: i64;
     booted: u64;                // when
@@ -200,6 +201,7 @@ fn emulator_boot(emulator: Emulator*): bool {
 
 // Ends QEMU and gives back everything that belongs to it.
 fn emulator_halt(emulator: Emulator*): void {
+    emulator.ended = emulator.running && process_ended(&emulator.process);
     if emulator.running { process_stop(&emulator.process); }
     // This ends the thread, too: nobody can answer it any more.
     tower_atomic_store_release_u32(&emulator.gone, 1);
@@ -323,7 +325,8 @@ fn emulator_close(emulator: Emulator*): void {
     emulator.fault.dispose();
 }
 
-// Adds the end of what QEMU and the kernel wrote.
+// Adds the end of what QEMU and the kernel wrote, and how QEMU ended. Often that is all there is: when
+// Windows ends a program, it only leaves a number, which its documentation lists in hexadecimal.
 fn emulator_explain(emulator: Emulator*): void {
     var names: u8*[2] = {"qemu.txt", "console.txt"};
     foreach (var name in &names) {
@@ -331,6 +334,11 @@ fn emulator_explain(emulator: Emulator*): void {
         defer { bytes_dispose(&path); bytes_dispose(&text); }
         if !path_join(&path, emulator.options.folder, name) || file_read_all(path.data, 1048576, &text) != 0 { continue; }
         emulator.fault.text(span_slice({data: text.data, length: text.length}, text.length > 4000 ? text.length - 4000 : 0, text.length));
+    }
+    if emulator.ended {
+        emulator.fault.format("QEMU ended with status {}").value(emulator.process.status);
+        if emulator.process.status < 0 { emulator.fault.text(" (0x").hex(bits(u32, emulator.process.status), 8).text(")"); }
+        emulator.fault.text("\n");
     }
     var fault = emulator.fault.c_text();
     emulator.result.fault = fault == null || fault[0] == 0 ? "The emulator failed" : fault;
@@ -343,6 +351,10 @@ struct EmulatorTalk { emulator: Emulator*; stream: i64; out: ByteBuffer; }
 fn emulator_converse(context: void*): void {
     var emulator = bits(Emulator*, context);
     emulator.failed = !emulator_talk(emulator);
+    // QEMU closes its line a moment before it ends, and how it ends says more than that.
+    for (var i: u32 = 0; i < 20 && emulator.failed && emulator.fault.span().length == 0 && tower_atomic_load_acquire_u32(&emulator.gone) == 0; i++) {
+        thread_sleep_until(clock_now() + 100000000);
+    }
     tower_atomic_store_release_u32(&emulator.finished, 1);
 }
 fn emulator_talk(emulator: Emulator*): bool {

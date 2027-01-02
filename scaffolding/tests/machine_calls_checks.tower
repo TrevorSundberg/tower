@@ -1,0 +1,59 @@
+import tower;
+
+// The rest of the program in machine_calls.tower. Its handmade functions call look_around, and from there this
+// looks for all callers, as Windows, a debugger or C++ does. Two registers must have in each of them
+// what that function put there. This has to be compiled without the optimizer, so that each function has a frame.
+
+extern fn three_calls(): i32;
+// Where the first four of the handmade functions begin. It is the fifth one.
+extern fn three_places(): u64*;
+
+// A function that has called another one: where it goes on, its stack, and the two registers.
+struct FoundCaller { place: u64; stack: u64; first: u64; second: u64; }
+// Gives each caller to a function until that one has seen enough, and begins with its own caller.
+var WalkCallers: type = function(void, function(bool, FoundCaller*));
+
+struct CallsWatch {
+    depth: u32;
+    program: FoundCaller; remembers: bool;      // The function that calls three_calls.
+    right: bool; looks: u32; right_looks: u32;
+    traps: bool; before_trap: u32;              // look_around wants the trap, and so many calls of it come before that.
+}
+var watch: CallsWatch;
+fn calls_arm64(): bool { return *bits(u8*, *three_places()) != 83; }   // The first one begins with "push rbx" on x64.
+
+fn calls_found(caller: FoundCaller*): bool {
+    var depth = watch.depth++; var places = three_places();
+    if watch.remembers { watch.program = *caller; return depth == 0; }
+    if depth < 2 { return true; }               // calls_look and look_around
+    if depth == 6 {
+        watch.right = caller.stack == watch.program.stack && caller.first == watch.program.first && caller.second == watch.program.second;
+        return false;
+    }
+    var function_number = 5 - depth; var end = depth == 2 ? bits(u64, three_places) : places[function_number + 1];
+    var first: u64 = depth == 5 ? 77 : 40; var second = depth == 5 ? 88 : places[2];
+    return caller.place > places[function_number] && caller.place <= end && caller.first == first && caller.second == second;
+}
+fn calls_look(walk: WalkCallers): void {
+    watch.depth = 0; watch.right = false;
+    walk(calls_found);
+}
+// What look_around returns when it has called calls_look.
+fn calls_answer(): i32 {
+    watch.looks++;
+    if watch.right { watch.right_looks++; } else { print(watch.depth); }    // so many callers, and the last is wrong
+    if !watch.traps { return watch.right ? 0 : 1; }
+    if watch.looks > watch.before_trap { print(watch.right); }
+    return 1;
+}
+fn calls_program(walk: WalkCallers): void {
+    watch.remembers = true;
+    calls_remember(walk);
+    watch.remembers = false;
+    print(three_calls());
+    print(watch.looks != 0 && watch.looks == watch.right_looks);
+    // Now the function with the trap jumps there, and looks around once more in front of it.
+    watch.traps = true; watch.before_trap = watch.looks; watch.looks = 0;
+    three_calls();
+}
+fn calls_remember(walk: WalkCallers): void { watch.depth = 0; walk(calls_found); }

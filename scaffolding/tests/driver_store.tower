@@ -1,0 +1,268 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.process_environment;
+import library.program;
+import library.text_builder;
+import library.threads;
+import library.vector;
+
+// driver_store COMPILER EXAMPLES, in an empty folder: the compiler has to do the same with --store as without it,
+// whatever is in that folder. See host/driver_results.tower.
+
+var compiler: u8*;
+var examples: u8*;
+var largest: usize = 67108864;
+var surroundings: u8** = null;      // the environment of the compiler, or null for this program's
+
+fn must(ok: bool, wanted: u8*, about: u8*): void {
+    if ok { return; }
+    program_print(wanted); program_print(about); program_exit(1);
+}
+fn read(path: u8*): ByteBuffer {
+    var text: ByteBuffer = default;
+    must(file_read_all(path, largest, &text) == 0, "There is no such file:", path);
+    return text;
+}
+fn write(path: u8*, text: ByteSpan): void {
+    var file: void* = null;
+    must(file_open_write(path, &file) == 0 && file_write_at(file, 0, text.data, text.length) == 0 && file_finish(file) == 0, "Cannot write a file:", path);
+}
+fn span(text: ByteBuffer): ByteSpan { return {data: text.data, length: text.length}; }
+
+// What one run of the compiler did.
+struct Result {
+    status: i32;
+    said: TextBuilder;      // without what --timings adds
+    output: ByteBuffer;
+    depfile: ByteBuffer;
+    used: u64;              // results from the store
+    made: u64;              // and new ones in it
+    counted: bool;          // whether --timings has said that
+}
+struct Run { process: ChildProcess; number: u8*; ended: bool; }
+
+// `words` are the source and the options of the program, with spaces between them, and @ is the folder of the examples.
+// `store` is a folder, or empty. Files of this run have `number` in their names.
+fn start(words: u8*, store: u8*, jobs: u8*, number: u8*): Run {
+    var arguments: vector(u8*) = default; defer arguments.dispose();
+    arguments.push(compiler);
+    var parts = span_split(words, " ");
+    foreach (var &part in &parts) {
+        var word: TextBuilder = default;
+        if part.length != 0 && part.data[0] == b'@' { word.text(examples).text(span_slice(*part, 1, part.length)); } else { word.text(*part); }
+        arguments.push(word.c_text());
+    }
+    if store[0] != 0 { arguments.push("--store"); arguments.push(store); }
+    var more: u8*[7] = {"--timings", "--jobs", jobs, "-o", numbered("output", number), "--depfile", numbered("depfile", number)};
+    var count: usize = span_contains(words, "--interpret") || span_contains(words, "--test") ? 3 : 7;
+    for (var i: usize = 0 .. count) { arguments.push(more[i]); }
+    must(arguments.push(null), "Out of memory", "");
+    file_remove(more[4]); file_remove(more[6]);
+    var run: Run = {number: number, ..default};
+    var options: ProcessOptions = {output: numbered("said", number), environment: surroundings, ..default};
+    must(process_open(&run.process, arguments.data, &options), "Cannot run", compiler);
+    return run;
+}
+fn numbered(name: u8*, number: u8*): u8* { var text: TextBuilder = default; text.text(name).text(number); return text.c_text(); }
+fn number_after(line: ByteSpan, words: u8*): u64 {
+    var number: u64 = 0; var at: usize = 0;
+    while !span_starts_with(span_slice(line, at, line.length), words) { at++; }
+    at += text_length(words);
+    while at < line.length && line.data[at] >= b'0' && line.data[at] <= b'9' { number = number * 10 + convert(u64, line.data[at] - b'0'); at++; }
+    return number;
+}
+fn finish(run: Run*): Result {
+    must(run.ended || process_wait(&run.process), "Cannot run", compiler);
+    var result: Result = {status: run.process.status, ..default};
+    var said = read(numbered("said", run.number));
+    var lines = span_lines(span(said));
+    foreach (var &line in &lines) {
+        if span_starts_with(*line, "Tower timings (ms): {") || span_starts_with(*line, "The language ") || span_starts_with(*line, "Imported modules: ") { continue; }
+        if span_starts_with(*line, "No results are kept in ") { continue; }
+        if span_starts_with(*line, "Kept results: ") {
+            result.counted = true;
+            result.used = number_after(*line, "Kept results: ");
+            result.made = number_after(*line, " used, ");
+            continue;
+        }
+        result.said.text(*line).text("\n");
+    }
+    if file_exists(numbered("output", run.number)) { result.output = read(numbered("output", run.number)); }
+    if file_exists(numbered("depfile", run.number)) { result.depfile = read(numbered("depfile", run.number)); }
+    return result;
+}
+fn compile(words: u8*, store: u8*, jobs: u8*): Result { var run = start(words, store, jobs, ""); return finish(&run); }
+fn same(words: u8*, first: Result*, second: Result*): void {
+    must(first.status == second.status, "Another status with a store:", words);
+    must(span_equal(first.said.span(), second.said.span()), "Another text with a store:", words);
+    must(span_equal(span(first.output), span(second.output)), "Another output with a store:", words);
+    must(span_equal(span(first.depfile), span(second.depfile)), "Another depfile with a store:", words);
+}
+fn counts(words: u8*, result: Result*, used: u64, made: u64): void {
+    if result.counted && result.used == used && result.made == made { return; }
+    program_print("The compiler has used"); print(result.used); program_print("results and made"); print(result.made);
+    program_print("instead of"); print(used); print(made);
+    must(false, "for", words);
+}
+
+// Every form of output, with the number of results that it takes from LLVM: one for the passes, and one for the object.
+// They share a folder, so no two of them may make the same object.
+struct Form { words: u8*; results: u64; }
+var forms: Form[17] = {{"print.tower", 2}, {"print.tower --no-optimize", 1}, {"loops.tower --library --emit object", 2},
+    {"@/templates.tower --emit object --target linux", 2}, {"@/structs.tower --emit object --target wasm32-unknown-unknown", 2},
+    {"@/collections.tower --emit object --target mac-arm", 2}, {"@/match.tower --emit object --target linux-arm --optimize size", 2},
+    {"first.tower --unit second.tower", 4}, {"loops.tower --library --emit wasm-module --target wasm32-unknown-unknown --export add_rows", 2},
+    {"print.tower --emit llvm-optimized", 0}, {"print.tower --emit foundation", 0}, {"print.tower --emit c", 0}, {"print.tower --interpret", 0},
+    {"--test @/increment_test.tower", 0}, {"wrong.tower", 0}, {"trap.tower", 2}, {"@/structs.tower --emit object --raw-ir raw --optimized-ir optimized", 1}};
+fn write_sources(): void {
+    write("print.tower", "import tower;\nprint(42);\n");
+    write("trap.tower", "import tower;\nvar n = 3;\nif n > 2 { trap(\"too large\", 0); }\n");
+    write("wrong.tower", "import tower;\nvar x: i32 = \"text\";\n");
+    write("first.tower", "import tower;\nextern fn second_number(n: i32): i32;\nprint(second_number(20));\n");
+    write("second.tower", "import tower;\nexport fn second_number(n: i32): i32 { return n * 3 + 1; }\n");
+    write("loops.tower", loops);
+}
+// What the vectorizer of loops, the one of straight code and each processor make something else of.
+var loops = "import tower;\nexport fn add_rows(a: f32*, b: f32*, n: usize): void { for (var i: usize = 0 .. n) { a[i] = a[i] * b[i] + 3.0; } }\nexport fn add_four(a: i32*, b: i32*): void { a[0] += b[0]; a[1] += b[1]; a[2] += b[2]; a[3] += b[3]; }\nexport fn sum_of(a: f32*, n: usize): f32 { var sum: f32 = 0.0; for (var i: usize = 0 .. n) { sum += a[i]; } return sum; }\nvar number: i32 = 5;\nexport fn next_number(): i32 { number = number * 3; return number; }\n";
+fn check_forms(): void {
+    foreach (var &form in &forms) {
+        var without = compile(form.words, "", "1");
+        must(!without.counted, "There are results without a store:", form.words);
+        must((without.status == 0) == !span_equal(form.words, "wrong.tower"), "The compiler ends with another status for", form.words);
+        var first = compile(form.words, "forms", "8");
+        same(form.words, &without, &first); counts(form.words, &first, 0, form.results);
+        var second = compile(form.words, "forms", "1");
+        same(form.words, &without, &second); counts(form.words, &second, form.results, 0);
+    }
+}
+
+// Each of these makes another object than the one before it, so a result of one of them is wrong for every other.
+var options: u8*[12] = {"", "--no-optimize", "--optimize size", "--cpu x86-64-v3", "--target-features +avx", "--slp-vectorization off",
+    "--target windows", "--target mac", "--target mac-arm", "--target wasm32-unknown-unknown", "--target wasm32-unknown-unknown --relocation-model static",
+    "--target wasm32-unknown-unknown --target-features +simd128"};
+fn check_options(): void {
+    var before: Result = default;
+    for (var i: usize = 0 .. countof(options)) {
+        var words: TextBuilder = default; words.text("loops.tower --library --emit object");
+        if !span_contains(options[i], "--target ") { words.text(" --target linux"); }
+        if options[i][0] != 0 { words.text(" ").text(options[i]); }
+        var without = compile(words.c_text(), "", "1");
+        must(without.status == 0 && !span_equal(span(without.output), span(before.output)), "An option changes nothing:", words.c_text());
+        before = without;
+        var first = compile(words.c_text(), "options", "1");
+        same(words.c_text(), &without, &first);
+        counts(words.c_text(), &first, 0, i == 1 ? 1 : 2);
+    }
+}
+
+// An edit gives another result, and going back gives the first one again.
+fn check_edits(): void {
+    var words = "loops.tower --library --emit object --target linux";
+    var right = compile(words, "", "1"); var edited = span(read("loops.tower")); var at: usize = 0;
+    while !span_starts_with(span_slice(edited, at, edited.length), "3.0") { at++; }
+    edited.data[at] = b'2';
+    write("loops.tower", edited);
+    var without = compile(words, "", "1"); var with = compile(words, "options", "1");
+    must(!span_equal(span(right.output), span(without.output)), "The edit changes nothing:", words);
+    same(words, &without, &with); counts(words, &with, 0, 2);
+    write("loops.tower", loops);
+    var again = compile(words, "options", "1");
+    same(words, &right, &again); counts(words, &again, 2, 0);
+}
+
+// Programs that start the compiler for somebody else name the folder in the environment. An option goes before it.
+fn check_variable(): void {
+    var words = "loops.tower --library --emit object --target linux";
+    var right = compile(words, "", "1");
+    var environment: Environment = default; defer environment.dispose();
+    must(environment.inherit() && environment.change("TOWER_STORE=options") && environment.change("TOWER_CHECK_CLOSE=1"), "Out of memory", "");
+    surroundings = environment.list();
+    var with = compile(words, "", "1");
+    same(words, &right, &with); counts(words, &with, 2, 0);
+    var another = compile(words, "another", "1");
+    same(words, &right, &another); counts(words, &another, 0, 2);
+    surroundings = null;
+}
+
+// Every file in the folder.
+fn add_file(files: void*, folder: u8*, name: u8*): void { var path: TextBuilder = default; path.text(folder).text("/").text(name); bits(vector(u8*)*, files).push(path.c_text()); }
+struct Look { folder: u8*; files: vector(u8*); }
+fn look_deeper(context: void*, name: u8*, status: FileStatus*): void {
+    var look = bits(Look*, context);
+    if !status.directory { add_file(&look.files, look.folder, name); return; }
+    var inner: Look = {folder: in_folder(look.folder, name), ..default};
+    must(directory_scan(inner.folder, &inner, look_deeper) == 0, "Cannot look into", inner.folder);
+    foreach (var file in &inner.files) { look.files.push(file); }
+}
+fn in_folder(folder: u8*, name: u8*): u8* { var path: TextBuilder = default; path.text(folder).text("/").text(name); return path.c_text(); }
+fn files_in(folder: u8*): vector(u8*) {
+    var look: Look = {folder: folder, ..default};
+    must(directory_scan(folder, &look, look_deeper) == 0, "Cannot look into", folder);
+    return look.files;
+}
+// Damaged files are not used. Where no folder can be, nothing is kept, and the output is right.
+fn check_damage(): void {
+    var words = "loops.tower --library --emit object --target linux";
+    var right = compile(words, "", "1"); var first = compile(words, "damaged", "1");
+    var files = files_in("damaged");
+    must(files.length == 3, "There have to be three results: the library's digest, one for the passes and one for the object", "");
+    for (var place: usize = 0 .. 3) {
+        foreach (var file in &files) { var bytes = read(file); bytes.data[place == 0 ? 0 : place == 1 ? bytes.length / 2 : bytes.length - 1] ^= 4; write(file, span(bytes)); }
+        var with = compile(words, "damaged", "1");
+        same(words, &right, &with); counts(words, &with, 0, 2);
+    }
+    write("file", "text");
+    var with = compile(words, "file", "1");
+    same(words, &right, &with);
+    must(span_equal(span(read("file")), "text"), "The compiler has changed a file:", "file");
+}
+
+// Several compilers use the folder at once, while somebody damages its files.
+fn damage(path: u8*): void {
+    var bytes: ByteBuffer = default; defer bytes_dispose(&bytes); var file: void* = null;
+    // Another program may have it open, or it may be gone.
+    if file_read_all(path, largest, &bytes) != 0 || bytes.length == 0 || file_open_write(path, &file) != 0 { return; }
+    bytes.data[bytes.length / 2] ^= 32;
+    file_write_at(file, 0, bytes.data, bytes.length);
+    file_finish(file);
+}
+fn check_at_once(): void {
+    var words = "@/collections.tower --emit object --target linux";
+    var right = compile(words, "", "1");
+    var numbers: u8*[4] = {"1", "2", "3", "4"}; var runs: Run[4];
+    for (var round = 0; round < 3; round++) {
+        for (var i: usize = 0 .. countof(numbers)) { runs[i] = start(words, "at-once", "1", numbers[i]); }
+        while round == 1 && !runs[3].ended {
+            var files = files_in("at-once");
+            foreach (var file in &files) { damage(file); }
+            thread_sleep_until(clock_now() + 5000000);
+            runs[3].ended = process_ended(&runs[3].process);
+        }
+        for (var i: usize = 0 .. countof(numbers)) {
+            var with = finish(&runs[i]);
+            with.depfile = right.depfile; // it names another output
+            same(words, &right, &with);
+            must(with.counted && with.used + with.made >= 2, "A result is missing:", words);
+        }
+    }
+    var last = compile(words, "at-once", "1");
+    same(words, &right, &last); counts(words, &last, 2, 0);
+}
+
+var given: ByteBuffer[2] = default;
+for (var i: usize = 0 .. 2) { must(program_argument(i, &given[i]), "Usage: driver_store COMPILER EXAMPLES", ""); }
+compiler = given[0].data; examples = given[1].data;
+write_sources();
+check_forms();
+check_options();
+check_edits();
+check_variable();
+check_damage();
+check_at_once();
+program_print("The compiler does the same with a store and without it.");

@@ -249,7 +249,7 @@ parse Statement = CoreDeclare | CoreBlock | CoreIf | CoreLoop | CoreBreak | Core
                  | CoreReturn | CoreStruct | CoreEnum | CoreExternal | CoreExport
                  | TowerMatch | TowerWhile | TowerFor | TowerForeach | TowerDefer
                  | TowerExpressionStatement | CoreAttributed | TowerTest | TowerConditionalDeclaration
-                 | TowerExitStatement;
+                 | TowerExitStatement | CoreLetRegion | CoreNamedRegion | CoreCarryingLoop | CoreSwitch | CoreYield | CoreLabel | CoreFrame;
 parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
     => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
 parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock

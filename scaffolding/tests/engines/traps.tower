@@ -52,4 +52,11 @@ if which == 28 { print(quotient(seven, zero)); }
 if which == 29 { seven / zero; print(1); }
 if which == 30 { var unused = seven % zero; print(1); }
 if which == 31 { convert(u8, one + 255); print(1); }
+// Both functions are so short that they can stand in the place of their calls. The trap names the line of the inner one.
+if which == 32 { print(both(seven, zero)); print(both(seven, seven * 36)); }
 print(999);
+
+fn narrow(value: u64): u8 {
+    return convert(u8, value);
+}
+fn both(a: u64, b: u64): u64 { return narrow(a) + narrow(a + b); }

@@ -9,30 +9,30 @@ tower-nested_branch_blocks-1	library/tests/nested_branch_blocks prints with 1 th
 tower-nested_branch_blocks-4	library/tests/nested_branch_blocks prints with 4 threads
 tower-many_instances-1	library/tests/many_instances prints with 1 thread
 tower-many_instances-4	library/tests/many_instances prints with 4 threads
-tower-selected-sha256-jobs-1	library/library/sha256 with 4 threads
-tower-selected-sha256-jobs-4	library/library/sha256 with 4 threads
-tower-selected-arithmetic-jobs-1	library/library/arithmetic with 4 threads
-tower-selected-arithmetic-jobs-4	library/library/arithmetic with 4 threads
-tower-selected-ar-archive-jobs-1	library/library/ar_archive with 4 threads
-tower-selected-ar-archive-jobs-4	library/library/ar_archive with 4 threads
-tower-selected-base64-jobs-1	library/library/base64 with 4 threads
-tower-selected-base64-jobs-4	library/library/base64 with 4 threads
-tower-selected-decimal-text-jobs-1	library/library/decimal_text with 4 threads
-tower-selected-decimal-text-jobs-4	library/library/decimal_text with 4 threads
-tower-selected-integer-bits-jobs-1	library/library/integer_bits with 4 threads
-tower-selected-integer-bits-jobs-4	library/library/integer_bits with 4 threads
-tower-selected-float-text-jobs-1	library/library/float_text with 4 threads
-tower-selected-float-text-jobs-4	library/library/float_text with 4 threads
-tower-selected-float-text-direct-jobs-1	library/library/float_text with 4 threads	its tests ran there, too
-tower-selected-float-text-direct-jobs-4	library/library/float_text with 4 threads	its tests ran there, too
-tower-selected-float-text-round-trips-jobs-1	library/tests/decimal_round_trips with 4 threads
-tower-selected-float-text-round-trips-jobs-4	library/tests/decimal_round_trips with 4 threads
-tower-selected-float-text-round-trips-direct-jobs-1	library/tests/decimal_round_trips with 4 threads	its tests ran there, too
-tower-selected-float-text-round-trips-direct-jobs-4	library/tests/decimal_round_trips with 4 threads	its tests ran there, too
-tower-selected-crc32-jobs-1	library/library/crc32 with 4 threads
-tower-selected-crc32-jobs-4	library/library/crc32 with 4 threads
-tower-selected-zip-crc32-jobs-1	library/library/zip_archive with 4 threads
-tower-selected-zip-crc32-jobs-4	library/library/zip_archive with 4 threads
+tower-selected-sha256-jobs-1	library/tests of small modules
+tower-selected-sha256-jobs-4	library/tests of small modules
+tower-selected-arithmetic-jobs-1	library/tests of small modules
+tower-selected-arithmetic-jobs-4	library/tests of small modules
+tower-selected-ar-archive-jobs-1	library/tests of small modules
+tower-selected-ar-archive-jobs-4	library/tests of small modules
+tower-selected-base64-jobs-1	library/tests of small modules
+tower-selected-base64-jobs-4	library/tests of small modules
+tower-selected-decimal-text-jobs-1	library/tests of small modules
+tower-selected-decimal-text-jobs-4	library/tests of small modules
+tower-selected-integer-bits-jobs-1	library/tests of small modules
+tower-selected-integer-bits-jobs-4	library/tests of small modules
+tower-selected-float-text-jobs-1	library/tests of small modules
+tower-selected-float-text-jobs-4	library/tests of small modules
+tower-selected-float-text-direct-jobs-1	library/tests of small modules	its tests ran there, too
+tower-selected-float-text-direct-jobs-4	library/tests of small modules	its tests ran there, too
+tower-selected-float-text-round-trips-jobs-1	library/tests of small modules
+tower-selected-float-text-round-trips-jobs-4	library/tests of small modules
+tower-selected-float-text-round-trips-direct-jobs-1	library/tests of small modules	its tests ran there, too
+tower-selected-float-text-round-trips-direct-jobs-4	library/tests of small modules	its tests ran there, too
+tower-selected-crc32-jobs-1	library/tests of small modules
+tower-selected-crc32-jobs-4	library/tests of small modules
+tower-selected-zip-crc32-jobs-1	library/tests of small modules
+tower-selected-zip-crc32-jobs-4	library/tests of small modules
 tower-selected-library-formats-jobs-1	library/tests/library_suites/formats_suite with 4 threads
 tower-selected-library-formats-jobs-4	library/tests/library_suites/formats_suite with 4 threads
 tower-selected-library-media-jobs-1	library/tests/library_suites/media_suite with 4 threads

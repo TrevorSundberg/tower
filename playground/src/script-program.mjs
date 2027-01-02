@@ -18,7 +18,8 @@ export async function scriptImage(source, pointerBytes) {
   if (compiled?.source === source && compiled.pointerBytes === pointerBytes) return compiled.image;
   if (!service) {
     const builtins = await getCanonicalSources();
-    service = await loadTower(await fetchBytes('./script_runtime.wasm'), undefined, builtins.foundation,
+    // An instance of its own, because the page's programs run in the other one.
+    service = await loadTower(await fetchBytes('./tower.wasm'), undefined, builtins.foundation,
       undefined, builtins.bedrock, {tower:builtins.tower, builtins});
   }
   const handle = service.compile(source, {pointerBytes});

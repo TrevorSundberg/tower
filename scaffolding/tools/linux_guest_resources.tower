@@ -11,7 +11,7 @@ fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bo
     var output: ByteBuffer = default; defer bytes_dispose(&output);
     var object: ByteBuffer = default; defer bytes_dispose(&object);
     var command: vector(u8*) = default; defer vector_dispose(&command);
-    var clang: vector(u8*) = default; defer vector_dispose(&clang);
+    var make_object: vector(u8*) = default; defer vector_dispose(&make_object);
     if !tool_join(&source, b.src, resource.source) || !tool_join(&output, directory, resource.file)
         || !tool_join(&object, directory, resource.object) || !tool_output_parents(object.data) { return false; }
     var target = *b;
@@ -19,7 +19,7 @@ fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bo
     if compile_path(&target, source.data, "guest-unbound.ll", "llvm", false, null) != 0 { return false; }
     var end: u8*[1] = {null};
     return guest_resource_command(resource, "./runtime_bind", output.data, &command) && run(command.data, &end[0])
-        && guest_object_command(resource, getenv("CLANG"), output.data, object.data, &clang) && run(clang.data, &end[0]);
+        && guest_object_command("./runtime_bind", output.data, object.data, &make_object) && run(make_object.data, &end[0]);
 }
 
 fn build_guest_resources(b: Build*, directory: u8*): bool {

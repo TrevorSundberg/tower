@@ -1,0 +1,48 @@
+import tower;
+import build;
+import library.text_builder;
+import steps;
+
+// What an object file from the driver holds, for a program, for a library, for code that can lie
+// anywhere, and without the host's functions: every symbol, and everything that the code and the
+// data leave open. Eight workers write the same bytes as one.
+fn tower_objects(check: Check*): void {
+    tool(check, "webassembly/object-list", "tests/wasm_object_list.tower");
+    tower_object(check, "program", "--target wasm32-wasip1");
+    tower_object(check, "library", "--target wasm32-wasip1 --library");
+    tower_object(check, "movable", "--target wasm32-wasip1 --library --relocation-model pic");
+    tower_object(check, "quiet", "--target wasm32-unknown-unknown --library --no-tower-imports");
+    step(check, {name: "webassembly/object files", shows: "4 object files hold what they should",
+        run: "{build}/webassembly/object-list{exe} {build}/webassembly {scaffolding}/tests/objects/webassembly program library movable quiet", ..default});
+}
+fn tower_object(check: Check*, name: u8*, options: u8*): void {
+    set(check, "object", name);
+    var counts: u8*[2] = {"1", "8"};
+    foreach (var count in &counts) {
+        set(check, "workers", count);
+        set(check, "object-file", count[0] == b'1' ? "{build}/webassembly/{object}" : "{build}/webassembly/{object}-8");
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{tower} {scaffolding}/tests/objects/{object}.tower --backend tower --no-optimize --emit object ").text(options);
+        line.text(" --jobs {workers} --foundation {scaffolding}/foundation.tower -o {object-file}.o --depfile {object-file}.d");
+        step(check, {name: "webassembly/{object}.o, workers {workers}", makes: count[0] == b'1' ? "webassembly/{object}.o" : "webassembly/{object}-8.o", depfile: "{object-file}.d", run: line_text(&line), ..default});
+    }
+    step(check, {name: "webassembly/{object}.o is the same for every number of workers", run: "{check} do same {build}/webassembly/{object}.o {build}/webassembly/{object}-8.o", silent: true, ..default});
+}
+
+// WebAssembly from rows, as docs/webassembly-rows.md describes it. `--backend tower` makes it.
+// `wasm/` are the checks of the compiler as a WebAssembly module.
+fn area_webassembly(check: Check*): void {
+    tower_objects(check);
+    native_tests(check, "webassembly/places", "backend/wasm_places_test.tower", 5, "{texts}");
+    native_tests(check, "webassembly/rules", "backend/wasm_rules_test.tower", 3, "{texts}");
+    native_tests(check, "webassembly/code", "backend/wasm_code_test.tower", 7, "{texts}");
+    native_tests(check, "webassembly/validator", "backend/wasm_validate_test.tower", 3, "{texts}");
+    // LLVM's assembler knows the same numbers, and its checker of types the same types.
+    tool(check, "compare/webassembly/rules", "tests/wasm_rules_compare.tower");
+    step(check, {name: "compare/webassembly/every instruction", makes: "compare/webassembly/every.s",
+        run: "{build}/compare/webassembly/rules{exe} text {build}/compare/webassembly/every.s", ..default});
+    step(check, {name: "compare/webassembly/LLVM's assembler", makes: "compare/webassembly/every.o",
+        run: "{clang} --target=wasm32 -mcpu=bleeding-edge -matomics -mexception-handling -mreference-types -mrelaxed-simd -mtail-call -c {build}/compare/webassembly/every.s -o {build}/compare/webassembly/every.o", ..default});
+    step(check, {name: "compare/webassembly/numbers and types", run: "{build}/compare/webassembly/rules{exe} object {build}/compare/webassembly/every.o",
+        shows: " instructions have the same numbers for LLVM, ", ..default});
+}

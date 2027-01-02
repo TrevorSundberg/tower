@@ -401,6 +401,12 @@ fn start_step(judge: Judge*, trial: Trial*): u8* {
         if !environment.change(line.span()) { no_memory(); }
     }
     if row.network { add_network(judge, &environment); }
+    // Nothing that a step makes depends on this, so it isn't in the step's key.
+    if shares(judge) && !makes_all_code(row.name) {
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("TOWER_STORE=").text(judge.shared.folder).text("/llvm");
+        if !environment.change(line.span()) { no_memory(); }
+    }
     foreach (var text in &trial.plan.environment) { if !environment.change(text) { no_memory(); } }
     options.environment = environment.list();
 

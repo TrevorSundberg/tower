@@ -1,0 +1,4 @@
+import tower;
+// Object files for WebAssembly, which Tower writes from rows without LLVM. rows_output.tower is the
+// part that is the same for other outputs.
+import backend.wasm_rows_object;

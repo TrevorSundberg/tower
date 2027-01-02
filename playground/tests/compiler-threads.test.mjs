@@ -50,7 +50,7 @@ async function withPool(options, run) {
   try {
     const wasi = new TowerWASI();
     const instance = await WebAssembly.instantiate(module, {
-      env:transport.env, wasi:transport.wasi, wasi_snapshot_preview1:wasi.wasiImport,
+      env:{...transport.env, ...options.env?.(transport.env)}, wasi:transport.wasi, wasi_snapshot_preview1:wasi.wasiImport,
     });
     transport.attach(instance);
     wasi.initialize(instance);
@@ -58,26 +58,51 @@ async function withPool(options, run) {
   } finally { transport.close(); }
 }
 
-test('compiler checks observe shared memory growth without refreshing unchanged views', {skip:!bytes}, async t => {
-  const module = await WebAssembly.compile(bytes);
-  const transport = await compilerThreads(module, {capacity:1});
-  try {
+test('a thread calls JavaScript for the shared heap only after the memory has grown', {skip:!bytes}, async t => {
+  let checks = 0;
+  const env = ({work_host_check:check}) => ({work_host_check() { checks++; check(); }});
+  await withPool({capacity:1, env}, (wasm, transport) => {
     const peer = structuredClone(transport.memory);
     const refresh = t.mock.method(transport.memory, 'grow');
-    const {work_host_check:check, work_host_heap_enter:enter, work_host_heap_leave:leave} = transport.env;
-    check();
-    const initial = refresh.mock.callCount();
-    check();
-    assert.equal(refresh.mock.callCount(), initial);
+    const calls = () => {
+      checks = 0;
+      refresh.mock.resetCalls();
+      assert.equal(wasm.heap_alone(1000), 0);
+      return [checks, refresh.mock.callCount()];
+    };
+    calls();
+    assert.deepEqual(calls(), [0, 0]);
     peer.grow(1);
-    check();
-    assert.equal(refresh.mock.callCount(), initial + 1);
-    peer.grow(1);
-    enter();
-    leave();
-    check();
-    assert.equal(refresh.mock.callCount(), initial + 2);
-  } finally { transport.close(); }
+    assert.deepEqual(calls(), [1, 1]);
+    assert.deepEqual(calls(), [0, 0]);
+  });
+});
+
+test('threads take turns in the shared heap, and all of them end after one has failed', {skip:!bytes}, async () => {
+  let pending, code, running, texts;
+  async function run(name, failingClock) {
+    let status, failures;
+    const workerFactory = url => {
+      const child = new Worker(failingClock ? new URL('./compiler-clock-worker.mjs', import.meta.url) : url);
+      const post = child.postMessage.bind(child);
+      child.postMessage = message => { if (message.initialize) ({status, failures} = message); post(message); };
+      return child;
+    };
+    await withPool({workerFactory}, async wasm => {
+      try { code = wasm[name](12); } catch { code = -1; }
+      for (let waits = 0; status.includes(2) && waits < 500; waits++) await new Promise(done => setTimeout(done, 10));
+      running = status.filter(state => state === 2).length;
+      const size = failures.length / status.length;
+      texts = Array.from(status, (_, slot) => Buffer.from(failures.slice(slot * size, (slot + 1) * size)).toString().split('\0')[0]);
+    });
+  }
+  await selected('heap', {
+    request_heap(ctx, name, failingClock) { pending = run(guestString(ctx, name), failingClock); },
+    waiting:() => Boolean(pending),
+    heap_code:() => code,
+    heap_running:() => running,
+    heap_failure:(ctx, slot) => copyText(ctx, texts[slot]),
+  }, async () => { try { await pending; } finally { pending = undefined; } });
 });
 
 test('the Tower pool overlaps four distinct Wasm threads and reuses their jobs', {skip:!bytes}, async () => {

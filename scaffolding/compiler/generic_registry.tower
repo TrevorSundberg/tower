@@ -142,6 +142,9 @@ export fn generic_origin(context: GenericContext*, node: Entity*): Entity* {
     return null;
 }
 
+// The kind of component that generic_definition looks for, as a set for entity_above.
+export fn generic_origin_kinds(context: GenericContext*): u64 { return entity_kinds(context.origin_type); }
+
 export fn generic_definition(context: GenericContext*, node: Entity*): Entity* {
     var data = compiler_component_get(node, context.origin_type);
     if data != null {
@@ -154,11 +157,9 @@ export fn generic_definition(context: GenericContext*, node: Entity*): Entity* {
 // Query the existing specialization components, including a returned nominal
 // struct nested inside its constructor instance. Display names are not identity.
 export fn generic_specialization(context: GenericContext*, node: Entity*): Entity* {
-    while node != null {
-        if compiler_component_get(node, context.instance_type) != null {
-            return node;
-        }
-        node = entity_parent(node);
+    var kinds = entity_kinds(context.instance_type);
+    for (node = entity_above(node, kinds); node != null; node = entity_above(entity_parent(node), kinds)) {
+        if compiler_component_get(node, context.instance_type) != null { return node; }
     }
     return null;
 }

@@ -31,7 +31,7 @@ fn write_all(writer: BodyWriter*, entities: Entity*): void {
     var pair = body_type(writer, {class: OpClass.Struct, scalar: OpClass.Struct, bytes: 8, alignment: 4, symbol: body_symbol(writer, entities), ..default});
     var pairs = body_type(writer, {class: OpClass.Pointer, scalar: OpClass.Struct, pointers: 1, bytes: 8, alignment: 4, symbol: body_symbol(writer, entities), ..default});
     var zero = number(writer, 0, OpClass.U32); var two = number(writer, 2, OpClass.U32); var five = number(writer, 5, OpClass.U32);
-    number(writer, 7, OpClass.U64);                                             // constant 3, which no row uses
+    number(writer, 7, OpClass.USize);                                           // constant 3, which no row uses
     var data = row(writer, OpCode.Param, words, 0, 0, 0);                       // 1
     var count = row(writer, OpCode.Param, word, 1, 0, 0);                       // 2
     var both = row(writer, OpCode.Local, pairs, 8, 1, 0);                       // 3
@@ -238,10 +238,23 @@ test() {
     refused(&t, 25, with(&t, 25, 1, OpConstantBit + 99), 25, 0, "It uses a constant that does not exist");
     refused(&t, 25, with(&t, 25, 2, 1), 25, 0, "A field without a meaning has to be 0");
     refused(&t, 11, with(&t, 11, 0, 9), 11, 0, "The operation does not take a value of this kind");
-    refused(&t, 20, with(&t, 20, 1, OpConstantBit + 3), 20, 0, "Its values are of different kinds");
+    // Lengths and counts are usize, and a byte is u8.
+    var count = OpConstantBit + 3;
+    refused(&t, 14, {code: OpCode.Allocate, type: ops[14].type, a: 9, ..default}, 14, 0, "The operation does not take a value of this kind");
+    refused(&t, 14, {code: OpCode.Reallocate, type: ops[14].type, a: 1, b: 9, c: 0}, 14, 0, "The operation does not take a value of this kind");
+    refused(&t, 29, {code: OpCode.Copy, a: 1, b: 1, c: 27, ..default}, 29, 0, "The operation does not take a value of this kind");
+    refused(&t, 29, {code: OpCode.Fill, a: 1, b: 27, c: count, ..default}, 29, 0, "The operation does not take a value of this kind");
+    var place = ops[14]; var printed = ops[29];
+    ops[14] = {code: OpCode.Allocate, type: place.type, a: count, ..default};
+    ops[29] = {code: OpCode.Copy, a: 1, b: 1, c: count, ..default};
+    follows(&t);
+    ops[14] = place; ops[29] = printed;
+    refused(&t, 20, with(&t, 20, 1, count), 20, 0, "Its values are of different kinds");
     refused(&t, 20, {code: OpCode.Select, type: word, a: 10, b: 15, c: OpConstantBit + 3}, 20, 0, "Its values are of different kinds");
     refused(&t, 20, {code: OpCode.Select, type: type_of(OpClass.F32), a: 10, b: 15, c: 9}, 20, 0, "The operation has no value of this type");
     refused(&t, 20, {code: OpCode.Bits, type: type_of(OpClass.U64), a: 15, b: 0, c: 0}, 20, 0, "Bits need a type of the same size");
+    refused(&t, 20, with(&t, 20, 2, 2), 20, 0, "Its last field is 1 if it can't trap, or else 0");
+    refused(&t, 20, {code: OpCode.Convert, type: word, a: 15, b: 0, c: 2}, 20, 0, "Its last field is 1 if it can't trap, or else 0");
     refused(&t, 20, {code: OpCode.MakeType, type: type_of(OpClass.Type), c: 4, ..default}, 20, 0, "There is no such kind of type");
     refused(&t, 20, {code: OpCode.TextureSize, type: word, a: 1, b: 9, c: 2}, 20, 0, "A texture has only a width and a height");
     refused(&t, 20, {code: OpCode.ImageSize, type: word, a: 1, b: 2, ..default}, 20, 0, "A texture has only a width and a height");
@@ -252,7 +265,7 @@ test() {
     // Memory.
     refused(&t, 6, with(&t, 6, 0, 4), 6, 0, "It uses the address of a variable whose row says that only loads and stores do so");
     refused(&t, 5, with(&t, 5, 1, 4), 5, 0, "It uses the address of a variable whose row says that only loads and stores do so");
-    refused(&t, 14, {code: OpCode.Allocate, type: type_of(OpClass.Pointer), a: 9, ..default}, 14, 0, "The type of an address has to say what it leads to");
+    refused(&t, 14, {code: OpCode.Allocate, type: type_of(OpClass.Pointer), a: count, ..default}, 14, 0, "The type of an address has to say what it leads to");
     refused(&t, 14, with_type(&t, 14, type_of(OpClass.Pointer)), 14, 0, "The type of an address has to say what it leads to");
     refused(&t, 4, with(&t, 4, 0, 18), 4, 0, "The variable does not fit into the frame");
     refused(&t, 4, with(&t, 4, 0, 24), 4, 0, "The variable does not fit into the frame");
@@ -512,6 +525,27 @@ test() {
     refused(&t, 6, with_type(&t, 6, type_of(OpClass.U32)), 6, 0, "The operation has no value of this type");
     refused(&t, 3, with_type(&t, 3, float), 4, 1, "The row in front of it has a value itself, and no row has two");
     refused(&t, 3, with_type(&t, 3, type_of(OpClass.U32)), 3, 0, "The operation has no value of this type");
+}
+
+// An atomic operation works on whole numbers of one type.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var t: Trial = {what: "row", ..default}; defer close_trial(&t);
+    var word = type_of(OpClass.U32);
+    body_begin(&writer, 8);
+    var place = row(&writer, OpCode.Param, type_of(OpClass.Pointer), 0, 0, 0);            // 1
+    var value = row(&writer, OpCode.Param, word, 1, 0, 0);                                // 2
+    var narrow = row(&writer, OpCode.Param, type_of(OpClass.U8), 2, 0, 0);                // 3
+    var before = row(&writer, OpCode.AtomicCompareExchange, word, place, value, value);   // 4
+    plain(&writer, OpCode.AtomicStore, place, before, 0);                                 // 5
+    plain(&writer, OpCode.Relax, 0, 0, 0);                                                // 6
+    plain(&writer, OpCode.Return, 0, 0, 0);                                               // 7
+    assert(body_finish(&writer, &t.body) == WorkBudgetError.None, "atomic operations");
+    follows(&t);
+    refused(&t, 4, {code: OpCode.AtomicCompareExchange, type: word, a: place, b: value, c: narrow}, 4, 0, "Its values are of different kinds");
+    refused(&t, 4, with_type(&t, 4, type_of(OpClass.U8)), 4, 0, "The operation has no value of this type");
+    refused(&t, 4, {code: OpCode.AtomicAdd, type: type_of(OpClass.U8), a: place, b: narrow, ..default}, 4, 0, "An atomic operation works on a number of 4 or 8 bytes");
+    refused(&t, 4, {code: OpCode.AtomicAdd, type: word, a: value, b: value, ..default}, 4, 0, "The operation does not take a value of this kind");
 }
 
 // A switch inside of another one has cases of its own.

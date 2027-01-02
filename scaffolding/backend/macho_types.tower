@@ -44,6 +44,7 @@ var MachoWeakDefinition: u16 = 128;
 // In place of a library: the system looks in all of them when the program starts.
 var MachoAnyLibrary: u32 = 254;
 var MachoSectionTypeMask: u32 = 255;
+var MachoSomeInstructions: u32 = 1024;
 var MachoZeroFill: u32 = 1;
 var MachoGbZeroFill: u32 = 12;
 var MachoDebugSection: u32 = 33554432;

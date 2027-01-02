@@ -1,0 +1,152 @@
+import tower;
+import .library.work_pool;
+import .host.memory;
+import .host.work_memory_wasi;
+import .host.work_wasi;
+
+// The lock around the heap that all threads of a page's compiler share (host/work_memory_wasi.tower). These functions
+// run in WebAssembly. playground/tests/compiler-threads.test.mjs calls each of them in an instance of its own.
+
+// What the lanes of one trial share. Only the lane inside the lock changes total, owner and faults.
+struct HeapTrial { ready: void*; start: void*; total: usize; owner: usize; faults: usize; }
+struct HeapLane { trial: HeapTrial*; number: usize; rounds: usize; }
+
+var HeapLanes: usize = 4;
+var HeapBlocks: usize = 16;
+
+// A lane stays where it is for two milliseconds, so the others surely come to the lock meanwhile.
+fn heap_rest(): void {
+    var signal: u32[4]; var deadline: WorkDeadline;
+    sem_init(bits(void*, &signal[0]), 0, 0);
+    var time = work_host_time() + 2000000;
+    deadline.seconds = time / 1000000000;
+    deadline.nanoseconds = convert(i32, time % 1000000000);
+    sem_timedwait(bits(void*, &signal[0]), bits(void*, &deadline));
+}
+
+// How many bytes the block of a lane has in this round: from 1 to about 200,000.
+fn heap_block_size(lane: HeapLane*, round: usize): usize { return (round * 7919 + lane.number * 104729) % 200003 + 1; }
+
+// Blocks that grow and move while other lanes do the same. The memory grows meanwhile, by another lane most of the time.
+fn heap_fight_blocks(lane: HeapLane*): bool {
+    var blocks: u8*[16]; var sizes: usize[16];
+    fill(&blocks[0], 0, sizeof(blocks));
+    for (var round: usize = 0; round < lane.rounds * HeapBlocks; ++round) {
+        var at = round % HeapBlocks; var mark = convert(u8, (lane.number * 64 + at) % 256);
+        var block = blocks[at];
+        if block != null {
+            if block[0] != mark || block[sizes[at] - 1] != mark || block[sizes[at] / 2] != mark { return false; }
+            if round % 3 == 0 { free(block); blocks[at] = null; continue; }
+        }
+        var size = heap_block_size(lane, round);
+        var moved = realloc(u8, block, size);
+        if moved == null || (block != null && moved[0] != mark) { return false; }
+        fill(moved, mark, size);
+        blocks[at] = moved; sizes[at] = size;
+    }
+    for (var at: usize = 0; at < HeapBlocks; ++at) { free(blocks[at]); }
+    return true;
+}
+
+fn heap_fight_lane(argument: void*): void {
+    var lane = bits(HeapLane*, argument); var trial = lane.trial;
+    work_signal_post(trial.ready);
+    work_signal_wait(trial.start);
+    for (var round: usize = 0; round < lane.rounds; ++round) {
+        var heap = heap_enter();
+        if trial.owner != 0 { trial.faults++; }
+        trial.owner = lane.number;
+        heap_rest();
+        if trial.owner != lane.number { trial.faults++; }
+        trial.owner = 0;
+        heap_leave(heap);
+    }
+    for (var round: usize = 0; round < lane.rounds * 1000; ++round) {
+        var heap = heap_enter();
+        trial.total++;
+        heap_leave(heap);
+    }
+    if !heap_fight_blocks(lane) { var heap = heap_enter(); trial.faults++; heap_leave(heap); }
+}
+
+// Runs one job in each lane of a new pool, and lets them start together.
+fn heap_trial(trial: HeapTrial*, lanes: HeapLane*, count: usize, jobs: function(void, void*)*, rounds: usize): bool {
+    *trial = default;
+    trial.ready = work_signal_open(); trial.start = work_signal_open();
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, count, jobs[0]) || pool.count != count { return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        lanes[i] = {trial: trial, number: i + 1, rounds: rounds};
+        if !work_pool_admit_execute(&pool, bits(void*, &lanes[i]), jobs[i]) { return false; }
+    }
+    for (var i: usize = 0; i < count; ++i) { work_signal_wait(trial.ready); }
+    for (var i: usize = 0; i < count; ++i) { work_signal_post(trial.start); }
+    for (var i: usize = 0; i < count; ++i) { work_pool_receive(&pool, true); }
+    work_pool_close(&pool);
+    work_signal_close(trial.ready); work_signal_close(trial.start);
+    return true;
+}
+
+// Threads that fight for the lock. The result is 0 if nobody came in while another one was inside.
+export fn heap_fight(rounds: usize): i32 {
+    var trial: HeapTrial; var lanes: HeapLane[4]; var jobs: function(void, void*)[4];
+    for (var i: usize = 0; i < HeapLanes; ++i) { jobs[i] = heap_fight_lane; }
+    if !heap_trial(&trial, &lanes[0], HeapLanes, &jobs[0], rounds) { return 1; }
+    if trial.faults != 0 { return 2; }
+    return trial.total == HeapLanes * rounds * 1000 ? 0 : 3;
+}
+
+// The heap with nobody else in it. A block of this size is there after the first round, so the memory does not grow.
+export fn heap_alone(rounds: usize): i32 {
+    for (var round: usize = 0; round < rounds; ++round) {
+        var block = alloc(u8, 1000);
+        if block == null { return 1; }
+        free(block);
+    }
+    return 0;
+}
+
+// This lane comes to the lock while another one is inside, and gets in only if the lock does not hold. Its host can
+// let it fail from here on. Nobody needs the size of a pool: the question tells the host how far the lane is.
+fn heap_late_lane(argument: void*): void {
+    var trial = bits(HeapLane*, argument).trial;
+    work_signal_post(trial.ready);
+    work_signal_wait(trial.start);
+    while trial.owner == 0 { work_signal_try(trial.ready); }
+    work_thread_pool_capacity();
+    heap_leave(heap_enter());
+    trap("A lane came into the heap while another one was inside", 0);
+}
+// This lane fails inside the lock, when the others wait for it.
+fn heap_failing_lane(argument: void*): void {
+    var trial = bits(HeapLane*, argument).trial;
+    work_signal_post(trial.ready);
+    work_signal_wait(trial.start);
+    heap_enter();
+    trial.owner = 3;
+    for (var i: usize = 0; i < 20; ++i) { heap_rest(); }
+    // This address is outside of the memory. The error says so, and that tells this lane from one that got in.
+    trial.total = *bits(usize*, ~convert(usize, 3));
+}
+// This lane stays inside the lock until another one has failed in front of it, and comes back then.
+fn heap_patient_lane(argument: void*): void {
+    var trial = bits(HeapLane*, argument).trial;
+    work_signal_post(trial.ready);
+    work_signal_wait(trial.start);
+    var heap = heap_enter();
+    trial.owner = 3;
+    while heap.failed == 0 { work_signal_try(trial.ready); }
+    heap_leave(heap);
+    heap_leave(heap_enter());
+    trap("A lane went on after another one had failed", 0);
+}
+
+// Two lanes wait for the lock and the third one has it. Neither trial returns: the third lane fails, or the two do,
+// because the host of that trial gives them no time to wait for.
+fn heap_trial_of_three(third: function(void, void*)): i32 {
+    var trial: HeapTrial; var lanes: HeapLane[3]; var jobs: function(void, void*)[3] = {heap_late_lane, heap_late_lane, third};
+    heap_trial(&trial, &lanes[0], countof(jobs), &jobs[0], 1);
+    return 1;
+}
+export fn heap_failure_inside(): i32 { return heap_trial_of_three(heap_failing_lane); }
+export fn heap_failure_in_front(): i32 { return heap_trial_of_three(heap_patient_lane); }

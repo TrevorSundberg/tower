@@ -36,11 +36,12 @@ fn area_site(check: Check*): void {
     fast_tool(check, "site-parts/packager", "tools/package_playground_assets.tower");
     site_pages(&site);
     editable_compiler(&site);
-    // All of the scripts together, as "npm run build" starts them, with small texts instead of
-    // the compilers: what they refuse, what they remove, and what the site has at the end.
+    // The finished site: that it has all of its files and no others, that its parts belong together,
+    // and the catalog of the examples. The tests in website/ open it in a browser.
     step(check, {name: "site/packaging", run: "{node} --test-reporter=tap {repo}/playground/tests/build-packaging.test.mjs",
-        reads: "{repo}/playground/scripts {repo}/playground/src {repo}/playground/licenses {repo}/playground/index.html {repo}/playground/landing.html {repo}/playground/landing.css {repo}/playground/style.css {repo}/playground/CNAME {repo}/playground/package.json {repo}/distribution/install.sh {repo}/distribution/install.ps1 {scaffolding}/examples {scaffolding}/library {scaffolding}/stronghold {scaffolding}/backend/foreign_grammar.tower {scaffolding}/builtin_modules.txt {scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower {state}/node_modules",
-        with: "TOWER_PLAYGROUND_ASSET_PACKAGER={build}/site-parts/packager{exe}", shows: "# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", ..default});
+        reads: joined(with_used(check, "site/packaging", "playground/tests/build-packaging.test.mjs playground/scripts/site-bundles.mjs playground/scripts/serve.mjs playground/src/"),
+            "{repo}/playground/CNAME {repo}/playground/index.html {repo}/playground/landing.html {scaffolding}/examples {scaffolding}/stronghold {scaffolding}/library/js {scaffolding}/library/proof/linear.tower {build}/site {state}/node_modules"),
+        with: "TOWER_SITE={build}/site", shows: "# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", ..default});
     // The examples one by one. So a test of the site depends on those that it opens.
     tool(check, "site-parts/split-json-list", "tools/split_json_list.tower");
     step(check, {name: "site/examples", makes: "site-parts/examples",
@@ -49,7 +50,7 @@ fn area_site(check: Check*): void {
     step(check, {name: "site/browser host", run: "{tower} {repo}/distribution/browser.tower -o {build}/targets/browser.wasm --target wasm32-unknown-unknown --jobs 1 --no-tower-imports --foundation {scaffolding}/foundation.tower --embed-text bridge={scaffolding}/library/js/bridge.mjs --embed-text awaits={scaffolding}/library/js/await.mjs --depfile {build}/site-parts/browser.d",
         makes: "targets/browser.wasm", depfile: "{build}/site-parts/browser.d", ..default});
     step(check, {name: "site/site", makes: "site",
-        run: "{build}/site-parts/packager{exe} --site {build}/site {build}/site-parts/content {build}/site-parts/targets {build}/site-parts/bundles {build}/site-parts/project {build}/site-parts/first-edit {build}/site-parts/shaders {build}/site-parts/script_program.json {build}/site-parts/tower-llvm.wasm.gz {build}/site-parts/tower-cross.wasm.gz {build}/wasm/tower.wasm {build}/wasm/tower-threads.wasm {build}/wasm/script_runtime.wasm {build}/wasm/script_recorder.wasm {build}/wasm/stream_history.wasm {build}/wasm/native_generic_host.o {build}/wasm/frame-math.o {build}/wasm/dynamic-wasm32.a", ..default});
+        run: "{build}/site-parts/packager{exe} --site {build}/site {build}/site-parts/content {build}/site-parts/targets {build}/site-parts/bundles {build}/site-parts/project {build}/site-parts/first-edit {build}/site-parts/shaders {build}/site-parts/script_program.json {build}/site-parts/tower-llvm.wasm.gz {build}/site-parts/tower-cross.wasm.gz {build}/wasm/tower.wasm {build}/wasm/tower-threads.wasm {build}/wasm/script_recorder.wasm {build}/wasm/stream_history.wasm {build}/wasm/native_generic_host.a {build}/wasm/frame-math.o {build}/wasm/dynamic-wasm32.a", ..default});
 }
 
 // The npm packages that playground/package-lock.json names, once for every step that needs
@@ -72,7 +73,7 @@ fn site_pages(site: Site*): void {
         uses: "playground/src/ playground/package.json", reads: "{state}/node_modules", ..default});
     // Two programs that are ready before the compiler has started: a script of the editor, and the start page.
     site_script(site, {name: "site/script image", script: "prepare-script-image", makes: "site-parts/script_program.json",
-        arguments: "{build}/site-parts/script_program.json {build}/wasm/tower.wasm {build}/wasm/script_runtime.wasm {build}/wasm/script_recorder.wasm {build}/wasm/tower-llvm.wasm {scaffolding}/examples/editable_program main.tower scripts/score.tower scripts/points.tower",
+        arguments: "{build}/site-parts/script_program.json {build}/wasm/tower.wasm {build}/wasm/script_recorder.wasm {build}/wasm/tower-llvm.wasm {scaffolding}/examples/editable_program main.tower scripts/score.tower scripts/points.tower",
         uses: "scaffolding/builtin_modules.txt", memory: 700, ..default});
     site_script(site, {name: "site/landing demos", script: "prepare-landing-demos", makes: "site-parts/landing-demos.json",
         arguments: "{build}/site-parts/landing-demos.json {build}/wasm/tower.wasm",

@@ -239,7 +239,7 @@ export function compiledDisplay(guest, receipt, previous, id, sourceRevision) {
 
 // The host object that implements the temporal object profile's tw_native_*
 // transport. An object of any other profile has no host on this page.
-const opcodeHostFiles = {'tower.temporal.opcodes.v2':'./native_generic_host.o'};
+const opcodeHostFiles = {'tower.temporal.opcodes.v2':'./native_generic_host.a'};
 export function opcodeHostFile(profile) {
   const file = opcodeHostFiles[profile];
   if (!file) throw Error('No compiled temporal host for profile '+profile);
@@ -247,9 +247,9 @@ export function opcodeHostFile(profile) {
 }
 
 export function linkOpcodeGuest(compiler, object, host, math) {
-  return compiler.linkReactor({'guest.o':object,'host.o':host,'frame-math.o':math}, ['tower-wasm-ld','--no-entry','--stack-first',
+  return compiler.linkReactor({'guest.o':object,'host.a':host,'frame-math.o':math}, ['tower-wasm-ld','--no-entry','--stack-first',
     '-z','stack-size=2097152','--export-memory','--export=malloc','--export=free',
-    ...methods.map(name => '--export='+name),'--allow-undefined','guest.o','host.o','frame-math.o','-o','tower-output.bin']);
+    ...methods.map(name => '--export='+name),'--allow-undefined','guest.o','host.a','frame-math.o','-o','tower-output.bin']);
 }
 
 function inputBytes(data) {

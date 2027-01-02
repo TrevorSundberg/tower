@@ -1,0 +1,6 @@
+# the size of pointers does not matter
+lzma 0000000000000000
+<fast 1
+lzma 80006fd5498041d0
+<native 12
+lzma 4048e13ec94615bf

@@ -2,6 +2,7 @@ import tower;
 import .library.work_vector;
 import .compiler.component_kinds;
 import .compiler.parser_types;
+import .compiler.rule_names;
 import .compiler.syntax_types;
 import .library.entity_types;
 import .library.vector;
@@ -184,8 +185,9 @@ fn world_metadata_trial(staged: bool, allowed: usize, pressure: bool): usize {
     var prior = bits(SyntaxOrigin*, compiler_world_component_result(world, source, CompilerSyntaxOrigin, &error));
     var trace = bits(SyntaxExpansion*, compiler_world_component_result(world, trace_owner, CompilerSyntaxExpansion, &error));
     utility_check(source != null && trace_owner != null && span != null && prior != null && trace != null
-        && node_match_set_label(span, "metadata_copy") && work_vector_push(&prior.splices, compiler_world_work_budget(world), trace),
+        && node_match_set_label(span, "CoreCall") && span.name == Rule.CoreCall && work_vector_push(&prior.splices, compiler_world_work_budget(world), trace),
         "Metadata fixture prepares real parser and provenance components");
+    span.name = Rule.Other; // A token can have this spelling too. Its copy must not become the rule.
     span.id = 7; span.start = 11; span.length = 13; span.rule = 17;
     prior.template_start = 19; prior.template_end = 23; prior.generated = true;
     prior.expansion = trace;
@@ -237,7 +239,7 @@ fn world_metadata_trial(staged: bool, allowed: usize, pressure: bool): usize {
     if error == WorkBudgetError.None {
         var copied = bits(ParserMatchData*, compiler_world_get(world, destination, CompilerParserMatch));
         var origin = bits(SyntaxOrigin*, compiler_world_get(world, destination, CompilerSyntaxOrigin));
-        utility_check(copied != null && copied.id == span.id && copied.start == span.start
+        utility_check(copied != null && copied.id == span.id && copied.name == span.name && copied.start == span.start
             && copied.length == span.length && copied.rule == span.rule
             && copied.label.length == span.label.length && copied.label.data != span.label.data
             && origin != null && origin.template_start == prior.template_start

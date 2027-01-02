@@ -1,0 +1,30 @@
+import tower;
+import ..tests.engines.common;
+import .intgine.crude_port.bot_axis;
+import .intgine.crude_port.bot_controller;
+import library.intgine.math.fixed_q32;
+
+// The hands of 64 computer players: six sticks and buttons each, which follow a target with a
+// limited speed. The input says how many ticks. ../intgine/crude_port has the comparison with C#.
+var Bots: usize = 64;
+fn play(ticks: u64, sum: Sum*): void {
+    var controllers: BotController[64]; var axes: CrudeBotInputAxis[384];
+    for (var bot: usize = 0 .. Bots) {
+        controllers[bot] = bot_controller_default_times(convert(i32, bot),
+            fixed_q32_divide(fixed_q32_from_int(3), fixed_q32_from_int(5)), fixed_q32_divide(fixed_q32_from_int(2), fixed_q32_from_int(5)));
+        for (var axis: usize = 0 .. 6) { axes[bot * 6 + axis] = crude_bot_axis_init({raw: axis < 4 ? FixedQ32Unit / 2 : 0}); }
+    }
+    for (var tick = hidden(0); tick < ticks; tick++) {
+        var target: FixedQ32 = {raw: (tick / 13) % 2 == 0 ? FixedQ32Unit : 0};
+        for (var bot: usize = 0 .. Bots) {
+            for (var axis: usize = 0 .. 6) {
+                var item = &axes[bot * 6 + axis];
+                if axis < 4 { bot_controller_step(&controllers[bot], item, target); } else { bot_controller_button(&controllers[bot], item, target); }
+            }
+        }
+    }
+    foreach (var &axis in &axes) { sum.any(axis.current_value.raw); }
+}
+var result: Sum = default;
+play(number(), &result);
+show("bots", result.value);

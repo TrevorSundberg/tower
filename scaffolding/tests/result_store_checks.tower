@@ -1,0 +1,246 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.sha256;
+import library.threads;
+import library.vector;
+import .host.result_store;
+import .host.result_store_open;
+import .host.result_store_types;
+
+// result_store_checks, in an empty folder: what host/result_store.tower and host/result_store_open.tower promise.
+
+var Part: u64 = 4096;            // what one digit's folder holds here
+var Threads: usize = 4;
+var HeadBytes: usize = sizeof(ResultHead);
+
+fn must(ok: bool, wanted: u8*, number: u64): void {
+    if ok { return; }
+    program_print(wanted); print(number); program_exit(1);
+}
+fn key_of(number: u64): Sha256Digest {
+    var state: Sha256; sha256_init(&state);
+    sha256_update(&state, bits(u8*, &number), sizeof(u64));
+    return sha256_finish(&state);
+}
+// The first keys from `number` on that begin with this digit.
+fn key_in_part(digit: u8, number: u64*): Sha256Digest {
+    loop { var key = key_of(*number); (*number)++; if key.bytes[0] >> 4 == digit { return key; } }
+}
+fn some_bytes(bytes: ByteBuffer*, length: usize, number: u64): ByteSpan {
+    bytes.length = 0;
+    for (var i: usize = 0 .. length) { bytes_push(bytes, convert(u8, (number * 31 + convert(u64, i) * 7 + (convert(u64, i) >> 8)) & 255)); }
+    return {data: bytes.data, length: bytes.length};
+}
+fn keep(folder: ResultFolder*, key: Sha256Digest, length: usize, number: u64): void {
+    var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
+    folder.keep(&key, some_bytes(&bytes, length, number));
+}
+// Whether it is there. If it is, it has to be right.
+fn there(folder: ResultFolder*, key: Sha256Digest, length: usize, number: u64): bool {
+    var bytes: ByteBuffer = default; var memory: ByteBuffer = default; var result: ByteSpan = default;
+    defer { bytes_dispose(&bytes); bytes_dispose(&memory); }
+    if !folder.find(&key, &memory, &result) { return false; }
+    must(span_equal(result, some_bytes(&bytes, length, number)), "The store has given another result for number", number);
+    return true;
+}
+fn open(path: u8*, limit: u64): ResultFolder {
+    var folder: ResultFolder = default;
+    must(folder.open(path, limit), "Cannot open a folder", 0);
+    return folder;
+}
+fn path_of(folder: ResultFolder*, key: Sha256Digest): u8* {
+    var path: ByteBuffer = default;
+    must(folder.place(&key, true, &path), "Out of memory", 0);
+    return path.data;
+}
+fn read(path: u8*): ByteBuffer {
+    var bytes: ByteBuffer = default;
+    must(file_read_all(path, 1 << 24, &bytes) == 0, "Cannot read a file of the store", 0);
+    return bytes;
+}
+// Without waiting for the disk, as the store does it.
+fn write(path: u8*, data: u8*, length: usize): void {
+    var file: void* = null;
+    must(file_open_write(path, &file) == 0 && file_write_at(file, 0, data, length) == 0 && file_finish(file) == 0, "Cannot write a file", 0);
+}
+
+// What is in the folder of one digit.
+struct Found { files: usize; bytes: u64; halves: usize; }
+fn see(context: void*, name: u8*, status: FileStatus*): void {
+    var found = bits(Found*, context);
+    if text_length(name) < ResultDigits - 1 || name[0] == b'n' || status.directory { return; } // not ours, see Others
+    found.files++; found.bytes += status.size;
+    if text_length(name) > ResultDigits - 1 { found.halves++; }
+}
+fn look(path: u8*): Found {
+    var found: Found = default;
+    must(directory_scan(path, &found, see) == 0, "Cannot look into the folder", 0);
+    return found;
+}
+
+fn kept_and_found(): void {
+    var folder = open("kept/", 1 << 24); defer folder.dispose();
+    var status: FileStatus = default;
+    must(!there(&folder, key_of(1), 0, 1) && file_status("kept", &status) != 0, "Who only looks makes no folder", 0);
+    var lengths: usize[5] = {0, 1, 64, 100000, (1 << 20) - HeadBytes};
+    for (var i: usize = 0 .. countof(lengths)) { keep(&folder, key_of(i), lengths[i], i); }
+    for (var i: usize = 0 .. countof(lengths)) { must(there(&folder, key_of(i), lengths[i], i), "A result is missing:", i); }
+    must(!there(&folder, key_of(99), 0, 99), "There is a result that nobody made", 99);
+    // Who uses a result, makes it young again.
+    var path = path_of(&folder, key_of(2));
+    file_set_modified(path, 1000000000);
+    must(there(&folder, key_of(2), lengths[2], 2) && file_status(path, &status) == 0 && status.modified > 1000000000000000000, "The time of the last use is missing", 2);
+    // One that is larger than the folder of its digit isn't kept.
+    keep(&folder, key_of(50), lengths[4] + 1, 50);
+    must(!there(&folder, key_of(50), lengths[4] + 1, 50) && !file_exists(path_of(&folder, key_of(50))), "A result is too large", 50);
+    // Another folder has nothing of it, and one without room keeps nothing.
+    var other = open("other", 0); defer other.dispose();
+    keep(&other, key_of(1), 0, 1);
+    must(!there(&other, key_of(1), 0, 1), "There is a result in a folder without room", 1);
+    // Where a file is in the way, nothing is kept and nothing happens.
+    write("file", "text", 4);
+    var wrong = open("file", 1 << 24); defer wrong.dispose();
+    keep(&wrong, key_of(1), 10, 1);
+    must(!there(&wrong, key_of(1), 10, 1), "There is a result in a file", 1);
+}
+
+// A file with any change is not used, and it goes.
+fn damaged(): void {
+    var folder = open("kept", 1 << 24); defer folder.dispose();
+    var key = key_of(7); var path = path_of(&folder, key);
+    keep(&folder, key, 300, 7);
+    var right = read(path);
+    must(right.length == HeadBytes + 300, "The file has another length:", right.length);
+    for (var at: usize = 0 .. right.length + 4) {
+        var bytes = read(path);
+        if at < right.length { bytes.data[at] ^= convert(u8, 1 << (at % 8)); }
+        else if at == right.length { bytes.length--; }
+        else if at == right.length + 1 { bytes_push(&bytes, 0); }
+        else if at == right.length + 2 { bytes.length = HeadBytes - 1; }
+        else { bytes.length = 0; }
+        write(path, bytes.data, bytes.length);
+        must(!there(&folder, key, 300, 7), "The store has used a file with a change at", at);
+        must(!file_exists(path), "A damaged file stays, with a change at", at);
+        write(path, right.data, right.length);
+        bytes_dispose(&bytes);
+    }
+    must(there(&folder, key, 300, 7), "The right file is not used", 7);
+    // The file of another key, at this one's place.
+    var another = key_of(8);
+    keep(&folder, another, 300, 8);
+    var others = read(path_of(&folder, another));
+    write(path, others.data, others.length);
+    must(!there(&folder, key, 300, 7), "The store has used the result of another key", 7);
+}
+
+// Names that are not ours: one with another letter, one with digits only, and one as long as ours.
+var Others: u8*[3] = {"room/5/notes", "room/5/cafe", "room/5/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"};
+
+// A folder holds at most what its caller allows. What was used last stays longest.
+fn room(): void {
+    var folder = open("room", Part * 16); defer folder.dispose();
+    var number: u64 = 0; var keys: Sha256Digest[40];
+    foreach (var &key in &keys) { *key = key_in_part(5, &number); }
+    must(directory_create("room/5/named") == 0, "Cannot make a folder", 0);
+    foreach (var other in &Others) { write(other, right_length(5000), 5000); }
+    var second = 1000000000;
+    for (var i: usize = 0 .. countof(keys)) {
+        keep(&folder, keys[i], 400, i);
+        must(there(&folder, keys[i], 400, i), "A new result isn't there:", i);
+        file_set_modified(path_of(&folder, keys[i]), convert(i64, i + 1) * second);
+        // The first one is used again and again.
+        if there(&folder, keys[0], 400, 0) { file_set_modified(path_of(&folder, keys[0]), convert(i64, i + 1) * second + 1); }
+        else { must(false, "The store has removed what was used last, at", i); }
+        must(look("room/5").bytes <= Part, "The folder has become larger than it may:", look("room/5").bytes);
+    }
+    var left: usize = 0;
+    for (var i: usize = 1 .. countof(keys)) {
+        var stays = there(&folder, keys[i], 400, i);
+        must(stays || left == 0, "An older result has stayed, and a newer one not:", i);
+        if stays { left++; }
+    }
+    must(left >= 5, "The store has removed too much. Only so many are left:", left);
+    var status: FileStatus = default;
+    foreach (var other in &Others) { must(file_exists(other), "A file of somebody else is gone", 0); }
+    must(file_status("room/5/named", &status) == 0, "A folder of somebody else is gone", 0);
+    // A full disk has less room for it.
+    must(result_limit(1 << 30, convert(u64, 100) << 30) == 1 << 30 && result_limit(1 << 30, convert(u64, 8) << 30) == 1 << 29 && result_limit(1 << 30, 0) == 0, "The limit doesn't go by the free disk", 0);
+    // Half a file, that a process left when it ended, goes too.
+    var half = path_of(&folder, key_in_part(5, &number));
+    var name: ByteBuffer = default; bytes_append(&name, half, text_length(half)); bytes_append(&name, ".0123456789abcdef", 18);
+    write(name.data, right_length(3000), 3000); file_set_modified(name.data, second);
+    must(look("room/5").halves == 1, "The half file isn't there", 0);
+    keep(&folder, key_in_part(5, &number), 400, 1);
+    must(look("room/5").halves == 0 && look("room/5").bytes <= Part, "The half file stays", 0);
+}
+fn right_length(length: usize): u8* { var bytes: ByteBuffer = default; return some_bytes(&bytes, length, 3).data; }
+
+// Several threads keep and use the same results. Nobody ever gets a wrong one.
+struct Worker { folder: ResultFolder*; number: u64; found: u64; }
+fn work(context: void*): void {
+    var worker = bits(Worker*, context);
+    for (var i: u64 = 0 .. 300) {
+        var number = (i * 7 + worker.number * 5) % 24;
+        if there(worker.folder, key_of(number), 2000, number) { worker.found++; } else { keep(worker.folder, key_of(number), 2000, number); }
+    }
+}
+fn at_once(): void {
+    var folder = open("at-once", 3 * 2100 * 16); defer folder.dispose(); // too small for all of them
+    var workers: Worker[4]; var threads: Thread*[4];
+    for (var i: usize = 0 .. Threads) {
+        workers[i] = {folder: &folder, number: i, found: 0};
+        threads[i] = thread_open(work, &workers[i], ThreadPriority.Normal);
+        must(threads[i] != null, "Cannot start a thread", i);
+    }
+    var found: u64 = 0;
+    for (var i: usize = 0 .. Threads) { thread_join(threads[i]); found += workers[i].found; }
+    must(found >= 300, "The threads have found too few results:", found);
+}
+
+// Another library or another version makes other results.
+fn maker_of(library: u8*, version: u8*): Sha256Digest {
+    var store = result_store_open("makers", 1 << 24, library, version);
+    must(store != null, "Cannot open a store for a library", 0);
+    defer result_store_close(store);
+    return store.maker;
+}
+fn same_key(a: Sha256Digest, b: Sha256Digest): bool { return span_equal({data: &a.bytes[0], length: Sha256DigestBytes}, {data: &b.bytes[0], length: Sha256DigestBytes}); }
+fn makers(): void {
+    var size = (1 << 20) + 5; var bytes: ByteBuffer = default; some_bytes(&bytes, size, 1);
+    write("library", bytes.data, size); file_set_modified("library", 1000000000);
+    var first = maker_of("library", "1.2");
+    must(same_key(first, maker_of("library", "1.2")), "The same library has another name", 0);
+    must(!same_key(first, maker_of("library", "1.3")), "Another version has the same name", 0);
+    bytes.data[size - 1] ^= 1;
+    write("library", bytes.data, size); file_set_modified("library", 2000000000);
+    must(!same_key(first, maker_of("library", "1.2")), "Another library has the same name", 0);
+    bytes.data[size - 1] ^= 1;
+    write("copied", bytes.data, size);
+    must(same_key(first, maker_of("copied", "1.2")), "A copy of the library has another name", 0);
+    bytes.data[0] ^= 1;
+    write("another", bytes.data, size); file_set_modified("another", 1000000000);
+    must(!same_key(first, maker_of("another", "1.2")), "A library with the same size and time has the same name", 0);
+    write("library", bytes.data, size - 1); file_set_modified("library", 1000000000);
+    must(!same_key(first, maker_of("library", "1.2")), "A shorter library has the same name", 0);
+    must(result_store_open("makers", 1 << 24, "missing", "1.2") == null, "There is a store for a library that is missing", 0);
+
+    var store = result_store_open("makers", 1 << 24, "copied", "1.2"); defer result_store_close(store);
+    var key = key_of(3); var memory: ByteBuffer = default; var result: ByteSpan = default; var used: u32 = 9; var made: u32 = 9;
+    must(!store.find(store.context, &key, &memory, &result), "A new store has results", 0);
+    store.keep(store.context, &key, {data: "abc", length: 3});
+    must(store.find(store.context, &key, &memory, &result) && span_equal(result, "abc"), "A store loses results", 0);
+    result_store_counts(store, &used, &made);
+    must(used == 1 && made == 1, "A store doesn't count right:", convert(u64, used * 10 + made));
+}
+
+kept_and_found();
+damaged();
+room();
+at_once();
+makers();
+program_print("A store gives back what it was given, or nothing.");

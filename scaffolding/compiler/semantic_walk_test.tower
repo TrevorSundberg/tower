@@ -1,0 +1,54 @@
+import library.testing;
+import library.vector;
+import library.work_arena_types;
+import library.work_budget_types;
+import semantic_walk;
+
+// In place of the compiler's arena. It has so many bytes, and the tests give them back together.
+var arena_bytes: usize = 0;
+var arena_blocks: vector(u8*) = default;
+export fn work_arena_allocate_result(arena: WorkArena*, bytes: usize, alignment: usize, output: u8**): WorkBudgetError {
+    if bytes > arena_bytes { return WorkBudgetError.Memory; }
+    arena_bytes -= bytes;
+    *output = alloc(u8, bytes);
+    return vector_push(&arena_blocks, *output) ? WorkBudgetError.None : WorkBudgetError.Memory;
+}
+fn arena_end(): void {
+    foreach (var block in &arena_blocks) { free(block); }
+    vector_dispose(&arena_blocks);
+}
+
+// A walk keeps each node once, in the order in which it came. Its table grows several times on the way.
+test() {
+    arena_bytes = 1 << 20;
+    defer arena_end();
+    var walk: SemanticWalk = default;
+    var nodes: u8[3000] = default; // only their addresses count
+    var met: bool[3000] = default;
+    var order: vector(void*) = default;
+    defer vector_dispose(&order);
+    var random: u32 = 1;
+    for (var step = 0 .. 20000) {
+        random = random * 1664525 + 1013904223;
+        var i = (random >> 16) % convert(u32, countof(nodes));
+        var node: void* = &nodes[i];
+        assert(sem_walk_has(&walk, node) == met[i]);
+        assert(sem_walk_meet(null, &walk, node) == WorkBudgetError.None);
+        if !met[i] { met[i] = true; vector_push(&order, node); }
+    }
+    assert(walk.length == order.length && order.length > 2900);
+    for (var i = 0 .. order.length) { assert(walk.nodes[i] == order.data[i]); }
+}
+
+// Without memory for a larger table the walk stays as it is.
+test() {
+    arena_bytes = 3000;
+    defer arena_end();
+    var walk: SemanticWalk = default;
+    var nodes: u8[1000] = default;
+    var count: usize = 0;
+    while sem_walk_meet(null, &walk, &nodes[count]) == WorkBudgetError.None { count++; }
+    assert(count >= 32 && count < 1000 && walk.length == count);
+    for (var i = 0 .. count) { assert(walk.nodes[i] == &nodes[i] && sem_walk_has(&walk, &nodes[i])); }
+    assert(!sem_walk_has(&walk, &nodes[count]));
+}

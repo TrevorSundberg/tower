@@ -38,6 +38,7 @@ fn prepare(b: Build*): bool {
     var trap: u8*[3] = {"compiler_runtime_trap", "tower_trap", null};
     var storage: u8*[3] = {"--state", "compiler-host", null};
     var registry: u8*[3] = {"--state", "backend-registry", null};
+    var store: u8*[9] = {"--keep", "result_store_open", "--keep", "result_store_close", "--keep", "result_store_counts", "--exports", "bound", null};
     var foreign_tool: u8*[7] = {"foreign.o", "memory.o", "runtime-allocate.o", "runtime-trap.o", "-o", "foreign", null};
     var targets: u8*[5] = {"./foreign", "--llvm-targets", getenv("LLVM_CONFIG_DIR"), "tower_backend_native_targets.tower", null};
     var end: u8*[1] = {null};
@@ -46,6 +47,7 @@ fn prepare(b: Build*): bool {
         && bind(b, "compiler/units/trap_posix.tower", "runtime-trap.o", &trap[0])
         && bind(b, "host/legacy_storage.tower", "runtime-legacy-storage.o", &storage[0])
         && bind(b, "backend/target_once_state.tower", "backend_registry_runtime.o", &registry[0])
+        && bind(b, "compiler/units/result_store_linux.tower", "result-store.o", &store[0])
         && compile(b, "compiler/units/foreign.tower", "foreign.o", "object", false) == 0
         && compile(b, "host/memory.tower", "memory.o", "object", false) == 0
         && link(b, &foreign_tool[0]) && run(&targets[0], &end[0]);
@@ -116,8 +118,9 @@ fn build(edit_status: i32*): bool {
     var units_dir: ByteBuffer = default; defer bytes_dispose(&units_dir);
     if !tool_join(&units_dir, b.src, "compiler/units") || !copy_member(units_dir.data, ".", "backend_linux_registry.tower") { return false; }
     // Link order follows the hosted ELF target. Null sources were bound in prepare.
-    var units: Unit[28] = {
+    var units: Unit[33] = {
         {"compiler/units/driver_linux_x64.tower", "tower-driver.o", CompilerUnitRole.Driver, 0},
+        {null, "result-store.o", CompilerUnitRole.Driver, 0},
         {"backend/shader_emission.tower", "tower-shader-emission.o", CompilerUnitRole.Backend, 0},
         {"compiler/units/parser.tower", "tower-compiler-parser-nodes.o", CompilerUnitRole.Frontend, 0},
         {"compiler/parser_presentation.tower", "tower-compiler-parser-format.o", CompilerUnitRole.Frontend, 0},
@@ -135,12 +138,16 @@ fn build(edit_status: i32*): bool {
         {"library/bytes.tower", "tower-compiler-bytes.o", CompilerUnitRole.Frontend, 0},
         {"compiler/units/interpreter.tower", "tower-compiler-interpreter.o", CompilerUnitRole.Frontend, 0},
         {"compiler/units/bytecode.tower", "tower-compiler-bytecode.o", CompilerUnitRole.Frontend, 0},
+        {"compiler/units/optimizer.tower", "tower-compiler-optimizer.o", CompilerUnitRole.Frontend, 0},
         {"./backend_linux_registry.tower", "tower-backend-native.o", CompilerUnitRole.Backend, 0},
         {null, "backend_registry_runtime.o", CompilerUnitRole.Backend, 0},
         {"backend/linker_tower_wasm.tower", "tower-backend-linker.o", CompilerUnitRole.Backend, 0},
         {"backend/linker_tower_macho.tower", "tower-backend-macho.o", CompilerUnitRole.Backend, 0},
         {"backend/linker_tower_native.tower", "tower-backend-cli-linker.o", CompilerUnitRole.Backend, 0},
         {"backend/linker_tower_hosted_elf.tower", "tower-backend-hosted-elf.o", CompilerUnitRole.Backend, 0},
+        {"compiler/units/rows_output.tower", "tower-rows-output.o", CompilerUnitRole.Backend, 0},
+        {"compiler/units/machine_output.tower", "tower-machine-output.o", CompilerUnitRole.Backend, 0},
+        {"compiler/units/wasm_output.tower", "tower-wasm-output.o", CompilerUnitRole.Backend, 0},
         {null, "runtime-allocate.o", CompilerUnitRole.Runtime, 0},
         {null, "runtime-trap.o", CompilerUnitRole.Runtime, 0},
         {"compiler/units/host_linux_driver.tower", "tower-compiler-host.o", CompilerUnitRole.Host, 0},

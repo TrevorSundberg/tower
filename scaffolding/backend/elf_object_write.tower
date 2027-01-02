@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
+import tower;
+import .library.work_vector;
+import .library.work_vector_types;
+import elf_relocate;
+import elf_types;
+import machine_parts;
+import machine_types;
+import machine_unwind;
+import object_symbols;
+
+// The object file of a program for Linux. elf_object.tower reads such files, and the names of their
+// fields stand in elf_types.tower.
+
+// The sections, in this order. Those of the parts come first, as in MachinePartKind.
+enum ElfWritten: u32 { None, Code, Constants, Data, Zeros, Frames, CodeRelocations, DataRelocations, FrameRelocations, Symbols, Names, Stack, Count }
+var ElfFrameWidth: u32 = 4;   // An address in the table of frames takes so many bytes.
+
+// Everything in the file but what each symbol has of its own.
+// Upstream: llvm@23.1.8 llvm/lib/MC/ELFObjectWriter.cpp ELFWriter::writeHeader, ELFWriter::computeSymbolTable, ELFWriter::writeSectionHeader idea
+fn elf_object_layout(o: MachineObject*): void {
+    var names: u8*[12] = {"", ".text", ".rodata", ".data", ".bss", ".eh_frame", ".rela.text", ".rela.data", ".rela.eh_frame", ".symtab", ".strtab", ".note.GNU-stack"};
+    var places: u32[12];
+    for (var i = 0 .. 12) { places[i] = machine_name(o, "", names[i]); }
+    machine_append(o, &o.file, null, convert(usize, machine_layout(o, ElfHeaderBytes, ElfRelaBytes, maxof(u64))));
+    // First the symbols that nobody else sees: the start of each section, and then what has a name.
+    var symbols = convert(u64, o.file.length); var count: u32 = 1; var private: u32 = 0;
+    elf_symbol(o, 0, 0, 0, 0, 0);
+    for (var i: u32 = 0 .. 4) { elf_symbol(o, 0, 3, i + 1, 0, 0); o.parts[i].number = count++; }
+    for (var pass: u32 = 0 .. 2) {
+        for (var i: u32 = 1; i < o.symbols.symbols.length && machine_object_fine(o); i++) {
+            var symbol = &o.symbols.symbols.data[i]; var spot = &o.spots.data[i];
+            if machine_is_public(symbol) != (pass == 1) || !machine_has_name(o, i) { continue; }
+            var kind: u32 = spot.part == 0 ? 0 : (symbol.flags & ObjectFunction) != 0 ? 2 : 1;
+            elf_symbol(o, machine_name(o, "", object_name(o.symbols, i)), convert(u32, pass == 0 ? ElfBinding.Local : ElfBinding.Global) << ElfBindingShift | kind, spot.part, spot.at, spot.size);
+            spot.number = count++;
+        }
+        if pass == 0 { private = count; }
+    }
+    var texts = convert(u64, machine_append(o, &o.file, o.names.data, o.names.length));
+    machine_append(o, &o.file, null, convert(usize, 0 - o.file.length & 7));
+    var table = convert(u64, machine_append(o, &o.file, null, convert(usize, convert(u64, ElfWritten.Count) * ElfSectionBytes)));
+    if !machine_object_fine(o) { return; }
+    for (var i: u32 = 0 .. 5) {
+        var part = &o.parts[i]; var header = o.file.data + table + (i + 1) * ElfSectionBytes; var zeros = i == convert(u32, MachinePartKind.Zeros);
+        var type = zeros ? ElfSectionType.NoBits : i == convert(u32, MachinePartKind.Frames) && !o.arm64 ? ElfSectionType.X64Unwind : ElfSectionType.Program;
+        var flags: u64[5] = {ElfFlagAlloc | ElfFlagExecute, ElfFlagAlloc, ElfFlagAlloc | ElfFlagWrite, ElfFlagAlloc | ElfFlagWrite, ElfFlagAlloc};
+        elf_section(header, type, flags[i], zeros ? 0 : part.at, part.size, convert(u64, part.alignment));
+    }
+    for (var i: u32 = 0 .. 3) {
+        var from = i * 2; var part = &o.parts[from]; var header = o.file.data + table + (convert(u32, ElfWritten.CodeRelocations) + i) * ElfSectionBytes;
+        elf_section(header, ElfSectionType.Rela, ElfFlagInfoLink, part.relocations_at, part.relocations * ElfRelaBytes, 8);
+        elf_section_more(header, ElfWritten.Symbols, from + 1, ElfRelaBytes);
+    }
+    var header = o.file.data + table + convert(u32, ElfWritten.Symbols) * ElfSectionBytes;
+    elf_section(header, ElfSectionType.Symbols, 0, symbols, texts - symbols, 8);
+    elf_section_more(header, ElfWritten.Names, private, ElfSymbolBytes);
+    elf_section(header + ElfSectionBytes, ElfSectionType.Strings, 0, texts, convert(u64, o.names.length), 1);
+    // This one says that the stack holds no code.
+    elf_section(header + 2 * ElfSectionBytes, ElfSectionType.Program, 0, texts, 0, 1);
+    for (var i: u32 = 0 .. 12) { elf_put(o.file.data, table + i * ElfSectionBytes, 4, places[i]); }
+    elf_object_header(o.file.data, o.arm64 ? ElfMachine.Arm64 : ElfMachine.X64, table);
+}
+fn elf_object_header(at: u8*, machine: ElfMachine, table: u64): void {
+    elf_field(at, ElfHeaderAt.Magic, ElfMagic, 4); elf_field(at, ElfHeaderAt.Class, ElfClass64, 1); elf_field(at, ElfHeaderAt.Endian, ElfLittleEndian, 1); elf_field(at, ElfHeaderAt.Version, ElfVersion, 1);
+    elf_field(at, ElfHeaderAt.Type, ElfRelocatable, 2); elf_field(at, ElfHeaderAt.Machine, convert(u64, machine), 2); elf_field(at, ElfHeaderAt.FileVersion, ElfVersion, 4);
+    elf_field(at, ElfHeaderAt.Sections, table, 8); elf_field(at, ElfHeaderAt.Size, ElfHeaderBytes, 2); elf_field(at, ElfHeaderAt.SectionSize, ElfSectionBytes, 2);
+    elf_field(at, ElfHeaderAt.SectionCount, convert(u64, ElfWritten.Count), 2); elf_field(at, ElfHeaderAt.Names, convert(u64, ElfWritten.Names), 2);
+}
+fn elf_field(header: u8*, field: ElfHeaderAt, value: u64, bytes: u64): void { elf_put(header, convert(u64, field), bytes, value); }
+fn elf_section(header: u8*, type: ElfSectionType, flags: u64, at: u64, size: u64, alignment: u64): void {
+    elf_put(header, convert(u64, ElfSectionAt.Type), 4, convert(u64, type)); elf_put(header, convert(u64, ElfSectionAt.Flags), 8, flags);
+    elf_put(header, convert(u64, ElfSectionAt.Offset), 8, at); elf_put(header, convert(u64, ElfSectionAt.Size), 8, size); elf_put(header, convert(u64, ElfSectionAt.Align), 8, alignment);
+}
+fn elf_section_more(header: u8*, link: ElfWritten, info: u32, entry: u64): void {
+    elf_put(header, convert(u64, ElfSectionAt.Link), 4, convert(u64, link)); elf_put(header, convert(u64, ElfSectionAt.Info), 4, info); elf_put(header, convert(u64, ElfSectionAt.EntrySize), 8, entry);
+}
+fn elf_symbol(o: MachineObject*, name: u32, info: u32, section: u32, at: u64, size: u64): void {
+    machine_word(o, &o.file, name, 4); machine_word(o, &o.file, info, 2); machine_word(o, &o.file, section, 2); machine_word(o, &o.file, at, 8); machine_word(o, &o.file, size, 8);
+}
+
+// What the linker does with a place in the code. The distance on x64 counts from these 4 bytes, and
+// the processor counts from the end of the instruction.
+// Upstream: llvm@23.1.8 llvm/lib/Target/X86/MCTargetDesc/X86ELFObjectWriter.cpp X86ELFObjectWriter::getRelocType64 adapted
+// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64ELFObjectWriter.cpp AArch64ELFObjectWriter::getRelocType adapted
+fn elf_note_kind(note: MachineNote*): u32 {
+    match note.link {
+        MachineLink.Call => { return convert(u32, ElfX64Reloc.Plt32); }
+        MachineLink.Table => { return convert(u32, ElfX64Reloc.GotPcRexRelax); }
+        _ => { return convert(u32, ElfX64Reloc.Pc32); }
+    }
+}
+fn elf_note_kind_arm64(note: MachineNote*): u32 {
+    match note.link {
+        MachineLink.Call => { return convert(u32, ElfArmReloc.Call26); }
+        MachineLink.Page => { return convert(u32, ElfArmReloc.Page21); }
+        MachineLink.TablePage => { return convert(u32, ElfArmReloc.GotPage21); }
+        MachineLink.TableLow => { return convert(u32, ElfArmReloc.GotLoad64); }
+        _ => {}
+    }
+    match note.size {
+        0 => { return convert(u32, ElfArmReloc.Add12); }
+        1 => { return convert(u32, ElfArmReloc.Load8); }
+        2 => { return convert(u32, ElfArmReloc.Load16); }
+        4 => { return convert(u32, ElfArmReloc.Load32); }
+        8 => { return convert(u32, ElfArmReloc.Load64); }
+        _ => { return convert(u32, ElfArmReloc.Load128); }
+    }
+}
+fn elf_object_note(o: MachineObject*, entry: u32, at: u64, note: MachineNote*, target: MachineTarget): void {
+    if !o.arm64 { target.add -= 4 + convert(i64, note.after); }
+    elf_relocation(o, MachinePartKind.Code, entry, at, target, o.arm64 ? elf_note_kind_arm64(note) : elf_note_kind(note));
+}
+// At this place in the data stands the address of something.
+fn elf_object_address(o: MachineObject*, entry: u32, at: u64, target: MachineTarget): void {
+    elf_relocation(o, MachinePartKind.Data, entry, at, target, o.arm64 ? convert(u32, ElfArmReloc.Abs64) : convert(u32, ElfX64Reloc.Abs64));
+}
+fn elf_object_frame(o: MachineObject*, f: MachineFunction*, spot: MachineSpot*): void {
+    var b: FrameBytes = {at: o.file.data + machine_part(o, MachinePartKind.Frames).at + spot.frame, ..default};
+    dwarf_entry(&b, f, o.arm64, ElfFrameWidth, spot.frame, 0, spot.frame_bytes);
+    elf_relocation(o, MachinePartKind.Frames, spot.caller, spot.frame + 8, {number: machine_part(o, MachinePartKind.Code).number, add: bits(i64, spot.at)},
+        o.arm64 ? convert(u32, ElfArmReloc.Pc32) : convert(u32, ElfX64Reloc.Pc32));
+}
+fn elf_relocation(o: MachineObject*, kind: MachinePartKind, entry: u32, at: u64, target: MachineTarget, type: u32): void {
+    var place = machine_part(o, kind).relocations_at + entry * ElfRelaBytes;
+    elf_put(o.file.data, place + ElfRelaAt.Offset, 8, at);
+    elf_put(o.file.data, place + ElfRelaAt.Info, 8, convert(u64, target.number) << ElfSymbolIndexShift | type);
+    elf_put(o.file.data, place + ElfRelaAt.Addend, 8, bits(u64, target.add));
+}

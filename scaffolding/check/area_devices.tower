@@ -85,10 +85,13 @@ fn own_check(check: Check*, program: u8*, what: u8*, row: Step): void {
 // What the modules for Vulkan call, in which order, and what they give back when a call fails.
 // Each test plays the driver itself, so it needs no graphics card.
 fn vulkan_tests(check: Check*): void {
-    var tests = span_split("borrowed_present bound_buffer primary_command readback_device readback_image readback_mapping shader_module shader_module_c validation_instance", " ");
-    foreach (var &test in &tests) { vulkan_test(check, check_copy(*test), 1); }
-    vulkan_test(check, "readback_clear", 2);
-    vulkan_test(check, "readback_completion", 2);
+    set(check, "vulkan", "library.graphics.vulkan");
+    set(check, "tested", "{vulkan}.borrowed_present_test {vulkan}.primary_command_test {vulkan}.readback_device_test {vulkan}.readback_image_test {vulkan}.readback_mapping_test");
+    set(check, "tested", "{tested} {vulkan}.readback_clear_test {vulkan}.readback_completion_test {vulkan}.shader_module_c_test {vulkan}.validation_instance_test");
+    // borrowed_present has the two functions that queue_presentation only declares.
+    joined_tests(check, {name: "vulkan/tests of its modules", ..default}, "{tested} {vulkan}.borrowed_present", "--no-optimize", null);
+    // Both play the same functions as one of these.
+    joined_tests(check, {name: "vulkan/tests of buffers and shaders", ..default}, "{vulkan}.bound_buffer_test {vulkan}.shader_module_test", "--no-optimize", null);
     // If nothing says that the work has ended, the program has to end too, with everything alive.
     platform_program(check, "unknown-end", "library/graphics/vulkan/readback_completion_abort.tower", "");
     step(check, {name: "vulkan/readback_completion without an end", run: "{build}/devices/unknown-end{exe}",
@@ -96,10 +99,6 @@ fn vulkan_tests(check: Check*): void {
 }
 // How a program ends that calls the C library's abort. Windows calls this status 0xC0000409.
 fn aborted(check: Check*): i32 { return check.system == CheckSystem.Windows ? -1073740791 : 128 + 6; }
-fn vulkan_test(check: Check*, name: u8*, count: u32): void {
-    set(check, "vulkan", name);
-    native_tests(check, "vulkan/{vulkan}", "library/graphics/vulkan/{vulkan}_test.tower", count, "");
-}
 
 // ---- Graphics ----
 

@@ -233,8 +233,8 @@ fn compare_choice(c: Comparison*, entry: Entry*, choice: Choice*, known: bool*):
     backend_text(&c.text, "");
     var length = x64_instruction(&c.table, &bytes.data[0], sizeof(decltype(bytes.data)), &c.text);
     if length == 0 { return false; }
-    var code: X64Code = {data: &bytes.data[0], count: sizeof(decltype(bytes.data)), ..default};
-    x64_head(&c.table, &code);
+    var code: IsaCode;
+    x64_read(&c.table, &bytes.data[0], sizeof(decltype(bytes.data)), &code);
     c.reached.data[(bits(usize, code.form) - bits(usize, c.table.forms.data)) / sizeof(IsaForm)] = true;
     *known = true;
     if length == bytes.count && agrees(entry, choice, {data: c.text.data, length: c.text.length}) { return true; }
@@ -349,6 +349,14 @@ fn has_name(pattern: Pattern*, text: ByteSpan): bool {
     foreach (var &one in &names) { if span_equal(name, *one) { return true; } }
     return false;
 }
+// The form of a word, whose text is in c.text then, or null.
+fn arm64_shown(c: Comparison*, word: u32): IsaForm* {
+    var code: IsaCode;
+    c.text.length = 0;
+    if !arm64_read(&c.table, word, &code) { return null; }
+    arm64_text(&c.table, &code, null, &c.text);
+    return code.form;
+}
 fn compare_patterns(c: Comparison*, patterns: vector(Pattern)*): void {
     var random: u32 = 1;
     var line: vector(u8) = default; defer vector_dispose(&line);
@@ -356,8 +364,7 @@ fn compare_patterns(c: Comparison*, patterns: vector(Pattern)*): void {
     foreach (var &form in &c.table.forms) {
         for (var i = 0 .. 256) {
             var word = form.code | (test_xorshift32(&random) & ~form.mask);
-            c.text.length = 0;
-            if arm64_read(&c.table, word, &c.text) != form { continue; }
+            if arm64_shown(c, word) != form { continue; }
             var found = false;
             foreach (var &pattern in patterns) {
                 if (word & pattern.mask) == pattern.code && has_name(pattern, {data: c.text.data, length: c.text.length}) { found = true; break; }
@@ -373,8 +380,7 @@ fn compare_patterns(c: Comparison*, patterns: vector(Pattern)*): void {
         c.entries++;
         var found = false;
         for (var i = 0; i < 4096 && !found; i++) {
-            c.text.length = 0;
-            found = arm64_read(&c.table, pattern.code | (test_xorshift32(&random) & ~pattern.mask), &c.text) != null
+            found = arm64_shown(c, pattern.code | (test_xorshift32(&random) & ~pattern.mask)) != null
                 && has_name(pattern, {data: c.text.data, length: c.text.length});
         }
         if found { c.same++; }

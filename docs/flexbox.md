@@ -4127,7 +4127,13 @@ cut -f1,2,6 "$out/native-only.tsv" | sort | uniq -c
 
 Return to Tower for the independent worker check. The counter reports
 how many requests ran on threads other than the caller. That count can
-vary across runs. The test requires actual worker participation.
+vary across runs. The caller waits in each batch until a worker has
+started a request, so every batch has more than one thread at work.
+
+The complete check runs both programs on Windows, Linux and macOS with
+the checker for data races. For only these two, run
+`sh .githooks/check "threads/races: batches of Flexbox" "threads/races: owner of a Flexbox leaf"`.
+The commands here build them without that checker on Linux.
 
 ```sh
 cd ../tower

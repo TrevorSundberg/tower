@@ -1,7 +1,7 @@
 import tower;
+import guest_growth;
+import work_wasi;
 
-extern fn work_host_heap_enter(): void;
-extern fn work_host_heap_leave(): void;
 extern fn __real_malloc(size: usize): void*;
 extern fn __real_calloc(count: usize, size: usize): void*;
 extern fn __real_realloc(pointer: void*, size: usize): void*;
@@ -9,44 +9,57 @@ extern fn __real_free(pointer: void*): void;
 extern fn __real_aligned_alloc(alignment: usize, size: usize): void*;
 extern fn __real_posix_memalign(output: void**, alignment: usize, size: usize): i32;
 
-// Older V8 bounds checks can retain a previous shared-memory size until a host
-// transition. Serialize allocator entry and refresh that worker's memory view
-// before libc touches pages grown elsewhere. The lock spans calloc's fill and
-// realloc's copy as well as allocation. Native hosts use their ordinary libc.
+// The C library's allocator has a lock of its own, but it can touch pages that another thread has just added, and
+// an older version of V8 ends a thread that does not know of them yet (see work_catch_up). So one thread at a time
+// is in here, and first it catches up with the one before. The lock spans calloc's fill and realloc's copy too.
+// JavaScript is called only if the lock is taken, or the memory has grown, or a worker has failed. One compilation
+// of a small page comes here 700,000 times in its first thread alone.
+fn heap_enter(): WorkHeap* {
+    var heap = work_heap_state();
+    // The first use comes before the first thread.
+    if heap.pages == 0 { sem_init(bits(void*, heap), 0, 1); heap.pages = guest_wasm_pages(); }
+    work_signal_wait(bits(void*, heap));
+    return heap;
+}
+fn heap_leave(heap: WorkHeap*): void {
+    heap.pages = guest_wasm_pages();
+    work_signal_post(bits(void*, heap));
+}
+
 export fn __wrap_malloc(size: usize): void* {
-    work_host_heap_enter();
+    var heap = heap_enter();
     var result = __real_malloc(size);
-    work_host_heap_leave();
+    heap_leave(heap);
     return result;
 }
 export fn __wrap_calloc(count: usize, size: usize): void* {
-    work_host_heap_enter();
+    var heap = heap_enter();
     var result = __real_calloc(count, size);
-    work_host_heap_leave();
+    heap_leave(heap);
     return result;
 }
 export fn __wrap_realloc(pointer: void*, size: usize): void* {
-    work_host_heap_enter();
+    var heap = heap_enter();
     var result = __real_realloc(pointer, size);
-    work_host_heap_leave();
+    heap_leave(heap);
     return result;
 }
 export fn __wrap_free(pointer: void*): void {
     // libc free(null) has no memory access and needs no cross-worker refresh.
     if pointer is null { return; }
-    work_host_heap_enter();
+    var heap = heap_enter();
     __real_free(pointer);
-    work_host_heap_leave();
+    heap_leave(heap);
 }
 export fn __wrap_aligned_alloc(alignment: usize, size: usize): void* {
-    work_host_heap_enter();
+    var heap = heap_enter();
     var result = __real_aligned_alloc(alignment, size);
-    work_host_heap_leave();
+    heap_leave(heap);
     return result;
 }
 export fn __wrap_posix_memalign(output: void**, alignment: usize, size: usize): i32 {
-    work_host_heap_enter();
+    var heap = heap_enter();
     var result = __real_posix_memalign(output, alignment, size);
-    work_host_heap_leave();
+    heap_leave(heap);
     return result;
 }

@@ -4,7 +4,7 @@ import library.sha256;
 import library.vector;
 
 // Finds in a file of another project what an Upstream line can name: functions, classes, enums,
-// tables, constants and macros of C, C++, Java, Rust and Go, and functions of Python. A digest tells
+// tables, constants and macros of C, C++, Java, C#, Rust and Go, and functions of Python. A digest tells
 // whether one of them has changed. It covers the words and signs, so other spaces, line breaks and
 // comments give the same one. What a macro or a type means is unknown here.
 //
@@ -15,7 +15,7 @@ import library.vector;
 //     var found = source.find("InstCombinerImpl::visitShl");
 //     if found.count != 0 { use(found.digest); }
 
-enum Language: u8 { C, Java, Rust, Go, Rules, Script, Assembly, Lists }
+enum Language: u8 { C, Java, Sharp, Rust, Go, Rules, Script, Assembly, Lists }
 enum TokenKind: u8 { Mark, Word, Text }
 struct Token {
     start: usize;
@@ -52,6 +52,7 @@ fn SourceText_dispose(source: SourceText*): void { vector_dispose(&source.tokens
 
 fn language_of(path: ByteSpan): Language {
     if span_ends_with(path, ".java") { return Language.Java; }
+    if span_ends_with(path, ".cs") { return Language.Sharp; }
     if span_ends_with(path, ".rs") { return Language.Rust; }
     if span_ends_with(path, ".go") { return Language.Go; }
     if span_ends_with(path, ".rules") { return Language.Rules; }
@@ -125,7 +126,7 @@ fn read_tokens(text: ByteSpan, language: Language, tokens: vector(Token)*): void
         skip_space(&r);
         if r.at == text.length { return; }
         var c = text.data[r.at];
-        r.directive ||= c == b'#' && r.fresh && language == Language.C;
+        r.directive ||= c == b'#' && r.fresh && (language == Language.C || language == Language.Sharp);
         var piece: Token = {start: r.at, line: r.line, first: r.fresh, directive: r.directive, ..default};
         var end = quoted_end(&r, r.at);
         if end != r.at { piece.kind = TokenKind.Text; }
@@ -182,6 +183,14 @@ fn quoted_end(r: Reader*, at: usize): usize {
     var end: usize;
     if quote == b'`' && r.language == Language.Go { return span_find(r.text, "`", at + 1, &end) ? end + 1 : at; }
     if quote != b'"' && quote != b'\'' { return at; }
+    if quote == b'"' && r.language == Language.Sharp && at != 0 {
+        // C# writes @"C:\" and @$"...", where only two quotes together are one.
+        var before = r.text.data[at - 1];
+        if before == b'@' || before == b'$' && at > 1 && r.text.data[at - 2] == b'@' {
+            for (end = at + 1; end < r.text.length; end++) { if r.text.data[end] == quote { if byte_at(r.text, end + 1) != quote { return end + 1; } end++; } }
+            return at;
+        }
+    }
     if quote == b'"' && next == b'"' && byte_at(r.text, at + 2) == b'"' {
         return span_find(r.text, "\"\"\"", at + 3, &end) ? end + 3 : at;
     }
@@ -353,6 +362,7 @@ fn declaration_token(d: Declarations*, i: usize): usize {
     var s = &d.s; var source = d.source;
     var mark = mark_at(source, i);
     var outside = s.parens == 0 && s.angles == 0;
+    var sharp = source.language == Language.Sharp;
     if mark == b':' {
         var chain = name_span(&s.chain);
         if s.colons == 0 && mark_at(source, i + 1) != b':' && (chain == "public" || chain == "private" || chain == "protected") {
@@ -373,13 +383,14 @@ fn declaration_token(d: Declarations*, i: usize): usize {
     s.colons = 0;
     if mark == b'(' {
         // Behind the parameters, NAME(...) is an attribute, and behind a class's colon it is a base.
-        var names = i != s.first && source.tokens.data[d.previous].kind == TokenKind.Word && !annotates(name_span(&s.chain));
-        names &&= !(s.found.length != 0 && mark_at(source, d.previous - 1) == b')') && !(s.what == Declares.Class && s.headed);
+        var names = i != s.first && !annotates(name_span(&s.chain))
+            && (source.tokens.data[d.previous].kind == TokenKind.Word || sharp && mark_at(source, d.previous) == b'>');
+        names &&= !(sharp && modifies(name_span(&s.chain))) && !(s.found.length != 0 && mark_at(source, d.previous - 1) == b')') && !(s.what == Declares.Class && s.headed);
         if outside && !s.known && names { s.found = s.chain; }
         s.parens++;
     } else if mark == b'[' || mark == b'=' {
-        // Java writes int[] name.
-        if outside && s.table.length == 0 && (mark == b'=' || source.language != Language.Java) { s.table = s.chain; }
+        // Java and C# write int[] name.
+        if outside && s.table.length == 0 && (mark == b'=' || !(sharp || source.language == Language.Java) || name_span(&s.chain) == "this") { s.table = s.chain; }
         if mark == b'[' { s.parens++; } else if outside { s.known = true; }
     } else if mark == b')' || mark == b']' { if s.parens != 0 { s.parens--; } }
     else if mark == b'<' && source.language != Language.Go { if s.parens == 0 && i != s.first && source.tokens.data[d.previous].kind == TokenKind.Word { s.angles++; } }
@@ -393,6 +404,12 @@ fn declaration_token(d: Declarations*, i: usize): usize {
 // These words stand in front of a list, but are no function's name.
 fn annotates(name: ByteSpan): bool {
     var words: u8*[11] = {"alignas", "__attribute__", "decltype", "requires", "throw", "__declspec", "noexcept", "const", "override", "final", "pub"};
+    foreach (var word in &words) { if name == word { return true; } }
+    return false;
+}
+// The result of a method of C# can be a list: public static (int, int) Split(int x).
+fn modifies(name: ByteSpan): bool {
+    var words: u8*[10] = {"public", "private", "protected", "internal", "static", "readonly", "virtual", "abstract", "sealed", "partial"};
     foreach (var word in &words) { if name == word { return true; } }
     return false;
 }
@@ -459,7 +476,7 @@ fn declaration_word(d: Declarations*, i: usize): usize {
     if s.tilde { name_add(&s.chain, "~"); s.tilde = false; }
     name_add(&s.chain, word);
     if !s.headed { s.scope = s.chain; }
-    if word != "operator" || s.known || source.language != Language.C { return i + 1; }
+    if word != "operator" || s.known || source.language != Language.C && source.language != Language.Sharp { return i + 1; }
     // operator==, operator(), operator bool
     i++;
     if mark_at(source, i) == b'(' && mark_at(source, i + 1) == b')' { name_add(&s.chain, "()"); i += 2; }
@@ -491,6 +508,8 @@ fn declaration_body(d: Declarations*, i: usize): usize {
         return i + 1;
     }
     var end = body_end(source, i);
+    // A property of C# has only its name.
+    if source.language == Language.Sharp && s.table.length == 0 { s.table = s.chain; }
     if s.what == Declares.Enum {
         if s.typedef_name { typedef_end(source, d.around, s.first, end); }
         else { routine_add(source, d.around, &s.scope, s.first, end); }

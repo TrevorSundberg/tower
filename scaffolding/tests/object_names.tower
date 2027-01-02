@@ -1,0 +1,76 @@
+import tower;
+import engines;
+import .backend.object_symbols;
+import .backend.rows_object_parts;
+import .backend.rows_object_types;
+import .compiler.compiler_kernel;
+import .compiler.execution_session;
+import .compiler.operation_body;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .host.driver_request;
+import .host.driver_types;
+import .library.byte_span;
+import .library.text_builder;
+
+extern fn puts(text: u8*): i32;
+extern fn dynamic_native_target(): u8*;
+extern fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): bool;
+extern fn rows_object(request: RowsObject*, writer: RowsWriter*): bool;
+extern fn rows_object_lane(lane: OpLane*): void;
+extern fn rows_object_dispose(request: RowsObject*): void;
+
+// Prints what the object file of a library holds besides its code, for both sizes of an address:
+// each symbol with its number, and behind a function the numbers of those that its rows name. So it
+// is a writer of rows_object.tower, but one without a file.
+fn object_names(sources: u8*, runtimes: u8*, source: u8*): i32 {
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        var e: Engines = {name: "names", source: source, sources: sources, runtimes: runtimes, own: dynamic_native_target(), ..default};
+        var words: u8*[2] = {"names", source};
+        need(driver_parse(&e.options, 2, &words[0], e.own), "Cannot set the options of the driver", "");
+        var session: ExecutionSession = {static_storage: true, ..default};
+        compiled(&e, width, &session); defer { execution_session_close(&session); driver_request_close(&e.request); }
+        var functions = &session.program.functions;
+        var writer: RowsWriter = {kernel: names_kernel, code: names_code, make: names_make, ..default};
+        var object: RowsObject = {root: session.program.root, functions: functions.data, count: functions.length, pointer_bytes: width,
+            target: "x86_64-unknown-linux-gnu", workers: 4, library: true, ..default};
+        defer rows_object_dispose(&object);
+        need(rows_object(&object, &writer), object.problem ?? "Out of memory", object.subject);
+    }
+    return 0;
+}
+fn names_kernel(payload: void*): void { rows_object_lane(bits(OpLane*, bits(CompilerKernel*, payload).payload)); }
+fn names_code(r: RowsObject*, p: RowsParts*): bool { return true; }
+fn names_make(r: RowsObject*, p: RowsParts*): bool {
+    puts(r.pointer_bytes == 4 ? "Addresses of 4 bytes" : "Addresses of 8 bytes");
+    for (var i: u32 = 1; i < p.symbols.symbols.length; i++) { print_symbol(&p.symbols, i); }
+    return true;
+}
+
+fn print_symbol(o: ObjectSymbols*, number: u32): void {
+    var symbol = &o.symbols.data[number]; var flags = symbol.flags;
+    var line: TextBuilder = default; defer line.dispose();
+    line.value(number).text((flags & ObjectOutside) != 0 ? " outside" : (flags & ObjectPrivate) != 0 ? " private" : " public");
+    if (flags & ObjectExported) != 0 { line.text(" exported"); }
+    if (flags & ObjectConstant) != 0 { line.text(" constant"); }
+    line.text((flags & ObjectFunction) != 0 ? " function " : " data ").text(object_name(o, number));
+    if (flags & ObjectFunction) != 0 {
+        if symbol.module != 0 { line.text(" from ").text(o.texts.data + symbol.module); }
+        // What its rows name, in the order of its constants. A type has a number of its own.
+        var body = o.program.functions.data[number - 1].body; var first = o.starts.data[number - 1];
+        for (var i: u32 = 0; body != null && i < body.constant_count; i++) {
+            if o.constants.data[first + i] != 0 { line.text(body.constants[i].kind == OpConstantKind.Type ? ", type " : ", ").value(o.constants.data[first + i]); }
+        }
+        puts(line_of(&line)); return;
+    }
+    line.text(", ").value(symbol.size).text(" bytes, aligned ").value(symbol.alignment);
+    if (flags & ObjectZeros) != 0 { line.text(", zeros"); } else {
+        line.text(":"); for (var i: usize = 0 .. symbol.size) { line.text(" ").value(o.data.data[symbol.start + i]); }
+    }
+    for (var i: u32 = 0 .. symbol.count) {
+        var reference = o.references.data[symbol.first + i];
+        line.text(", at ").value(reference.at).text(" the address of ").value(reference.symbol);
+        if reference.add != 0 { line.text(" + ").value(reference.add); }
+    }
+    puts(line_of(&line));
+}

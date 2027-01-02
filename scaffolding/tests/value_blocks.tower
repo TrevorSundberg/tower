@@ -1,0 +1,221 @@
+import tower;
+import library.instructions;
+
+// Every form of Foundation that hands values on. The code outside of all functions has a frame, too.
+var frame(16);
+var late: u32 place(12);
+var early: u32 place(0);
+var numbers: u32[8] = {3, 1, 4, 1, 5, 9, 2, 6};
+
+// What a loop carries, and a result of it.
+fn sum(data: u32*, n: usize): u32 {
+    let total: u32 = loop (total: u32 = 0, i: usize = 0) {
+        if i >= n { break(total); }
+        continue(total + data[i], i + 1);
+    }
+    return total;
+}
+// The new `a` is the old `b`, so all values have to be read before the first one changes.
+fn fibonacci(n: u32): u64 {
+    let (result: u64, last: u64) = loop (a: u64 = 0, b: u64 = 1, i: u32 = 0) {
+        if i == n { break(a, b); }
+        continue(b, a + b, i + 1);
+    }
+    return last > result || n == 0 || n == 2 ? result : 99;
+}
+fn swapping(rounds: u32): u32 {
+    let (a: u32, b: u32, c: u32) = loop (a: u32 = 1, b: u32 = 2, c: u32 = 3, left: u32 = rounds) {
+        if left == 0 { break(a, b, c); }
+        continue(c, a, b, left - 1);
+    }
+    return a * 100 + b * 10 + c;
+}
+fn distance(a: i32, b: i32): i32 {
+    let (high: i32, low: i32) = if a < b { yield(b, a); } else { yield(a, b); }
+    return high - low;
+}
+fn size_of(kind: u32): u32 {
+    let size: u32 = switch kind {
+        1 | 2 | 3 => { yield(1); }
+        4 | 5 | 6 => {
+            let large: u32 = if kind == 6 { yield(4); } else { yield(2); }
+            yield(large);
+        }
+        _ => { yield(8); }
+    }
+    return size;
+}
+// Two loops end at once, and the inner one begins the next round of the outer one.
+fn find(data: u32*, rows: u32, columns: u32, wanted: u32): i32 {
+    let place: i32 = search: {
+        outer: loop (y: u32 = 0) {
+            if y == rows { break search(-1); }
+            let first = y * columns;
+            loop (x: u32 = 0) {
+                if x == columns { continue outer(y + 1); }
+                if data[first + x] == wanted { break search(convert(i32, y * 10 + x)); }
+                continue(x + 1);
+            }
+        }
+    }
+    return place;
+}
+fn common_divisor(a: u32, b: u32): u32 {
+    jump(head, a, b);
+    label(head, x: u32, y: u32);
+    if y == 0 { return x; }
+    jump(head, y, x % y);
+}
+// A value from before a label, a label without values, and one behind it that still reads the others.
+fn stages(n: u32): u32 {
+    let before = n * 2;
+    if n > 10 { jump(large, before, true); }
+    jump(small);
+    label(small);
+    jump(large, before + 1, false);
+    label(large, value: u32, far: bool);
+    let half = value / 2;
+    if far { jump(done, half + before); }
+    jump(done, value);
+    label(done, total: u32);
+    return total * 1000 + half * 10 + before;
+}
+// A circle with two entries, which no loop can say.
+fn circle(upper_first: bool, n: u32): u32 {
+    if upper_first { jump(upper, n, 100); }
+    jump(lower, n, 0);
+    label(lower, left: u32, total: u32);
+    if left == 0 { return total; }
+    jump(upper, left - 1, total + left);
+    label(upper, rest: u32, sum: u32);
+    if rest == 0 { return sum * 2; }
+    jump(lower, rest - 1, sum * 3);
+}
+fn steps(number: u64): u32 {
+    let count: u32 = loop (now: u64 = number, count: u32 = 0) {
+        if now == 1 { break(count); }
+        let next: u64 = if now % 2 == 0 { yield(now / 2); } else { yield(now * 3 + 1); }
+        continue(next, count + 1);
+    }
+    return count;
+}
+
+// Ordinary loops inside and outside of the new forms. Their `break` and `continue` go through a switch.
+fn sorted(limit: u32): u32 {
+    var small: u32 = 0;
+    var large: u32 = 0;
+    for (var i: u32 = 0; i < limit; i++) {
+        switch i % 5 {
+            0 => { continue; }
+            1 | 2 => { small += i; }
+            _ => {
+                if i > 17 { break; }
+                large += i;
+            }
+        }
+        large += 1000;
+    }
+    return large + small;
+}
+// A `while` between a named block and its exit, and two exits behind the same loop.
+fn between(limit: u32): u32 {
+    var seen: u32 = 0;
+    let result: u32 = done: {
+        rounds: loop (i: u32 = 0) {
+            var k = i;
+            while k < 10 {
+                seen++;
+                foreach (var number in &numbers) {
+                    if number == limit { break done(seen * 100 + k); }
+                    if number == 9 && k == 7 { continue rounds(i + 2); }
+                    if number > 6 { break; }
+                }
+                k++;
+            }
+            if i > 8 { break rounds; }
+            continue(i + 1);
+        }
+        yieldless: if seen > 3 {
+            if seen == 1000 { break yieldless; }
+            seen += 5;
+        }
+        break done(seen);
+    }
+    return result;
+}
+// What was deferred runs on the way out, after the values are known.
+var order: u32 = 0;
+fn note(step: u32): void { order = order * 10 + step; }
+fn deferred(n: u32): u32 {
+    order = 0;
+    defer note(9);
+    let result: u32 = outer: loop (i: u32 = 0) {
+        defer note(1);
+        loop {
+            defer note(2);
+            if i == n { break outer(order); }
+            if i % 2 == 1 { break; }
+            continue outer(i + 1);
+        }
+        note(3);
+        continue(i + 1);
+    }
+    return result;
+}
+
+enum Color: u8 { Red, Green, Blue }
+fn mixed(color: Color, on: bool): u32 {
+    let first: u32 = switch color { Color.Red => { yield(1); } Color.Blue => { yield(3); } _ => { yield(2); } }
+    let second: u32 = switch on { true => { yield(10); } _ => { yield(20); } }
+    let third: u32 = select(color == Color.Blue, first + second, 0);
+    return first + second + third;
+}
+// The same names again and again. What a statement computes first still reads the old ones, and its exits
+// reach the new ones from where others hide them.
+var count: u32 = 7;
+fn same_names(n: u32): u32 {
+    let count: u32 = rounds: loop (n: u32 = n + count, count: u32 = count * 2) {
+        let next: u32 = inside: {
+            let sum = count + n;
+            var count: u32 = sum;
+            if count > 60 { break rounds(count * 1000 + n); }
+            break inside(count);
+        }
+        { let n: u32 = next; continue(n, count + 1); }
+    }
+    return count;
+}
+fn same_names_behind(n: u32): u32 {
+    if n == 0 { jump(end, count + 1); }
+    { var count = n * 3; jump(end, count); }
+    label(end, count: u32);
+    return count * 10 + n;
+}
+// A place in the frame, and an address that is checked.
+fn placed(at: u32): u32 frame(16) {
+    var other: u32 place(8);
+    var words: u32[2] place(0);
+    other = 5;
+    words[0] = at; words[1] = 7;
+    let element = index(&words[0], at, 2);
+    return *element + other;
+}
+fn frame(bytes: u32): u32 { return bytes + 1; }
+
+for (var n: usize = 0; n <= countof(numbers); n++) { print(sum(&numbers[0], n)); }
+for (var n: u32 = 0; n <= 90; n += 15) { print(fibonacci(n)); }
+for (var n: u32 = 0; n < 5; n++) { print(swapping(n)); }
+print(distance(3, 8)); print(distance(8, 3)); print(distance(-5, -5)); print(distance(-7, 7));
+for (var kind: u32 = 0; kind < 9; kind++) { print(size_of(kind)); }
+for (var wanted: u32 = 0; wanted < 10; wanted++) { print(find(&numbers[0], 2, 4, wanted)); print(find(&numbers[0], 4, 2, wanted)); }
+print(common_divisor(1071, 462)); print(common_divisor(7, 0)); print(common_divisor(0, 7));
+print(stages(3)); print(stages(11));
+print(circle(false, 4)); print(circle(false, 3)); print(circle(true, 4));
+for (var number: u64 = 1; number < 30; number += 4) { print(steps(number)); }
+for (var limit: u32 = 0; limit < 30; limit += 6) { print(sorted(limit)); }
+print(between(4)); print(between(6)); print(between(9)); print(between(7));
+for (var n: u32 = 0; n < 4; n++) { print(deferred(n)); print(order); }
+print(mixed(Color.Red, true)); print(mixed(Color.Green, false)); print(mixed(Color.Blue, true));
+print(placed(0)); print(placed(1));
+early = frame(6); late = early * 2; print(early); print(late);
+print(same_names(0)); print(same_names(50)); print(same_names_behind(0)); print(same_names_behind(4));

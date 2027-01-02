@@ -1,0 +1,60 @@
+import tower;
+
+// The rules of a grammar that the compiler asks for by name. Each node of a syntax tree notes its rule as such a number too,
+// so the question whether a node is a CoreCall compares two numbers in place of two texts.
+enum Rule: u16 {
+    Other, // a token, or a rule that nobody here asks for
+    Attribute, CoreAddress, CoreArrayCount, CoreAssign, CoreAttributed, CoreBinary, CoreBlock, CoreBreak, CoreCall, CoreCallArgument,
+    CoreCallStatement, CoreCarried, CoreCarryingLoop, CoreCase, CoreCaseValue, CoreContinue, CoreDeclare, CoreEnclosingResultType, CoreEnum,
+    CoreEnumMember, CoreExpectedType, CoreExport, CoreExpressionType, CoreExternal, CoreField, CoreFrame, CoreFunction, CoreFunctionMark, CoreIf,
+    CoreLabel, CoreLetRegion, CoreLoad, CoreLocation, CoreLoop, CoreMetadataField, CoreMetadataOperand, CoreMetadataValue, CoreNamable,
+    CoreNamedRegion, CoreOperand, CoreParameter, CorePointerArgument, CoreRequiredValue, CoreResultRegion, CoreReturn, CoreStorageType, CoreStruct,
+    CoreSwitch, CoreSyntaxCapture, CoreSyntaxOperand, CoreSyntaxProperty, CoreTarget, CoreType, CoreTypeArgument, CoreTypeName, CoreValue, CoreYield,
+    FloatNumber, GrammarAlternatives, Identifier, ImportName, Number, Statement, String, TowerCapturedElements, TowerComma,
+    TowerConditionalDeclaration, TowerDefer, TowerElseIf, TowerExpression, TowerExpressionStatement, TowerFor, TowerForeach, TowerInitializer,
+    TowerInitializerEntry, TowerInitializerField, TowerInvoke, TowerMatchLiteral, TowerNullAccess, TowerSourceOffset, TowerStorageFill, TowerTest,
+    TowerTypeProperty, TowerValueArm
+}
+
+struct NamedRule { name: u8*; rule: Rule; }
+fn rule_number(name: u8*): Rule {
+    // In the order of the names. A library cannot have a variable with the addresses of texts.
+    var rules: NamedRule[84] = {
+        {"Attribute", Rule.Attribute}, {"CoreAddress", Rule.CoreAddress}, {"CoreArrayCount", Rule.CoreArrayCount}, {"CoreAssign", Rule.CoreAssign},
+        {"CoreAttributed", Rule.CoreAttributed}, {"CoreBinary", Rule.CoreBinary}, {"CoreBlock", Rule.CoreBlock}, {"CoreBreak", Rule.CoreBreak},
+        {"CoreCall", Rule.CoreCall}, {"CoreCallArgument", Rule.CoreCallArgument}, {"CoreCallStatement", Rule.CoreCallStatement},
+        {"CoreCarried", Rule.CoreCarried}, {"CoreCarryingLoop", Rule.CoreCarryingLoop}, {"CoreCase", Rule.CoreCase},
+        {"CoreCaseValue", Rule.CoreCaseValue}, {"CoreContinue", Rule.CoreContinue}, {"CoreDeclare", Rule.CoreDeclare},
+        {"CoreEnclosingResultType", Rule.CoreEnclosingResultType}, {"CoreEnum", Rule.CoreEnum}, {"CoreEnumMember", Rule.CoreEnumMember},
+        {"CoreExpectedType", Rule.CoreExpectedType}, {"CoreExport", Rule.CoreExport}, {"CoreExpressionType", Rule.CoreExpressionType},
+        {"CoreExternal", Rule.CoreExternal}, {"CoreField", Rule.CoreField}, {"CoreFrame", Rule.CoreFrame}, {"CoreFunction", Rule.CoreFunction},
+        {"CoreFunctionMark", Rule.CoreFunctionMark}, {"CoreIf", Rule.CoreIf}, {"CoreLabel", Rule.CoreLabel}, {"CoreLetRegion", Rule.CoreLetRegion},
+        {"CoreLoad", Rule.CoreLoad}, {"CoreLocation", Rule.CoreLocation}, {"CoreLoop", Rule.CoreLoop}, {"CoreMetadataField", Rule.CoreMetadataField},
+        {"CoreMetadataOperand", Rule.CoreMetadataOperand}, {"CoreMetadataValue", Rule.CoreMetadataValue}, {"CoreNamable", Rule.CoreNamable},
+        {"CoreNamedRegion", Rule.CoreNamedRegion}, {"CoreOperand", Rule.CoreOperand}, {"CoreParameter", Rule.CoreParameter},
+        {"CorePointerArgument", Rule.CorePointerArgument}, {"CoreRequiredValue", Rule.CoreRequiredValue},
+        {"CoreResultRegion", Rule.CoreResultRegion}, {"CoreReturn", Rule.CoreReturn}, {"CoreStorageType", Rule.CoreStorageType},
+        {"CoreStruct", Rule.CoreStruct}, {"CoreSwitch", Rule.CoreSwitch}, {"CoreSyntaxCapture", Rule.CoreSyntaxCapture},
+        {"CoreSyntaxOperand", Rule.CoreSyntaxOperand}, {"CoreSyntaxProperty", Rule.CoreSyntaxProperty}, {"CoreTarget", Rule.CoreTarget},
+        {"CoreType", Rule.CoreType}, {"CoreTypeArgument", Rule.CoreTypeArgument}, {"CoreTypeName", Rule.CoreTypeName}, {"CoreValue", Rule.CoreValue},
+        {"CoreYield", Rule.CoreYield}, {"FloatNumber", Rule.FloatNumber}, {"GrammarAlternatives", Rule.GrammarAlternatives},
+        {"Identifier", Rule.Identifier}, {"ImportName", Rule.ImportName}, {"Number", Rule.Number}, {"Statement", Rule.Statement},
+        {"String", Rule.String}, {"TowerCapturedElements", Rule.TowerCapturedElements}, {"TowerComma", Rule.TowerComma},
+        {"TowerConditionalDeclaration", Rule.TowerConditionalDeclaration}, {"TowerDefer", Rule.TowerDefer}, {"TowerElseIf", Rule.TowerElseIf},
+        {"TowerExpression", Rule.TowerExpression}, {"TowerExpressionStatement", Rule.TowerExpressionStatement}, {"TowerFor", Rule.TowerFor},
+        {"TowerForeach", Rule.TowerForeach}, {"TowerInitializer", Rule.TowerInitializer}, {"TowerInitializerEntry", Rule.TowerInitializerEntry},
+        {"TowerInitializerField", Rule.TowerInitializerField}, {"TowerInvoke", Rule.TowerInvoke}, {"TowerMatchLiteral", Rule.TowerMatchLiteral},
+        {"TowerNullAccess", Rule.TowerNullAccess}, {"TowerSourceOffset", Rule.TowerSourceOffset}, {"TowerStorageFill", Rule.TowerStorageFill},
+        {"TowerTest", Rule.TowerTest}, {"TowerTypeProperty", Rule.TowerTypeProperty}, {"TowerValueArm", Rule.TowerValueArm}
+    };
+    var first: usize = 0; var end = countof(rules);
+    while first < end {
+        var middle = (first + end) / 2;
+        var known = rules[middle].name;
+        var at: usize = 0;
+        while name[at] != 0 && name[at] == known[at] { at++; }
+        if name[at] == known[at] { return rules[middle].rule; }
+        if name[at] < known[at] { end = middle; } else { first = middle + 1; }
+    }
+    return Rule.Other;
+}

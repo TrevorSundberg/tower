@@ -1428,12 +1428,7 @@ export fn frontend_fixture_snapshot(parent: ModuleEnvironment*, selection: TestF
             var alias = &parent.aliases.data[i];
             module_add_alias(snapshot, alias.name.data, alias.path.data, alias.dependency.data, true);
         }
-        foreach (var &range in &parent.ranges) {
-            ok = snapshot.ranges.push(*range);
-            if !ok { break; }
-            syntax_source_retain(range.source);
-        }
-        snapshot.entry_base = parent.entry_base;
+        ok = frontend_modules_sources_copy(parent, snapshot);
     }
     if ok {
         foreach (var &pair in &selection.fixtures) {
@@ -2711,6 +2706,17 @@ export fn frontend_modules_sources_clear(environment: ModuleEnvironment*): void 
     syntax_source_release(environment.diagnostic);
     environment.diagnostic = null;
     environment.diagnostic_offset = 0;
+}
+
+// `to` names the same places as `from` then. False if there is no memory for them.
+export fn frontend_modules_sources_copy(from: ModuleEnvironment*, to: ModuleEnvironment*): bool {
+    frontend_modules_sources_clear(to);
+    foreach (var &range in &from.ranges) {
+        if !to.ranges.push(*range) { return false; }
+        syntax_source_retain(range.source);
+    }
+    to.entry_base = from.entry_base;
+    return true;
 }
 
 export fn frontend_module_position(module: FrontendModule*, base: usize): void {

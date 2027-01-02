@@ -112,7 +112,7 @@ fn aggregate_reject_inline_references(modules: void*, width: u32): void {
     // Zero can clear a pointer or callback. A type always needs an entry.
     execution_reject_staged(modules, width,
         "import tower; fn f(): type { var a = i32; *bits(u32*, &a) = 0; return a; } var saved = comptime(f());",
-        "invalid type value");
+        "names no type");
     execution_reject_staged(modules, width,
         "import tower; fn f(): type { var a = i32; *bits(u32*, &a) = 4294967295; return a; } var saved = comptime(f());",
         "invalid type value");

@@ -14,27 +14,26 @@ import steps;
 //     TRIPLE-process.o         library.child_process
 //     bytes.lib                library.bytes, if a program for Windows has only its process.o
 //
-// The first four are in the compiler's own folder too, see area_compiler.tower.
+// The first five are copies of files in the compiler's own folder, see area_compiler.tower.
 
 fn area_targets(check: Check*): void {
-    target_pack(check, "x86_64-unknown-linux-gnu", "linux");
+    target_pack(check, "x86_64-unknown-linux-gnu");
     target_file(check, "{triple}-host-runtime.o");
-    target_pack(check, "aarch64-unknown-linux-gnu", "linux");
+    target_pack(check, "aarch64-unknown-linux-gnu");
     target_file(check, "{triple}-host-runtime.o");
-    target_pack(check, "x86_64-apple-macos11", "macos");
-    target_pack(check, "arm64-apple-macos11", "macos");
-    target_pack(check, "x86_64-pc-windows-msvc", "windows");
+    target_pack(check, "x86_64-apple-macos11");
+    target_pack(check, "arm64-apple-macos11");
+    target_pack(check, "x86_64-pc-windows-msvc");
     target_unit(check, "library/bytes", "packages/bytes", true);
-    step(check, {name: "targets/bytes.lib", run: "{llvm}/bin/llvm-ar{exe} rcsD {build}/targets/bytes.lib {build}/packages/bytes.o", makes: "targets/bytes.lib", ..default});
+    step(check, {name: "targets/bytes.lib", run: "{build}/core/archive{exe} {build}/targets/bytes.lib {build}/packages/bytes.o", makes: "targets/bytes.lib", ..default});
     set(check, "triple", "{own-triple}");
     target_file(check, "kernel32.lib");
     target_file(check, "libSystem.tbd");
 }
-fn target_pack(check: Check*, triple: u8*, system: u8*): void {
+fn target_pack(check: Check*, triple: u8*): void {
     set(check, "triple", triple);
-    set(check, "target-system", system);
     target_file(check, "{triple}-runtime.o");
-    target_unit(check, "host/process_{target-system}", "targets/{triple}-process", true);
+    target_file(check, "{triple}-process.o");
 }
 // A file that the compiler has too.
 fn target_file(check: Check*, name: u8*): void {

@@ -1,0 +1,7 @@
+import tower;
+
+// What host/memory_heap.tower says about the compiler's own heap, for a compiler without one and for a program
+// that has the compiler inside (import dynamic). The C library has all blocks there.
+export fn compiler_heap(): usize { return 0; }
+export fn compiler_heap_size(block: void*): usize { return 0; }
+export fn compiler_heap_use(region: usize): void {}

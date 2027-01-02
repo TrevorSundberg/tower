@@ -1,0 +1,6 @@
+# the size of pointers does not matter
+circles 0000000000000000
+<fast 8
+circles 5ccb58c0d5a2e68e
+<native 2200
+circles f764500d4c05fd1d

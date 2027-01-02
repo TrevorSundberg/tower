@@ -76,6 +76,19 @@ test() {
     assert(!runs_when_asked("releases/one") && !runs_when_asked("release") && !runs_when_asked("core/compare/one"));
 }
 
+// Several options in one value would be one word, and an empty value an empty word.
+test() {
+    var check = check_with_build();
+    set(&check, "options", "--level 2"); set(&check, "option", "--level"); set(&check, "none", ""); set(&check, "file", "two words.tower");
+    step(&check, {name: "a/one", run: "x {option} 2 {file} {option}={file} {none}x '{none}' '{options}'", silent: true, ..default});
+    assert(check.faults.length == 0 && check.steps.length == 1);
+    step(&check, {name: "a/two", run: "x {options} y", silent: true, ..default});
+    assert(span_equal({data: check.faults.data, length: check.faults.length}, "a/two: several options are one word: {options}\n"));
+    check.faults.length = 0;
+    step(&check, {name: "a/three", run: "x {none} y", silent: true, ..default});
+    assert(span_equal({data: check.faults.data, length: check.faults.length}, "a/three: a word is empty: {none}\n"));
+}
+
 // A missing value and an open quote are faults.
 test() {
     var check = check_with_build();

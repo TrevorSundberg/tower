@@ -30,6 +30,11 @@ export fn `cpp_name(method void llvm::CrashRecoveryContext::HandleExit(int))`(se
     _Exit(status);
 }
 
+// This LLVM can neither write nor read bitcode. Nobody asks for it in a page, which has no folder for results:
+// see stored_code.tower.
+export fn LLVMWriteBitcodeToMemoryBuffer(module: void*): void* { return null; }
+export fn LLVMParseBitcodeInContext(context: void*, buffer: void*, module: void**, error: u8**): i32 { return 1; }
+
 // Upstream FileOutputBuffer already falls back to its InMemoryBuffer when
 // file mapping fails. Supply its data-only allocation, replacing the WASI
 // unsupported-operation stub through --wrap, without a native subclass/vtable.

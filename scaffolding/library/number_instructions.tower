@@ -1,0 +1,69 @@
+import tower;
+import float_bits;
+import float_rounding;
+import integer_bits as integers;
+
+// Those of Tower's instructions that compute with numbers and have no sign of their own. Like in
+// library/instructions.tower, who reads the instructions of a program finds one of them for each call.
+// Everybody else calls the function here, and gets the same bits.
+
+// The smaller number. A number is taken before a NaN, and -0 before 0.
+fn min(T: type, a: T, b: T): T instruction { return number_choice(T, a, b, false); }
+// The larger number. A number is taken before a NaN, and 0 before -0.
+fn max(T: type, a: T, b: T): T instruction { return number_choice(T, a, b, true); }
+
+// These take f32 and f64. A NaN gives one without a sign and without anything else in it, except for
+// `abs`, which only takes the sign away.
+fn abs(T: type, x: T): T instruction { return number_of_bits(T, number_bits(T, x) & (number_layout(T).sign - 1)); }
+fn sqrt(T: type, x: T): T instruction { return number_of_bits(T, float_root_bits(number_bits(T, x), number_layout(T))); }
+// The whole number below, above, on the side of 0, and the nearest one. There a half goes to the even one.
+fn floor(T: type, x: T): T instruction { return number_whole(T, x, FloatRounding.Down); }
+fn ceil(T: type, x: T): T instruction { return number_whole(T, x, FloatRounding.Up); }
+fn trunc(T: type, x: T): T instruction { return number_whole(T, x, FloatRounding.Zero); }
+fn nearest(T: type, x: T): T instruction { return number_whole(T, x, FloatRounding.Even); }
+
+// The float x without its fraction as an integer, or the nearest number that T has. A NaN gives 0.
+fn trunc_sat(T: type, F: type, x: F): T instruction {
+    if x != x { return 0; }
+    // As a float, the largest number of a wide type is the next power of two.
+    if x >= convert(F, maxof(T)) { return maxof(T); }
+    if x <= convert(F, minof(T)) { return minof(T); }
+    return convert(T, x);
+}
+
+// These take whole numbers. First the ones that count bits: those that are 1, those above the highest 1 and
+// those below the lowest 1. For 0 the last two count all. T is the type of the result.
+fn count_ones(T: type, F: type, x: F): T instruction { return convert(T, integers.population_count(F, x)); }
+fn leading_zeros(T: type, F: type, x: F): T instruction { return convert(T, integers.leading_zeros(F, x)); }
+fn trailing_zeros(T: type, F: type, x: F): T instruction { return convert(T, integers.trailing_zeros(F, x)); }
+// x moved up by n bits. What leaves it at the top comes in at the bottom. n counts modulo the width of x.
+fn rotate_left(T: type, x: T, n: T): T instruction {
+    var width = convert(u64, sizeof(T)) * 8;
+    var word = number_bits(T, x); var count = number_bits(T, n) % width;
+    return number_of_bits(T, ((word << count) | (word >> (width - count))) & (maxof(u64) >> (64 - width)));
+}
+// Its bytes and its bits in the opposite order.
+fn reverse_bytes(T: type, x: T): T instruction { return number_of_bits(T, integers.reverse_parts_u64(number_bits(T, x), convert(u32, sizeof(T) * 8), 8)); }
+fn reverse_bits(T: type, x: T): T instruction { return number_of_bits(T, integers.reverse_parts_u64(number_bits(T, x), convert(u32, sizeof(T) * 8), 1)); }
+
+fn number_layout(T: type): FloatLayout { return float_layout(convert(u32, sizeof(T) * 8)); }
+fn number_choice(T: type, a: T, b: T, larger: bool): T {
+    comptime if type_value(T) == type_value(f32) || type_value(T) == type_value(f64) {
+        if a != a { a = b; }
+        if b != b { b = a; }
+        return number_of_bits(T, float_bound_bits(number_bits(T, a), number_bits(T, b), larger, number_layout(T)));
+    } else {
+        return (a < b) != larger ? a : b;
+    }
+}
+fn number_whole(T: type, x: T, rounding: FloatRounding): T { return number_of_bits(T, float_whole_bits(number_bits(T, x), rounding, number_layout(T))); }
+fn number_bits(T: type, x: T): u64 {
+    comptime if sizeof(T) == 1 { return bits(u8, x); }
+    else { comptime if sizeof(T) == 2 { return bits(u16, x); }
+    else { comptime if sizeof(T) == 4 { return bits(u32, x); } else { return bits(u64, x); } } }
+}
+fn number_of_bits(T: type, word: u64): T {
+    comptime if sizeof(T) == 1 { return bits(T, convert(u8, word)); }
+    else { comptime if sizeof(T) == 2 { return bits(T, convert(u16, word)); }
+    else { comptime if sizeof(T) == 4 { return bits(T, convert(u32, word)); } else { return bits(T, word); } } }
+}

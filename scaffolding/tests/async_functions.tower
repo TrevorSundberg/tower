@@ -35,7 +35,7 @@ parse Statement |= 'async' 'fn' $name:Identifier '(' $params:CoreParameters? ')'
 [precedence(140, right)] parse TowerExpression |= 'await' $value:TowerExpression
     => replace { (wait_begin({value: $value}), wait_end().value) };
 
-var results: i32[6];
+var results: i32[7];
 
 // Waits in a loop and in one inside of it, and leaves the outer one.
 async fn sum(id: u32, limit: i32): Number {
@@ -75,14 +75,31 @@ async fn choose(id: u32, choices: u32): Number {
     results[id] = total;
     return {value: 0};
 }
+// The first one again, with loops that carry their values.
+async fn sum_carried(id: u32, limit: i32): Number {
+    let total: i32 = loop (i: i32 = 0, total: i32 = 0) {
+        if i == limit { break(total); }
+        if i == 3 { continue(i + 1, total); }
+        let item = await i;
+        if item > 6 { break(total); }
+        let more: i32 = loop (k: i32 = 0, more: i32 = total + item) {
+            if k == 2 { break(more); }
+            let one = await k * 10;
+            continue(k + 1, more + one);
+        }
+        continue(i + 1, more);
+    }
+    results[id] = total;
+    return {value: 0};
+}
 
 // The tests compare the whole memory of both interpreters. The fast one has the variables of a
 // function with labels in registers, so this overwrites what the other one left on the stack.
 fn clear_stack(): u8 { var bytes: u8[4096] = default; return bytes[0]; }
 
-sum(0, 5); sum(1, 2); sum(2, 9); search(3, 4); search(4, 9); choose(5, 13);
+sum(0, 5); sum(1, 2); sum(2, 9); search(3, 4); search(4, 9); choose(5, 13); sum_carried(6, 9);
 var failures: i32 = 0;
-if length != 6 { failures++; }
+if length != 7 { failures++; }
 var rounds: u32 = 0;
 while length != 0 {
     var next = list[0];
@@ -91,8 +108,8 @@ while length != 0 {
     go_on(next);
     rounds++;
 }
-if rounds != 12 + 6 + 19 + 5 + 9 + 5 { failures++; }
-var correct: i32[6] = {47, 21, 78, 1370, 999, 58};
-for (var i: u32 = 0; i < 6; i++) { if results[i] != correct[i] { failures++; } }
+if rounds != 12 + 6 + 19 + 5 + 9 + 5 + 19 { failures++; }
+var correct: i32[7] = {47, 21, 78, 1370, 999, 58, 78};
+for (var i: u32 = 0; i < 7; i++) { if results[i] != correct[i] { failures++; } }
 clear_stack();
 print(failures);

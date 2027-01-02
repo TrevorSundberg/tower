@@ -1,9 +1,11 @@
 # Development bootstrap
 
-The checked-in `linux-x64/tower` and its adjacent `share/tower` resources run
-directly from the checkout. `build-bootstrap.sh` verifies every pinned member
-with the platform `sha256sum` command and returns the compiler path. There is
-no installer, unpacking step, bootstrap cache or Python dependency on this path.
+`build-bootstrap.sh` downloads the [first compiler](#the-first-compiler) for the old recipe into
+`~/.cache/tower/first-…`, verifies its SHA-256 and returns its path.
+
+The checked-in `linux-x64/tower` and its adjacent `share/tower` resources run directly from the checkout. They are the
+way back: they build commit 87d9a4340, from which the first compiler comes, and the commits before it. Newer sources
+need more than they can do.
 
 Both bootstraps keep the original pinned executable bytes. The names in
 their older built-in help describe the build that produced them. Use the
@@ -17,8 +19,8 @@ installed release for the current `tower --run` command.
 Every [check](../docs/ci/check.md) begins with the compiler that [first.txt](first.txt) names: for each system the
 address of an archive, its SHA-256, and the commit that it was built from. `.githooks/check` and the check download it.
 The archive has `tower` with its language, and a check program, which is called `check.exe` on every system. LLVM is not
-in it, because the check downloads that itself. The compilers below are only for the
-[old recipe](../docs/ci/platform-checks.md#the-old-recipe) and go with it.
+in it, because the check downloads that itself. The [old recipe](../docs/ci/platform-checks.md#the-old-recipe) begins with
+it, too. A few of its scripts still call the compilers below, which go with it.
 
 It compiles the check and the compiler of a commit, so their sources can only use what it understands. When they need
 more:

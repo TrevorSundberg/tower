@@ -1,0 +1,71 @@
+import tower;
+
+// Writes a module of LLVM as an object, with nothing but LLVM's library. The module names its
+// system. The code is for every processor of that kind, as the compiler makes it, and the same
+// module gives the same bytes on every computer.
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMGetTargetFromTriple(triple: u8*, target: void**, error: u8**): i32;
+extern fn LLVMCreateTargetMachine(target: void*, triple: u8*, cpu: u8*, features: u8*, level: u32, relocation: u32, model: u32): void*;
+extern fn LLVMDisposeTargetMachine(machine: void*): void;
+extern fn LLVMTargetMachineEmitToFile(machine: void*, module: void*, path: u8*, kind: u32, error: u8**): i32;
+extern fn LLVMCreatePassBuilderOptions(): void*;
+extern fn LLVMPassBuilderOptionsSetSLPVectorization(options: void*, enabled: i32): void;
+extern fn LLVMDisposePassBuilderOptions(options: void*): void;
+extern fn LLVMRunPasses(module: void*, passes: u8*, machine: void*, options: void*): void*;
+extern fn LLVMGetErrorMessage(error: void*): u8*;
+extern fn LLVMDisposeErrorMessage(message: u8*): void;
+extern fn LLVMDisposeMessage(message: u8*): void;
+extern fn LLVMInitializeX86TargetInfo(): void;
+extern fn LLVMInitializeX86Target(): void;
+extern fn LLVMInitializeX86TargetMC(): void;
+extern fn LLVMInitializeX86AsmPrinter(): void;
+extern fn LLVMInitializeX86AsmParser(): void;
+extern fn LLVMInitializeAArch64TargetInfo(): void;
+extern fn LLVMInitializeAArch64Target(): void;
+extern fn LLVMInitializeAArch64TargetMC(): void;
+extern fn LLVMInitializeAArch64AsmPrinter(): void;
+extern fn LLVMInitializeAArch64AsmParser(): void;
+extern fn LLVMInitializeWebAssemblyTargetInfo(): void;
+extern fn LLVMInitializeWebAssemblyTarget(): void;
+extern fn LLVMInitializeWebAssemblyTargetMC(): void;
+extern fn LLVMInitializeWebAssemblyAsmPrinter(): void;
+extern fn puts(text: u8*): i32;
+
+fn llvm_object_failed(message: u8*): bool {
+    if message != null { puts(message); LLVMDisposeMessage(message); }
+    return false;
+}
+
+// The parsers are for the instructions that a module has as text, such as Linux' system calls.
+fn llvm_object_targets(): void {
+    LLVMInitializeX86TargetInfo(); LLVMInitializeX86Target(); LLVMInitializeX86TargetMC(); LLVMInitializeX86AsmPrinter(); LLVMInitializeX86AsmParser();
+    LLVMInitializeAArch64TargetInfo(); LLVMInitializeAArch64Target(); LLVMInitializeAArch64TargetMC(); LLVMInitializeAArch64AsmPrinter(); LLVMInitializeAArch64AsmParser();
+    LLVMInitializeWebAssemblyTargetInfo(); LLVMInitializeWebAssemblyTarget(); LLVMInitializeWebAssemblyTargetMC(); LLVMInitializeWebAssemblyAsmPrinter();
+}
+
+// Without `optimize`, a module compiles as fast as possible. What doesn't work is said with puts.
+fn llvm_object_write(module: void*, path: u8*, optimize: bool): bool {
+    llvm_object_targets();
+    var triple = LLVMGetTarget(module);
+    var target: void* = null; var message: u8* = null;
+    if LLVMGetTargetFromTriple(triple, &target, &message) != 0 { return llvm_object_failed(message); }
+    // Code for WebAssembly would read its own address from the host if it could lie anywhere.
+    var anywhere: u32 = 2; var fixed: u32 = 1; var object: u32 = 1; var level: u32 = optimize ? 2 : 0;
+    var wasm = triple[0] == b'w';
+    var machine = LLVMCreateTargetMachine(target, triple, "generic", "", level, wasm ? fixed : anywhere, 0);
+    if machine == null { puts("LLVM cannot make code for the target of the input"); return false; }
+    defer LLVMDisposeTargetMachine(machine);
+    if optimize {
+        var options = LLVMCreatePassBuilderOptions();
+        if options == null { puts("Cannot allocate LLVM pass options"); return false; }
+        defer LLVMDisposePassBuilderOptions(options);
+        LLVMPassBuilderOptionsSetSLPVectorization(options, 1);
+        var error = LLVMRunPasses(module, "default<O2>", machine, options);
+        if error != null {
+            var why = LLVMGetErrorMessage(error);
+            puts(why); LLVMDisposeErrorMessage(why);
+            return false;
+        }
+    }
+    return LLVMTargetMachineEmitToFile(machine, module, path, object, &message) == 0 || llvm_object_failed(message);
+}

@@ -1,6 +1,5 @@
 import tower;
 import execution_transcript;
-import execution_random_rows;
 import execution_rows;
 // Compile the semantic fixtures with the independent oracle on native
 // and WASI so they stay outside the interpreter suite's semantic budget.
@@ -9,9 +8,7 @@ import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.foundation_meaning;
 import .compiler.foundation_memory;
-import .compiler.interpreter_types;
 import .library.bytes_types;
-import .library.work_vector_types;
 import .library.bytes_interface;
 
 extern fn strlen(value: u8*): usize;
@@ -159,10 +156,6 @@ fn check_meaning(m: Meaning*, root: void*, width: usize, fuel: usize, graph: Exe
     }
 }
 
-export fn check_random_rows(root: void*, width: usize, m: IMState*, output: work_vector(u8)*, error: work_vector(u8)*): void {
-    random_rows_tests(root, width, m, output, error, meaning_fixture_call);
-}
-
 // Each rejected access gets a private diagnostic record. The shared guest
 // memory and allocation table are read-only during these checks.
 fn meaning_denied(m: Meaning*, pointer: MeaningPointer, size: usize, alignment: usize, reason: u8*): void {
@@ -266,6 +259,13 @@ export fn meaning_lifetimes(width: usize): void {
     m.blocks.data[0].identity++;
     meaning_check(!meaning_heap_invariant(&m) && !meaning_heap_replay(&m), "unissued identity");
     m.blocks.data[0] = saved;
+    saved = m.blocks.data[1];
+    m.blocks.data[1].start--;
+    meaning_check(!meaning_heap_invariant(&m) && !meaning_heap_replay(&m), "extent begins inside the one before");
+    m.blocks.data[1] = saved;
+    m.blocks.data[1].live = true; m.blocks.data[1].identity = first.identity;
+    meaning_check(!meaning_heap_invariant(&m) && !meaning_heap_replay(&m), "one identity twice");
+    m.blocks.data[1] = saved;
     meaning_check(meaning_heap_store(&m, first, &word, 42, 2), "fresh write");
     // Make the order observable. Two identical shared grants alone
     // cannot show which grant a return removed.

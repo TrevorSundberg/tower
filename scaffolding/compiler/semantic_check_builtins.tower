@@ -106,7 +106,7 @@ fn sem_checked_shadowed(c: SemanticContext*, site: void*, name: u8*): bool {
 }
 
 fn sem_checked_info_call(c: SemanticContext*, base: void*): bool {
-    if base == null || !sem_is(base, "CoreCall") { return false; }
+    if base == null || !sem_is(base, Rule.CoreCall) { return false; }
     var callee = sem_member(base, "name");
     if callee == null || sem_member(callee, "base") != null || sem_member(callee, "field") != null { return false; }
     var name = sem_identifier(c, callee);
@@ -119,7 +119,7 @@ fn sem_checked_property_type(c: SemanticContext*, prop: CheckedProperty): Founda
 }
 
 fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): void* {
-    var args = sem_collect(c, sem_member(call, "args"), "CoreCallArgument");
+    var args = sem_collect(c, sem_member(call, "args"), Rule.CoreCallArgument);
     if !sem_ok(c) { return n; }
     if args.length != 1 {
         sem_fail(c, call, "checked_info requires one checked_node argument");
@@ -145,6 +145,7 @@ fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): v
         sem_fail(c, field, sem_cat(c, message, sem_suggestion_text(c, &suggestion)));
         return n;
     }
+    c.checked_queries = true;
     var value = sem_node_result(c, n, KSyntaxProperty);
     if value == null { return n; }
     value.value = operand;
@@ -157,6 +158,7 @@ fn sem_checked_info(c: SemanticContext*, n: void*, call: void*, field: void*): v
 fn sem_checked_call(c: SemanticContext*, n: void*, name: u8*, args: vector(void*)*): bool {
     var call = sem_checked_builtin(name);
     if call == CheckedCall.None { return false; }
+    c.checked_queries = true;
     var value = sem_get(n);
     if value == null { return true; }
     if call == CheckedCall.Info {

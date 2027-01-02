@@ -1,0 +1,58 @@
+import tower;
+import ..tests.engines.common;
+import ..host.memory;
+import ..host.work_dispatch;
+import ..host.work_portable;
+import .intgine.crude_port.circle_scene_fixture;
+import .intgine.crude_port.physics.colliders;
+import .intgine.crude_port.physics.point_queries;
+import .intgine.crude_port.physics.sweep_world;
+import .intgine.crude_port.switchable_components;
+import .intgine.crude_port.transform_store;
+import library.entity_types;
+import library.intgine.physics.collision_world;
+import library.intgine.physics.sweep_broadphase;
+import library.intgine.simulation_entities;
+
+// 512 bodies, each with a circle, a rectangle and an obstacle, on a line. Every tick sorts them by
+// their place and finds all that touch. The input says how many ticks. ../intgine/crude_port has the
+// comparison with C#.
+var Bodies: usize = 512; var Unit: i64 = 4294967296;
+export fn abort(): void { trap("A block of memory is damaged", 1); }
+fn point_filter(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    *filter = {layer: point.layer, contacts: point.contacts, collides: point.collides, ..default};
+    return 0;
+}
+fn play(ticks: u64, sum: Sum*): void {
+    var scene: CircleScene = default; open_scene(&scene, Bodies);
+    var kinds: PointColliderKinds = {circles: scene.sim.world.kinds, rectangles: register_ordered_switchable(RectangleShape, scene.store, null),
+        static_rectangles: register_ordered_switchable(StaticRectangleShape, scene.store, null)};
+    var points = register_ordered_switchable(SweptPointShape, scene.store, null);
+    var circles = alloc(CircleShape*, Bodies); defer free(circles);
+    for (var i: usize = 0 .. Bodies) {
+        var x = i * 1093 % Bodies;
+        var member = add_member(&scene, {position: {x: {raw: convert(i64, x) * 2 * Unit}, ..default}, ..default});
+        circles[i] = add_switchable(member.node, kinds.circles.mobile, default, true);
+        *circles[i] = {radius: {raw: Unit}, filter: {layer: 1, contacts: 4, ..default}, ..default};
+        var obstacle = add_switchable(member.node, kinds.circles.obstacle, default, true);
+        *obstacle = {radius: {raw: x % 17 == 0 ? 7 * Unit : Unit}, layer: 4, collides: 1};
+        add_switchable(member.node, kinds.rectangles, default, true); add_switchable(member.node, kinds.static_rectangles, default, true);
+    }
+    var world: SweepWorld = default; var ordering: SweepGroupOrder = default; var context: i32 = 0;
+    for (var tick = hidden(0); tick < ticks; tick++) {
+        var totals: CollisionStepTotals;
+        if !update_collision_world_with_order(i32, i32, &world, kinds, points, &scene.sim.entities, &scene.sim.world.transforms,
+            &context, null, point_filter, null, &totals, ordering) { trap("The bodies do not move", 1); }
+        foreach (var &pairs in &totals.pairs) { sum.any(pairs.pairs); sum.any(pairs.hits); }
+        for (var i: usize = 0 .. Bodies) {
+            var hits = &circles[i].hits;
+            for (var j: i16 = 0; j < hits.count; j++) { sum.any(hits.items[j].other); sum.any(hits.items[j].overlap.raw); }
+        }
+    }
+    dispose_sweep_world(&world);
+    release_switchable(&points); release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
+    close_scene(&scene);
+}
+var result: Sum = default;
+play(number(), &result);
+show("collisions", result.value);

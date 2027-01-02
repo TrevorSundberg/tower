@@ -1,0 +1,197 @@
+import tower;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.libc;
+import .library.testing;
+import wasm_bytes;
+import wasm_object_types;
+import wasm_rules;
+import wasm_validate;
+
+// Code is written in words: the name of an instruction, then the numbers that stand behind it. A
+// block may have the name of a type there.
+struct Words { table: WasmRules; validator: WasmValidator; names: WasmNames; code: ByteBuffer; }
+
+fn type_named(word: WasmBytes): u32 {
+    var types: u8*[7] = {"i32", "i64", "f32", "f64", "v128", "func", "extern"};
+    var bytes: u32[7] = {127, 126, 125, 124, 123, 112, 111};
+    for (var i: usize = 0 .. 7) { if wasm_bytes_text(word, types[i]) { return bytes[i]; } }
+    return 0;
+}
+fn number_of(word: WasmBytes): u64 {
+    var value: u64 = 0;
+    for (var i: usize = word.data[0] == *"-" ? 1 : 0; i < word.length; i++) {
+        assert(word.data[i] >= *"0" && word.data[i] <= *"9", "a number");
+        value = value * 10 + word.data[i] - *"0";
+    }
+    return word.data[0] == *"-" ? 0 - value : value;
+}
+fn is_number(word: WasmBytes): bool { return word.length != 0 && (word.data[0] == *"-" || word.data[0] >= *"0" && word.data[0] <= *"9"); }
+fn put_byte(t: Words*, value: u32): void { var byte = convert(u8, value); bytes_append(&t.code, &byte, 1); }
+
+fn assemble(t: Words*, words: u8*): void {
+    t.code.length = 0;
+    put_byte(t, 0);
+    var rest = wasm_text_bytes(words);
+    while rest.length != 0 {
+        var word = wasm_word(&rest);
+        var rule = wasm_rule_named(&t.table, word);
+        if rule == null { puts(words); }
+        assert(rule != null, "the name of an instruction");
+        if rule.code > 255 { put_byte(t, rule.code >> 16); wasm_write_uleb(&t.code, rule.code & 65535); } else { put_byte(t, rule.code); }
+        for (var i: usize = 0; i < 4 && rule.follows[i] != 0; i++) {
+            var letter = rule.follows[i];
+            if letter == *"0" { put_byte(t, 0); continue; }
+            var ahead = rest;
+            word = wasm_word(&ahead);
+            if letter == *"b" && !is_number(word) && type_named(word) == 0 { put_byte(t, 64); continue; }
+            rest = ahead;
+            if letter == *"b" || letter == *"h" || letter == *"v" {
+                if letter == *"v" { put_byte(t, 1); }
+                if type_named(word) != 0 { put_byte(t, type_named(word)); } else { wasm_write_sleb(&t.code, bits(i64, number_of(word))); }
+            } else if letter == *"i" || letter == *"j" { wasm_write_sleb(&t.code, bits(i64, number_of(word))); }
+            else if letter == *"4" || letter == *"8" {
+                for (var at: u64 = 0; at < (letter == *"4" ? 32 : 64); at += 8) { put_byte(t, convert(u32, (number_of(word) >> at) & 255)); }
+            } else if letter == *"p" { put_byte(t, convert(u32, number_of(word))); }
+            else if letter == *"m" { wasm_write_uleb(&t.code, number_of(word)); wasm_write_uleb(&t.code, number_of(wasm_word(&rest))); }
+            else if letter == *"L" {
+                // All numbers up to the next name. The last one is for every other value.
+                var labels: u64[8] = default; var count: usize = 1;
+                labels[0] = number_of(word);
+                loop { ahead = rest; word = wasm_word(&ahead); if !is_number(word) { break; } labels[count++] = number_of(word); rest = ahead; }
+                wasm_write_uleb(&t.code, convert(u64, count - 1));
+                for (var at: usize = 0 .. count) { wasm_write_uleb(&t.code, labels[at]); }
+            } else { assert(letter == *"l" || letter == *"f" || letter == *"s" || letter == *"x" || letter == *"g" || letter == *"T" || letter == *"M" || letter == *"D" || letter == *"E" || letter == *"k", "a number"); wasm_write_uleb(&t.code, number_of(word)); }
+        }
+    }
+}
+// The function has this signature. `problem` is null if the code is right.
+fn judge(t: Words*, signature: u32, words: u8*, problem: u8*): void {
+    assemble(t, words);
+    var found = wasm_validate(&t.validator, signature, {data: t.code.data, length: t.code.length});
+    var as_expected = found == null || problem == null ? found == problem : wasm_bytes_equal(wasm_text_bytes(found), wasm_text_bytes(problem));
+    if !as_expected { puts(words); puts(found ?? "accepted"); }
+    assert(as_expected, "what WebAssembly says about this code");
+}
+fn with_words(check: function(void, Words*)): void {
+    var t = alloc(Words, 1); defer free(t);
+    *t = default;
+    wasm_rules(&t.table);
+    var i32_type = convert(u8, WasmValueType.I32); var i64_type = convert(u8, WasmValueType.I64);
+    var two: u8[2] = {i32_type, i32_type}; var mixed: u8[2] = {i32_type, i64_type};
+    // 0: two numbers in, one out. 1: nothing. 2: one in, two out.
+    var signatures: WasmSignature[3] = {
+        {takes: {data: &two[0], length: 2}, gives: {data: &two[0], length: 1}}, default,
+        {takes: {data: &two[0], length: 1}, gives: {data: &mixed[0], length: 2}}};
+    var functions: u32[3] = {0, 1, 2};
+    var globals: u8[2] = {i32_type, i64_type}; var writes: bool[2] = {true, false};
+    var tables: u8[2] = {convert(u8, WasmValueType.FuncRef), convert(u8, WasmValueType.ExternRef)};
+    var memories: u8[1] = {i32_type}; var elements: u8[1] = {convert(u8, WasmValueType.FuncRef)};
+    t.names = {signatures: &signatures[0], signature_count: 3, functions: &functions[0], function_count: 3, globals: &globals[0], global_writes: &writes[0], global_count: 2,
+        tables: &tables[0], table_count: 2, memories: &memories[0], memory_count: 1, data_count: 1, elements: &elements[0], element_count: 1};
+    t.validator.table = &t.table; t.validator.names = &t.names;
+    check(t);
+    wasm_validator_dispose(&t.validator); bytes_dispose(&t.code);
+}
+
+fn right_code(t: Words*): void {
+    judge(t, 0, "local.get 0 local.get 1 i32.add end", null);
+    judge(t, 1, "end", null);
+    judge(t, 1, "nop local.get 0 end", "no such local or global");
+    // Jumps, with and without a value.
+    judge(t, 0, "block i32 i32.const 1 local.get 0 br_if 0 end end", null);
+    judge(t, 0, "loop i32 local.get 0 br_if 0 i32.const 3 end end", null);
+    judge(t, 0, "block i32 i32.const 5 br 1 end end", null);
+    judge(t, 0, "block block local.get 0 br_table 0 1 0 end i32.const 1 return end i32.const 2 end", null);
+    judge(t, 0, "block i32 i32.const 5 local.get 0 br_table 1 0 1 end end", null);
+    judge(t, 0, "local.get 0 if i32 i32.const 1 else i32.const 2 end end", null);
+    judge(t, 0, "local.get 0 if i32.const 1 return end i32.const 2 end", null);
+    judge(t, 0, "local.get 0 block 2 i64.const 1 end drop end", null);
+    judge(t, 0, "local.get 0 loop 2 local.get 1 br_if 0 i32.const 1 i64.const 1 end drop end", "values are left on the stack");
+    judge(t, 0, "local.get 0 loop 2 drop i32.const 1 local.get 1 br_if 0 i64.const 1 end drop end", null);
+    // Behind a jump there is anything that is needed.
+    judge(t, 0, "unreachable end", null);
+    judge(t, 0, "unreachable i32.add end", null);
+    judge(t, 0, "unreachable select i32.eqz end", null);
+    judge(t, 0, "i32.const 1 return i64.const 2 drop i32.add end", null);
+    judge(t, 0, "block i32 br 0 end end", "a value is missing on the stack");
+    judge(t, 0, "unreachable i64.const 1 i32.add end", "a value of another type is on the stack");
+    // Calls.
+    judge(t, 0, "local.get 0 call 2 drop end", null);
+    judge(t, 2, "local.get 0 call 2 end", null);
+    judge(t, 0, "local.get 0 local.get 0 local.get 0 call_indirect 0 0 end", null);
+    judge(t, 0, "local.get 0 local.get 0 return_call 0 end", null);
+    // Globals, memory and the rest.
+    judge(t, 0, "local.get 0 global.set 0 global.get 1 i32.wrap_i64 end", null);
+    judge(t, 0, "local.get 0 i32.load 2 4294967295 end", null);
+    judge(t, 1, "i32.const 0 i32.const 0 i32.const 9 memory.copy 0 0 i32.const 0 i32.const 1 i32.const 2 memory.fill 0 end", null);
+    judge(t, 1, "i32.const 0 i32.const 0 i32.const 9 memory.init 0 0 data.drop 0 elem.drop 0 end", null);
+    judge(t, 1, "i32.const 0 i64.const 0 i64.atomic.rmw8.add_u 0 0 drop end", null);
+    judge(t, 0, "f32.const 1 f64.const 1 drop i32.reinterpret_f32 end", null);
+    judge(t, 0, "ref.func 2 ref.is_null end", null);
+    judge(t, 0, "i32.const 1 table.get 0 ref.is_null end", null);
+    judge(t, 1, "i32.const 0 i32.const 3 table.get 0 table.set 0 end", null);
+    judge(t, 0, "local.get 0 i8x16.splat i8x16.extract_lane_s 15 end", null);
+    judge(t, 0, "i32.const 0 v128.load 4 0 i32x4.extract_lane 3 end", null);
+}
+fn wrong_code(t: Words*): void {
+    judge(t, 0, "end", "a value is missing on the stack");
+    judge(t, 0, "i64.const 1 end", "a value of another type is on the stack");
+    judge(t, 0, "i32.const 1 i32.const 2 end", "values are left on the stack");
+    judge(t, 0, "local.get 0 i32.add end", "a value is missing on the stack");
+    judge(t, 0, "i32.const 1 end nop", "something stands behind the last end");
+    judge(t, 0, "i32.const 1", "truncated Wasm input");
+    // Blocks.
+    judge(t, 0, "block local.get 0 end i32.const 1 end", "values are left on the stack");
+    judge(t, 0, "i32.const 1 block drop end i32.const 1 end", "a value is missing on the stack");
+    judge(t, 0, "local.get 0 if i32 i32.const 1 end end", "an if with a result has no else");
+    judge(t, 0, "block else end i32.const 1 end", "an else without an if");
+    judge(t, 0, "local.get 0 if else else end i32.const 1 end", "an else without an if");
+    judge(t, 0, "block 3 end i32.const 1 end", "no such signature");
+    judge(t, 0, "block -5 end i32.const 1 end", "a value is missing on the stack");
+    judge(t, 0, "block -20 end i32.const 1 end", "a block has no type of a value");
+    judge(t, 0, "i32.const 1 br 1 end", "no such label");
+    judge(t, 0, "block i32 block i32.const 1 local.get 0 br_table 0 1 end end end", "the labels take different numbers of values");
+    judge(t, 0, "block i64 block i32 i32.const 1 local.get 0 br_table 0 1 end drop i64.const 1 end drop i32.const 1 end", "a value of another type is on the stack");
+    // Names.
+    judge(t, 0, "local.get 2 end", "no such local or global");
+    judge(t, 0, "global.get 2 end", "no such local or global");
+    judge(t, 0, "i64.const 1 global.set 1 i32.const 1 end", "this global can't change");
+    judge(t, 0, "call 9 end", "no such function");
+    judge(t, 0, "ref.func 9 end", "no such function");
+    judge(t, 0, "i32.const 1 call_indirect 9 0 end", "no such signature");
+    judge(t, 0, "i32.const 1 call_indirect 1 1 i32.const 1 end", "no such table of functions");
+    judge(t, 0, "return_call 1 end", "the function returns something else");
+    judge(t, 1, "i32.const 0 i32.const 0 i32.const 9 memory.copy 0 1 end", "no such memory");
+    judge(t, 1, "i32.const 0 i32.const 0 i32.const 9 memory.init 1 0 end", "no such data");
+    judge(t, 1, "elem.drop 1 end", "no such elements");
+    judge(t, 1, "i32.const 0 table.get 2 drop end", "no such table");
+    // Types and sizes.
+    judge(t, 0, "i32.const 0 i32.load 3 0 end", "the alignment doesn't fit the access");
+    judge(t, 0, "i32.const 0 i32.atomic.load 1 0 end", "the alignment doesn't fit the access");
+    judge(t, 0, "i32.const 0 i32.load8_u 1 0 end", "the alignment doesn't fit the access");
+    judge(t, 0, "i32.const 0 i32.load 2 4294967296 end", "the distance is too large");
+    judge(t, 0, "i32.const 0 i64.const 0 i32.const 1 select end", "a select of different types");
+    judge(t, 0, "ref.null func ref.null func i32.const 1 select drop i32.const 1 end", "a select of different types");
+    judge(t, 0, "local.get 0 ref.is_null end", "a value that is no reference");
+    judge(t, 0, "local.get 0 i8x16.splat i8x16.extract_lane_s 16 end", "no such lane");
+    judge(t, 0, "i32.const 0 v128.load 5 0 drop i32.const 1 end", "the alignment doesn't fit the access");
+    judge(t, 1, "throw 0 end", "this instruction is not supported");
+}
+// Locals stand in front of the code: so many of this type.
+fn many_locals(t: Words*): void {
+    t.code.length = 0;
+    put_byte(t, 2);
+    wasm_write_uleb(&t.code, 49999); put_byte(t, 127);
+    put_byte(t, 1); put_byte(t, 124);
+    put_byte(t, 11);
+    var code: WasmBytes = {data: t.code.data, length: t.code.length};
+    assert(wasm_validate(&t.validator, 1, code) == null, "50,000 locals");
+    assert(wasm_bytes_text(wasm_text_bytes(wasm_validate(&t.validator, 2, code)), "more than 50,000 locals"), "parameters count, too");
+    t.code.data[code.length - 2] = 64;
+    assert(wasm_bytes_text(wasm_text_bytes(wasm_validate(&t.validator, 1, code)), "a local has no type of a value"), "a strange type");
+}
+
+test() { with_words(right_code); }
+test() { with_words(wrong_code); }
+test() { with_words(many_locals); }

@@ -1,0 +1,33 @@
+import tower;
+import .compiler.operation_program;
+import .compiler.operation_target;
+import .library.work_budget_types;
+import .library.work_pool;
+import object_symbols;
+import rows_object_types;
+
+// What rows_object.tower has for a writer: the finished rows of the program, and later a symbol for
+// everything that they name.
+struct RowsParts {
+    budget: WorkBudget;
+    pool: WorkPool;
+    rows: OpProgram;
+    symbols: ObjectSymbols;
+    own: void*;                // The writer's. `code` sets it.
+}
+// Makes the file. There is one for each kind of output, and a program takes only those that it needs.
+struct RowsWriter {
+    // One lane of the work. CompilerKernelKind.Lower belongs to rows_object, so it calls rows_object_lane for that.
+    kernel: function(void, void*);
+    target: OpTarget;          // What the optimizer may assume. rows_object adds the size of a pointer and the limits.
+    // Writes the code of every function. It may still change their rows, so the symbols come afterwards.
+    code: function(bool, RowsObject*, RowsParts*);
+    // Puts code and symbols into a file. Both of these may use the pool, and refuse with rows_refused.
+    make: function(bool, RowsObject*, RowsParts*);
+    dispose: function(void, RowsParts*);   // If there is anything in `own`.
+}
+
+fn rows_refused(r: RowsObject*, problem: u8*, place: usize, error: WorkBudgetError): bool {
+    r.problem = problem; r.place = place; r.error = error;
+    return false;
+}

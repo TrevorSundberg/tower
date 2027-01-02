@@ -10,12 +10,16 @@ import operation_types;
 //
 // So nobody calls a `sqrt` any more that a program brings itself. Only functions belong here whose
 // operation gives what C promises for them. It leaves open whether fmin(0, -0) is 0 or -0, for example.
+//
+// A square root and everything that rounds have one right result, so they are operations for every
+// output. A sine has other last bits on each computer. Graphics cards have an instruction for it, and
+// elsewhere the program calls the function that it brings or that of C.
 
 struct OpNamed {
     name: u8*;
     takes: u8*;    // A letter for the result, and one for each parameter.
     code: OpCode;
-    cards: bool;   // Only graphics cards have the operation so far. Elsewhere the call stays a call.
+    cards: bool;   // Only for graphics cards. Elsewhere the call stays a call.
 }
 // The letters. Equal ones side by side have the same type.
 //
@@ -28,12 +32,12 @@ struct OpNamed {
 // `sqrtf` and `sqrt`, and "fptosi.sat" for `llvm.fptosi.sat.i32.f32` and its relatives.
 fn operation_names(names: OpNamed*): void {
     var lines: OpNamed[OpNamedCount] = {
-        {"sqrt", "nn", OpCode.Sqrt, true}, {"fabs", "nn", OpCode.Abs, true}, {"floor", "nn", OpCode.Floor, true},
-        {"ceil", "nn", OpCode.Ceil, true}, {"trunc", "nn", OpCode.Trunc, true},
-        {"roundeven", "nn", OpCode.Nearest, true}, {"rint", "nn", OpCode.Nearest, true},
-        {"minnum", "nnn", OpCode.Min, true}, {"fmin", "nnn", OpCode.Min, true},
-        {"maxnum", "nnn", OpCode.Max, true}, {"fmax", "nnn", OpCode.Max, true},
-        {"fptosi.sat", "sn", OpCode.TruncSat, true}, {"fptoui.sat", "un", OpCode.TruncSat, true},
+        {"sqrt", "nn", OpCode.Sqrt, false}, {"fabs", "nn", OpCode.Abs, false}, {"floor", "nn", OpCode.Floor, false},
+        {"ceil", "nn", OpCode.Ceil, false}, {"trunc", "nn", OpCode.Trunc, false},
+        {"roundeven", "nn", OpCode.Nearest, false}, {"rint", "nn", OpCode.Nearest, false},
+        {"minnum", "nnn", OpCode.Min, false}, {"fmin", "nnn", OpCode.Min, false},
+        {"maxnum", "nnn", OpCode.Max, false}, {"fmax", "nnn", OpCode.Max, false},
+        {"fptosi.sat", "sn", OpCode.TruncSat, false}, {"fptoui.sat", "un", OpCode.TruncSat, false},
         {"sin", "nn", OpCode.Sin, true}, {"cos", "nn", OpCode.Cos, true}, {"tan", "nn", OpCode.Tan, true},
         {"asin", "nn", OpCode.Asin, true}, {"acos", "nn", OpCode.Acos, true}, {"atan", "nn", OpCode.Atan, true},
         {"atan2", "nnn", OpCode.Atan2, true}, {"exp", "nn", OpCode.Exp, true}, {"exp2", "nn", OpCode.Exp2, true},
@@ -46,11 +50,16 @@ fn operation_names(names: OpNamed*): void {
         {"tower_shader_texture_size_v1", "wpww", OpCode.TextureSize, true},
         {"tower_shader_image_size_v1", "wpw", OpCode.ImageSize, true},
         {"tower_shader_discard_v1", "v", OpCode.Discard, true},
-        {"tower_shader_workgroup_barrier_v1", "v", OpCode.Barrier, true}
+        {"tower_shader_workgroup_barrier_v1", "v", OpCode.Barrier, true},
+        // library/atomics.tower
+        {"tower_atomic_load_acquire_u32", "wp", OpCode.AtomicLoad, false}, {"tower_atomic_store_release_u32", "vpw", OpCode.AtomicStore, false},
+        {"tower_atomic_fetch_add_acq_rel_u32", "wpw", OpCode.AtomicAdd, false}, {"tower_atomic_fetch_or_acq_rel_u32", "wpw", OpCode.AtomicOr, false},
+        {"tower_atomic_exchange_acq_rel_u32", "wpw", OpCode.AtomicExchange, false},
+        {"tower_atomic_compare_exchange_acq_rel_u32", "wpww", OpCode.AtomicCompareExchange, false}, {"tower_atomic_relax", "v", OpCode.Relax, false}
     };
     for (var i: usize = 0 .. OpNamedCount) { names[i] = lines[i]; }
 }
-var OpNamedCount: usize = 33;
+var OpNamedCount: usize = 40;
 // The result and the parameters of the longest line, and one more.
 var OpNamedKinds: usize = 8;
 

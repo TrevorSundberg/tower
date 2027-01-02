@@ -1,5 +1,7 @@
 import tower;
+import attribute_text;
 import compiler_kernel;
+import component_kinds;
 import foundation_tags;
 import foundation_types;
 import operation_body;
@@ -12,6 +14,7 @@ import .library.work_pool;
 import .library.work_vector;
 import .library.work_vector_types;
 
+extern fn compiler_node_get(node: void*, kind: u32): void*;
 extern fn sem_get(node: void*): FoundationNode*;
 
 // The rows of a whole program: of its own code, and of every function that something in it refers to.
@@ -22,15 +25,19 @@ struct OpProgram {
     kind: CompilerKernelKind;   // Under which the pool runs operation_rows_kernel.
     pointer_bytes: u32;
     checks_indices: bool;
+    // For operation_library: nobody runs the program's own code, so it has no rows. Its variables have
+    // their first values without it, and the functions in them get rows.
+    library: bool;
     functions_per_lane: usize;   // 0 for OpFunctionsPerLane.
-    // For a shader: calls become operations that only graphics cards have. `intrinsics` is what
-    // attribute_intrinsics finds among all functions of the program.
+    // For a shader: more calls become operations, see operation_names.tower. `intrinsics` says by which
+    // attribute the library marks these functions. Whoever gives a whole program doesn't have to set it.
     cards: bool; intrinsics: void*;
     // The first one is the root with the program's own code. The others stand in the order in which
     // the rows before them name them.
     functions: work_vector(OpFunction);
     // By the number that the checker gave a function: its place in `functions`. 0 for one that nothing refers to.
     places: work_vector(u32);
+    variables: work_vector(bool);   // Those of a library whose first values have been looked at, by their number.
     // The rows, until somebody puts them on the entities. Each wave of functions has a vector that
     // never grows, because `functions` points into it.
     bodies: work_vector(work_vector(Body));
@@ -56,7 +63,7 @@ var OpFunctionsPerLane: usize = 16;
 fn operation_program_dispose(p: OpProgram*): void {
     foreach (var &wave in &p.bodies) { foreach (var &body in wave) { body_dispose(body); } wave.dispose(); }
     foreach (var &lane in &p.lanes) { operation_builder_dispose(&lane.builder); }
-    p.functions.dispose(); p.places.dispose(); p.bodies.dispose(); p.lanes.dispose();
+    p.functions.dispose(); p.places.dispose(); p.variables.dispose(); p.bodies.dispose(); p.lanes.dispose();
 }
 
 // The rows of a function of this program. Null for one that nothing refers to, or that is from outside.
@@ -67,19 +74,38 @@ fn operation_program_body(p: OpProgram*, function: void*): Body* {
 }
 
 fn operation_program(p: OpProgram*, pool: WorkPool*, root: void*): bool {
-    program_push(p, &p.functions, init(OpFunction) {entity: root, ..default});
+    program_root(p, root);
     return program_complete(p, pool);
 }
-// The same for functions that somebody outside calls. There is no code of the program itself then,
-// and the first one of `functions` stands for nothing.
-fn operation_functions(p: OpProgram*, pool: WorkPool*, entities: void**, count: usize): bool {
+fn program_root(p: OpProgram*, root: void*): void {
+    program_marks(p, root);
+    program_push(p, &p.functions, init(OpFunction) {entity: root, ..default});
+}
+fn program_marks(p: OpProgram*, root: void*): void {
+    if p.intrinsics == null && root != null { p.intrinsics = attribute_intrinsics(&sem_get(root).items); }
+}
+// The same for functions of this program that somebody outside calls. There is no code of the program
+// itself then, and the first one of `functions` stands for nothing. `root` may be null.
+fn operation_functions(p: OpProgram*, pool: WorkPool*, root: void*, entities: void**, count: usize): bool {
+    program_marks(p, root);
     program_push(p, &p.functions, default);
     for (var i: usize = 0 .. count) { program_add(p, entities[i]); }
     return program_complete(p, pool);
 }
+// Like operation_program, and with every function that the program exports. Somebody outside can call
+// those, even if nothing in the program does.
+fn operation_library(p: OpProgram*, pool: WorkPool*, root: void*): bool {
+    program_root(p, root);
+    foreach (var item in &sem_get(root).items) {
+        var n = sem_get(item);
+        if n.kind == KFunction && n.exported && n.body != null { program_add(p, item); }
+    }
+    if p.library { program_library(p, root); }
+    return program_complete(p, pool);
+}
 fn program_complete(p: OpProgram*, pool: WorkPool*): bool {
     // The rows of these functions name the next ones.
-    var done: usize = 0;
+    var done: usize = p.library ? 1 : 0;
     while done < p.functions.length && !program_failed(p) {
         var first = done;
         done = p.functions.length;
@@ -159,8 +185,10 @@ fn program_find(p: OpProgram*, body: Body*): void {
     if body == null { return; }
     for (var i: u32 = 0 .. body.constant_count) {
         var constant = body.constants[i];
-        if constant.kind != OpConstantKind.Function && constant.kind != OpConstantKind.Host && constant.kind != OpConstantKind.Slot { continue; }
-        program_add(p, bits(void*, body.symbols[constant.symbol]));
+        var function = constant.kind == OpConstantKind.Function || constant.kind == OpConstantKind.Host || constant.kind == OpConstantKind.Slot;
+        if !function && !(p.library && constant.kind == OpConstantKind.Variable) { continue; }
+        var entity = bits(void*, body.symbols[constant.symbol]);
+        if function { program_add(p, entity); } else { program_variable(p, entity); }
     }
 }
 fn program_add(p: OpProgram*, entity: void*): void {
@@ -170,3 +198,55 @@ fn program_add(p: OpProgram*, entity: void*): void {
     p.places.data[number] = convert(u32, p.functions.length);
     program_push(p, &p.functions, init(OpFunction) {entity: entity, ..default});
 }
+
+// Nobody runs the program's own code. So each of its variables has to begin with a value that is known.
+fn program_library(p: OpProgram*, root: void*): void {
+    // What an aggregate needs while it gets its value has no place in the source. Its declaration has one.
+    var declared: FoundationNode* = null;
+    foreach (var item in &sem_get(root).items) {
+        var n = sem_get(item);
+        if n.kind == KFunction || n.kind == KType || n.staged_initializer || n.static_initializer { continue; }
+        if !program_begins(n) {
+            p.problem = "Library source cannot contain top-level executable statements; a module variable needs an initializer that compile-time evaluation can produce";
+            p.place = n.start == n.end && declared != null ? declared.start : n.start;
+            return;
+        }
+        if n.start != n.end { declared = n; }
+    }
+}
+fn program_begins(n: FoundationNode*): bool {
+    if n.kind != KDeclare || !n.global { return false; }
+    if n.value == null { return true; }
+    var value = sem_get(n.value);
+    if value.kind == KString || value.kind == KFunctionReference || value.kind == KTypeReference { return true; }
+    if value.kind != KOperand { return false; }
+    if value.constant { return true; }
+    var storage = value.binding == null || value.type.pointers == 0 ? null : program_storage(value.binding);
+    return storage != null && storage.target != null;
+}
+// The functions in the first value of a variable, and in the variables to which it leads.
+fn program_variable(p: OpProgram*, declaration: void*): void {
+    var waiting: work_vector(void*) = default; defer waiting.dispose();
+    program_push(p, &waiting, declaration);
+    while waiting.length != 0 && !program_failed(p) {
+        var entity = waiting.data[--waiting.length];
+        var n = sem_get(entity);
+        while p.variables.length <= n.index && !program_failed(p) { program_push(p, &p.variables, false); }
+        if program_failed(p) || p.variables.data[n.index] { continue; }
+        p.variables.data[n.index] = true;
+        var storage = program_storage(entity);
+        if storage == null && n.value != null {
+            var value = sem_get(n.value);
+            if value.kind == KFunctionReference { program_add(p, value.binding); }
+            if value.kind == KOperand && value.binding != null { storage = program_storage(value.binding); }
+        }
+        if storage == null { continue; }
+        if storage.target != null { program_push(p, &waiting, storage.target); }
+        foreach (var &slot in &storage.slots) {
+            if slot.target != null { program_push(p, &waiting, slot.target); }
+            if slot.function != null { program_add(p, slot.function); }
+        }
+    }
+}
+// What a stage of the compiler has computed for a variable, or null.
+fn program_storage(declaration: void*): FoundationStorage* { return bits(FoundationStorage*, compiler_node_get(declaration, CompilerStagedStorage)); }

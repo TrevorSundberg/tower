@@ -101,6 +101,7 @@ fn wasm_link_option(link: WasmLink*, options: WasmLinkOptions*, argument: WasmBy
     if wasm_bytes_text(argument, "--no-entry") || wasm_bytes_text(argument, "--strip-all") || wasm_bytes_text(argument, "--threads=1") { return true; }
     if wasm_bytes_text(argument, "--whole-archive") { options.whole_archive = true; return true; }
     if wasm_bytes_text(argument, "--no-whole-archive") { options.whole_archive = false; return true; }
+    if wasm_bytes_text(argument, "--only-named-exports") { link.only_named_exports = true; return true; }
     if wasm_bytes_text(argument, "--export-memory") { link.export_memory = true; return true; }
     if wasm_bytes_text(argument, "--shared-memory") { link.shared_memory = true; return true; }
     if wasm_bytes_text(argument, "--import-memory") {

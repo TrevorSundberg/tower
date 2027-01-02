@@ -9,8 +9,8 @@ import operation_target;
 import operation_types;
 import scalar_arithmetic;
 
-var NumberCodes: OpCode[18] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Div, OpCode.Rem, OpCode.And, OpCode.Or, OpCode.Xor,
-    OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge, OpCode.ShiftLeft, OpCode.ShiftRight, OpCode.Min, OpCode.Max};
+var NumberCodes: OpCode[19] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Div, OpCode.Rem, OpCode.And, OpCode.Or, OpCode.Xor,
+    OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge, OpCode.ShiftLeft, OpCode.ShiftRight, OpCode.Min, OpCode.Max, OpCode.RotateLeft};
 
 // Numbers of 4 bits have 136 ranges. So all pairs of them can be compared with all results.
 var ShortRanges: u32 = 136;
@@ -26,10 +26,10 @@ fn text_of(code: OpCode): u8* { return operation_facts(code).name; }
 
 test() {
     // For how many of the 18,496 pairs the range is larger than it has to be, for each operation
-    // without and with a sign. A product or shift that is too large gives the whole type.
-    var larger: u32[36] = {0, 0, 0, 0, 6676, 6489, 0, 71, 1677, 1022, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13144, 12876, 0, 0, 0, 0, 0, 0};
-    for (var i: u32 = 0 .. 36) {
+    // without and with a sign. A product or shift that is too large gives the whole type, and so does a rotation.
+    var larger: u32[38] = {0, 0, 0, 0, 6676, 6489, 0, 71, 1677, 1022, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13144, 12876, 0, 0, 0, 0, 0, 0, 18104, 10890};
+    for (var i: u32 = 0 .. 38) {
         var code = NumberCodes[i / 2]; var signed = i % 2 == 1;
         var sign: u64 = signed ? 8 : 0;
         var results: u64[256];
@@ -283,7 +283,7 @@ fn AnyWalk_rows(any: AnyWalk*, count: u32): void {
         var class = Classes[random.below(10)];
         var kind = random.below(10);
         if kind < 4 && class != OpClass.Bool {
-            var code = NumberCodes[random.below(18)];
+            var code = NumberCodes[random.below(19)];
             if range_compares(code) { code = random.below(2) == 0 ? OpCode.ShiftLeft : OpCode.And; }
             any.add(code, class, any.value(class), any.value(class), 0);
         } else if kind < 4 {

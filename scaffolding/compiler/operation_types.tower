@@ -17,6 +17,8 @@ enum OpCode: u16 {
     Block, Loop, If, Else, Switch, Case, Label, End,
     Leave, Next, Jump, Return, Trap,
     Min, Max, Abs, Sqrt, Floor, Ceil, Trunc, Nearest,
+    RotateLeft, CountOnes, LeadingZeros, TrailingZeros, ReverseBytes, ReverseBits,
+    AtomicLoad, AtomicStore, AtomicAdd, AtomicOr, AtomicExchange, AtomicCompareExchange, Relax,
     // Those that only graphics cards compute.
     InverseSqrt, Sin, Cos, Tan, Asin, Acos, Atan, Atan2, Exp, Exp2, Log, Log2, Pow,
     Length, Sample, SampleLevel, LoadTexel, StoreTexel, TextureSize, ImageSize, Discard, Barrier
@@ -110,6 +112,8 @@ var OpTakesFunction: u8 = 16;
 var OpTakesType: u8 = 32;
 var OpTakesNumber: u8 = OpTakesInteger | OpTakesFloat;
 var OpTakesAny: u8 = 63;
+var OpTakesSize: u8 = 64;    // Nothing but a usize.
+var OpTakesByte: u8 = 128;   // Nothing but a u8.
 struct OpField { holds: OpHolds; takes: u8; }
 
 // Which type a row has.
@@ -133,10 +137,11 @@ var OpLeaves: u8 = 64;      // It never goes on with the next row, so it is the 
 var OpTogether: u8 = 128;   // All invocations of a group have to reach it under the same conditions, so it stays in its { }.
 
 // Rules for the row checker and the optimizer.
-var OpAlike: u8 = 1;        // Its values have the same class. For Select, b and c.
+var OpAlike: u8 = 1;        // Its values have the same class. Of three values, b and c have it.
 var OpSwaps: u8 = 2;        // a and b may change places, unless they are floats.
 var OpSwapsFloats: u8 = 4;  // They may do so as floats, too.
 var OpFloatRules: u8 = 8;   // For floats, the result depends on the chosen rules for floats.
+var OpWide: u8 = 16;        // Its number has 4 or 8 bytes.
 
 struct OpFacts {
     name: u8*;
@@ -155,14 +160,28 @@ fn op_value(takes: u8): OpField { return {holds: OpHolds.Value, takes: takes}; }
 fn op_holds(holds: OpHolds): OpField { return {holds: holds, takes: 0}; }
 fn op_at(holds: OpHolds): OpField { return {holds: holds, takes: OpTakesPointer}; }
 
-// Two numbers in, one out.
+// Two numbers in, one out. Where it can trap, c is 1 if a pass has proved that it doesn't here.
 fn op_number(name: u8*, text: u8*, about: u8*, takes: u8, effects: u8, rules: u8): OpFacts {
-    return {name: name, text: text, about: about, a: op_value(takes), b: op_value(takes), gives: OpGives.LikeA,
-        result: takes, effects: effects, rules: rules | OpAlike, ..default};
+    return {name: name, text: text, about: about, a: op_value(takes), b: op_value(takes),
+        c: op_holds((effects & OpTraps) != 0 ? OpHolds.Number : OpHolds.None), gives: OpGives.LikeA, result: takes, effects: effects, rules: rules | OpAlike, ..default};
 }
 fn op_compare(name: u8*, text: u8*, about: u8*, takes: u8, rules: u8): OpFacts {
     return {name: name, text: text, about: about, a: op_value(takes), b: op_value(takes), gives: OpGives.Bool,
         result: OpTakesBool, rules: rules | OpAlike, ..default};
+}
+// How many bits of a whole number have some property. That fits into every type.
+fn op_count(name: u8*, text: u8*, about: u8*): OpFacts {
+    return {name: name, text: text, about: about, a: op_value(OpTakesInteger), gives: OpGives.Chosen, result: OpTakesInteger, ..default};
+}
+fn op_reverse(name: u8*, text: u8*, about: u8*): OpFacts {
+    return {name: name, text: text, about: about, a: op_value(OpTakesInteger), gives: OpGives.LikeA, result: OpTakesInteger, ..default};
+}
+// Work on a number that several threads use, in one step that no other thread sees half done. What a
+// thread has written before its step can be seen by every thread that finds the number of this step or
+// a later one there. So nothing moves across these rows.
+fn op_atomic(name: u8*, text: u8*, about: u8*, b: OpField, c: OpField): OpFacts {
+    return {name: name, text: text, about: about, a: op_at(OpHolds.To), b: b, c: c, gives: OpGives.LikeB, result: OpTakesInteger,
+        effects: OpReads | OpWrites | OpOutside | OpTraps, rules: OpWide | (c.takes != 0 ? OpAlike : 0), ..default};
 }
 // A function of one float.
 fn op_function(name: u8*, text: u8*, about: u8*): OpFacts {
@@ -173,6 +192,7 @@ fn op_function(name: u8*, text: u8*, about: u8*): OpFacts {
 fn operation_facts(code: OpCode): OpFacts {
     var number = op_value(OpTakesNumber);
     var integer = op_value(OpTakesInteger);
+    var size = op_value(OpTakesSize);
     var pointer = op_value(OpTakesPointer);
     var truth = op_value(OpTakesBool);
     var any = op_value(OpTakesAny);
@@ -192,8 +212,8 @@ fn operation_facts(code: OpCode): OpFacts {
     if code == OpCode.Add { return op_number("add", "%a + %b", "The sum. Integers wrap around.", OpTakesNumber, 0, OpSwaps | OpFloatRules); }
     if code == OpCode.Sub { return op_number("sub", "%a - %b", "The difference. Integers wrap around.", OpTakesNumber, 0, OpFloatRules); }
     if code == OpCode.Mul { return op_number("mul", "%a * %b", "The product. Integers wrap around.", OpTakesNumber, 0, OpSwaps | OpFloatRules); }
-    if code == OpCode.Div { return op_number("div", "%a / %b", "The quotient. Integers are rounded toward 0. They trap for a divisor of 0, and for the smallest number divided by -1.", OpTakesNumber, OpTraps, OpFloatRules); }
-    if code == OpCode.Rem { return op_number("rem", "%a % %b", "The rest of the division, with the sign of %a. It traps where the division does.", OpTakesInteger, OpTraps, 0); }
+    if code == OpCode.Div { return op_number("div", "%a / %b", "The quotient. Integers are rounded toward 0. They trap for a divisor of 0, and for the smallest number divided by -1. %c is 1 if a pass has proved that this can't happen here.", OpTakesNumber, OpTraps, OpFloatRules); }
+    if code == OpCode.Rem { return op_number("rem", "%a % %b", "The rest of the division, with the sign of %a. It traps where the division does, and %c says the same as there.", OpTakesInteger, OpTraps, 0); }
     if code == OpCode.And { return op_number("and", "%a & %b", "The bits that both have.", whole, 0, OpSwaps); }
     if code == OpCode.Or { return op_number("or", "%a | %b", "The bits that one of them has.", whole, 0, OpSwaps); }
     if code == OpCode.Xor { return op_number("xor", "%a ^ %b", "The bits in which they differ.", whole, 0, OpSwaps); }
@@ -207,7 +227,7 @@ fn operation_facts(code: OpCode): OpFacts {
     if code == OpCode.ShiftRight { return op_number("shift_right", "%a >> %b", "%a moved down by %b bits. Signed numbers keep their sign. %b counts modulo the width of %a.", OpTakesInteger, 0, 0); }
 
     if code == OpCode.Select { return {name: "select", text: "select(%a, %b, %c)", about: "%b if %a is true, else %c. Both have been computed before.", a: truth, b: any, c: any, gives: OpGives.LikeB, result: OpTakesAny, rules: OpAlike, ..default}; }
-    if code == OpCode.Convert { return {name: "convert", text: "convert(%t, %a)", about: "The same number in another type. It traps if the number does not fit. As a bool, every number but 0 is true. Floats lose their fraction on the way to an integer, and are rounded on the way to a float.", a: op_value(OpTakesBool | OpTakesNumber), gives: OpGives.Chosen, result: OpTakesBool | OpTakesNumber, effects: OpTraps, rules: OpFloatRules, ..default}; }
+    if code == OpCode.Convert { return {name: "convert", text: "convert(%t, %a)", about: "The same number in another type. It traps if the number does not fit. As a bool, every number but 0 is true. Floats lose their fraction on the way to an integer, and are rounded on the way to a float. %c is 1 if a pass has proved that the number fits here.", a: op_value(OpTakesBool | OpTakesNumber), c: plain, gives: OpGives.Chosen, result: OpTakesBool | OpTakesNumber, effects: OpTraps, rules: OpFloatRules, ..default}; }
     if code == OpCode.Bits { return {name: "bits", text: "bits(%t, %a)", about: "The same bits as another type of the same size.", a: any, gives: OpGives.Chosen, result: OpTakesAny, ..default}; }
     if code == OpCode.TruncSat { return {name: "trunc_sat", text: "trunc_sat(%t, %a)", about: "The float without its fraction as an integer, or the nearest number that the type has. A NaN gives 0.", a: op_value(OpTakesFloat), gives: OpGives.Chosen, result: OpTakesInteger, ..default}; }
 
@@ -218,10 +238,10 @@ fn operation_facts(code: OpCode): OpFacts {
     if code == OpCode.Back { return {name: "back", text: "%a - %b", about: "The address %b elements before %a.", a: pointer, b: integer, gives: OpGives.Chosen, result: address, ..default}; }
     if code == OpCode.Load { return {name: "load", text: "*%a", about: "The value in memory at %a.", a: op_at(OpHolds.From), c: access, gives: OpGives.Chosen, result: OpTakesAny, effects: OpReads, ..default}; }
     if code == OpCode.Store { return {name: "store", text: "*%a = %b", about: "Writes %b into memory at %a.", a: op_at(OpHolds.To), b: any, c: access, effects: OpWrites, ..default}; }
-    if code == OpCode.Copy { return {name: "copy", text: "copy(%a, %b, %c)", about: "Copies %c bytes to %a from %b. The two may overlap.", a: op_at(OpHolds.To), b: op_at(OpHolds.From), c: integer, effects: OpReads | OpWrites, ..default}; }
-    if code == OpCode.Fill { return {name: "fill", text: "fill(%a, %b, %c)", about: "Writes the byte %b into %c bytes from %a on.", a: op_at(OpHolds.To), b: integer, c: integer, effects: OpWrites, ..default}; }
-    if code == OpCode.Allocate { return {name: "alloc", text: "alloc(%t, %a)", about: "Memory for %a elements, or null if there is not enough. The type of the row says how large an element is.", a: integer, gives: OpGives.Chosen, result: address, effects: OpAllocates, ..default}; }
-    if code == OpCode.Reallocate { return {name: "realloc", text: "realloc(%t, %a, %b)", about: "Memory for %b elements that begins with the contents of %a. If there is not enough, it is null and %a stays.", a: op_at(OpHolds.From), b: integer, gives: OpGives.Chosen, result: address, effects: OpAllocates | OpReads | OpWrites, ..default}; }
+    if code == OpCode.Copy { return {name: "copy", text: "copy(%a, %b, %c)", about: "Copies %c bytes to %a from %b. The two may overlap.", a: op_at(OpHolds.To), b: op_at(OpHolds.From), c: size, effects: OpReads | OpWrites, ..default}; }
+    if code == OpCode.Fill { return {name: "fill", text: "fill(%a, %b, %c)", about: "Writes the byte %b into %c bytes from %a on.", a: op_at(OpHolds.To), b: op_value(OpTakesByte), c: size, effects: OpWrites, ..default}; }
+    if code == OpCode.Allocate { return {name: "alloc", text: "alloc(%t, %a)", about: "Memory for %a elements, or null if there is not enough. The type of the row says how large an element is.", a: size, gives: OpGives.Chosen, result: address, effects: OpAllocates, ..default}; }
+    if code == OpCode.Reallocate { return {name: "realloc", text: "realloc(%t, %a, %b)", about: "Memory for %b elements that begins with the contents of %a. If there is not enough, it is null and %a stays.", a: op_at(OpHolds.From), b: size, gives: OpGives.Chosen, result: address, effects: OpAllocates | OpReads | OpWrites, ..default}; }
     if code == OpCode.Free { return {name: "free", text: "free(%a)", about: "Gives the memory at %a back. Null is allowed.", a: pointer, effects: OpAllocates | OpWrites, ..default}; }
 
     if code == OpCode.Call { return {name: "call", text: "%a(...)", about: "Calls the function %a with the values in the list. It traps if %a is null.", a: op_value(OpTakesFunction), b: list, c: count, gives: OpGives.Ending, result: OpTakesAny, effects: OpReads | OpWrites | OpAllocates | OpOutside | OpTraps, ..default}; }
@@ -250,6 +270,21 @@ fn operation_facts(code: OpCode): OpFacts {
     if code == OpCode.Ceil { return op_function("ceil", "ceil(%a)", "The next whole number upwards."); }
     if code == OpCode.Trunc { return op_function("trunc", "trunc(%a)", "The number without its fraction."); }
     if code == OpCode.Nearest { return op_function("nearest", "nearest(%a)", "The nearest whole number. A half goes to the even one."); }
+    if code == OpCode.RotateLeft { return op_number("rotate_left", "rotate_left(%a, %b)", "%a moved up by %b bits. What leaves it at the top comes in at the bottom. %b counts modulo the width of %a, and a negative one goes the other way.", OpTakesInteger, 0, 0); }
+    if code == OpCode.CountOnes { return op_count("count_ones", "count_ones(%a)", "How many bits of %a are 1."); }
+    if code == OpCode.LeadingZeros { return op_count("leading_zeros", "leading_zeros(%a)", "How many bits of %a stand above its highest 1. For 0 it is all of them."); }
+    if code == OpCode.TrailingZeros { return op_count("trailing_zeros", "trailing_zeros(%a)", "How many bits of %a stand below its lowest 1. For 0 it is all of them."); }
+    if code == OpCode.ReverseBytes { return op_reverse("reverse_bytes", "reverse_bytes(%a)", "The bytes of %a in the opposite order."); }
+    if code == OpCode.ReverseBits { return op_reverse("reverse_bits", "reverse_bits(%a)", "The bits of %a in the opposite order."); }
+
+    var none: OpField = default;
+    if code == OpCode.AtomicLoad { var facts = op_atomic("atomic_load", "atomic_load(%a)", "The number at %a.", none, none); facts.a = op_at(OpHolds.From); facts.gives = OpGives.Chosen; return facts; }
+    if code == OpCode.AtomicStore { var facts = op_atomic("atomic_store", "atomic_store(%a, %b)", "Writes %b into memory at %a.", integer, none); facts.gives = OpGives.Nothing; facts.result = 0; return facts; }
+    if code == OpCode.AtomicAdd { return op_atomic("atomic_add", "atomic_add(%a, %b)", "Adds %b to the number at %a, which wraps around. The value is the number from before.", integer, none); }
+    if code == OpCode.AtomicOr { return op_atomic("atomic_or", "atomic_or(%a, %b)", "Sets the bits of %b in the number at %a. The value is the number from before.", integer, none); }
+    if code == OpCode.AtomicExchange { return op_atomic("atomic_exchange", "atomic_exchange(%a, %b)", "Writes %b into memory at %a. The value is the number from before.", integer, none); }
+    if code == OpCode.AtomicCompareExchange { return op_atomic("atomic_compare_exchange", "atomic_compare_exchange(%a, %b, %c)", "Writes %c into memory at %a if the number there is %b. The value is the number from before.", integer, integer); }
+    if code == OpCode.Relax { return {name: "relax", text: "relax()", about: "Tells the processor that this thread waits for another one. Nothing else happens.", effects: OpOutside, ..default}; }
 
     if code == OpCode.InverseSqrt { return op_function("inverse_sqrt", "inverse_sqrt(%a)", "1 divided by the square root."); }
     if code == OpCode.Sin { return op_function("sin", "sin(%a)", "The sine of an angle in radians."); }
@@ -320,6 +355,10 @@ fn operation_takes(class: OpClass): u8 {
     if class == OpClass.Type || class == OpClass.Syntax || class == OpClass.Checked { return OpTakesType; }
     return 0;
 }
+// Whether a value of this class may stand in a field with these flags.
+fn operation_accepts(takes: u8, class: OpClass): bool {
+    return (takes & operation_takes(class)) != 0 || (takes & OpTakesSize) != 0 && class == OpClass.USize || (takes & OpTakesByte) != 0 && class == OpClass.U8;
+}
 fn operation_signed(class: OpClass): bool {
     return class == OpClass.I8 || class == OpClass.I16 || class == OpClass.I32 || class == OpClass.I64;
 }
@@ -331,6 +370,15 @@ fn operation_bytes(class: OpClass, pointer_bytes: u32): u32 {
     if class == OpClass.I64 || class == OpClass.U64 || class == OpClass.F64 || class == OpClass.Syntax || class == OpClass.Checked { return 8; }
     if class == OpClass.USize || class == OpClass.Pointer || class == OpClass.Function { return pointer_bytes; }
     return 0;
+}
+// Whether every number of the first class is also one of the second, so that `convert` can't trap.
+fn operation_fits(from: OpClass, to: OpClass, pointer_bytes: u32): bool {
+    if from == OpClass.Bool || to == OpClass.Bool || operation_takes(to) == OpTakesFloat { return true; }
+    if operation_takes(from) == OpTakesFloat { return false; }
+    var has = operation_bytes(from, pointer_bytes);
+    var room = operation_bytes(to, pointer_bytes);
+    if operation_signed(from) { return operation_signed(to) && has <= room; }
+    return has < room || has == room && !operation_signed(to);
 }
 // Whether a and b of a row may change places without changing the result.
 fn operation_swaps(facts: OpFacts*, class: OpClass): bool {

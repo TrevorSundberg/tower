@@ -1,0 +1,70 @@
+import tower;
+import .library.entity_types;
+import .library.work_vector_types;
+import operation_body;
+import operation_relation;
+import operation_types;
+
+// What the passes know about the functions that a body calls. Each is finished before its callers, and
+// then it never changes. Whoever runs the passes owns both.
+struct Callee {
+    body: Body*;                 // To put in place of the call. null if that isn't possible.
+    summary: FunctionSummary*;   // null if the call can do anything.
+    relation: OpRelation*;       // What its rows were before. null if nobody asks.
+    function: Entity*;
+}
+struct FunctionSummary {
+    effects: u8;       // OpReads, OpWrites and the like, for memory that others can see.
+    returns: bool;     // Every call comes back, or ends the program with a message.
+    size: u32;         // The rows without the parameters and the last return.
+    // One bit for each of the first 64 parameters. Any other one can do all of this.
+    keeps: u64;        // The address may be kept somewhere.
+    gives: u64;        // It may come back as a result. So may every one that is kept.
+    writes: u64;       // Something is written through it.
+    // What it does with the bytes behind each address, in the order of the parameters and the bytes. Until
+    // `listed`, nobody has looked, and nothing but these bits is known.
+    bytes: work_vector(AddressBytes); listed: bool;
+    alone: bool;       // It uses no other memory but that, and does nothing else that anybody could notice.
+    digest: u64[2];    // Of the rows and all that stands here.
+}
+// Some bytes behind an address that a function gets. Nobody has to say what is written for certain, but
+// everything else has to be there. Stronghold proves the same for one byte at a time in stronghold/local_bytes.tower.
+struct AddressBytes { parameter: u32; first: u32; bytes: u32; uses: u8; }      // With `bytes` 0 it can be any of them.
+var AddressReads: u8 = 1;     // It may read them before it has written them, so the caller has to have done that.
+var AddressWrites: u8 = 2;    // It may write them.
+var AddressWrote: u8 = 4;     // Whenever it returns, it has written them.
+// Whether others may have changed any memory when this load is done, because it waits for what they wrote before.
+fn callee_acquires(accesses: OpAccess*, op: Op*): bool {
+    if op.code != OpCode.Load || op.c == 0 { return false; }
+    var order = accesses[op.c].order;
+    return order == OpOrder.Acquire || order == OpOrder.AcquireRelease || order == OpOrder.Sequential;
+}
+// Where a pass asks for them. `find` gets the function that a constant names.
+struct Callees {
+    program: void*;
+    find: function(Callee, Callees*, Entity*);
+    // Learns what a pass has used of a function. Whoever keeps finished functions over an edit needs to
+    // know on what each of them depends. null if nobody does.
+    uses: function(void, Callees*, Entity*, u8);
+}
+var CalleeRows: u8 = 1;      // All of them, because they stand in the caller now or were read to decide about it.
+var CalleeSize: u8 = 2;      // They were too many, so nobody read them.
+var CalleeEffects: u8 = 4;   // `effects` and `returns`.
+var CalleeKeeps: u8 = 8;
+var CalleeWrites: u8 = 16;
+var CalleeBytes: u8 = 32;    // `bytes`, `listed` and `alone`.
+
+fn callee_of(callees: Callees*, constants: OpConstant*, symbols: Entity**, target: u32, uses: u8): Callee {
+    if callees == null || (target & OpConstantBit) == 0 { return default; }
+    var constant = &constants[target & ~OpConstantBit];
+    if constant.kind != OpConstantKind.Function { return default; }
+    var callee = callees.find(callees, symbols[constant.symbol]);
+    callee.function = symbols[constant.symbol];
+    callee_used(callees, &callee, uses);
+    return callee;
+}
+fn callee_used(callees: Callees*, callee: Callee*, uses: u8): void { if callees.uses != null && uses != 0 { callees.uses(callees, callee.function, uses); } }
+// Whether anybody can have the address after the call.
+fn callee_keeps(callee: Callee*, parameter: u32): bool { return callee.summary == null || callee_bit(callee.summary.gives, parameter); }
+fn callee_writes(callee: Callee*, parameter: u32): bool { return callee.summary == null || callee_bit(callee.summary.writes, parameter); }
+fn callee_bit(mask: u64, parameter: u32): bool { return parameter >= 64 || (mask >> convert(u64, parameter) & 1) != 0; }

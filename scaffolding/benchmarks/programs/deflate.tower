@@ -1,0 +1,22 @@
+import tower;
+import ..tests.engines.common;
+import library.bytes;
+import library.bytes_types;
+import library.deflate;
+import library.format_error;
+import library.inflate;
+import sample_text;
+
+// Packs a text of 20,000 bytes as small as Deflate can, and unpacks it. The input says how often.
+fn round_trip(length: usize, seed: u32): u64 {
+    var data = alloc(u8, length); defer free(data);
+    sample_text(data, length, seed);
+    var packed: ByteBuffer = default; var back: ByteBuffer = default; defer { bytes_dispose(&packed); bytes_dispose(&back); }
+    if !deflate_best(data, length, &packed) { trap("Cannot pack", 1); }
+    if inflate_bytes(packed.data, packed.length, length, &back).error != FormatError.None { trap("Cannot unpack", 1); }
+    if bytes_compare(back.data, back.length, data, length) != 0 { trap("The text has changed", 1); }
+    return convert(u64, packed.length);
+}
+var rounds = number(); var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { result.add(round_trip(20000, convert(u32, hidden(round)) + 2463534242)); }
+show("deflate", result.value);

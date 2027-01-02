@@ -139,6 +139,29 @@ fn clean_common(shared: Shared*, limit: u64, dropped: u64): void {
     var running = beside(shared.folder, "/running"); defer free(running);
     directory_scan(running, bits(void*, running), remove_old_lock);
 }
+// Each clone has a folder of its own beside `state`, with up to 5 GB in it. Removes those of clones that are gone, when
+// nobody has used them for a week. A clone on a disk that isn't there right now looks gone as well, and so does every
+// other one in the container of build.sh.
+fn clean_gone(state: u8*): void {
+    var parent: ByteBuffer = default; var path: ByteBuffer = default; var objects: ByteBuffer = default; var clones: FileList = default;
+    defer { bytes_dispose(&parent); bytes_dispose(&path); bytes_dispose(&objects); file_list_dispose(&clones); }
+    if !bytes_assign_text(&parent, state, text_length(state)) { no_memory(); }
+    if !path_parent(&parent) || directory_list(parent.data, false, &clones) != 0 { return; }
+    var week: i64 = 7 * 24 * 3600;
+    var old = (clock_unix_seconds() - week) * 1000000000;
+    for (var i: usize = 0 .. clones.count) {
+        var status: FileStatus = default;
+        // Its Git takes the objects from the clone, so this file names them. Nothing else here has one.
+        if !path_join(&path, parent.data, file_list_name(&clones, i)) || !path_append(&path, "/git/objects/info/alternates") { no_memory(); }
+        if file_read_all(path.data, 1 << 16, &objects) != 0 || objects.length == 0 { continue; }
+        objects.data[objects.length - 1] = 0;
+        if directory_exists(objects.data) || file_status(path.data, &status) != 0 || status.modified > old { continue; }
+        // Each check of the clone writes this one.
+        if !path_join(&path, parent.data, file_list_name(&clones, i)) || !path_append(&path, "/results.txt") { no_memory(); }
+        if file_status(path.data, &status) == 0 && status.modified > old { continue; }
+        if path_parent(&path) { tree_remove(path.data); }
+    }
+}
 fn remove_result(path: u8*): void {
     var depfile = beside(path, ".d");
     file_remove(path); file_remove(depfile);

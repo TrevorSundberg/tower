@@ -20,14 +20,14 @@ Only LLVM knows: fadd fmul fcom fcomp fsub fsubr fdiv fdivr fld fxch fst fstp fa
     kunpckbw vsha512rnds2 vsha512msg1 vsha512msg2 knotq kmovq kortestq ktestq knotd kortestd ktestd kshiftrw
     kshiftrq kshiftlw kshiftlq kandq kandnq korq kxnorq kxorq kaddq kunpckdq kandd kandnd kord kxnord kxord kaddd
 64 times like ff 59 03 25 10 00 00 00 11 22 33 44 55
-    LLVM	call	[rcx + 3]
+    LLVM	call	[rcx + 0x3]
     ours
 112 times like ff 69 03 25 10 00 00 00 11 22 33 44 55
-    LLVM	jmp	[rcx + 3]
+    LLVM	jmp	[rcx + 0x3]
     ours
 4 times like 66 48 0f ae 71 03 25 10 00 00 00 11 22 33 44 55
-    LLVM	xsaveopt64	[rcx + 3]
-    ours	clwb	byte ptr [rcx + 3]
+    LLVM	xsaveopt64	[rcx + 0x3]
+    ours	clwb	byte ptr [rcx + 0x3]
 540 times like f3 86 c1 25 10 00 00 00 11 22 33 44 55
     LLVM	xrelease
     ours	rep		xchg	al, cl
@@ -41,9 +41,9 @@ Only LLVM knows: fadd fmul fcom fcomp fsub fsubr fdiv fdivr fld fxch fst fstp fa
     LLVM	xacquire
     ours	repne		xchg	al, cl
 50 times like 67 48 e3 c1 25 10 00 00 00 11 22 33 44 55
-    LLVM	addr32		jrcxz	-63
-    ours	jecxz	-63
+    LLVM	addr32		jrcxz	-0x3f
+    ours	jecxz	-0x3f
 4 times like 67 48 0f ae 79 03 25 10 00 00 00 11 22 33 44 55
-    LLVM	clflushopt	byte ptr [ecx + 3]
-    ours	clflush	byte ptr [ecx + 3]
-619778 have the same text, 1944512 are no instruction for both, 8386 have a prefix that LLVM ignores, 116160 are MMX, 57574 have a name that only LLVM knows, 1398 are different
+    LLVM	clflushopt	byte ptr [ecx + 0x3]
+    ours	clflush	byte ptr [ecx + 0x3]
+619682 have the same text, 1944512 are no instruction for both, 8386 have a prefix that LLVM ignores, 116160 are MMX, 57670 have a name that only LLVM knows, 1398 are different

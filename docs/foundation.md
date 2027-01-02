@@ -85,13 +85,20 @@ locals before the first label and uses assignments on CFG edges for SSA merges.
 terminates execution. These operations format back to compilable foundation and
 are shared by both interpreters and LLVM lowering.
 
+Foundation also has names for values, blocks and loops that hand values on,
+`switch`, and labels with parameters. Files in Tower can use them as well.
+[Tower's instructions](tower-instructions.md#how-foundation-writes-it) shows each
+of them. `let`, `switch` and `yield` are reserved words.
+
 The fast interpreter runs bytecode, which is written from
 [Tower's instructions](tower-instructions.md) when a program starts. Before that
 the program goes through LLVM, which applies the documented scalar pass profile,
 and comes back as this same foundation graph. Optimization is enabled by
 default. Debug mode disables passes but follows the same lowering/reconstruction
-path. With `--backend tower --no-optimize` the program stays as it was checked,
-and LLVM has no part in it. The original graph interpreter and graph view remain
+path. With `--backend tower` the program stays as it was checked, and LLVM has no
+part in it. [Tower's own optimizer](optimizer.md) works on its instructions then:
+not at `--level 0`, a little at `--level 1`, and the most at `--level 2`, which is
+the default. The original graph interpreter and graph view remain
 available. Runs that are recorded still use an older interpreter
 with a register cache of its own. See
 [the backend API](../scaffolding/backend/README.md) for the pass profile and supported
@@ -215,6 +222,9 @@ Recursive pointer references are non-owning edges, not ownership cycles.
 
 The reference interpreter walks these structured components with resumable task
 stacks. LLVM consumes the same components and derives its own blocks and allocas.
+A variable that gets its value with its declaration and never changes, as nearly
+every temporary of an expression does, needs no alloca. It is that value, also
+without LLVM's optimizer.
 The independent instruction objects, debug opcode listing and binary transport
 have been removed. `core_format` emits canonical foundation text, including
 `var name: Type`, `fn name(arg: Type): ReturnType`, scopes, `if` and `loop`.

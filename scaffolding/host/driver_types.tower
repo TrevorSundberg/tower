@@ -4,7 +4,7 @@ import .backend.codegen_types;
 
 enum DriverOptionError: u32 { None = 0, MissingValue = 1, Unexpected = 2, Allocation = 3, Jobs = 4, UnitRetainedBytes = 5, NumericSemantics = 6,
     WasmMemoryBytes = 7, Optimize = 8, RelocationModel = 9, AddressSemantics = 10, SmallAggregates = 11, ArrayBounds = 12, SlpVectorization = 13, Define = 14,
-    Sanitizer = 15, WasmStackBytes = 16, WasmExport = 17, EmbedText = 18, BrowserInput = 19, EntriesPerModule = 20, DuplicateProjectRoot = 21, DuplicateProcess = 22, Backend = 23 }
+    Sanitizer = 15, WasmStackBytes = 16, WasmExport = 17, EmbedText = 18, BrowserInput = 19, EntriesPerModule = 20, DuplicateProjectRoot = 21, DuplicateProcess = 22, Backend = 23, Level = 24 }
 
 // Who translates the program: LLVM, or Tower itself where it can already do so.
 enum DriverBackend: u8 { Llvm, Tower }
@@ -97,6 +97,8 @@ struct DriverOptions {
     language_image: u8*;       // --language-image, or empty: host/language_image.tower
     save_language_image: u8*;  // the same for a file that the compiler makes, for the compiler of --for-compiler
     for_compiler: u8*;
+    store: u8*;                // --store, or empty: host/driver_results.tower
+    results: void*;            // the open store, or null
     links: u8**;
     link_count: usize;
     units: u8**;
@@ -117,7 +119,8 @@ struct DriverOptions {
     module_exports: u8**;
     module_export_count: usize;
     cc_explicit: bool;
-    optimize: bool;
+    optimize: bool;       // Whether the level is above 0.
+    level: u32;           // --level: 0 builds fastest, 1 is for everyday runs, 2 makes the fastest code.
     backend: DriverBackend;
     interpret: bool;
     library: bool;
@@ -154,6 +157,7 @@ struct DriverOptions {
     static_relocation: bool;
     no_tower_imports: bool;
     no_builtins: bool;
+    runtime: bool; // --runtime: a part of Tower's runtime, which may define functions such as tower_allocate.
     object_addressing: bool;
     small_aggregates: bool;
     checked_indexing: bool; // --array-bounds checked: a fixed-array index outside its array traps.
@@ -164,4 +168,5 @@ struct DriverOptions {
     output_explicit: bool;
     process: bool; // Link the child process provider into a native program.
     project_root: u8*; // Borrowed --project-root path, null when omitted.
+    movable: bool; // --relocation-model pic. Code of --backend tower stays where the linker puts it without that.
 }

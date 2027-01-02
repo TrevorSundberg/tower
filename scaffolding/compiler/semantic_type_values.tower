@@ -30,8 +30,8 @@ import .library.work_graph;
 
 fn sem_type_value_node(node: void*): void* {
     node = sem_surface_unwrap(node);
-    while (sem_is(node, "CoreTypeArgument") || sem_is(node, "CoreCallArgument")
-        || sem_is(node, "CoreOperand") || sem_is(node, "CoreArrayCount")) && sem_child_count(node) == 1 {
+    while (sem_is(node, Rule.CoreTypeArgument) || sem_is(node, Rule.CoreCallArgument)
+        || sem_is(node, Rule.CoreOperand) || sem_is(node, Rule.CoreArrayCount)) && sem_child_count(node) == 1 {
         node = sem_surface_unwrap(sem_child(node, 0));
     }
     return node;
@@ -44,7 +44,7 @@ fn sem_type_value_simple(c: SemanticContext*, node: void*): bool {
     // expression checking, but demand IntegerArgument for remaining operators.
     // Transparent/group nodes have already been unwrapped above.
     return sem_bound_argument(c, node) != null
-        || !(sem_is(node, "TowerExpression") || sem_is(node, "TowerComma")) && sem_literal(c, node);
+        || !(sem_is(node, Rule.TowerExpression) || sem_is(node, Rule.TowerComma)) && sem_literal(c, node);
 }
 
 fn sem_type_value_prepared(c: SemanticContext*, node: void*): void* {
@@ -111,7 +111,7 @@ fn sem_type_value_arguments(c: SemanticContext*, result: SemanticDeclaration*): 
 
 fn sem_numeric_arguments(c: SemanticContext*, result: SemanticDeclaration*, definition: void*, arguments: vector(void*)*): usize {
     if arguments.length != generic_parameter_count(c.generics, definition) { return 0; }
-    var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
+    var parameters = sem_collect(c, sem_member(definition, "params"), Rule.CoreParameter);
     if !sem_ok(c) { return default; }
     for (var i = 0 .. arguments.length) {
         if generic_type_parameter(c.generics, definition, i) { continue; }
@@ -126,10 +126,10 @@ fn sem_numeric_arguments(c: SemanticContext*, result: SemanticDeclaration*, defi
 // Only follow values feeding the final constructor, including local
 // initializers. A count used just to choose a branch stays a normal input.
 fn sem_constructor_reads(c: SemanticContext*, reads: SemanticTable*, expression: void*): void {
-    var locations = sem_collect(c, expression, "CoreLocation");
+    var locations = sem_collect(c, expression, Rule.CoreLocation);
     if !sem_ok(c) { return; }
     foreach(var location in locations) {
-        if sem_member(location, "base") != null || sem_is(sem_parent(location), "CoreCall") { continue; }
+        if sem_member(location, "base") != null || sem_is(sem_parent(location), Rule.CoreCall) { continue; }
         sem_bind_mark(c, reads, sem_identifier(c, location), sem_lexical_mark(location), location);
     }
 }
@@ -139,11 +139,11 @@ fn sem_constructor_inputs(c: SemanticContext*, definition: void*): vector(void*)
     var tail: void* = null;
     for (var i = 0 .. sem_child_count(body)) {
         var child = sem_child(body, i);
-        if sem_is(child, "Statement") { tail = sem_unwrap(child); }
+        if sem_is(child, Rule.Statement) { tail = sem_unwrap(child); }
     }
-    if !sem_is(tail, "CoreReturn") { return null; }
+    if !sem_is(tail, Rule.CoreReturn) { return null; }
     var call = generic_unwrap(sem_member(tail, "value"));
-    if !sem_is(call, "CoreCall") { return null; }
+    if !sem_is(call, Rule.CoreCall) { return null; }
     var callee = sem_member(call, "name");
     var spelling = sem_identifier(c, callee);
     if !sem_ok(c) || sem_resolve(c, c.type_functions, callee, spelling) == null { return null; }
@@ -152,7 +152,7 @@ fn sem_constructor_inputs(c: SemanticContext*, definition: void*): vector(void*)
     sem_constructor_reads(c, reads, sem_member(call, "args"));
     for (var i = sem_child_count(body); i != 0 && sem_ok(c); i--) {
         var local = sem_unwrap(sem_child(body, i - 1));
-        if !sem_is(local, "CoreDeclare") { continue; }
+        if !sem_is(local, Rule.CoreDeclare) { continue; }
         var identifier = sem_member(local, "name");
         var name = sem_identifier(c, identifier);
         if sem_equal(name, spelling) { return null; }
@@ -160,7 +160,7 @@ fn sem_constructor_inputs(c: SemanticContext*, definition: void*): vector(void*)
             sem_constructor_reads(c, reads, sem_member(local, "value"));
         }
     }
-    var parameters = sem_collect(c, sem_member(definition, "params"), "CoreParameter");
+    var parameters = sem_collect(c, sem_member(definition, "params"), Rule.CoreParameter);
     if !sem_ok(c) { return null; }
     var numeric = false;
     for (var i = 0 .. parameters.length) {
@@ -190,7 +190,7 @@ fn sem_prepare_checked_constructor(c: SemanticContext*, result: SemanticDeclarat
     if definition == null || sem_tokens(c, sem_member(definition, "type")) != "type" { return 0; }
     var parameters = sem_constructor_inputs(c, definition);
     if parameters == null || !sem_ok(c) { return 0; }
-    var written = sem_collect(c, sem_member(node, "args"), sem_is(node, "CoreCall") ? "CoreCallArgument" : "CoreTypeArgument");
+    var written = sem_collect(c, sem_member(node, "args"), sem_is(node, Rule.CoreCall) ? Rule.CoreCallArgument : Rule.CoreTypeArgument);
     if !sem_ok(c) || written.length != parameters.length { return 0; }
     var proof = sem_source_bindings_begin(c, null);
     if !sem_ok(c) { return 0; }

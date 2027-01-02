@@ -1,27 +1,60 @@
 import tower;
+import library.text_builder;
+import area_engines;
 import build;
 import steps;
 
 // Tower's instructions, which docs/tower-instructions.md describes. Every part of them is a module
 // with tests of its own, and each of these files needs a line here.
 fn area_operations(check: Check*): void {
-    module_tests(check, "operations/operation_types", "compiler/operation_types_test.tower", "3 tests passed");
+    module_tests(check, "operations/operation_types", "compiler/operation_types_test.tower", "4 tests passed");
     tool(check, "operations/page", "tests/operation_page.tower");
     step(check, {name: "operations/page has every operation", run: "{build}/operations/page{exe} {repo}/docs/tower-instructions.md", shows: "operations stand in the page as in the table", ..default});
     // These need memory from the system, so they run as machine code.
-    native_tests(check, "operations/operation_body", "compiler/operation_body_test.tower", 17, "{texts}");
-    native_tests(check, "operations/operation_uses", "compiler/operation_uses_test.tower", 2, null);
-    native_tests(check, "operations/operation_check", "compiler/operation_check_test.tower", 9, "{texts}");
-    native_tests(check, "operations/operation_blocks", "compiler/operation_blocks_test.tower", 5, "{texts}");
+    joined_tests(check, {name: "operations/tests of its modules", ..default},
+        "compiler.operation_body_test compiler.operation_uses_test compiler.operation_check_test compiler.operation_blocks_test compiler.operation_ranges_test", "", "{texts}");
     // Makes a function of a shader one that a graphics card can run.
     native_test_rows(check, {name: "operations/device_fit", ..default}, "backend/device_fit_test.tower", "--no-optimize", 13, "core/utf8");
     // Whatever stands in the columns of a function, the checker of rows must not look beside them.
     test_unit(check, "operations/damage", "tests/operation_damage.tower");
     checked_program(check, "memory", "operations/damage", "operations/damage core/utf8 core/memory");
     step(check, {name: "operations/changed functions", run: "{build}/memory/operations/damage{exe} 500", shows: "Every answer is right.", ..default});
-    native_tests(check, "operations/scalar_arithmetic", "compiler/scalar_arithmetic_test.tower", 6, "{texts}");
-    native_tests(check, "operations/operation_ranges", "compiler/operation_ranges_test.tower", 9, "{texts}");
+    native_tests(check, "operations/scalar_arithmetic", "compiler/scalar_arithmetic_test.tower", 7, "{texts}");
     // No module of its own stands beside this test. With the other suffix, the compiler looks for none.
     native_test_rows(check, {name: "operations/rows of an entity", ..default}, "tests/operation_rows_test.tower", "--no-optimize --test-suffix _ci_test.tower", 3, "core/threads core/frontend core/evaluation");
     native_tests(check, "operations/operation_rules", "compiler/operation_rules_test.tower", 4, "core/utf8");
+    // The walks of the optimizer, and what they note about each row if somebody asks.
+    native_tests(check, "operations/operation_simplify", "compiler/operation_simplify_test.tower", 2, "{texts} core/threads");
+    native_tests(check, "operations/operation_optimize", "compiler/operation_optimize_test.tower", 7, "{texts} core/threads");
+    native_tests(check, "operations/operation_relation", "compiler/operation_relation_test.tower", 7, "{texts} core/threads");
+    native_tests(check, "operations/operation_loops", "compiler/operation_loops_test.tower", 37, "{texts} core/threads");
+    memory_rows(check);
+    // Threads that share the functions of a program.
+    native_tests(check, "operations/function_lanes", "compiler/function_lanes_test.tower", 1, "{texts} core/threads");
+    // Rows as Foundation, and the rows that this text makes.
+    bound_unit(check, "operations/foundation", "tests/operation_foundation.tower", "--entry-only main");
+    program(check, "operations/foundation", "operations/foundation core/frontend core/evaluation core/memory core/threads");
+    step(check, {name: "operations/rows as Foundation", depfile: "{build}/operations/rows.d", shows: " 0 programs failed",
+        run: "{build}/operations/foundation{exe} {scaffolding} {build}/operations/rows.d --forms --random 10 examples/checked_capacity.tower tests/atomic_rows.tower --with sqrt --with floor --with trunc_sat tests/engines/floats.tower", ..default});
+    // The driver writes such a text, too. It runs like the program.
+    set(check, "shown", "{build}/operations/value-blocks-instructions");
+    step(check, {name: "operations/--emit instructions", makes: "operations/value-blocks-instructions.tower", depfile: "{shown}.d",
+        run: "{tower} {scaffolding}/tests/value_blocks.tower --jobs 1 --foundation {scaffolding}/foundation.tower --emit instructions --no-optimize -o {shown}.tower --depfile {shown}.d", ..default});
+    step(check, {name: "operations/a program from its instructions", reads: "{scaffolding}/library", prints_file: "{scaffolding}/tests/value_blocks.expected",
+        run: "{tower} {shown}.tower --jobs 1 --foundation {scaffolding}/foundation.tower --interpret", ..default});
+}
+
+// What a call does with memory: compiler/operation_scratch.tower. That is compared with what random programs, the
+// cases in tests/private_scratch.tower and the benchmark programs do.
+fn memory_rows(check: Check*): void {
+    native_tests(check, "operations/operation_scratch", "compiler/operation_scratch_test.tower", 4, "{texts} core/threads");
+    bound_unit(check, "operations/survey", "tests/scratch_survey.tower", "--entry-only main");
+    program(check, "operations/survey", "operations/survey core/frontend core/evaluation core/memory core/threads");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/operations/survey{exe} {scaffolding} {build}/operations/survey.d --lines {scaffolding}/tests/private_scratch.tower --rows 200000");
+    benchmark_programs(check, &line);
+    step(check, {name: "operations/memory of a call in real programs", run: line_text(&line), depfile: "{build}/operations/survey.d", shows: " 0 programs failed", ..default});
+    // The same for the compiler itself, to read. It doesn't run.
+    step(check, {name: "compare/memory of a call in the compiler", shows: " 0 programs failed", always: true, depfile: "{build}/operations/survey-compiler.d",
+        run: "{build}/operations/survey{exe} {scaffolding} {build}/operations/survey-compiler.d --places 8 {scaffolding}/compiler/units/semantics.tower", ..default});
 }

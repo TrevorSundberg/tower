@@ -1,0 +1,243 @@
+import tower;
+import .library.entity_types;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_types;
+
+// What became of the rows that a function had before some passes changed it. Temporal and a debugger
+// want to know which work of the program a row does now. Nobody else pays for it.
+//
+// It goes both ways. One old row can become several, if the rows of its function stand in place of
+// more than one call. And several can become one, if they computed the same. So each old row has a
+// fate, and each new row names the old one for which it was written.
+//
+// Old rows are numbered through all copies. The first copy is the function itself. Every call that
+// was replaced has another one, with the rows that its callee had before the passes. If a loop becomes
+// its rounds, each of them but the first one has a copy of the rows in the loop, because the same old
+// If can be decided in one round and open in the next. If the test of a loop goes to the end, the rows
+// up to the test have more copies: round 0 in front of the loop, and all rounds after that at the end of
+// each round. If several rows lead to the next round, each can have its own. What a round needs that no
+// copy has, stands in the copy with the loop.
+struct OpRelation {
+    copies: work_vector(OpRelated);   // In the order of their numbers.
+    fates: work_vector(OpFate);       // By the number of the old row.
+    asked: work_vector(u32);          // For each new row the number of an old one. 0: a pass needed it for itself, such as to carry a variable out of a loop.
+    parts: work_vector(OpRelatedPart);    // While passes are joined.
+}
+struct OpRelated {
+    first: u32;              // Its row r has the number first + r - start.
+    start: u32;              // Its first row. 0 if it has all rows of a function.
+    from: u32;               // The number of the call that it replaces, or of the loop of which it has a round.
+    round: u32; every: u32;  // Of a loop: this round, counted from 0, and every so many rounds another one. With 0 there is only one.
+    by: u32;                 // And only if the round before ended with this Next, or with any if it is 0.
+    function: Entity*;       // null for the function itself, and for a round.
+    // What a call of it took from the stack as the program was written. A recorded run still takes it where
+    // the copy begins, and one more call. It has to fail there if that is too much, at the place of `from`.
+    frame: u64;
+    // While passes are joined: what became of these rows before, or null. And their first number in the result.
+    before: OpRelation*; joined: u32;
+    low: u32; high: u32;     // The numbers that a round needs from here. 0 if none.
+    part: u32; count: u32;   // Of a round: where its rows stand in the result.
+}
+// What a round has from one copy of the passes before: from the number `low` on, and where that begins now.
+struct OpRelatedPart { copy: u32; low: u32; joined: u32; }
+// `now` is a new row, or 0. An End can still be there for its { }, although its value was Unneeded.
+struct OpFate { now: u32; why: OpWhy; }
+enum OpWhy: u8 {
+    Unreached,     // No way leads there any more.
+    Done,          // `now` was written for it.
+    Shared,        // `now` was written for another one and has the same value.
+    Carried,       // It handed a value on, as the load and the store of a variable do, and `now` has that value.
+    Known,         // Its value is a constant.
+    Straight,      // It said where to go on, and that is the next row now.
+    Unneeded       // Nobody could notice what it did.
+}
+
+fn relation_dispose(r: OpRelation*): void {
+    work_vector_dispose(&r.copies); work_vector_dispose(&r.fates); work_vector_dispose(&r.asked); work_vector_dispose(&r.parts);
+}
+fn relation_clear(r: OpRelation*): void { r.copies.length = 0; r.fates.length = 0; }
+
+// Begins a copy of a body. Returns the number of its row 0. Errors are in the writer.
+fn relation_copy(r: OpRelation*, writer: BodyWriter*, body: Body*, from: u32, function: Entity*, before: OpRelation*): u32 {
+    var first = convert(u32, r.fates.length);
+    body_push(writer, &r.copies, init(OpRelated) {first: first, from: from, function: function, frame: (body.frame_bytes + 15) / 16 * 16, before: before, ..default});
+    relation_room(r, writer, body.op_count);
+    return first;
+}
+// Begins another copy of a loop in the function itself, with the rows from `start` to the one before
+// `end`. Their numbers are the row plus what comes back.
+fn relation_round(r: OpRelation*, writer: BodyWriter*, start: u32, end: u32, from: u32, round: u32, every: u32, by: u32): u32 {
+    var first = convert(u32, r.fates.length);
+    body_push(writer, &r.copies, init(OpRelated) {first: first, start: start, from: from, round: round, every: every, by: by, ..default});
+    relation_room(r, writer, end - start);
+    return first - start;
+}
+fn relation_is_round(one: OpRelated*): bool { return one.from != 0 && one.function == null; }
+fn relation_rows(r: OpRelation*, one: OpRelated*): u32 {
+    return (one + 1 == r.copies.data + r.copies.length ? convert(u32, r.fates.length) : (one + 1).first) - one.first;
+}
+fn relation_room(r: OpRelation*, writer: BodyWriter*, rows: usize): void {
+    var first = r.fates.length;
+    if writer.error == WorkBudgetError.None && first + rows >= convert(usize, OpConstantBit) { writer.error = WorkBudgetError.Capacity; }
+    if writer.error == WorkBudgetError.None { writer.error = work_vector_reserve_result(&r.fates, writer.budget, first + rows); }
+    if writer.error != WorkBudgetError.None { return; }
+    fill(r.fates.data + first, 0, rows * sizeof(OpFate));
+    r.fates.length = first + rows;
+}
+// Notes the value that an old row has now. `none` says why, if there is no row with its value.
+fn relation_note(r: OpRelation*, writer: BodyWriter*, number: u32, value: u32, none: OpWhy, other: OpWhy): void {
+    if writer.error != WorkBudgetError.None { return; }
+    var fate: OpFate = {now: value, why: other};
+    if value == 0 { fate.why = none; }
+    else if (value & OpConstantBit) != 0 { fate = {now: 0, why: OpWhy.Known}; }
+    else if r.asked.data[value] == number { fate.why = OpWhy.Done; }
+    r.fates.data[number] = fate;
+}
+// Whether a row only says where to go on.
+fn relation_leads(writer: BodyWriter*, code: OpCode): bool {
+    return (body_code_traits(writer, code).flags & (BodyBegins | BodyDivides | BodyLeaves)) != 0;
+}
+
+// The copy to which an old row belongs.
+fn relation_of(r: OpRelation*, number: u32): OpRelated* { return &r.copies.data[relation_place(r, number)]; }
+fn relation_place(r: OpRelation*, number: u32): u32 {
+    var low: usize = 0; var high = r.copies.length;
+    while high - low > 1 {
+        var middle = low + (high - low) / 2;
+        if r.copies.data[middle].first <= number { low = middle; } else { high = middle; }
+    }
+    return convert(u32, low);
+}
+
+// Adds the next pass to what the passes before it did. Each copy of `next` names what became of its rows
+// before. The result is in numbers of the rows before all of them.
+fn relation_join(next: OpRelation*, writer: BodyWriter*, result: OpRelation*): void {
+    relation_clear(result);
+    result.asked.length = 0; next.parts.length = 0;
+    var rounds = false;         // Whether loops had some before.
+    foreach (var &one in &next.copies) {
+        if writer.error != WorkBudgetError.None { return; }
+        if relation_is_round(one) {
+            // A round has no numbers for rounds of its own. So the loops of a function are written anew only once.
+            if rounds { writer.error = WorkBudgetError.Invalid; return; }
+            relation_join_round(next, one, writer, result);
+            continue;
+        }
+        var joined = convert(u32, result.fates.length);
+        var from = one.from == 0 ? 0 : relation_older(next, one.from);
+        one.joined = joined;
+        var fates = next.fates.data + one.first;
+        if one.before == null {
+            var rows = relation_rows(next, one);
+            body_push(writer, &result.copies, init(OpRelated) {first: joined, from: from, function: one.function, frame: one.frame, ..default});
+            relation_room(result, writer, rows);
+            if writer.error != WorkBudgetError.None { return; }
+            copy(result.fates.data + joined, fates, convert(usize, rows) * sizeof(OpFate));
+            continue;
+        }
+        var before = one.before;
+        foreach (var &inner in &before.copies) {
+            var own = inner.first == 0;
+            if relation_is_round(inner) { rounds = true; }
+            body_push(writer, &result.copies, init(OpRelated) {first: joined + inner.first, start: inner.start, from: own ? from : joined + inner.from, round: inner.round, every: inner.every, by: inner.by == 0 ? 0 : joined + inner.by,
+                function: own ? one.function : inner.function, frame: inner.frame, ..default});
+        }
+        relation_room(result, writer, before.fates.length);
+        if writer.error != WorkBudgetError.None { return; }
+        for (var i: usize = 0 .. before.fates.length) {
+            var fate = before.fates.data[i];
+            result.fates.data[joined + i] = fate.now == 0 ? fate : relation_then(fate, fates[fate.now]);
+        }
+    }
+    foreach (var number in &next.asked) { body_push(writer, &result.asked, number == 0 ? 0 : relation_older(next, number)); }
+}
+// What became of a row that had this fate before, when its new row gets the next one.
+fn relation_then(fate: OpFate, then: OpFate): OpFate {
+    // That End is there, but not the value that it had for others.
+    if then.why == OpWhy.Unneeded && fate.why != OpWhy.Done { then.now = 0; }
+    // A value that was handed on before still is, whatever row has it now.
+    if then.now != 0 && convert(u8, then.why) < convert(u8, fate.why) { then.why = fate.why; }
+    return then;
+}
+// The same for a round of a loop. It gets a part of each old copy from which rows stand in the loop: first
+// of the one with the loop itself, then of every call in it.
+fn relation_join_round(next: OpRelation*, one: OpRelated*, writer: BodyWriter*, result: OpRelation*): void {
+    var before = next.copies.data[0].before; var copies = before.copies.data; var asked = before.asked.data;
+    var from = relation_older(next, one.from); var by = one.by == 0 ? 0 : relation_older(next, one.by);
+    var outer = relation_of(next, one.from);
+    var loop_number = asked[one.from - outer.first + outer.start];
+    var home = relation_place(before, loop_number);
+    var low = maxof(u32); var high = home;      // The other copies that it needs are among these.
+    relation_needs(before, home, home, loop_number);
+    for (var row = one.start .. one.start + relation_rows(next, one)) {
+        if asked[row] == 0 { continue; }
+        var place = relation_place(before, asked[row]);
+        relation_needs(before, place, home, asked[row]);
+        if place > home { low = place < low ? place : low; high = place > high ? place : high; }
+    }
+    // And the calls that they stand for.
+    for (var place = high; place >= low; place--) {
+        if copies[place].low == 0 { continue; }
+        var caller = relation_place(before, copies[place].from);
+        relation_needs(before, caller, home, copies[place].from);
+        if caller > home && caller < low { low = caller; }
+    }
+    one.part = convert(u32, next.parts.length);
+    for (var place = home; place <= high; place = place < low ? low : place + 1) {
+        var old = &copies[place];
+        if old.low == 0 { continue; }
+        old.joined = convert(u32, result.fates.length);
+        body_push(writer, &next.parts, init(OpRelatedPart) {copy: place, low: old.low, joined: old.joined});
+        var now: OpRelated = {first: old.joined, start: old.low - old.first, from: from, round: one.round, every: one.every, by: by, ..default};
+        if place != home {
+            var caller = relation_of(before, old.from);
+            now = {first: old.joined, from: caller.joined + old.from - caller.low, function: old.function, frame: old.frame, ..default};
+        }
+        body_push(writer, &result.copies, now);
+        relation_room(result, writer, old.high - old.low + 1);
+        if writer.error != WorkBudgetError.None { break; }
+        for (var number = old.low .. old.high + 1) {
+            var fate = before.fates.data[number];
+            result.fates.data[old.joined + number - old.low] = fate.now == 0 ? fate : relation_then(fate, relation_next(next, one, fate.now));
+        }
+    }
+    one.count = convert(u32, next.parts.length) - one.part;
+    copies[home].low = 0;
+    for (var place = low; place <= high && place > home; place++) { copies[place].low = 0; }
+}
+fn relation_needs(r: OpRelation*, place: u32, home: u32, number: u32): void {
+    var old = &r.copies.data[place];
+    // A call in the loop takes all rows of its callee along.
+    if place != home { old.low = old.first; old.high = old.first + relation_rows(r, old) - 1; return; }
+    if old.low == 0 { old.low = number; old.high = number; return; }
+    if number < old.low { old.low = number; }
+    if number > old.high { old.high = number; }
+}
+// What became of a row in this round. If the round has no such row, the loop around it tells.
+fn relation_next(next: OpRelation*, one: OpRelated*, row: u32): OpFate {
+    while relation_is_round(one) && (row < one.start || row - one.start >= relation_rows(next, one)) { one = relation_of(next, one.from); }
+    return next.fates.data[one.first + row - one.start];
+}
+// The old row, in numbers of the result, for which a row of the pass before was written.
+fn relation_older(next: OpRelation*, number: u32): u32 {
+    var one = relation_of(next, number);
+    var row = number - one.first + one.start;
+    if !relation_is_round(one) {
+        if one.before != null { row = one.before.asked.data[row]; }
+        return row == 0 ? 0 : one.joined + row;
+    }
+    var before = next.copies.data[0].before;
+    var old = before.asked.data[row];
+    if old == 0 { return 0; }
+    var place = relation_place(before, old);
+    var low = one.part; var high = one.part + one.count;
+    while high - low > 1 {
+        var middle = low + (high - low) / 2;
+        if next.parts.data[middle].copy <= place { low = middle; } else { high = middle; }
+    }
+    var part = &next.parts.data[low];
+    return part.copy == place ? part.joined + old - part.low : 0;
+}

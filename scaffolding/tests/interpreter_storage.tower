@@ -270,17 +270,12 @@ fn interpreter_container_tests(): i32 {
         || !interpreter_schedule_trial(false, true) || !interpreter_schedule_trial(false, false) {
         return InterpreterScheduleFailure;
     }
-    if !interpreter_node_cache_trial(true) || !interpreter_node_cache_trial(false) {
-        return InterpreterNodeCacheFailure;
-    }
     if !interpreter_maps_trial() { return InterpreterMapFailure; }
     return 0;
 }
 
 var InterpreterScheduleFailure: i32 = 630;
 var InterpreterScheduleBudgetBytes: usize = 1048576;
-var InterpreterNodeCacheFailure: i32 = 631;
-var InterpreterNodeCacheBudgetBytes: usize = 65536;
 var InterpreterMapFailure: i32 = 632;
 var InterpreterMapBudgetBytes: usize = 1048576;
 
@@ -291,7 +286,6 @@ extern fn puts(message: u8*): i32;
 fn interpreter_map_allocations(state: IMState*, key: u64, value: u64): void { im_allocations_set(state, key, value); }
 fn interpreter_map_free(state: IMState*, key: u64, value: u64): void { im_free_blocks_set(state, key, value); }
 fn interpreter_map_strings(state: IMState*, key: u64, value: u64): void { im_strings_set(state, key, value); }
-fn interpreter_map_sequenced(state: IMState*, key: u64, value: u64): void { im_sequenced_set(state, key, value); }
 fn interpreter_map_values(state: IMState*, key: u64, value: u64): void { im_values_set(state, key, value); }
 fn interpreter_map_addresses(state: IMState*, key: u64, value: u64): void { im_addresses_set(state, key, value); }
 
@@ -368,8 +362,6 @@ fn interpreter_maps_trial(): bool {
         "Free-range tracking must honor initial budget denial") && ok;
     ok = interpreter_map_trial(&state, &state.strings, interpreter_map_strings,
         "String memoization must honor initial budget denial") && ok;
-    ok = interpreter_map_trial(&state, &state.sequenced, interpreter_map_sequenced,
-        "Sequencing memoization must honor initial budget denial") && ok;
     ok = interpreter_map_trial(&state, &state.frames.data[0].values, interpreter_map_values,
         "Frame values must honor initial budget denial") && ok;
     ok = interpreter_map_trial(&state, &state.frames.data[0].addresses, interpreter_map_addresses,
@@ -382,49 +374,6 @@ fn interpreter_maps_trial(): bool {
         "Every graph map and frame owner retires before its world budget") && ok;
 }
 
-// Single-owner physical failure coverage. Threaded execution uses the production
-// allocator in the ordinary compiler regression and instrumentation suites.
-fn interpreter_node_cache_trial(capacity_failure: bool): bool {
-    var baseline = tower_test_buffer_count();
-    var budget: WorkBudget = default;
-    if !work_budget_init(&budget, 1, InterpreterNodeCacheBudgetBytes, 1) { return false; }
-    var state: IMState = { budget: &budget, ..default };
-    var occupied: WorkReservation = default;
-    defer {
-        if occupied.active { work_budget_release(&budget, &occupied); }
-        interpreter_storage_dispose(&state);
-        work_budget_dispose(&budget);
-    }
-    // Prepare ledger metadata before arming physical buffer allocation failure.
-    if !work_budget_reserve(&budget, 0, 0, 1, &occupied)
-        || !work_budget_release(&budget, &occupied) { return false; }
-    if capacity_failure {
-        if !work_budget_reserve(&budget, 0, 0, budget.bytes, &occupied) { return false; }
-    } else { tower_test_buffer_fail_next(); }
-    var wanted = capacity_failure ? WorkBudgetError.Capacity : WorkBudgetError.Memory;
-    var initialized = im_node_cache_init(&state);
-    var denied: WorkBudgetSnapshot = default;
-    if !interpreter_schedule_check(!initialized && state.storage_error == wanted
-        && state.node_cache.data == null && state.node_cache.length == 0
-        && state.node_cache.capacity == 0 && !state.node_cache.reservation.active
-        && work_budget_snapshot(&budget, &denied) && denied.used_bytes == (occupied.active ? occupied.bytes : 0)
-        && denied.live == (occupied.active ? 1 : 0),
-        "Denied node-cache startup retains its exact failure without a partial owner") { return false; }
-    if occupied.active && !work_budget_release(&budget, &occupied) { return false; }
-    if !im_node_cache_init(&state) { return false; }
-    var admitted: WorkBudgetSnapshot = default;
-    if !interpreter_schedule_check(work_budget_snapshot(&budget, &admitted)
-        && admitted.used_bytes == state.node_cache.reservation.bytes && admitted.live == 1
-        && state.node_cache.reservation.owner == &budget && state.storage_error == wanted,
-        "Node-cache retry owns exactly its physical grant without erasing the first failure") { return false; }
-    interpreter_storage_dispose(&state);
-    var released: WorkBudgetSnapshot = default;
-    return interpreter_schedule_check(work_budget_snapshot(&budget, &released)
-        && released.used_bytes == 0 && released.live == 0 && work_budget_dispose(&budget)
-        && tower_test_buffer_count() == baseline,
-        "Node-cache disposal retires both physical storage and ledger metadata");
-}
-
 fn interpreter_schedule_check(ok: bool, message: u8*): bool {
     if !ok { puts(message); }
     return ok;
@@ -432,6 +381,7 @@ fn interpreter_schedule_check(ok: bool, message: u8*): bool {
 
 // Both scheduling arrays must preserve their live continuation and nested owners
 // on denied replacement. This fixture uses the existing serial failure allocator.
+// Threaded execution uses the production allocator in the compiler's own suites.
 fn interpreter_schedule_trial(frames: bool, capacity_failure: bool): bool {
     var baseline = tower_test_buffer_count();
     var budget: WorkBudget = default;

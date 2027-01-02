@@ -38,15 +38,18 @@ try {
     return JSON.parse(decoder.decode(memory.subarray(pointer,memory.indexOf(0,pointer))));
   }
   const revision = 100;
-  const tables = ['rows','edges','dispatches'];
+  const tables = {
+    rows: [e.tw_exec_graph_opcode_rows,e.tw_exec_graph_opcode_preview_rows],
+    edges: [e.tw_exec_graph_opcode_edges,e.tw_exec_graph_opcode_preview_edges],
+    dispatches: [e.tw_exec_graph_opcode_dispatches,e.tw_exec_graph_opcode_preview_dispatches]};
   function inspect(handle, input) {
-    return Object.fromEntries(tables.map(table => {
+    return Object.fromEntries(Object.entries(tables).map(([table,[accepted,preview]]) => {
       const items = [];
       for (let first = 0; ; first += 17) {
         check(first < 10000,'Unbounded paging');
         const page = input === undefined
-          ? json(e['tw_exec_graph_opcode_'+table](handle,first,17))
-          : json(e['tw_exec_graph_opcode_preview_'+table](handle,revision,input,first,17));
+          ? json(accepted(handle,first,17))
+          : json(preview(handle,revision,input,first,17));
         items.push(...page);
         if (page.length < 17) return [table,items];
       }

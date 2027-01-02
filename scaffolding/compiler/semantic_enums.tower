@@ -45,7 +45,7 @@ fn sem_enum_fields(c: SemanticContext*, n: void*): void {
     if !sem_ok(c) { return; }
     state.number = 1;
     var type = sem_get(n);
-    var members = sem_collect(c, sem_member(n, "fields"), "CoreEnumMember");
+    var members = sem_collect(c, sem_member(n, "fields"), Rule.CoreEnumMember);
     if !sem_ok(c) { return; }
     var names = sem_table(c);
     if !sem_ok(c) { return; }

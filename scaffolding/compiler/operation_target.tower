@@ -9,14 +9,14 @@ struct OpTarget {
     leaves_blocks: bool;     // A leave can go out of several { } at once.
     joins_addresses: bool;   // A select can choose between two addresses.
     odd_floats: bool;        // Infinity and NaN can be constants.
+    counts_steps: bool;      // Somebody counts the rows of level 0 that have run. So at each trap, and where ways meet, their number has to follow from the way that was taken.
     limits: OpLimits;
 }
 // All of them count rows, values or depth. So the result never depends on the computer.
 struct OpLimits {
     select_rows: u32; select_values: u32;   // An if becomes selects if its parts have at most this many rows, and values.
     inline_small: u32;       // A call of a function with at most this many rows is always inlined,
-    inline_rows: u32;        // one with at most this many usually,
-    inline_bonus: u32;       // and this many more for each argument that decides something in it.
+    inline_rows: u32;        // and one of whose rows at most this many stay with the arguments of this call.
     inline_single: u32;      // The same for the only call of a function.
     loop_header: u32;        // The rows in front of a loop's test that are written twice.
     unroll_rows: u32;        // The rows that a loop may become.

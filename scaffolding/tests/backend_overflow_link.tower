@@ -6,8 +6,8 @@ extern fn backend_link_tower_native(link: BackendLink*, target: u8*): bool;
 
 // Makes a program of an object and the runtime of ordinary programs, as the compiler does.
 // `library` is one more file to link, or null.
-export fn overflow_native_link(target: u8*, clang: u8*, resources: u8*, library: u8*, data: u8*, length: usize, output: u8*): bool {
-    var link = driver_link_open(target, clang, "", "", output, resources, false, strstr(target, "windows") != null, null, false);
+export fn overflow_native_link(target: u8*, resources: u8*, library: u8*, data: u8*, length: usize, output: u8*): bool {
+    var link = driver_link_open(target, "", "", "", output, resources, false, strstr(target, "windows") != null, null, false);
     if link == null { return false; }
     link.native_link = backend_link_tower_native;
     if library != null { driver_link_input(link, library); }

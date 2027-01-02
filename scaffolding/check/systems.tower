@@ -59,6 +59,51 @@ fn provider_name(target: ByteSpan): u8* {
     return arm64 ? "ProviderLinuxArm64Gnu" : "ProviderLinuxX64Gnu";
 }
 
+// Tower's own compiler, linkers and archive writer make everything that the check builds. Clang, LLD
+// and the small programs of LLVM only judge: they are compared with, or look into a finished file.
+// Only the steps that begin as listed here may name one, and with LLVM they will all go.
+struct LlvmProgram { name: u8*; steps: u8*; }
+
+fn program_of_llvm(check: Check*, step: PlannedStep*, program: ByteSpan): void {
+    var known: LlvmProgram[7] = {
+        {"clang", "c/|compare/address/|compare/machine/|compare/thread/|compare/webassembly/|tools/llvm version"},
+        {"ld.lld", "linkers/|packages/"},
+        {"lld-link", "linkers/|packages/"},
+        {"llvm-ar", "linkers/|examples/out of libtransformed.a"},
+        {"llvm-nm", "linkers/|generations/|release/for/|driver/comparisons for |driver/conversions |examples/libtransformed.a |intgine/a linked program "},
+        {"llvm-objdump", "linkers/|linking/|release/for/|driver/product|dynamic/LLVM reads |packages/metal/"},
+        {"llvm-readobj", "linkers/|for/|release/for/|browser/|core/a missing library"}};
+    if span_ends_with(program, ".exe") { program.length -= 4; }
+    foreach (var &one in &known) {
+        if !span_equal(program, one.name) { continue; }
+        var starts = span_split(one.steps, "|");
+        foreach (var &start in &starts) { if span_starts_with(step.row.name, *start) { return; } }
+    }
+    check_fault(check, step.row.name, "Tower itself has to do what this step asks of", check_copy(program));
+}
+fn programs_of_llvm(check: Check*): void {
+    var folder: ByteSpan = plain_text(value_of(check, "llvm"), "/bin/");
+    foreach (var &step in &check.steps) {
+        for (var i: usize = 0 .. step.words.length + step.environment.length) {
+            var word: ByteSpan = i < step.words.length ? step.words.data[i] : step.environment.data[i - step.words.length];
+            if i != 0 && i < step.words.length && span_equal(step.words.data[i - 1], "--cc") {
+                var name = word.length;
+                while name != 0 && word.data[name - 1] != b'/' { name--; }
+                program_of_llvm(check, step, span_slice(word, name, word.length));
+                continue;
+            }
+            var at: usize = 0;
+            while span_find(word, folder, at, &at) {
+                at += folder.length;
+                var end = at;
+                while end < word.length && !span_contains(" ;:|&'\"", span_slice(word, end, end + 1)) { end++; }
+                // On Windows its library stands beside the programs.
+                if !span_starts_with(span_slice(word, at, end), "LLVM-C.") { program_of_llvm(check, step, span_slice(word, at, end)); }
+            }
+        }
+    }
+}
+
 // The tables of all systems. `rows` adds the rows to one that has the values of its system.
 fn every_system(state: u8*, repo: u8*, lists: u8*, rows: function(void, Check*), report: TextBuilder*): bool {
     var here: Check = default; this_system(&here);
@@ -80,6 +125,7 @@ fn every_system(state: u8*, repo: u8*, lists: u8*, rows: function(void, Check*),
         rows(&check);
         table_faults(&check, &tree);
         lists_without_modules(&check, read_list);
+        programs_of_llvm(&check);
         forgotten(&check);
         here.used = check.used;
         var said: TextBuilder = default; defer said.dispose();

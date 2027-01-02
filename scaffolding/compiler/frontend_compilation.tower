@@ -237,7 +237,7 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
                 }
                 var root = frontend_module_tree(current, n);
                 var node = sem_child(root, 0);
-                var statement = sem_is(node, "Statement");
+                var statement = sem_is(node, Rule.Statement);
                 if statement {
                     statement = sem_child_count(node) == 1;
                     if statement {

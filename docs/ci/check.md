@@ -18,17 +18,20 @@ This compiles it when it is missing or older than its sources, and starts it. Th
 | `check --fresh` | the same without results of earlier runs |
 | `check --strict` | then once more, where each step sees only the files that its row names |
 | `check --no-cards` | as on a computer without a graphics card, see [Graphics, sound and windows](#graphics-sound-and-windows) |
-| `check --tree ID` | a tree that Git has, whatever the files are |
+| `check --tree ID` | a tree or commit that Git has, whatever the files are |
 | `check --stop` | ends the check that runs in this clone, see [Ending a check](#ending-a-check) |
-| `check --renew` | writes the list of the code that the compiler makes, see [When the compiler writes other code](#when-the-compiler-writes-other-code) |
+| `check --minutes N` | ends by itself after that time, see [Ending a check](#ending-a-check) |
+| `check --renew` | writes the lists of the code that the compiler makes and of the instructions that it takes, see [When the compiler writes other code](#when-the-compiler-writes-other-code) |
 | `check --copy site=FOLDER` | then replaces a folder with one that the steps have made, if all of them passed. It has to be missing, empty or ignored by Git |
 | `check --land` | brings the commits of this clone into `main`, see [How a commit gets into main](platform-checks.md#how-a-commit-gets-into-main) |
 
-It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. At least every two minutes a line says how far it is, for example `383 of 4021 done, 118 of about 431 minutes of processor time`. What is left counts as much as it took the last time. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop.
+It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. At least every two minutes a line says how far it is, for example `383 of 4021 done, 118 of about 431 minutes of processor time`. What is left counts as much as it took the last time. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop or had no more time.
 
 ## Ending a check
 
 `sh .githooks/check --stop` lets everything that runs in this clone come to its end, because that still counts the next time. Nothing new starts, and the command waits for the last step. With `--tree ID` it means: this is what I want to check next. Then a step that reads a file with other contents there ends at once, because it has to run again anyway. Ctrl+C ends all steps at once, and what had begun is lost.
+
+`sh .githooks/check --minutes 17` is for a computer on which something else ends the check after a while. Once those minutes are over, nothing runs any more. A step that takes longer than what is left of them doesn't begin. If steps are left, the last line says how many, and the next check goes on from there.
 
 ## A step
 
@@ -65,11 +68,13 @@ The site packs the library, the examples and the digests of all its files into a
 
 An import of a module looks beside its own file before it looks in the library. So a new file can hide the one that a step used until now. The table lets every compiler name these places too (`--depfile-missing`), and a file that appears there makes the step run again.
 
-For a Tower test, `module_tests` and `native_tests` in [build.tower](../../scaffolding/check/build.tower) get all of that from the compiler, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses. If a row without a `depfile` starts a compiler or Node and forgets a file that another one imports, `check/tables of every system` names both.
+For a Tower test, `module_tests` and `native_tests` in [build.tower](../../scaffolding/check/build.tower) get all of that from the compiler, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses. Most of such a row is the compile of what the test imports. So `joined_tests` runs the tests of several small files as one program. If a row without a `depfile` starts a compiler or Node and forgets a file that another one imports, `check/tables of every system` names both.
 
 A test in Node that gives Tower modules to a compiler would need all of `scaffolding/` that way, and any change there would repeat it. `test_with_files`, beside `with_used`, names only what it uses. The test gets the list in `TOWER_TEST_SOURCES` and gives its compiler nothing else, so it fails if a module is missing there.
 
-A row with `always: true` runs in every check, because it looks at something that is no file, such as the graphics cards. Only when it finds something else do the steps run again that read what it made.
+A row with `always: true` runs in every check, because it looks at something that is no file, such as the graphics cards. Only when it finds something else do the steps run again that read what it made. If such a row runs only when asked, you see what it prints, for example a table of times.
+
+Tower's own compiler, linkers and archive writer make everything that the check builds. Clang, LLD and LLVM's small programs may only be compared with, or look into a finished file. `programs_of_llvm()` in [systems.tower](../../scaffolding/check/systems.tower) lists the steps that do that, and `check/tables of every system` fails when any other step names one of them. A new step that links uses `program()` or `{build}/core/link`, a shared library comes from `{build}/temporal/link-library`, and an archive from `archive()` or `{build}/core/archive`.
 
 A failure is never kept. If a step writes into the files under test, the whole run fails, the files are restored, and nothing of that run counts.
 
@@ -78,7 +83,7 @@ A failure is never kept. If a step writes into the files under test, the whole r
 A check leaves out the steps whose names begin with `release/` or `compare/`, and its last line names them.
 
 - `release/` builds and starts what only people get who download Tower, such as the compilers for other systems. `check release` runs all of them, and `check --copy release=FOLDER` copies what they made when they have passed. Jenkins and the program that makes a release use the same word, so nothing is released that was not built and started.
-- `compare/` asks a tool of others about something that our own steps test in every check. `check compare` runs all of them. They can need something that not every computer allows.
+- `compare/` asks a tool of others about something that our own steps test in every check. `check compare` runs all of them. They can need something that not every computer allows. Its rows `compare/benchmarks` are tables of times, see [Benchmarks](../benchmarks.md).
 
 The objects and programs that only such steps use have names that begin so, too. The check refuses the name for a step that an ordinary one needs, and for one that stands for an old test in `parity/`.
 
@@ -107,8 +112,10 @@ What passed in one clone also counts in all others on this computer, if everythi
 The path of a clone makes no difference, and a depfile gets the path of the clone that takes it. But if another output holds the path of its clone, every clone has to make its own. This happens when a program writes down the names of its files. Then let the step run in `{build}` with short names, and name the files again in `reads`:
 
 ```tower
-step(check, {name: "a.lib", run: "{llvm}/bin/lld-link{exe} /lib /out:a.lib a/one.o a/two.o", folder: "{build}", reads: "{build}/a/one.o {build}/a/two.o", makes: "a.lib", ..default});
+step(check, {name: "a.a", run: "{build}/core/archive{exe} a.a a/one.o a/two.o", folder: "{build}", reads: "{build}/a/one.o {build}/a/two.o", makes: "a.a", ..default});
 ```
+
+Compilers find what LLVM has made before in `common/llvm`, also in other clones. The check names that folder in `TOWER_STORE`, and [`--store`](../../scaffolding/backend/README.md#results-in-a-store) explains it. What a compiler makes doesn't depend on it. A change of Tower's checker, for example, runs every compile again, but LLVM works only where its input has changed. Steps in `generations/`, `core/backend…`, `release/` and `compare/` don't get the folder, and with `--fresh` or `--strict` no step does.
 
 ## When the compiler writes other code
 
@@ -132,9 +139,9 @@ A new program needs two files and no row: `NAME.tower`, and `NAME.expected` with
 
 ### Counted instructions
 
-The programs whose names begin with `speed_` are there to count how many instructions they take. A count is the same on every computer, busy or not, so a loss of 2% shows, which no clock can promise. The counts stand in `generated_code.tsv` too, and a change of the compiler that changes them needs the new list in its commit, whether they rise or fall. Otherwise a later loss hides behind an earlier gain.
+The programs whose names begin with `speed_` are there to count how many instructions they take. A count is the same on every computer, busy or not, so a loss of 2% shows, which no clock can promise. The counts stand in `generated_code.tsv` too, and a change of the compiler that changes them needs the new list in its commit, whether they rise or fall. Otherwise a later loss hides behind an earlier gain. The larger programs of the [benchmarks](../benchmarks.md) have a list of their own, [benchmarks.tsv](../../scaffolding/check/benchmarks.tsv), and `--renew` makes both.
 
-The counts for bytecode and WebAssembly are exact. Each instruction is 1, also one of bytecode that takes up two places. The engine for bytecode knows its own steps only roughly, because a piece without a jump backwards or a call costs it nothing. So [bytecode_count.tower](../../scaffolding/tools/bytecode_count.tower) compiles its loop a second time, with a count. Those for Linux x64 and arm64 come from the clock of an emulator that gives each instruction one nanosecond. A little of what the system does in between is in them. So the list keeps its number as long as the new one is less than 1% or less than 100,000 instructions away.
+The counts for bytecode and WebAssembly are exact. Each instruction is 1, also one of bytecode that takes up two places. The engine for bytecode knows its own steps only roughly, because a piece without a jump backwards or a call costs it nothing. So [bytecode_count.tower](../../scaffolding/tools/bytecode_count.tower) compiles its loop a second time, with a count. Those for Linux x64 and arm64 come from the clock of an emulator that gives each instruction one nanosecond. A little of what the system does in between is in them. So the list keeps its number as long as the new one is less than 1% or less than 100,000 instructions away. "Bytecode without LLVM" has one package for both levels, but a count for each, because Tower's own optimizer works when the program starts.
 
 A count does not see what one instruction costs: caches, alignment, and instructions that take long. Compare times for that, on a computer that does nothing else.
 
@@ -219,7 +226,8 @@ Drivers forgive a lot. So the programs that use Vulkan run with [Khronos' valida
 | `output/` | what each step printed the last time |
 | `store/` | what the steps made for earlier contents of the files, up to 2 GiB. Nothing when less than 15 GiB are free |
 | `common/` | results that count in all clones, and what those steps made. When that is more than 6 GiB or an eighth of what is free, those go that save the least processor time for their room, and among equals those that nobody has used for longer. What a clone also has in its own `store/` takes no room here, so it counts for nothing and stays |
+| `common/llvm/` | what LLVM has made for compilers: at most 1 GiB, and at most a sixteenth of what is free. The compilers keep that limit themselves |
 
-The same file has several names in `build/`, `store/` and `common/`, so it takes room only once.
+The same file has several names in `build/`, `store/` and `common/`, so it takes room only once. When a clone is gone and nobody has used its folder for a week, the next check of another one removes it.
 
 The check tests itself with the rows `check/...`.

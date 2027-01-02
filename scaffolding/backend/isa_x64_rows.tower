@@ -36,7 +36,7 @@ import .library.byte_span;
 //
 //     +v    also with VEX, then with a v before the name. v: only with VEX, and the name has its v
 //     w0 w1 l0 l1    W and L (256 bits) of REX or VEX    o16 o32    with and without 66, W is 0
-//     a32    with 67    b0    without the highest bit of a register in ModRM or in the opcode
+//     a32 a64    with and without 67    b0    without the highest bit of a register in ModRM or in the opcode
 //
 // LLVM's disassembler is the referee (tests/isa_compare.tower).
 //
@@ -53,7 +53,7 @@ fn x64_rows(table: IsaTable*, read: IsaReader): void {
         "xor 30 Eb,Gb; 31 Ev,Gv; 32 Gb,Eb; 33 Gv,Ev; 34 AL,Ib; 35 Av,Iz; 80/6 Eb,Ib; 81/6 Ev,Iz; 83/6 Ev,Ib",
         "cmp 38 Eb,Gb; 39 Ev,Gv; 3a Gb,Eb; 3b Gv,Ev; 3c AL,Ib; 3d Av,Iz; 80/7 Eb,Ib; 81/7 Ev,Iz; 83/7 Ev,Ib",
         "test 84 Eb,Gb; 85 Ev,Gv; a8 AL,Ib; a9 Av,Iz; f6/0 Eb,Ib; f7/0 Ev,Iz",
-        "push 50+r Zp; 68 Iz o16; 68 Ip; 6a Ib; ff/6 Ep; 0f a0 FS; 0f a8 GS",
+        "push 50+r Zp; 68 Ip; 6a Ib; ff/6 Ep; 0f a0 FS; 0f a8 GS",
         "pop 58+r Zp; 8f/0 Ep; 0f a1 FS; 0f a9 GS",
         "movsxd 63 Gv,Ed",
         "imul 69 Gv,Ev,Iz; 6b Gv,Ev,Ib; 0f af Gv,Ev; f6/5 Eb; f7/5 Ev",
@@ -64,7 +64,7 @@ fn x64_rows(table: IsaTable*, read: IsaReader): void {
         "nop 90 b0; 0f 1f Ev",
         "xchg 86 Mb,Gb; 87 Mv,Gv; 86 Gb,Rb; 87 Gv,Rv; 90+r Av,Zv",
         "mov 88 Eb,Gb; 89 Ev,Gv; 8a Gb,Eb; 8b Gv,Ev; b0+r Zb,Ib; b8+r Zv,Iz w0; c6/0 Eb,Ib; c7/0 Ev,Iz; 8c Mw,Sw; 8c Rv,Sw; 8e Sw,Mw; 8e Sw,Rv; a0 AL,Ob a32 w0; a1 Av,Ov a32; a2 Ob,AL a32 w0; a3 Ov,Av a32; 0f 20 Rq,Cq; 0f 21 Rq,Dq; 0f 22 Cq,Rq; 0f 23 Dq,Rq",
-        "movabs b8+r Zq,Iq w1; a0 AL,Ob; a1 Av,Ov; a2 Ob,AL; a3 Ov,Av",
+        "movabs b8+r Zq,Iq w1; a0 AL,Ob a64; a1 Av,Ov a64; a2 Ob,AL a64; a3 Ov,Av a64",
         "lea 8d Gv,M",
         "cbw 98 o16",
         "cwde 98 o32",
@@ -128,7 +128,7 @@ fn x64_rows(table: IsaTable*, read: IsaReader): void {
         "loope e1 Jb",
         "loop e2 Jb",
         "jecxz e3 Jb a32",
-        "jrcxz e3 Jb",
+        "jrcxz e3 Jb a64",
         "in e4 AL,Nb; e5 Az,Nb; ec AL,DX; ed Az,DX",
         "out e6 Nb,AL; e7 Nb,Az; ee DX,AL; ef DX,Az",
         "call e8 Jd; ff/2 Eq",

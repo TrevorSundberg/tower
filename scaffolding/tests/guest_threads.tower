@@ -154,7 +154,9 @@ fn keeps_much(depth: u32): u32 { var block: u32[5000]; block[depth] = depth; ret
 fn keeps_much_too(p: void*): void* { print(keeps_much(40)); print(keeps_much(100)); return null; }
 fn calls_with_many_variables(): void { print(keeps_much(100)); work_thread_start(null, keeps_much_too); print(5); }
 
-fn wide(p: void*): void* { var block: u32[262144]; block[0] = 6; print(block[0]); return null; }
+// Everybody can find this block, so the optimizer leaves it in memory, too.
+var found: u32*;
+fn wide(p: void*): void* { var block: u32[262144]; found = &block[0]; found[0] = 6; print(block[0]); return null; }
 fn too_many_variables(): void { print(5); work_thread_start(null, wide); print(7); }
 
 fn no_such_signal(): void { print(1); work_signal_wait(number_as(12)); print(2); }

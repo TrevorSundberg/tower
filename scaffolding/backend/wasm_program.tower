@@ -1,0 +1,125 @@
+import tower;
+import .compiler.compiler_kernel;
+import .compiler.foundation_types;
+import .compiler.function_lanes;
+import .compiler.operation_blocks;
+import .compiler.operation_body;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .library.work_budget_types;
+import .library.work_pool;
+import .library.work_vector;
+import .library.work_vector_types;
+import text;
+import wasm_code;
+import wasm_object_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+
+// The WebAssembly of all functions of a program, written from its rows. It is the same with every
+// number of threads. Functions with labels lose them, so their rows change before all others read them.
+struct WasmProgram {
+    // Set these before. All threads take their memory from this budget.
+    budget: WorkBudget*;
+    kind: CompilerKernelKind;   // Under which the pool runs wasm_program_kernel.
+    quiet: bool; clean: bool; movable: bool;   // See WasmCoder.
+    // In the order of the program of rows.
+    functions: work_vector(WasmFunctionCode);
+    lanes: work_vector(WasmLane);
+    // Why there is no code, and where. Without a text, `error` tells it.
+    problem: u8*; place: usize;
+    error: WorkBudgetError;
+}
+// Where the code of a function stands in the columns of its lane, and the gaps and marks in it.
+struct WasmFunctionCode { lane: u32; code: u32; bytes: u32; gap: u32; gaps: u32; mark: u32; marks: u32; }
+struct WasmLane {
+    lane: FunctionLane;
+    coder: WasmCoder;
+    blocks: OpBlocks;
+    rows: OpFunction*; functions: WasmFunctionCode*; number: u32;
+    code: work_vector(u8); gaps: work_vector(WasmGap); marks: work_vector(WasmMark);
+}
+
+fn wasm_program_dispose(p: WasmProgram*): void {
+    foreach (var &lane in &p.lanes) {
+        wasm_coder_dispose(&lane.coder); operation_blocks_dispose(&lane.blocks);
+        lane.code.dispose(); lane.gaps.dispose(); lane.marks.dispose();
+    }
+    p.functions.dispose(); p.lanes.dispose();
+}
+
+fn wasm_program(p: WasmProgram*, pool: WorkPool*, rows: OpProgram*): bool {
+    var count = rows.functions.length;
+    p.problem = null;
+    p.error = p.functions.reserve_result(p.budget, count);
+    if p.error != WorkBudgetError.None { return false; }
+    p.functions.length = count;
+    fill(p.functions.data, 0, count * sizeof(WasmFunctionCode));
+    var wanted = function_lanes_wanted(count, pool);
+    while p.lanes.length < wanted {
+        p.error = p.lanes.push_result(p.budget, default);
+        if p.error != WorkBudgetError.None { return false; }
+    }
+    for (var i: usize = 0 .. wanted) {
+        var lane = &p.lanes.data[i];
+        lane.coder.places.budget = p.budget; lane.coder.places.pointer_bytes = rows.pointer_bytes;
+        lane.coder.quiet = p.quiet; lane.coder.clean = p.clean; lane.coder.movable = p.movable; lane.coder.own = wasm_own_instruction;
+        lane.blocks.writer.budget = p.budget; lane.blocks.pointer_bytes = rows.pointer_bytes;
+        lane.rows = rows.functions.data; lane.functions = p.functions.data; lane.number = convert(u32, i);
+        lane.code.length = 0; lane.gaps.length = 0; lane.marks.length = 0;
+    }
+    var failed: WasmLane* = null;
+    p.error = function_lanes(pool, p.budget, p.kind, p.lanes.data, wanted, count, &failed);
+    if failed != null && p.error == WorkBudgetError.None {
+        p.error = failed.coder.places.error;
+        if p.error == WorkBudgetError.None { p.error = failed.blocks.writer.error; }
+        p.place = sem_get(failed.rows[failed.lane.failed - 1].entity).start;
+        if p.error == WorkBudgetError.Invalid {
+            var body = failed.rows[failed.lane.failed - 1].body;
+            p.problem = "WebAssembly can't run an operation of this function";
+            for (var row: u32 = 1 .. body.op_count) {
+                var code = convert(u32, body.ops[row].code);
+                if code >= convert(u32, OpCode.AtomicLoad) && code <= convert(u32, OpCode.Relax) { p.problem = "Atomic word declaration requires the native u32 ABI on ordinary x64, ARM64 or ARMv7 Linux GNU EABI"; }
+            }
+        }
+    }
+    return p.error == WorkBudgetError.None;
+}
+
+// Programs name these instructions as LLVM does.
+fn wasm_own_instruction(function: void*): WasmOpcode {
+    var name = sem_name(sem_get(function));
+    return !backend_prefix(name, "llvm.") ? WasmOpcode.Unreachable : backend_equal(name, "llvm.wasm.memory.size.i32") ? WasmOpcode.MemorySize
+        : backend_equal(name, "llvm.wasm.memory.grow.i32") ? WasmOpcode.MemoryGrow : WasmOpcode.Unreachable;
+}
+
+fn wasm_program_kernel(lane: WasmLane*): void {
+    loop {
+        var place = function_lane_next(&lane.lane);
+        if place == lane.lane.count { return; }
+        if lane.rows[place].body == null { continue; }
+        if !lane_write(lane, place) { lane.lane.failed = place + 1; return; }
+    }
+}
+fn lane_write(lane: WasmLane*, place: usize): bool {
+    var body = lane.rows[place].body;
+    var w = &lane.coder;
+    if operation_has_labels(body) {
+        var plain: Body = default;
+        if !operation_blocks(&lane.blocks, body, &plain) { return false; }
+        body_dispose(body);
+        *body = plain;
+    }
+    if !wasm_code(w, body) { return false; }
+    lane.functions[place] = {lane: lane.number, code: convert(u32, lane.code.length), bytes: convert(u32, w.code.length),
+        gap: convert(u32, lane.gaps.length), gaps: convert(u32, w.gaps.length), mark: convert(u32, lane.marks.length), marks: convert(u32, w.marks.length)};
+    return lane_keep(lane, &lane.code, &w.code) && lane_keep(lane, &lane.gaps, &w.gaps) && lane_keep(lane, &lane.marks, &w.marks);
+}
+fn lane_keep(T: type, lane: WasmLane*, all: work_vector(T)*, some: work_vector(T)*): bool {
+    var error = all.reserve_result(lane.coder.places.budget, all.length + some.length);
+    if error != WorkBudgetError.None { lane.coder.places.error = error; return false; }
+    if some.length != 0 { copy(all.data + all.length, some.data, some.length * sizeof(T)); }
+    all.length += some.length;
+    return true;
+}

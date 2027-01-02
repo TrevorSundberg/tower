@@ -1,0 +1,33 @@
+import tower;
+import machine_calls_checks;
+
+// The program of machine_calls.tower for Windows on x64, where the system finds the callers.
+
+extern fn RtlCaptureContext(context: u8*): void;
+extern fn RtlLookupFunctionEntry(place: u64, image: u64*, history: void*): void*;
+extern fn RtlVirtualUnwind(kind: u32, image: u64, place: u64, entry: void*, context: u8*, data: void**, frame: u64*, pointers: void*): void*;
+// Where a CONTEXT of Windows has these registers. It begins at a multiple of 16 bytes.
+enum ContextAt: usize { Rbx = 144, Rsp = 152, R12 = 216, Rip = 248, Bytes = 1232 }
+fn register_at(context: u8*, register: ContextAt): u64* { return bits(u64*, context + convert(usize, register)); }
+
+fn walk_callers(found: function(bool, FoundCaller*)): void {
+    var room: u64[160] = default; var context = bits(u8*, &room[0]);
+    context += bits(usize, context) % 16;
+    RtlCaptureContext(context);
+    loop {
+        var image: u64; var data: void*; var frame: u64; var place = *register_at(context, ContextAt.Rip);
+        var entry = RtlLookupFunctionEntry(place, &image, null);
+        if entry != null { RtlVirtualUnwind(0, image, place, entry, context, &data, &frame, null); }
+        else {
+            // A function without a table has nothing on the stack but the place to go on.
+            var stack = register_at(context, ContextAt.Rsp);
+            *register_at(context, ContextAt.Rip) = *bits(u64*, *stack);
+            *stack += 8;
+        }
+        var caller: FoundCaller = {place: *register_at(context, ContextAt.Rip), stack: *register_at(context, ContextAt.Rsp),
+            first: *register_at(context, ContextAt.Rbx), second: *register_at(context, ContextAt.R12)};
+        if !found(&caller) { return; }
+    }
+}
+export fn look_around(): i32 { calls_look(walk_callers); return calls_answer(); }
+calls_program(walk_callers);

@@ -1,0 +1,23 @@
+import tower;
+import .backend.machine_object;
+import .backend.machine_types;
+import .library.byte_span;
+import .library.libc;
+import .library.program;
+import .library.work_pool;
+import .library.work_vector_types;
+import link_fixture_file;
+import machine_calls;
+
+// machine-calls SYSTEM PROCESSOR FILE: writes the handmade functions of machine_calls.tower as an object file.
+fn machine_calls_write(argc: i32, argv: u8**): i32 {
+    if argc != 4 { puts("machine-calls SYSTEM PROCESSOR FILE"); return 1; }
+    var c: MachineCalls = default; defer machine_calls_dispose(&c);
+    var system = argv[1] == "windows" ? MachineSystem.Windows : argv[1] == "macos" ? MachineSystem.MacOS : MachineSystem.Linux;
+    machine_calls(&c, system, argv[2] == "arm64", 1);
+    var pool: WorkPool = default; defer work_pool_close(&pool);
+    if !work_pool_open_kernel(&pool, 4, machine_calls_kernel) { puts("There is no thread for it"); return 1; }
+    if !machine_object(&c.object, &pool) { puts(c.object.problem == null ? "There is no object" : c.object.problem); return 1; }
+    return link_fixture_write(argv[3], c.object.file.data, c.object.file.length) ? 0 : 1;
+}
+program_exit(link_fixture_main(machine_calls_write));

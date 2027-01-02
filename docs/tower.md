@@ -1818,8 +1818,8 @@ Raw pointers carry no array length.
 Run-time indexing defaults to `--array-bounds unchecked`. Pass
 `--array-bounds checked` to check fixed-array indices in LLVM, object or
 executable output. The same option works with `--interpret` and with
-`--interpret-fast --backend tower --no-optimize`. The native driver rejects
-checked indexing in `--test` mode.
+`--interpret-fast --backend tower`. The native driver rejects checked
+indexing in `--test` mode.
 
 With checks enabled, an index outside the array traps with
 `Array index is out of bounds`, even if the access lands in the next field

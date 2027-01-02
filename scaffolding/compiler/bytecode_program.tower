@@ -81,7 +81,7 @@ fn bytecode_program(p: ByteProgram*, pool: WorkPool*, rows: OpProgram*): bool {
     if failed != null && p.error == WorkBudgetError.None {
         p.problem = failed.writer.problem;
         if p.problem == null { p.error = failed.writer.error; }
-        else { p.place = bytecode_place(failed.rows[failed.failed - 1].entity, code_place(&failed.writer)); }
+        else { p.place = bytecode_place(bits(void*, code_owner(&failed.writer)) ?? failed.rows[failed.failed - 1].entity, code_source(&failed.writer).start); }
     }
     return p.problem == null && p.error == WorkBudgetError.None;
 }

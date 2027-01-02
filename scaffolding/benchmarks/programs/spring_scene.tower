@@ -1,0 +1,21 @@
+import tower;
+import ..tests.engines.common;
+import .intgine.standalone.fixed_math;
+import .intgine.standalone.scene;
+
+// 1,024 bodies on springs, with three coordinates of 64 bits, 32 of them behind the point. The input
+// says how many steps. ../intgine/standalone has the comparison with C#.
+var Bodies: usize = 1024;
+fn play(rounds: u64, sum: Sum*): void {
+    var bodies = alloc(Body, Bodies); defer free(bodies);
+    initialize(bodies, Bodies);
+    var seed = convert(u32, hidden(0x31415926));
+    for (var round: u64 = 0 .. rounds) {
+        seed = seed * 1664525 + 1013904223;
+        advance(bodies, Bodies, convert(usize, seed) % Bodies, convert(i32, seed >> 24) - 128, convert(i32, (seed >> 16) & 255) - 128);
+    }
+    for (var i: usize = 0 .. Bodies) { var place = &bodies[i].position; sum.any(place.x.raw); sum.any(place.y.raw); sum.any(place.z.raw); }
+}
+var result: Sum = default;
+play(number(), &result);
+show("spring_scene", result.value);

@@ -45,8 +45,10 @@ import address_indices;
 import unsigned_reduction;
 import private_counters;
 import observation_types;
+import ordinary_passes;
 import return_values;
 import small_copies;
+import stored_code;
 import text;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
@@ -54,7 +56,7 @@ import text;
 var BackendVerifyEach: i32 = 0;
 
 fn backend_request_scalar_instructions(b: Backend*): void {
-    // default<O2> constructs its own vectorizer options. The actual
+    // The vectorizers have options of their own. The actual
     // functions carry this scalar profile through inlining and optimization.
     var kind = LLVMGetEnumAttributeKindForName("noimplicitfloat",15);
     var attribute = LLVMCreateEnumAttribute(b.context,kind,0);
@@ -163,7 +165,20 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                     vectorize_float_triples(b.context, b.module);
                 }
             }
-            if error == null { error = LLVMRunPasses(b.module, "default<O2>", b.machine, options); }
+            if error == null {
+                var passes: vector(u8) = default;
+                defer vector_dispose(&passes);
+                // A recorded program keeps LLVM's own list. With the shorter one, paths that part at a decision can meet
+                // later than in the source, and an edit of that decision would run everything up to there again.
+                var listed = b.execution_profile == BackendExecutionProfile.Ordinary
+                    ? ordinary_passes(&passes) && limit_inlining(b.context, b.module) : backend_text(&passes, "default<O2>");
+                if !listed {
+                    LLVMDisposePassBuilderOptions(options);
+                    backend_resource_fail(b, WorkBudgetError.Memory);
+                    return false;
+                }
+                error = stored_passes(b, passes.data, options);
+            }
             if error == null && pairs.length != 0 && !native_restore_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }
@@ -332,7 +347,7 @@ export fn backend_emit(b: Backend*): bool {
     backend_touch_pages(b);
     var message: u8* = null;
     // LLVMObjectFile, not assembly or an interchange encoding.
-    var status = LLVMTargetMachineEmitToMemoryBuffer(b.machine, b.module, 1, &message, &b.object);
+    var status = stored_object(b, &message);
     failed = status != 0;
     if failed {
         backend_fail(b, message);

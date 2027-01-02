@@ -133,4 +133,11 @@ fn worker_programs(check: Check*, kind: u8*): void {
     unit(check, "threads/jobs", "tests/jobs_threads.tower");
     checked_program(check, kind, "threads/jobs", "threads/jobs core/bytes workers/threads core/memory");
     step(check, {name: "threads/{kind}: batches of library/jobs.tower", run: "{build}/{kind}/threads/jobs{exe}", threads: 4, prints: "Four workers have done all batches", ..default});
+    // Flexbox on several threads gives the same as on one, and one thread can read a leaf's owner while another changes it.
+    unit(check, "threads/flexbox", "tests/flexbox/threads.tower");
+    checked_program(check, kind, "threads/flexbox", "threads/flexbox workers/threads core/memory");
+    step(check, {name: "threads/{kind}: batches of Flexbox", run: "{build}/{kind}/threads/flexbox{exe} 128", threads: 4, shows: "trees=128 visits=16618 workers=3 ", ..default});
+    unit(check, "threads/flexbox-owner", "tests/flexbox/owner_access.tower");
+    checked_program(check, kind, "threads/flexbox-owner", "threads/flexbox-owner workers/threads core/memory");
+    step(check, {name: "threads/{kind}: owner of a Flexbox leaf", run: "{build}/{kind}/threads/flexbox-owner{exe}", threads: 2, shows: "writes=100000 ", ..default});
 }

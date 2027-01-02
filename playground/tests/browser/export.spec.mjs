@@ -49,7 +49,8 @@ test('native targets compile automatically, display disassembly and download pla
   await expect(page.locator('#'+key+'-column > h2 > .output-phase')).toBeHidden();
   await expect(page.locator('#'+key+'-column > .target-downloads')).toBeVisible();
   await expect(page.locator('#'+key+'-column h2')).toHaveText(label+' disassembly');
-  await expect.poll(()=>outputText(page,key+'-disassembly')).toContain('ret');
+  // The object, with the names of the functions that it calls.
+  await expect.poll(()=>outputText(page,key+'-disassembly')).toContain('tower_print');
   const event=page.waitForEvent('download');await page.locator('#'+key+'-downloads').getByRole('link',{name:label,exact:true}).click();
   const download=await event;await download.saveAs(info.outputPath('memory-'+key+'.'+extension));
   expect(download.suggestedFilename()).toBe('memory-'+key+'.'+extension);

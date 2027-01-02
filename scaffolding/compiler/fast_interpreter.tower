@@ -869,7 +869,6 @@ fn fm_start(m: IMState*, f: FMState*, run: FMActivation*): bool {
     graph_frame.values.dispose();
     graph_frame.addresses.dispose();
     m.frames.dispose();
-    m.node_cache.dispose();
     return true;
 }
 

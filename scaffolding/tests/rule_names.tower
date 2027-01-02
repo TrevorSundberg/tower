@@ -1,0 +1,24 @@
+// The rules that the checker knows by number, see compiler/rule_names.tower.
+import .compiler.rule_names;
+import library.testing;
+
+// Every name gives its number. They are here in the order of the numbers.
+test() {
+    var names = "Attribute CoreAddress CoreArrayCount CoreAssign CoreAttributed CoreBinary CoreBlock CoreBreak CoreCall CoreCallArgument CoreCallStatement CoreCarried CoreCarryingLoop CoreCase CoreCaseValue CoreContinue CoreDeclare CoreEnclosingResultType CoreEnum CoreEnumMember CoreExpectedType CoreExport CoreExpressionType CoreExternal CoreField CoreFrame CoreFunction CoreFunctionMark CoreIf CoreLabel CoreLetRegion CoreLoad CoreLocation CoreLoop CoreMetadataField CoreMetadataOperand CoreMetadataValue CoreNamable CoreNamedRegion CoreOperand CoreParameter CorePointerArgument CoreRequiredValue CoreResultRegion CoreReturn CoreStorageType CoreStruct CoreSwitch CoreSyntaxCapture CoreSyntaxOperand CoreSyntaxProperty CoreTarget CoreType CoreTypeArgument CoreTypeName CoreValue CoreYield FloatNumber GrammarAlternatives Identifier ImportName Number Statement String TowerCapturedElements TowerComma TowerConditionalDeclaration TowerDefer TowerElseIf TowerExpression TowerExpressionStatement TowerFor TowerForeach TowerInitializer TowerInitializerEntry TowerInitializerField TowerInvoke TowerMatchLiteral TowerNullAccess TowerSourceOffset TowerStorageFill TowerTest TowerTypeProperty TowerValueArm";
+    var word: u8[64] = default;
+    var length: usize = 0; var count: u32 = 0;
+    for (var i: usize = 0; ; i++) {
+        if names[i] != b' ' && names[i] != 0 { word[length++] = names[i]; continue; }
+        word[length] = 0;
+        assert(convert(u32, rule_number(&word[0])) == ++count);
+        length = 0;
+        if names[i] == 0 { break; }
+    }
+    assert(count == convert(u32, Rule.TowerValueArm));
+}
+
+// A name that is only like one of them is another rule.
+test() {
+    var others: u8*[9] = {"", "A", "Core", "CoreCal", "CoreCallArguments", "corecall", "TowerValueArms", "Zone", "{"};
+    foreach (var name in &others) { assert(rule_number(name) == Rule.Other); }
+}

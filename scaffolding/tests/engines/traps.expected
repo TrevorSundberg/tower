@@ -107,3 +107,7 @@
 < 31
 31
 ! 54:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 32
+32
+14
+! 60:5 Numeric conversion out of range; use bits for bit reinterpretation

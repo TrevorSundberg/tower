@@ -1,0 +1,181 @@
+import tower;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.entity_types;
+import .library.vector;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Functions as the optimizer will leave them, written by hand. tests/operation_forms.txt has their text.
+
+// The same functions as a program, for their names and types.
+fn forms_source(): u8* {
+    return "import tower; struct Pair { low: u32; high: u32; } extern fn log(value: u32): u32; export fn sum(data: u32*, n: usize): u32 { return *data; } fn every(data: u32*, count: u32): u32 { var pair: Pair; log(count); return *data; } fn search(data: u32*, n: usize): usize { return n; } fn numbers(x: f32, n: i32): i32 { return n; } sum(null, 0); every(null, 0); search(null, 0); numbers(1.5, 0);";
+}
+
+struct FormWriter { rows: OpProgram*; writer: BodyWriter; function: void*; failed: bool; }
+
+// Writes the rows into the program above. Whether that worked.
+fn forms_write(rows: OpProgram*): bool {
+    var w: FormWriter = {rows: rows, ..default}; defer body_writer_dispose(&w.writer);
+    w.writer.budget = rows.budget;
+    form_sum(&w); form_every(&w); form_search(&w); form_numbers(&w);
+    return !w.failed;
+}
+
+fn form_type(class: OpClass): u16 { return convert(u16, class); }
+fn form_number(w: FormWriter*, value: u64, class: OpClass): u32 {
+    return body_constant(&w.writer, {bits: value, type: form_type(class), kind: OpConstantKind.Number, ..default});
+}
+fn form_row(w: FormWriter*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return body_add(&w.writer, {code: code, type: type, a: a, b: b, c: c}, 0); }
+fn form_plain(w: FormWriter*, code: OpCode, a: u32, b: u32, c: u32): u32 { return form_row(w, code, 0, a, b, c); }
+fn form_one(w: FormWriter*, value: u32): u32 { return body_list(&w.writer, &value, 1); }
+fn form_two(w: FormWriter*, first: u32, second: u32): u32 { var values: u32[2] = {first, second}; return body_list(&w.writer, &values[0], 2); }
+fn form_words(w: FormWriter*): u16 { return body_type(&w.writer, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 1, bytes: 4, alignment: 4, ..default}); }
+fn form_name(w: FormWriter*, row: u32, name: u8*): void { body_name(&w.writer, row, name); }
+
+fn form_entity(w: FormWriter*, name: u8*): Entity* { return form_named(w.rows, name); }
+// The function, type or variable of the program with this name.
+fn form_named(rows: OpProgram*, name: u8*): Entity* {
+    foreach (var item in &sem_get(rows.functions.data[0].entity).items) {
+        var n = sem_get(item);
+        if span_equal({data: n.name.data, length: n.name.length}, name) { return bits(Entity*, item); }
+    }
+    trap("The program lacks a name", 0);
+}
+// The rows that follow belong to this function.
+fn form_begin(w: FormWriter*, name: u8*): void { w.function = bits(void*, form_entity(w, name)); body_begin(&w.writer, 32); }
+fn form_end(w: FormWriter*): void {
+    var body = operation_program_body(w.rows, w.function);
+    body_dispose(body);
+    w.failed ||= body_finish(&w.writer, body) != WorkBudgetError.None;
+}
+
+// The example of docs/tower-instructions.md.
+fn form_sum(w: FormWriter*): void {
+    form_begin(w, "sum");
+    var word = form_type(OpClass.U32); var size = form_type(OpClass.USize);
+    var data = form_row(w, OpCode.Param, form_words(w), 0, 0, 0);
+    var n = form_row(w, OpCode.Param, size, 1, 0, 0);
+    var rounds = form_plain(w, OpCode.Loop, form_two(w, form_number(w, 0, OpClass.U32), form_number(w, 0, OpClass.USize)), 2, 0);
+    var total = form_row(w, OpCode.Param, word, 0, 0, 0);
+    var i = form_row(w, OpCode.Param, size, 1, 0, 0);
+    form_plain(w, OpCode.If, form_row(w, OpCode.Ge, form_type(OpClass.Bool), i, n, 0), 0, 0);
+    form_plain(w, OpCode.Leave, form_one(w, total), 1, rounds);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    var item = form_row(w, OpCode.Load, word, form_row(w, OpCode.Index, form_words(w), data, i, 0), 0, 0);
+    var sum = form_row(w, OpCode.Add, word, total, item, 0);
+    var next = form_row(w, OpCode.Add, size, i, form_number(w, 1, OpClass.USize), 0);
+    form_plain(w, OpCode.Next, form_two(w, sum, next), 2, rounds);
+    var last = form_row(w, OpCode.End, word, 0, 1, 0);
+    form_plain(w, OpCode.Return, form_one(w, last), 1, 0);
+    form_name(w, data, "data"); form_name(w, n, "n"); form_name(w, total, "total"); form_name(w, i, "i");
+    form_end(w);
+}
+
+// Variables with their places, a switch with two results, an if with two halves, and a label.
+fn form_every(w: FormWriter*): void {
+    form_begin(w, "every");
+    w.writer.frame_bytes = 24;
+    var word = form_type(OpClass.U32); var truth = form_type(OpClass.Bool);
+    var pair = form_entity(w, "Pair");
+    var struct_type = body_type(&w.writer, {class: OpClass.Struct, scalar: OpClass.Struct, bytes: 8, alignment: 4, symbol: body_symbol(&w.writer, pair), ..default});
+    var pairs = body_type(&w.writer, {class: OpClass.Pointer, scalar: OpClass.Struct, pointers: 1, bytes: 8, alignment: 4, symbol: body_symbol(&w.writer, pair), ..default});
+    var zero = form_number(w, 0, OpClass.U32);
+    var data = form_row(w, OpCode.Param, form_words(w), 0, 0, 0);
+    var count = form_row(w, OpCode.Param, word, 1, 0, 0);
+    var both = form_row(w, OpCode.Local, pairs, 8, 1, 0);
+    var least = form_row(w, OpCode.Local, form_words(w), 16, 0, 0);
+    form_plain(w, OpCode.Store, least, zero, 0);
+    form_plain(w, OpCode.Store, form_row(w, OpCode.Field, form_words(w), both, convert(u32, struct_type) << 16 | 1, 4), count, 0);
+    var rounds = form_plain(w, OpCode.Loop, form_one(w, zero), 1, 0);
+    var i = form_row(w, OpCode.Param, word, 0, 0, 0);
+    form_plain(w, OpCode.If, form_row(w, OpCode.Ge, truth, i, count, 0), 0, 0);
+    form_plain(w, OpCode.Leave, form_one(w, i), 1, rounds);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    var item = form_row(w, OpCode.Load, word, form_row(w, OpCode.Index, form_words(w), data, i, 0), 0, 0);
+    var choice = form_plain(w, OpCode.Switch, item, 0, 0);
+    form_plain(w, OpCode.Case, form_two(w, zero, form_number(w, 5, OpClass.U32)), 2, 0);
+    form_plain(w, OpCode.Leave, form_two(w, i, zero), 2, choice);
+    form_plain(w, OpCode.Case, 0, 0, 0);
+    form_plain(w, OpCode.Leave, form_two(w, form_row(w, OpCode.Div, word, item, form_number(w, 2, OpClass.U32), 0), item), 2, choice);
+    form_plain(w, OpCode.End, 0, 2, 0);
+    var chosen = form_row(w, OpCode.Result, word, 0, 0, 0);
+    form_plain(w, OpCode.Next, form_one(w, form_row(w, OpCode.Add, word, chosen, form_row(w, OpCode.Result, word, 1, 0, 0), 0)), 1, rounds);
+    var last = form_row(w, OpCode.End, word, 0, 1, 0);
+    form_plain(w, OpCode.If, form_row(w, OpCode.Ne, truth, last, form_number(w, 3, OpClass.U32), 0), 0, 0);
+    form_plain(w, OpCode.Print, last, 0, 0);
+    form_plain(w, OpCode.Else, 0, 0, 0);
+    form_plain(w, OpCode.Return, form_one(w, count), 1, 0);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    var log = body_constant(&w.writer, {kind: OpConstantKind.Host, type: form_type(OpClass.Function), symbol: body_symbol(&w.writer, form_entity(w, "log")), ..default});
+    var jump = form_plain(w, OpCode.Jump, form_one(w, form_row(w, OpCode.Call, word, log, form_one(w, last), 1)), 1, 0);
+    var label = form_plain(w, OpCode.Label, 1, 0, 0);
+    body_target(&w.writer, jump, label);
+    var left = form_row(w, OpCode.Param, word, 0, 0, 0);
+    var before = form_row(w, OpCode.Load, word, least, 0, 0);
+    form_plain(w, OpCode.If, form_row(w, OpCode.Lt, truth, left, before, 0), 0, 0);
+    form_plain(w, OpCode.Jump, form_one(w, before), 1, label);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    form_plain(w, OpCode.Return, form_one(w, left), 1, 0);
+    // A name that a function has, one that a keyword has, and the same one twice.
+    form_name(w, data, "log"); form_name(w, count, "yield"); form_name(w, both, "pair"); form_name(w, least, "least"); form_name(w, before, "least");
+    form_end(w);
+}
+
+// What leaves more than the innermost block, a choice, and an index with a limit.
+fn form_search(w: FormWriter*): void {
+    form_begin(w, "search");
+    var word = form_type(OpClass.U32); var size = form_type(OpClass.USize); var truth = form_type(OpClass.Bool);
+    var zero = form_number(w, 0, OpClass.USize); var one = form_number(w, 1, OpClass.USize);
+    var data = form_row(w, OpCode.Param, form_words(w), 0, 0, 0);
+    var n = form_row(w, OpCode.Param, size, 1, 0, 0);
+    var found = form_plain(w, OpCode.Block, 0, 0, 0);
+    var lines = form_plain(w, OpCode.Loop, form_one(w, zero), 1, 0);
+    var y = form_row(w, OpCode.Param, size, 0, 0, 0);
+    form_plain(w, OpCode.If, form_row(w, OpCode.Ge, truth, y, n, 0), 0, 0);
+    form_plain(w, OpCode.Leave, form_one(w, n), 1, found);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    var columns = form_plain(w, OpCode.Loop, form_one(w, zero), 1, 0);
+    var x = form_row(w, OpCode.Param, size, 0, 0, 0);
+    var done = form_row(w, OpCode.Ge, truth, x, form_number(w, 10, OpClass.USize), 0);
+    var below = form_row(w, OpCode.Add, size, y, one, 0);
+    form_plain(w, OpCode.If, done, 0, 0);
+    form_plain(w, OpCode.Next, form_one(w, below), 1, lines);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    var item = form_row(w, OpCode.Load, word, form_row(w, OpCode.Index, form_words(w), data, x, 10), 0, 0);
+    var chosen = form_row(w, OpCode.Select, word, done, item, form_number(w, 7, OpClass.U32));
+    form_plain(w, OpCode.If, form_row(w, OpCode.Eq, truth, chosen, form_number(w, 0, OpClass.U32), 0), 0, 0);
+    form_plain(w, OpCode.Leave, form_one(w, x), 1, found);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    form_plain(w, OpCode.Next, form_one(w, form_row(w, OpCode.Add, size, x, one, 0)), 1, columns);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    form_plain(w, OpCode.End, 0, 0, 0);
+    var place = form_row(w, OpCode.End, size, 0, 1, 0);
+    form_plain(w, OpCode.Return, form_one(w, place), 1, 0);
+    form_name(w, data, "data"); form_name(w, n, "n"); form_name(w, y, "y"); form_name(w, x, "x");
+    form_end(w);
+}
+
+// Instructions without a sign of their own. Two of them have only numbers that need a type.
+fn form_numbers(w: FormWriter*): void {
+    form_begin(w, "numbers");
+    var float = form_type(OpClass.F32); var whole = form_type(OpClass.I32);
+    var half = form_number(w, 1056964608, OpClass.F32);
+    var x = form_row(w, OpCode.Param, float, 0, 0, 0);
+    var n = form_row(w, OpCode.Param, whole, 1, 0, 0);
+    var root = form_row(w, OpCode.Sqrt, float, form_row(w, OpCode.Abs, float, x, 0, 0), 0, 0);
+    var least = form_row(w, OpCode.Min, float, half, root, 0);
+    var sum = form_row(w, OpCode.Add, float, form_row(w, OpCode.Ceil, float, least, 0, 0), form_row(w, OpCode.Nearest, float, half, 0, 0), 0);
+    var most = form_row(w, OpCode.Max, whole, form_number(w, 3, OpClass.I32), form_number(w, 4, OpClass.I32), 0);
+    var count = form_row(w, OpCode.TruncSat, whole, sum, 0, 0);
+    var turned = form_row(w, OpCode.RotateLeft, whole, form_row(w, OpCode.ReverseBytes, whole, count, 0, 0), form_number(w, 7, OpClass.I32), 0);
+    var ones = form_row(w, OpCode.CountOnes, whole, form_row(w, OpCode.Bits, form_type(OpClass.U32), turned, 0, 0), 0, 0);
+    form_plain(w, OpCode.Return, form_one(w, form_row(w, OpCode.Max, whole, form_row(w, OpCode.Max, whole, n, most, 0), ones, 0)), 1, 0);
+    form_name(w, x, "x"); form_name(w, n, "n");
+    form_end(w);
+}

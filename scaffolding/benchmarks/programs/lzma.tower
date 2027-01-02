@@ -1,0 +1,22 @@
+import tower;
+import ..tests.engines.common;
+import library.bytes;
+import library.bytes_types;
+import library.format_error;
+import library.lzma_decode;
+import library.lzma_encode;
+import sample_text;
+
+// Packs a text of 60,000 bytes with LZMA, and unpacks it. The input says how often.
+fn round_trip(length: usize, seed: u32): u64 {
+    var data = alloc(u8, length); defer free(data);
+    sample_text(data, length, seed);
+    var packed: ByteBuffer = default; var back: ByteBuffer = default; defer { bytes_dispose(&packed); bytes_dispose(&back); }
+    if !lzma_compress(data, length, &packed) { trap("Cannot pack", 1); }
+    if lzma_unpack(packed.data, packed.length, length, &back) != FormatError.None { trap("Cannot unpack", 1); }
+    if bytes_compare(back.data, back.length, data, length) != 0 { trap("The text has changed", 1); }
+    return convert(u64, packed.length);
+}
+var rounds = number(); var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { result.add(round_trip(60000, convert(u32, hidden(round)) + 2463534242)); }
+show("lzma", result.value);

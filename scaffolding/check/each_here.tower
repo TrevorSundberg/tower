@@ -1,0 +1,55 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.text_builder;
+
+// The same as each.tower, but on this computer and with a program for it:
+//
+//     each_here LIST
+//
+// A line of the list has the exit status, @ and the file with what the program has to print, nothing, and the
+// program, with a tab between the four. Both files are in the folder of the list.
+fn each_here(): i32 {
+    var path: ByteBuffer = default; var list: ByteBuffer = default; var folder: ByteBuffer = default;
+    if !program_argument(0, &path) || !bytes_push(&path, 0) { program_print("usage: each_here LIST"); return 2; }
+    if file_read_all(path.data, maxof(u32), &list) != 0 || !bytes_assign_text(&folder, path.data, text_length(path.data)) || !path_parent(&folder) { program_print("The list can't be read"); return 2; }
+    var lines = span_lines({data: list.data, length: list.length}); var same: u32 = 0; var other: u32 = 0;
+    foreach (var &line in &lines) { if each_line(folder.data, *line) { same++; } else { other++; } }
+    var result: TextBuilder = default;
+    program_print(result.value(same).text(" did what they should, ").value(other).text(" did not").c_text());
+    return other == 0 && same != 0 ? 0 : 1;
+}
+fn each_line(folder: u8*, line: ByteSpan): bool {
+    var words: ByteSpan[4]; var count: usize = 0; var split = span_split(line, "\t");
+    foreach (var &word in &split) { if count < 4 { words[count] = *word; } count++; }
+    if count != 4 || words[0].length != 1 || words[1].length < 2 { return each_differs(line, "This line is wrong", "", ""); }
+    var program: TextBuilder = default; defer program.dispose(); var file: TextBuilder = default; defer file.dispose();
+    program.text(folder).text("/").text(words[3]); file.text(folder).text("/").text(span_slice(words[1], 1, words[1].length));
+    var printed: ByteBuffer = default; defer bytes_dispose(&printed); var wanted: ByteBuffer = default; defer bytes_dispose(&wanted);
+    var arguments: u8*[2] = {program.c_text(), null}; var process: ChildProcess = default;
+    if !process_start(&process, &arguments[0], "printed.txt") || !process_wait(&process) { return each_differs(words[3], "It can't be started", "", ""); }
+    if file_read_all("printed.txt", maxof(u32), &printed) != 0 || file_read_all(file.c_text(), maxof(u32), &wanted) != 0 { return each_differs(words[3], "What it has printed can't be read", "", ""); }
+    // Windows ends a line with two bytes.
+    var to: usize = 0;
+    for (var i: usize = 0 .. printed.length) { if printed.data[i] != b'\r' || i + 1 == printed.length || printed.data[i + 1] != b'\n' { printed.data[to++] = printed.data[i]; } }
+    printed.length = to;
+    bytes_push(&printed, 0); bytes_push(&wanted, 0);
+    if process.status != convert(i32, words[0].data[0] - b'0') {
+        var status: TextBuilder = default; defer status.dispose();
+        return each_differs(words[3], status.text("It ends with ").value(process.status).text(" and prints").c_text(), printed.data, "");
+    }
+    return span_equal(printed.data, wanted.data) || each_differs(words[3], "It prints", printed.data, wanted.data);
+}
+fn each_differs(name: ByteSpan, what: u8*, printed: u8*, wanted: u8*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("Not as expected: ").text(name).text("\n").text(what).text("\n").text(printed);
+    if wanted[0] != 0 { line.text("\ninstead of\n").text(wanted); }
+    program_print(line.c_text());
+    return false;
+}
+program_exit(each_here());

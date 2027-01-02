@@ -1,0 +1,152 @@
+import tower;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.clock;
+import .library.file_system;
+import .library.hex_text;
+import .library.sha256;
+import .library.vector;
+import .library.xxhash;
+
+// Results that take long to make, in a folder that the caller names. A result is a row of bytes, and its
+// key is the digest of everything that it depends on. Nothing here knows what it means.
+//
+// - Everything in the folder can be made again, so it can go away at any time.
+// - A result is whole or not there, because it gets its name after it is written. So any number of programs
+//   and threads can use a folder at once.
+// - Only a result whose key, length and sum are right is used. Another one is as good as not there, and goes.
+// - The folder has a limit, and never takes more than a part of what is free on its disk. Each of FOLDER/0 to FOLDER/f
+//   has a sixteenth of that. Before a result goes into one of them, those leave it that nobody has used for the longest
+//   time, until there is room.
+//
+// Nothing here is an error for the program that asks. Without a result it makes that itself.
+
+var ResultParts: u64 = 16;
+var ResultShare: u64 = 16;                 // of the free bytes of the disk
+var ResultDigits: usize = 48;              // of a key, as the name of a folder and a file
+var ResultMark: u64 = 7309940820876422996; // "Tower re" as bytes
+var ResultForm: u64 = 1;
+var ResultSeed: u64 = 20270101;
+
+struct ResultHead {
+    mark: u64;
+    form: u64;
+    key: Sha256Digest;
+    length: u64;
+    sum: u64;
+}
+struct ResultFolder {
+    path: ByteBuffer;
+    limit: u64;     // for all files together, in bytes. See result_limit
+}
+struct ResultFile { name: u8[72]; size: u64; modified: i64; }
+
+// The folder is made when the first result comes.
+fn ResultFolder_open(folder: ResultFolder*, path: u8*, limit: u64): bool {
+    *folder = {limit: limit, ..default};
+    var length = text_length(path);
+    while length > 1 && (path[length - 1] == b'/' || path[length - 1] == b'\\') { length--; }
+    return length != 0 && bytes_assign_text(&folder.path, path, length);
+}
+fn ResultFolder_dispose(folder: ResultFolder*): void { bytes_dispose(&folder.path); }
+
+// FOLDER/c/0ff1ce..., or FOLDER/c alone.
+fn ResultFolder_place(folder: ResultFolder*, key: Sha256Digest*, whole: bool, out: ByteBuffer*): bool {
+    var digits: u8[64];
+    hex_bytes(&digits[0], &key.bytes[0], Sha256DigestBytes);
+    out.length = 0;
+    return bytes_append(out, folder.path.data, folder.path.length) && bytes_append(out, "/", 1) && bytes_append(out, &digits[0], 1)
+        && (!whole || bytes_append(out, "/", 1) && bytes_append(out, &digits[1], ResultDigits - 1)) && result_end(out);
+}
+fn result_end(path: ByteBuffer*): bool {
+    if !bytes_append(path, "", 1) { return false; } // the zero of an empty text
+    path.length--;
+    return true;
+}
+fn result_now(): i64 { return clock_unix_seconds() * 1000000000; }
+
+fn ResultFolder_find(folder: ResultFolder*, key: Sha256Digest*, memory: ByteBuffer*, result: ByteSpan*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !folder.place(key, true, &path) || file_read_all(path.data, result_most(folder.limit), memory) != 0 { return false; }
+    if !result_right(memory, key, result) { file_remove(path.data); return false; }
+    file_set_modified(path.data, result_now());
+    return true;
+}
+fn result_right(memory: ByteBuffer*, key: Sha256Digest*, result: ByteSpan*): bool {
+    var size = sizeof(ResultHead);
+    if memory.length < size { return false; }
+    var head: ResultHead;
+    copy(&head, memory.data, size);
+    if head.mark != ResultMark || head.form != ResultForm || head.length != convert(u64, memory.length - size) { return false; }
+    for (var i: usize = 0 .. Sha256DigestBytes) { if head.key.bytes[i] != key.bytes[i] { return false; } }
+    *result = {data: memory.data + size, length: memory.length - size};
+    return xxhash64(ResultSeed, result.data, result.length) == head.sum;
+}
+// How much the folder may hold when so many bytes of its disk are free.
+fn result_limit(limit: u64, free_bytes: u64): u64 { return free_bytes / ResultShare < limit ? free_bytes / ResultShare : limit; }
+// The largest file that fits into the part of one digit.
+fn result_most(limit: u64): usize {
+    var most = limit / ResultParts;
+    var largest = convert(u64, maxof(usize)) - 1;
+    return convert(usize, most < largest ? most : largest);
+}
+
+fn ResultFolder_keep(folder: ResultFolder*, key: Sha256Digest*, result: ByteSpan): void {
+    var head: ResultHead = {mark: ResultMark, form: ResultForm, key: *key, length: convert(u64, result.length), sum: xxhash64(ResultSeed, result.data, result.length)};
+    var most = result_most(folder.limit);
+    if most < sizeof(ResultHead) || result.length > most - sizeof(ResultHead) { return; }
+    var part: ByteBuffer = default; var path: ByteBuffer = default; var fresh: ByteBuffer = default; var free_bytes: u64 = 0;
+    defer { bytes_dispose(&part); bytes_dispose(&path); bytes_dispose(&fresh); }
+    if !folder.place(key, false, &part) || !folder.place(key, true, &path) || directory_create(part.data) != 0 || disk_space(part.data, &free_bytes) != 0 { return; }
+    most = result_most(result_limit(folder.limit, free_bytes));
+    if most < sizeof(ResultHead) || result.length > most - sizeof(ResultHead) { return; }
+    // Another program was faster.
+    var status: FileStatus = default;
+    if file_status(path.data, &status) == 0 && status.size == convert(u64, result.length + sizeof(ResultHead)) { return; }
+    result_room(&part, convert(u64, most), convert(u64, result.length + sizeof(ResultHead)));
+
+    // Two writers with one name could mix their bytes, and the sum would find that. So the name only has to be rare.
+    var digits: u8[16];
+    hex_unsigned(&digits[0], clock_now() ^ (convert(u64, bits(usize, &head)) << 20), 16);
+    if !bytes_append(&fresh, path.data, path.length) || !bytes_append(&fresh, ".", 1) || !bytes_append(&fresh, &digits[0], 16) || !result_end(&fresh) { return; }
+    var file: void* = null;
+    if file_open_write(fresh.data, &file) != 0 { return; }
+    var error = file_write_at(file, 0, bits(u8*, &head), sizeof(ResultHead));
+    if error == 0 { error = file_write_at(file, convert(u64, sizeof(ResultHead)), result.data, result.length); }
+    var late = file_finish(file);
+    if error == 0 && late == 0 { error = file_replace(fresh.data, path.data); }
+    if error != 0 || late != 0 { file_remove(fresh.data); }
+}
+
+// Makes room for so many bytes in the folder of one digit. Files with other names than ours stay, and don't count.
+fn result_room(part: ByteBuffer*, most: u64, bytes: u64): void {
+    var files: vector(ResultFile) = default; defer vector_dispose(&files);
+    if directory_scan(part.data, &files, result_see) != 0 { return; }
+    var sum = bytes;
+    foreach (var &file in &files) { sum += file.size; }
+    if sum <= most { return; }
+    // Somewhat more than is needed, so that it isn't needed again for the next one.
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    while sum > most - most / 8 && files.length != 0 {
+        var oldest: usize = 0;
+        for (var i: usize = 1 .. files.length) { if files.data[i].modified < files.data[oldest].modified { oldest = i; } }
+        var file = &files.data[oldest];
+        path.length = 0;
+        if bytes_append(&path, part.data, part.length) && bytes_append(&path, "/", 1) && bytes_append(&path, &file.name[0], text_length(&file.name[0])) && result_end(&path) {
+            file_remove(path.data);
+        }
+        sum -= file.size;
+        *file = files.data[files.length - 1];
+        files.length--;
+    }
+}
+fn result_see(context: void*, name: u8*, status: FileStatus*): void {
+    var length = text_length(name);
+    var own = length == ResultDigits - 1 || length == ResultDigits + 16 && name[ResultDigits - 1] == b'.';
+    if !own || status.directory { return; }
+    for (var i: usize = 0 .. length) { if i != ResultDigits - 1 && hex_value(name[i]) < 0 { return; } }
+    var file: ResultFile = {size: status.size, modified: status.modified, ..default};
+    copy(&file.name[0], name, length + 1);
+    vector_push(bits(vector(ResultFile)*, context), file);
+}

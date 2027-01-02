@@ -1,19 +1,19 @@
-and rax, immu32 | op : 25 id | ours:	and	eax, 5
-and r64, immu32 | m  : 81 /4 id | ours:	and	ecx, 5
-jecxz rel8 | op : E3 cb | ours:	jrcxz	5
-lea r16, m | rm : 67 8D /r | ours:	lea	ebx, [ecx + 5]
-loop rel8 | op : 67 E2 cb | ours:	addr32		loop	5
-loope rel8 | op : 67 E1 cb | ours:	addr32		loope	5
-loopne rel8 | op : 67 E0 cb | ours:	addr32		loopne	5
+and rax, immu32 | op : 25 id | ours:	and	eax, 0x5
+and r64, immu32 | m  : 81 /4 id | ours:	and	ecx, 0x5
+jecxz rel8 | op : E3 cb | ours:	jrcxz	0x5
+lea r16, m | rm : 67 8D /r | ours:	lea	ebx, [ecx + 0x5]
+loop rel8 | op : 67 E2 cb | ours:	addr32		loop	0x5
+loope rel8 | op : 67 E1 cb | ours:	addr32		loope	0x5
+loopne rel8 | op : 67 E0 cb | ours:	addr32		loopne	0x5
 movsxd r16, r16/m16 | rm : 66 63 /r | ours:	movsxd	bx, ecx
 nop rv/mv, rv | mr : 0F 1F /r | ours:	nop	ecx
-pushw imm16 | op : 66 68 iw | ours:	push	5
-shrd rv/mv, rv, imm8 | mr : 66 0F AC /r ib | ours:	shrd	cx, bx, 5
+pushw imm16 | op : 66 68 iw | ours:	push	0x5
+shrd rv/mv, rv, imm8 | mr : 66 0F AC /r ib | ours:	shrd	cx, bx, 0x5
 xchg r16, ax | op : 66 90+r | ours:	xchg	ax, cx
 xchg r32, eax | op : 90+r | ours:	xchg	eax, ecx
 xchg r64, rax | op : REX.W 90+r | ours:	xchg	rax, rcx
-xchg r8, r8/m8 | rm : 86 /r | ours:	xchg	byte ptr [rcx + 5], bl
-xchg rv, rv/mv | rm : 87 /r | ours:	xchg	dword ptr [rcx + 5], ebx
+xchg r8, r8/m8 | rm : 86 /r | ours:	xchg	byte ptr [rcx + 0x5], bl
+xchg rv, rv/mv | rm : 87 /r | ours:	xchg	dword ptr [rcx + 0x5], ebx
 fclex | op : 9B DB E2 | ours:	wait
 finit | op : 9B DB E3 | ours:	wait
 fsave m | op : 9B DD /6 | ours:	wait

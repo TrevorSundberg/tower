@@ -19,6 +19,7 @@ import semantic_types;
 import semantic_declarations;
 import semantic_constructor_work;
 import semantic_layout;
+import semantic_regions;
 import semantic_statements;
 import semantic_control;
 import semantic_expressions;
@@ -228,7 +229,7 @@ fn sem_body_prune_items(c: SemanticContext*, items: vector(void*)*): void {
 }
 
 enum SemanticBodyBlockKind: u32 {
-    Lexical, IfThen, IfElse, Loop, For, Foreach, Defer
+    Lexical, IfThen, IfElse, Loop, For, Foreach, Defer, Region
 }
 
 struct SemanticBodyBlock {
@@ -239,6 +240,7 @@ struct SemanticBodyBlock {
     loop_state: SemanticLoopCursor;
     iteration_state: SemanticIterationCursor;
     defer_state: SemanticDeferCursor;
+    region: SemanticRegion*;
 }
 
 struct SemanticBodyBoundary {
@@ -261,6 +263,7 @@ struct SemanticBodyWork {
     ordinal: usize;
     count: usize;
     surface: bool;
+    checked_queries: bool;
     has_defer: bool;
     trees: vector(void*); // what the job may write to, each with everything below
     calls: vector(void*);
@@ -316,13 +319,34 @@ extern fn entity_view_open(anchor: void*): void*;
 
 extern fn entity_view_close(view: void*): void;
 
+// The names of all parameters and local variables below a function. Many statements name no type,
+// so nobody collects them before the first one that does.
+struct SemanticBodyNames { subject: void*; table: SemanticTable*; }
+
+fn sem_body_names(c: SemanticContext*, names: SemanticBodyNames*): SemanticTable* {
+    if names.table != null || !sem_ok(c) { return names.table; }
+    var table = sem_table(c);
+    var pending: vector(void*) = default;
+    defer pending.dispose();
+    if !sem_ok(c) || !sem_push_checked(c, &pending, names.subject) { return null; }
+    for (var i: usize = 0; i < pending.length && sem_ok(c); i++) {
+        var node = pending.data[i];
+        if sem_is(node, Rule.CoreDeclare) || sem_is(node, Rule.CoreParameter) {
+            sem_put(c, table, sem_identifier(c, sem_member(node, "name")), node);
+        }
+        for (var j = 0 .. sem_child_count(node)) { sem_push_checked(c, &pending, sem_child(node, j)); }
+    }
+    names.table = table;
+    return table;
+}
+
 // Type operands of builtins use the ordinary expression grammar. An index in
 // that position constructs an array type; ordinary value indexing does not.
-fn sem_body_type_name(c: SemanticContext*, node: void*, names: SemanticTable*): bool {
+fn sem_body_type_name(c: SemanticContext*, node: void*, names: SemanticBodyNames*): bool {
     if sem_member(node, "base") != null || sem_member(node, "args") != null { return false; }
     var name = sem_member(node, "name");
     if name == null { return false; }
-    if sem_lookup_table(names, sem_identifier(c, name)) != null { return true; }
+    if sem_lookup_table(sem_body_names(c, names), sem_identifier(c, name)) != null { return true; }
     var binding = sem_value_binding(c, node);
     return binding != null && sem_get(binding) != null && sem_get(binding).type.scalar == SType;
 }
@@ -342,7 +366,7 @@ fn sem_body_query_syntax(c: SemanticContext*, node: void*): bool {
     return sem_type_query_binding(c, node, value);
 }
 
-fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticTable*): bool {
+fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticBodyNames*): bool {
     if n == null {
         return false;
     }
@@ -368,7 +392,7 @@ fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticTable*)
 
 // Unprepared types/protocols require coordinator admission. This scan only
 // admits immutable inputs; it does not check/retry operands to discover effects.
-fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, names: SemanticTable*): bool {
+fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, names: SemanticBodyNames*): bool {
     var first = nodes.length;
     if !sem_push_checked(c, nodes, source) { return default; }
     for(var i = first; i < nodes.length; i++) {
@@ -376,21 +400,21 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
         if node == null {
             return false;
         }
-        var label = sem_label(node);
+        var form = sem_rule(node);
         // Protocol lookup can instantiate generic functions even when the loop
         // source is typed. Its preparation publishes signatures/state layout
         // before the body worker constructs the loop.
-        if sem_equal(label, "TowerForeach") || sem_operator_pending(c, node, label) {
+        if form == Rule.TowerForeach || sem_operator_pending(c, node, form) {
             return false;
         }
         // The coordinator prepares a checked copy of an explicit operand
         // before any worker looks for callees in the original grammar.
-        if sem_equal(label, "CoreSyntaxOperand") && sem_member(node, "tree") != null
+        if form == Rule.CoreSyntaxOperand && sem_member(node, "tree") != null
             && sem_member(node, "rule") != null { return false; }
-        if sem_equal(label, "CoreArrayCount") {
+        if form == Rule.CoreArrayCount {
             return false;
         }
-        if (sem_equal(label, "CoreType") || sem_equal(label, "CoreLocation"))
+        if (form == Rule.CoreType || form == Rule.CoreLocation)
             && sem_member(node, "args") == null && sem_member(node, "base") == null
             && sem_value_binding(c, node) == null {
             var declaration = generic_lookup(c.generics, node, node);
@@ -410,16 +434,16 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
                 }
             }
         }
-        if sem_equal(label, "CoreType") &&(sem_member(node, "args") != null
+        if form == Rule.CoreType &&(sem_member(node, "args") != null
         || sem_member(node, "count") != null || sem_member(node, "index") != null
         || sem_body_type_name(c, node, names)) {
             return false;
         }
-        if sem_equal(label, "TowerTypeProperty") || sem_equal(label, "CoreExpressionType") {
+        if form == Rule.TowerTypeProperty || form == Rule.CoreExpressionType {
             var input = sem_member(node, "type") ?? sem_member(node, "operand");
             if sem_body_type_structure(c, input, names) { return false; }
         }
-        if sem_equal(label, "CoreCall") {
+        if form == Rule.CoreCall {
             if sem_type_identity_call(c, node) { return false; }
             if sem_method_shape(c, node) { return false; }
             var name = sem_member(node, "name");
@@ -438,7 +462,7 @@ fn sem_body_tree(c: SemanticContext*, source: void*, nodes: vector(void*)*, name
                     return false;
                 }
             } else if semantic_builtin_type_argument(builtin, 0) {
-                var args = sem_collect(c, sem_member(node, "args"), "CoreCallArgument");
+                var args = sem_collect(c, sem_member(node, "args"), Rule.CoreCallArgument);
                 if !sem_ok(c) { return default; }
                 if args.length != 0 && sem_body_type_structure(c, args.data[0], names) {
                     return false;
@@ -476,7 +500,7 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
         c.scope = scope;
     }
     var body = sem_member(result.subject, "body");
-    if !sem_is(body, "CoreBlock") {
+    if !sem_is(body, Rule.CoreBlock) {
         sem_fail(c, body, "Expected a CoreBlock tree");
         return;
     }
@@ -488,46 +512,37 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
     // matching any local through a continuation; that continuation resolves
     // the actual scope and proves immutable staged availability. This also
     // handles a local metatype binding shadowing a module type name.
-    var names = sem_table(c);
-    if !sem_ok(c) { return; }
-    if !sem_push_checked(c, &pending, result.subject) { return; }
-    for(var i: usize = 0; i < pending.length && sem_ok(c); i++) {
-        var node = pending.data[i];
-        if sem_is(node, "CoreDeclare") || sem_is(node, "CoreParameter") {
-            sem_put(c, names, sem_identifier(c, sem_member(node, "name")), node);
-        }
-        for (var j = 0 .. sem_child_count(node)) { sem_push_checked(c, &pending, sem_child(node, j)); }
-    }
-    pending.length = 0;
+    var local_names: SemanticBodyNames = { subject: result.subject, ..default };
+    var names = &local_names;
     if !sem_push_checked(c, &pending, resume ?? body) { return; }
     while pending.length != 0 && sem_ok(c) {
         var source = pending.data[--pending.length];
-        var node = sem_is(source, "Statement") ? sem_unwrap(source): source;
+        var node = sem_is(source, Rule.Statement) ? sem_unwrap(source): source;
         node = sem_run_actual(c, node);
-        if sem_is(node, "TowerConditionalDeclaration") || sem_run_handler(c, node) != null {
+        if sem_is(node, Rule.TowerConditionalDeclaration) || sem_run_handler(c, node) != null {
             sem_body_boundary(c, result, source, false);
             continue;
         }
         // An else-if branch holds one conditional, checked like a statement.
-        if sem_is(node, "TowerElseIf") {
+        if sem_is(node, Rule.TowerElseIf) {
             if !sem_push_checked(c, &pending, sem_member(node, "statement")) { return; }
             continue;
         }
-        if sem_is(node, "CoreBlock") {
+        if sem_is(node, Rule.CoreBlock) {
             // Enter lexical blocks in their existing source/checking order.
             for(var i = sem_child_count(node); i != 0;) {
                 var child = sem_child(node, --i);
-                if sem_is(child, "Statement") {
+                if sem_is(child, Rule.Statement) {
                     if !sem_push_checked(c, &pending, child) { return; }
                 }
             }
         } else {
             scan.length = 0;
-            if sem_is(node, "TowerDefer") && sem_is(sem_member(node, "body"), "CoreBlock") {
+            if sem_is(node, Rule.TowerDefer) && sem_is(sem_member(node, "body"), Rule.CoreBlock) {
                 if !sem_push_checked(c, &pending, sem_member(node, "body")) { return; }
                 continue;
             }
-            if sem_is(node, "TowerForeach") && sem_is(sem_member(node, "body"), "CoreBlock") {
+            if sem_is(node, Rule.TowerForeach) && sem_is(sem_member(node, "body"), Rule.CoreBlock) {
                 // The implicit protocol may construct generic signatures even
                 // when its written source is an ordinary typed local.
                 sem_body_boundary(c, result, source, true);
@@ -536,7 +551,7 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
             }
             // Header construction precedes either branch, but does not check
             // their statements. Resume those bodies through the same frames.
-            if sem_is(node, "CoreIf") && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), "CoreBlock")
+            if sem_is(node, Rule.CoreIf) && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), Rule.CoreBlock)
             && sem_else_block(sem_member(node, "otherwise")) {
                 if !sem_body_tree(c, sem_member(node, "condition"), &scan, names) {
                     sem_body_boundary(c, result, source, true);
@@ -548,7 +563,7 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
                 if !sem_push_checked(c, &pending, sem_member(node, "body")) { return; }
                 continue;
             }
-            if sem_is(node, "TowerFor") && sem_is(sem_member(node, "body"), "CoreBlock") {
+            if sem_is(node, Rule.TowerFor) && sem_is(sem_member(node, "body"), Rule.CoreBlock) {
                 scan.length = 0;
                 var ready = sem_body_tree(c, sem_member(node, "condition"), &scan, names);
                 scan.length = 0;
@@ -561,12 +576,20 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
                 if !sem_push_checked(c, &pending, sem_member(node, "body")) { return; }
                 continue;
             }
-            if sem_is(node, "CoreLoop") && sem_is(sem_member(node, "body"), "CoreBlock") {
+            if sem_is(node, Rule.CoreLoop) && sem_is(sem_member(node, "body"), Rule.CoreBlock) {
                 if !sem_push_checked(c, &pending, sem_member(node, "body")) { return; }
                 continue;
             }
+            if sem_region_syntax(node) {
+                sem_body_boundary(c, result, source, true);
+                var blocks = sem_region_blocks(c, sem_region_source(node));
+                if !sem_ok(c) { return; }
+                for (var i = blocks.length; i != 0;) { if !sem_push_checked(c, &pending, blocks.data[--i]) { return; } }
+                continue;
+            }
             scan.length = 0;
-            if !sem_body_tree(c, source, &scan, names) {
+            // The variables of a label get their types when something first needs them.
+            if sem_is(node, Rule.CoreLabel) || sem_label_arguments(c, node) || !sem_body_tree(c, source, &scan, names) {
                 sem_body_boundary(c, result, source, false);
             }
         }
@@ -684,8 +707,17 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
     if frame.kind == SemanticBodyBlockKind.Defer {
         flow = sem_defer_finish(c, subject, &frame.defer_state, flow);
     }
+    if frame.kind == SemanticBodyBlockKind.Region {
+        var next = sem_region_next(c, frame.region, flow);
+        if next != null {
+            var depth = frame.cursor.depth;
+            sem_block_begin(c, next, depth, &frame.cursor);
+            return;
+        }
+        flow = sem_region_finish(c, frame.region);
+    }
     if frame.kind == SemanticBodyBlockKind.Foreach {
-        c.loops--;
+        sem_loop_close(c);
         flow = sem_iteration_finish(c, subject, &frame.iteration_state, flow);
     }
     match frame.kind {
@@ -704,11 +736,11 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
             flow = sem_if_finish(c, subject, frame.flow, flow);
         }
         SemanticBodyBlockKind.Loop => {
-            c.loops--;
+            sem_loop_close(c);
             flow = sem_loop_finish(flow);
         }
         SemanticBodyBlockKind.For => {
-            c.loops--;
+            sem_loop_close(c);
             flow = sem_control_for_finish(c, subject, &frame.loop_state, flow);
         }
         _ => {}
@@ -719,19 +751,20 @@ fn sem_body_close_block(c: SemanticContext*, result: SemanticBodyWork*): void {
 
 // An if's else branch is absent, a block, or an else-if block of one conditional.
 fn sem_else_block(otherwise: void*): bool {
-    return otherwise == null || sem_is(otherwise, "CoreBlock") || sem_is(otherwise, "TowerElseIf");
+    return otherwise == null || sem_is(otherwise, Rule.CoreBlock) || sem_is(otherwise, Rule.TowerElseIf);
 }
 
 fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, prepared: SemanticLoopCursor*): bool {
     var cursor = sem_body_cursor(result);
-    var lexical = node != null && sem_is(node, "CoreBlock");
-    var branch = node != null && sem_is(node, "CoreIf") && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), "CoreBlock")
+    var lexical = node != null && sem_is(node, Rule.CoreBlock);
+    var branch = node != null && sem_is(node, Rule.CoreIf) && sem_member(node, "condition") != null && sem_is(sem_member(node, "body"), Rule.CoreBlock)
     && sem_else_block(sem_member(node, "otherwise"));
-    var looping = node != null && sem_is(node, "CoreLoop") && sem_is(sem_member(node, "body"), "CoreBlock");
-    var for_loop = node != null && sem_is(node, "TowerFor") && sem_is(sem_member(node, "body"), "CoreBlock");
-    var iteration = node != null && sem_is(node, "TowerForeach") && sem_is(sem_member(node, "body"), "CoreBlock");
-    var deferred_block = node != null && sem_is(node, "TowerDefer") && sem_is(sem_member(node, "body"), "CoreBlock");
-    if !(lexical || branch || looping || for_loop || iteration || deferred_block) || cursor.depth >= ControlBlockNestingLimit {
+    var looping = node != null && sem_is(node, Rule.CoreLoop) && sem_is(sem_member(node, "body"), Rule.CoreBlock);
+    var for_loop = node != null && sem_is(node, Rule.TowerFor) && sem_is(sem_member(node, "body"), Rule.CoreBlock);
+    var iteration = node != null && sem_is(node, Rule.TowerForeach) && sem_is(sem_member(node, "body"), Rule.CoreBlock);
+    var deferred_block = node != null && sem_is(node, Rule.TowerDefer) && sem_is(sem_member(node, "body"), Rule.CoreBlock);
+    var region = node != null && sem_region_syntax(node);
+    if !(lexical || branch || looping || for_loop || iteration || deferred_block || region) || cursor.depth >= ControlBlockNestingLimit {
         return false;
     }
 
@@ -760,7 +793,17 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
         if value == null { result.blocks.length--; return true; }
         value.body = sem_member(node, "body");
         body = value.body;
-        c.loops++;
+        sem_loop_open(c, node);
+    } else if region {
+        frame.kind = SemanticBodyBlockKind.Region;
+        frame.region = sem_region_begin(c, node, depth, parent);
+        body = frame.region == null ? null : sem_region_next(c, frame.region, FlowStop);
+        if body == null {
+            result.blocks.length--;
+            sem_block_accept(c, sem_body_cursor(result), node, FlowNext);
+            return true;
+        }
+        depth += RegionNesting;
     }
     if for_loop || iteration || deferred_block {
         var begun = false;
@@ -786,7 +829,7 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
             return true;
         }
         body = sem_member(node, "body");
-        if !deferred_block { c.loops++; }
+        if !deferred_block { sem_loop_open(c, node); }
     }
     sem_block_begin(c, body, depth, &frame.cursor);
     return true;
@@ -807,9 +850,9 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
         var source = sem_child(cursor.subject, cursor.next);
         if source == result.stop {
             var header = sem_run_actual(c, sem_unwrap(source));
-            if sem_is(header, "TowerDefer") {
+            if sem_is(header, Rule.TowerDefer) {
                 var statement = sem_member(header, "body");
-                if sem_is(statement, "TowerExpressionStatement") && sem_control_call(c, statement, "label") == null
+                if sem_is(statement, Rule.TowerExpressionStatement) && sem_control_call(c, statement, "label") == null
                     && sem_control_call(c, statement, "jump") == null {
                     sem_require(result.deferred_statement == null);
                     if sem_defer_begin(c, header, cursor.depth + 1, &result.statement_defer_state) {
@@ -817,7 +860,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
                     }
                 }
             }
-            if sem_is(header, "TowerFor") && result.boundaries.data[result.boundary].header {
+            if sem_is(header, Rule.TowerFor) && result.boundaries.data[result.boundary].header {
                 // Open this body's private loop scope before suspending. Its
                 // initializer/type queries borrow that retained lexical state.
                 sem_require(result.declaration_header == null);
@@ -827,13 +870,13 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
             }
             // The lexical name must exist before a type/initializer query can
             // observe a self-reference. Only this body owns its scope table.
-            if sem_ok(c) && sem_is(header, "CoreDeclare") && sem_declaration_bind(c, header) {
+            if sem_ok(c) && sem_is(header, Rule.CoreDeclare) && sem_declaration_bind(c, header) {
                 result.bound_declaration = header;
             }
             return;
         }
         // An else-if block's only child is its conditional, not a Statement.
-        var node = sem_is(source, "Statement") ? sem_unwrap(source): sem_is(source, "CoreIf") ? source : null;
+        var node = sem_is(source, Rule.Statement) ? sem_unwrap(source): sem_is(source, Rule.CoreIf) ? source : null;
         node = sem_run_actual(c, node);
         if node == result.prepared_statement && node != null {
             // The operand query owns type construction. This worker owns the
@@ -841,7 +884,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
             var value = result.prepared_value;
             var flow = FlowNext;
             var statement = result.deferred_statement != null ? sem_member(node, "body") : node;
-            if sem_is(statement, "CoreDeclare") {
+            if sem_is(statement, Rule.CoreDeclare) {
                 var declaration = sem_declaration_state(c, statement);
                 if declaration == null { return; }
                 sem_require(declaration.storage_ready);
@@ -849,9 +892,9 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
                 sem_require(sem_member(statement, "value") == null || sem_get(statement).value != null);
                 sem_declaration_finish(c, statement);
             } else {
-                flow = sem_is(statement, "CoreReturn") ? sem_return_statement(c, statement, value)
-                    : sem_is(statement, "TowerExpressionStatement") ? sem_expression_statement(c, statement, value)
-                    : sem_is(statement, "CoreAssign") ? sem_assignment_value(c, statement, value)
+                flow = sem_is(statement, Rule.CoreReturn) ? sem_return_statement(c, statement, value)
+                    : sem_is(statement, Rule.TowerExpressionStatement) ? sem_expression_statement(c, statement, value)
+                    : sem_is(statement, Rule.CoreAssign) ? sem_assignment_value(c, statement, value)
                     : sem_call_statement(c, statement, value);
             }
             flow = sem_statement_complete(c, statement, flow);
@@ -868,7 +911,7 @@ fn sem_body_run(c: SemanticContext*, result: SemanticBodyWork*): void {
             continue;
         }
         if node == result.prepared_header && node != null {
-            var prepared_loop = sem_is(node, "TowerFor") ? &result.declaration_loop : null;
+            var prepared_loop = sem_is(node, Rule.TowerFor) ? &result.declaration_loop : null;
             var entered = sem_body_enter(c, result, node, prepared_loop);
             sem_require(!sem_ok(c) || entered);
             result.prepared_header = null;
@@ -887,6 +930,7 @@ fn sem_body_save(c: SemanticContext*, local: SemanticBodyScope*): void {
     local.loops = c.loops;
     local.deferred = c.deferred;
     local.deferring = c.deferring;
+    local.region = c.region;
     local.defer_bindings = c.defer_bindings;
     local.defer_order = c.defer_order;
     local.has_defer = c.has_defer;
@@ -903,6 +947,7 @@ fn sem_body_restore(c: SemanticContext*, local: SemanticBodyScope*): void {
     c.loops = local.loops;
     c.deferred = local.deferred;
     c.deferring = local.deferring;
+    c.region = local.region;
     c.defer_bindings = local.defer_bindings;
     c.defer_order = local.defer_order;
     c.has_defer = local.has_defer;
@@ -924,6 +969,7 @@ fn sem_body_scope_begin(c: SemanticContext*, ordinal: usize): void {
     if !sem_ok(c) { return; }
     c.deferred = null;
     c.deferring = 0;
+    c.region = null;
     c.defer_bindings = null;
     c.defer_order = null;
     c.has_defer = false;
@@ -959,7 +1005,7 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
     var source = sem_child(cursor.subject, cursor.next);
     var node = sem_run_actual(c, sem_unwrap(source));
     var action = sem_run_handler(c, node);
-    if action != null || sem_is(node, "TowerConditionalDeclaration") {
+    if action != null || sem_is(node, Rule.TowerConditionalDeclaration) {
         // A conditional and a computed replacement both pause at the
         // statement's lexical cursor until its staged result is ready.
         var stage = result.run_stage;
@@ -972,7 +1018,7 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
             if group == null {
                 cursor.next++;
                 result.boundary++;
-            } else if sem_is(group, "TowerElseIf") {
+            } else if sem_is(group, Rule.TowerElseIf) {
                 result.run_stage = sem_condition_stage(c, sem_member(group, "statement"));
             } else {
                 output = sem_run_publish(c, node, group);
@@ -1001,7 +1047,7 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
         return;
     }
     // Standalone local declarations were admitted together before this loop.
-    sem_require(!sem_is(node, "CoreDeclare"));
+    sem_require(!sem_is(node, Rule.CoreDeclare));
     if result.boundaries.data[result.boundary].header {
         if !sem_body_enter(c, result, node, null) && sem_ok(c) {
             sem_block_step(c, cursor);
@@ -1349,10 +1395,10 @@ fn sem_body_statement_query(c: SemanticContext*, result: SemanticBodyWork*, node
         node = sem_member(node, "body");
         depth++;
     }
-    var returned = sem_is(node, "CoreReturn");
-    var discarded = sem_is(node, "TowerExpressionStatement");
-    var called = sem_is(node, "CoreCallStatement");
-    var assigned = sem_is(node, "CoreAssign");
+    var returned = sem_is(node, Rule.CoreReturn);
+    var discarded = sem_is(node, Rule.TowerExpressionStatement);
+    var called = sem_is(node, Rule.CoreCallStatement);
+    var assigned = sem_is(node, Rule.CoreAssign);
     if depth >= ControlBlockNestingLimit || !returned && !discarded && !called && !assigned { return false; }
     if sem_control_call(c, node, "label") != null || sem_control_call(c, node, "jump") != null { return false; }
     var saved: SemanticBodyScope;
@@ -1395,7 +1441,7 @@ fn sem_body_assignment_values(c: SemanticContext*, batch: vector(SemanticBodyWor
     sem_declaration_discover(c);
     if !sem_ok(c) { return; }
     foreach(var result in batch) {
-        if result.done || !sem_is(result.expression_statement, "CoreAssign") || result.initialization == null
+        if result.done || !sem_is(result.expression_statement, Rule.CoreAssign) || result.initialization == null
             || result.initialization.expression_mode != SemanticExpressionMode.Value { continue; }
         var ticket: WorkTicket;
         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
@@ -1438,7 +1484,7 @@ fn sem_body_declarations(c: SemanticContext*, batch: vector(SemanticBodyWork*)*)
     // expression query publishes. Never replay destination checking on resume.
     sem_body_preparation_select(c, batch, SemanticBodyPreparation.Values, &ready);
     foreach(var result in &ready) {
-        if result.initialization != null && sem_is(result.expression_header, "TowerForeach")
+        if result.initialization != null && sem_is(result.expression_header, Rule.TowerForeach)
             && !sem_iteration_array(result.initialization.value) {
             result.preparation_phase = SemanticBodyPreparation.Protocol;
             result.iteration_role = IterationRole.Begin;
@@ -1477,11 +1523,11 @@ fn sem_body_declarations_start(c: SemanticContext*, batch: vector(SemanticBodyWo
         var cursor = sem_body_cursor(result);
         var node = sem_run_actual(c, sem_unwrap(sem_child(cursor.subject, cursor.next)));
         var header: void* = null;
-        if sem_is(node, "TowerFor") && result.boundaries.data[result.boundary].header {
+        if sem_is(node, Rule.TowerFor) && result.boundaries.data[result.boundary].header {
             header = node;
             node = sem_child(sem_member(node, "initial"), 0);
         }
-        if !sem_is(node, "CoreDeclare") && header == null { continue; }
+        if !sem_is(node, Rule.CoreDeclare) && header == null { continue; }
         var ticket: WorkTicket;
         if !sem_work_query(c, result.subject, work_take_task(&c.queries, &ticket, result.preparation)) { return; }
         var saved: SemanticBodyScope;
@@ -1489,15 +1535,15 @@ fn sem_body_declarations_start(c: SemanticContext*, batch: vector(SemanticBodyWo
         defer sem_body_restore(c, &saved);
         sem_body_restore(c, &result.lexical);
         sem_require(result.declaration_header == header);
-        if header != null && !sem_is(node, "CoreDeclare") {
+        if header != null && !sem_is(node, Rule.CoreDeclare) {
             generic_error_clear(c.generics);
             var saved_reads = c.query_reads;
         defer { c.query_reads = saved_reads; }
             c.query_reads = &result.query_reads;
-            if sem_ok(c) && !sem_is(node, ";") {
+            if sem_ok(c) && !sem_spelled(node, ";") {
                 // Explicit control calls retain statement diagnostics. Ordinary
                 // expression initializers join before conditions are admitted.
-                if sem_is(node, "TowerExpressionStatement") && sem_control_call(c, node, "label") == null
+                if sem_is(node, Rule.TowerExpressionStatement) && sem_control_call(c, node, "label") == null
                     && sem_control_call(c, node, "jump") == null {
                     result.for_initial = node;
                 } else {
@@ -1569,8 +1615,8 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: vector(SemanticBodyWo
                 continue;
             }
             if cursor.depth >= ControlBlockNestingLimit { continue; }
-            var branch = sem_is(header, "CoreIf");
-            var iteration = sem_is(header, "TowerForeach");
+            var branch = sem_is(header, Rule.CoreIf);
+            var iteration = sem_is(header, Rule.TowerForeach);
             if !branch && !iteration { continue; }
             // Preserve the iteration checker's structural rejection order.
             if iteration && (cursor.depth + 1 > IterationSourceDepthLimit
@@ -1579,7 +1625,7 @@ fn sem_body_initializers_start(c: SemanticContext*, batch: vector(SemanticBodyWo
             var source = sem_member(header, branch ? "condition" : "source");
             var expected_type = branch ? sem_type_new(c, SBool, 0, null) : null;
             if !sem_ok(c) { return; }
-            var mode = iteration || !sem_is(source, "CoreValue") ? SemanticExpressionMode.Operand : SemanticExpressionMode.Value;
+            var mode = iteration || !sem_is(source, Rule.CoreValue) ? SemanticExpressionMode.Operand : SemanticExpressionMode.Value;
             result.initialization = sem_expression_add_result(c, source, expected_type, &result.lexical, mode);
         if result.initialization == null { return; }
             initializers++;
@@ -1650,10 +1696,10 @@ fn sem_body_declarations_publish(c: SemanticContext*, batch: vector(SemanticBody
         } else if result.expression_header != null {
             if sem_ok(c) {
                 result.prepared_value = producer.value;
-                if sem_is(node, "TowerForeach") && (result.iteration_plan.ready || sem_iteration_array(producer.value)) {
+                if sem_is(node, Rule.TowerForeach) && (result.iteration_plan.ready || sem_iteration_array(producer.value)) {
                     sem_require(!result.iteration_plan.ready || result.iteration_plan.state_ready);
                     result.prepared_header = node;
-                } else if sem_is(node, "TowerForeach") {
+                } else if sem_is(node, Rule.TowerForeach) {
                     // Unprepared extension paths retain structural
                     // ownership. Standard protocols always arrive ready.
                     var entered = sem_body_enter(c, result, node, null);
@@ -1777,6 +1823,7 @@ fn semantic_body_kernel(result: SemanticBodyWork*): void {
     }
     result.count = context.count;
     result.surface = context.surface_expressions;
+    result.checked_queries = context.checked_queries;
     result.has_defer = context.has_defer;
     if result.done && context.defer_order != null {
         for (var i = 0 .. context.defer_order.length) {
@@ -1975,6 +2022,7 @@ fn sem_body_publish(c: SemanticContext*, result: SemanticBodyWork*): void {
     sem_scratch_append(c, &result.scratch);
     c.count += result.count;
     c.surface_expressions ||= result.surface;
+    c.checked_queries ||= result.checked_queries;
     c.has_defer ||= result.has_defer;
     sem_body_capture_epoch(c, result);
     sem_body_publish_captures(c, result);

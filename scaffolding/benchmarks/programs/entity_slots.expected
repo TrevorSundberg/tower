@@ -1,0 +1,6 @@
+# the size of pointers does not matter
+entity_slots 0000000000000000
+<fast 20
+entity_slots 82a63f58cf738345
+<native 1500
+entity_slots b0d0be31ff04dd7a

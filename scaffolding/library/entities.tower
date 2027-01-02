@@ -751,20 +751,7 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
                 entity_component_page_attach(page, pool);
             }
         }
-        var index = page.used;
-        if page.free_slot != 0 {
-            index = page.free_slot - 1;
-            page.free_slot = output == null ? *bits(usize*, page.data + index * page.stride)
-                : page.components[index].type_index;
-        } else { page.used++; }
-        data = page.data + index * page.stride;
-        if output == null { *(bits(EntityComponentPage**, data) - 1) = page; }
-        else {
-            info = &page.components[index];
-            info.page = page;
-        }
-        page.live++;
-        if page.live == page.capacity { entity_component_page_detach(page); }
+        data = entity_page_take(page, &info);
     } else if output == null {
         var offset = entity_owned_data_offset(alignment);
         if size > maximum - offset { return null; }
@@ -814,6 +801,25 @@ fn entity_storage_allocate(pool: EntityComponentPool*, budget: WorkBudget*, id: 
     return component;
 }
 
+// Takes a slot of a page that has one: the last one given back, or the next unused one.
+fn entity_page_take(page: EntityComponentPage*, info: EntityDetails**): u8* {
+    var index = page.used;
+    var raw = page.components == null;
+    if page.free_slot != 0 {
+        index = page.free_slot - 1;
+        page.free_slot = raw ? *bits(usize*, page.data + index * page.stride) : page.components[index].type_index;
+    } else { page.used++; }
+    var data = page.data + index * page.stride;
+    if raw { *(bits(EntityComponentPage**, data) - 1) = page; }
+    else {
+        *info = &page.components[index];
+        (*info).page = page;
+    }
+    page.live++;
+    if page.live == page.capacity { entity_component_page_detach(page); }
+    return data;
+}
+
 // Claim a never-used slot of a page selected by its caller. A page
 // with dead slots stays on the ordinary free-list path.
 fn entity_page_tail(page: EntityComponentPage*): u8* {
@@ -851,6 +857,27 @@ fn entity_recent_component(pool: EntityComponentPool*, owner: Entity*, kind: Ent
     return entity_component_tail(page, owner, kind);
 }
 
+// Most components go into the first page of their kind with room, as entity_storage_reserve would
+// decide as well. Only it opens a page, and it looks for a nearer one for a small payload.
+fn entity_first_page_component(pool: EntityComponentPool*, owner: Entity*, kind: Entity*): EntityComponent* {
+    var size = kind.layout.data_size;
+    var alignment = convert(usize, kind.layout.data_alignment);
+    if size > EntityComponentPageBytes || alignment > EntityComponentPageBytes { return null; }
+    if alignment < sizeof(EntityComponent) { alignment = sizeof(EntityComponent); }
+    var page = *entity_component_pool_pages(pool, kind.id, align_up_power_of_two(size + sizeof(EntityComponent), alignment), true);
+    if page == null { return null; }
+    if page.stride < EntityCacheLine && owner.stage == null && owner.store.budget == null && page.free_slot == 0 && page.used != 0 {
+        var last = page.components[page.used - 1].owner;
+        if last != null && (owner.id >= last.id ? owner.id - last.id : last.id - owner.id) > page.capacity { return null; }
+    }
+    var info: EntityDetails* = null;
+    var component = bits(EntityComponent*, entity_page_take(page, &info)) - 1;
+    entity_component_bind(component, info);
+    info.owner = owner;
+    info.type = kind;
+    return component;
+}
+
 fn entity_component_allocate(owner: Entity*, type: Entity*, prepared: usize, error: WorkBudgetError*): EntityComponent* {
     var pool = owner.stage == null ? &owner.store.storage : bits(EntityComponentPool*, owner.stage);
     if owner.stage == null && owner.store.budget == null {
@@ -865,7 +892,8 @@ fn entity_component_allocate(owner: Entity*, type: Entity*, prepared: usize, err
         rows = type.instance_count + prepared;
     }
     if owner.stage != null && type.layout.stage_page_rows != 0 { rows = convert(usize, type.layout.stage_page_rows); }
-    var component: EntityComponent* = null;
+    var component = entity_first_page_component(pool, owner, type);
+    if component != null { *error = WorkBudgetError.None; return component; }
     entity_storage_reserve(pool, owner.store.budget, type.id, type.layout.data_size,
         convert(usize, type.layout.data_alignment), rows, EntityComponentPageBytes, &component, owner, error);
     if component != null { entity_component_details(component).owner = owner; entity_component_details(component).type = type; }
@@ -891,6 +919,10 @@ fn entity_owned_storage(pool: EntityComponentPool*, budget: WorkBudget*, count: 
     size: usize, alignment: usize, rows: usize, error: WorkBudgetError*): u8* {
     if size == 0 || count > ~convert(usize, 0) / size || alignment > compiler_buffer_alignment() {
         *error = WorkBudgetError.Invalid; return null;
+    }
+    if count * size <= EntityOwnedPageBytes {
+        var page = *entity_component_pool_pages(pool, 0, entity_owned_stride(count * size), false);
+        if page != null { *error = WorkBudgetError.None; return entity_page_take(page, null); }
     }
     return entity_storage_reserve(pool, budget, 0, count * size, compiler_buffer_alignment(),
         rows, EntityOwnedPageBytes, null, null, error);
@@ -1560,6 +1592,24 @@ fn entity_table_column(table: EntityTable*, id: usize): usize {
 }
 
 fn entity_kind_bit(id: usize): u64 { return convert(u64, 1) << convert(u64, id & 63); }
+
+// A set of kinds for entity_above. Two kinds can have the same bit.
+export fn entity_kinds(kind: Entity*): u64 { return kind == null ? 0 : entity_kind_bit(kind.id); }
+
+// The nearest entity, from this one upward, that can have a component of one of these kinds. Most
+// have none, and their table says so. The caller asks for the component itself.
+export fn entity_above(entity: Entity*, kinds: u64): Entity* {
+    for (; entity != null; entity = entity.parent) {
+        var table = entity.table;
+        if table != null && (table.kinds & kinds) != 0 { return entity; }
+        if entity.stage == null { continue; }
+        // What a stage has added stands behind the published components.
+        for (var i = table == null ? 0 : table.arity; i < entity.component_count; i++) {
+            if (entity_kind_bit(entity_component_details(entity.components[i]).type.id) & kinds) != 0 { return entity; }
+        }
+    }
+    return null;
+}
 
 fn entity_table_hash(id: usize): usize {
     id ^= id >> 16;

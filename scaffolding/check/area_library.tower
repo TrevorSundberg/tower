@@ -49,34 +49,21 @@ fn native_libraries(check: Check*): void {
     var suite = "--no-optimize --test-suffix _ci_test.tower"; var fast_suite = "--test-suffix _ci_test.tower";
     unit(check, "library/narrow-foreign", "tests/narrow_foreign_library.tower");
     unit(check, "library/work-owner", "tests/compiler_work_owner_provider.tower");
-    var files: NativeFile[46] = {
-        {"library/stack", null, "{texts}"},
-        {"library/queue", null, "{texts}"},
-        {"library/sha256", null, null},
-        {"library/arithmetic", null, null},
-        {"library/ar_archive", null, "core/utf8"},
-        {"library/base64", null, null},
-        {"library/hex_text", null, null},
-        {"library/decimal_text", null, null},
+    // Short ones, optimized as in a program of somebody who uses these modules. compiler/utf8.tower is core/utf8.
+    set(check, "tested", "library.stack_test library.queue_test library.sha256_test library.arithmetic_test library.ar_archive_test library.base64_test");
+    set(check, "tested", "{tested} library.hex_text_test library.decimal_text_test library.range_test library.temporal_region_test library.float_bits_test");
+    set(check, "tested", "{tested} library.float_text_test library.integer_bits_width_test library.crc32_test library.computer_test library.zip_archive_crc_test");
+    set(check, "tested", "{tested} library.gzip_test library.bytes_test library.work_graph_test library.work_budget_test library.entity_stage_ownership_test");
+    set(check, "tested", "{tested} compiler.utf8_test tests.decimal_round_trips_test tests.compiler_buffer_contract_test tests.entity_views_test tests.frame_clock");
+    // bytes_test has the functions of core/bytes, and entity_storage_finalizer is for the two with entities.
+    joined_tests(check, {name: "library/tests of small modules", ..default}, "{tested} tests.generic_registry_test tests.entity_storage_finalizer tools.target_pack_imports_test", "", null);
+    var files: NativeFile[19] = {
         {"library/libc", null, "{posix}"},
-        {"library/range", null, null},
-        {"library/temporal_region", null, null},
-        {"library/float_bits", null, null},
-        {"library/float_text", null, null},
-        {"compiler/utf8", null, null},
-        {"library/integer_bits", "--test-suffix _width_test.tower", null},
         {"library/simd128_test", null, null},
         {"library/sse2_test", null, null},
-        {"library/crc32", null, null},
-        {"library/computer", null, null},
-        {"library/zip_archive", "--test-suffix _crc_test.tower", "core/utf8"},
-        {"library/gzip", null, "core/utf8"},
         {"library/graph_components", null, "core/allocate-counted {texts}"},
-        {"library/work_graph", null, null},
         // In a suite its platform_read would meet the one of the old check's runtime.
         {"library/temporal_stdin_test", null, null},
-        {"library/work_budget", null, "{texts}"},
-        {"library/entity_stage", "--test-suffix _ownership_test.tower", "{texts}"},
         {"tests/library_suites/formats_suite", suite, "core/utf8"},
         {"tests/library_suites/values_suite", suite, "core/utf8"},
         {"tests/library_suites/json_suite", suite, "core/utf8"},
@@ -86,16 +73,10 @@ fn native_libraries(check: Check*): void {
         {"tests/library_suites/optimizer_suite", fast_suite, "{texts}"},
         {"tests/flexbox/layout_suite", suite, "{texts}"},
         {"tests/flexbox/style_suite", suite, "{texts}"},
-        {"tests/decimal_round_trips", null, null},
         {"tests/narrow_foreign", null, "library/narrow-foreign"},
-        {"tests/compiler_buffer_contract", null, "{texts}"},
         {"tests/compiler_buffer_owner", null, "{counted-parts}"},
         {"tests/compiler_work_owner", null, "library/work-owner {counted-parts}"},
         {"tests/work_arena_fault_fixture", null, "core/allocate-counted {texts}"},
-        {"tools/target_pack_imports_test", null, null},
-        {"tests/entity_views", null, null},
-        {"tests/frame_clock", null, null},
-        {"tests/generic_registry", null, null},
         {"tests/entity_store", null, "core/allocate-counted"}
     };
     foreach (var &file in &files) {

@@ -43,10 +43,17 @@ parse CorePointerArgument = $base:CoreCallArgument '*' | $base:CorePointerArgume
 parse CoreArguments = CoreCallArgument | CoreArguments ',' CoreCallArgument;
 parse CoreCall = $name:CoreLocation '(' $args:CoreArguments? ')';
 parse CoreOperand |= CoreCall | CoreAddress | CoreLoad;
-parse CoreFunction = 'fn' $name:Identifier '(' $params:CoreParameters? ')' ':' $type:CoreType $body:CoreBlock;
+// Behind the type of a function can stand how many bytes its variables get, or that it is the instruction
+// with the same name. Then what stands in { } has to do the same, for all who read no instructions.
+[contextual][keyword] token FrameSize = /frame/;
+[contextual][keyword] token InstructionWord = /instruction/;
+parse CoreFunctionMark = FrameSize '(' $frame:Number ')' | $instruction:InstructionWord;
+parse CoreFunction = 'fn' $name:Identifier '(' $params:CoreParameters? ')' ':' $type:CoreType $mark:CoreFunctionMark? $body:CoreBlock;
+// `var frame(48);` says it for the code outside of all functions. A function can have the name `frame`, too.
+parse CoreFrame = 'var' $name:Identifier '(' $frame:Number ')' ';';
 parse CoreReturn = 'return' $value:CoreOperand? ';';
 parse CoreCallStatement = $call:CoreCall ';';
-parse Statement |= CoreFunction | CoreReturn | CoreCallStatement;
+parse Statement |= CoreFunction | CoreFrame | CoreReturn | CoreCallStatement;
 
 [contextual][keyword] token FieldAlignment = /align/;
 parse CoreField = $name:Identifier ':' $type:CoreType ';'
@@ -64,8 +71,52 @@ parse Statement |= CoreEnum;
 
 // Raw memory and external symbols; safety policies can be layered above these.
 parse CoreExternal = 'extern' 'fn' $name:Identifier '(' $params:CoreParameters? ')' ':' $type:CoreType ';';
-parse CoreExport = 'export' 'fn' $name:Identifier '(' $params:CoreParameters? ')' ':' $type:CoreType $body:CoreBlock;
+parse CoreExport = 'export' 'fn' $name:Identifier '(' $params:CoreParameters? ')' ':' $type:CoreType $mark:CoreFunctionMark? $body:CoreBlock;
 parse Statement |= CoreExternal | CoreExport;
+
+// Blocks, loops, conditions and labels that hand values on, as Tower's instructions have them:
+//
+//     let last: u32 = loop (state: u32 = first, i: usize = 0) {
+//         let done = i == count;
+//         if done { break(state); }
+//         let next = i + 1;
+//         continue(step(state), next);
+//     }
+//
+// docs/tower-instructions.md explains each form, and semantic_regions.tower what becomes of it.
+// `let` is a name for a value. Nothing can change it, and it has no address. The empty CoreFixed says so:
+// a grammar with a `let` of its own can mean an ordinary variable. `place` puts a variable at one byte
+// of the frame, and writes nothing to it.
+[contextual][keyword] token VariablePlace = /place/;
+parse CoreFixed = ;
+parse CoreDeclare |= 'let' $name:Identifier ':' $type:CoreType '=' $value:CoreValue $fixed:CoreFixed ';'
+                    | 'let' $name:Identifier '=' $value:CoreValue $fixed:CoreFixed ';'
+                    | 'var' $name:Identifier ':' $type:CoreType VariablePlace '(' $place:Number ')' ';';
+// `break` and `continue` can name the block or loop that they mean. `yield` hands its values to the
+// innermost `if` or `switch` with results.
+parse CoreBreak |= 'break' '(' $values:CoreArguments ')' ';' | 'break' $target:Identifier ';'
+                 | 'break' $target:Identifier '(' $values:CoreArguments ')' ';';
+parse CoreContinue |= 'continue' '(' $values:CoreArguments ')' ';' | 'continue' $target:Identifier ';'
+                    | 'continue' $target:Identifier '(' $values:CoreArguments ')' ';';
+parse CoreYield = 'yield' '(' $values:CoreArguments ')' ';';
+// What a loop carries from one round to the next, with the values of the first round.
+parse CoreCarried = $name:Identifier ':' $type:CoreType '=' $value:CoreOperand;
+parse CoreCarriedValues = CoreCarried | CoreCarriedValues ',' CoreCarried;
+parse CoreCarryingLoop = 'loop' '(' $carried:CoreCarriedValues ')' $body:CoreBlock;
+// Runs the case with the constant. The last one stands for all other values.
+parse CoreCaseValue = Number | '-' Number | 'true' | 'false' | CoreLocation;
+parse CoreCaseValues = CoreCaseValue | CoreCaseValues '|' CoreCaseValue;
+parse CoreCase = $values:CoreCaseValues '=>' $body:CoreBlock;
+parse CoreSwitch = 'switch' $value:CoreOperand '{' $cases:CoreCase* '_' '=>' $fallback:CoreBlock '}';
+parse CoreNamedRegion = $label:Identifier ':' $region:CoreNamable;
+parse CoreNamable = CoreIf | CoreLoop | CoreCarryingLoop | CoreSwitch | CoreBlock;
+parse CoreResultRegion = CoreNamedRegion | CoreIf | CoreLoop | CoreCarryingLoop | CoreSwitch;
+parse CoreLetRegion = 'let' $name:Identifier ':' $type:CoreType '=' $region:CoreResultRegion
+                    | 'let' '(' $results:CoreParameters ')' '=' $region:CoreResultRegion;
+// `label(target, a: u32, b: u32);` names the values that `jump(target, 1, 2);` hands over. Without
+// values both are ordinary calls.
+parse CoreLabel = $name:CoreLocation '(' $args:CoreArguments ',' $values:CoreParameters ')' ';';
+parse Statement |= CoreLetRegion | CoreNamedRegion | CoreCarryingLoop | CoreSwitch | CoreYield | CoreLabel;
 
 // Attributes are ordinary staged typed values attached to a declaration.
 // The explicit aggregate spelling is also their canonical Foundation form.

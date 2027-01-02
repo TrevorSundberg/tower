@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
+import tower;
+import .library.byte_span;
+import .library.integer_bits;
+import .library.stable_sort;
+import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+import elf_types;
+import machine_parts;
+import machine_types;
+import machine_unwind;
+import macho_types;
+import object_symbols;
+
+// The object file of a program for macOS. macho_object.tower reads such files, and the numbers in
+// them have their names in macho_types.tower.
+
+var MachoFrameWidth: u32 = 8;            // An address in the table of frames takes so many bytes.
+var MachoBuildBytes: u64 = 24; var MachoSymbolsBytes: u64 = 24; var MachoRangesBytes: u64 = 80;
+var MachoFrameFlags: u32 = 1744830475;   // The linker keeps one of equal entries, and those of functions that it keeps.
+var MachoElevenZero: u64 = 720896;       // macOS 11.0, the first one for arm64.
+var MachoAll: u64 = 3;                   // Any x64 processor.
+
+// Everything in the file but what each symbol has of its own.
+// Upstream: llvm@23.1.8 llvm/lib/MC/MachObjectWriter.cpp MachObjectWriter::writeObject, MachObjectWriter::writeSegmentLoadCommand, MachObjectWriter::writeSection, MachObjectWriter::computeSymbolTable adapted
+fn macho_object_layout(o: MachineObject*): void {
+    var segments: u8*[MachinePartCount] = {"__TEXT", "__TEXT", "__DATA", "__DATA", "__TEXT", "__LD"};
+    var names: u8*[MachinePartCount] = {"__text", "__const", "__data", "__bss", "__eh_frame", "__compact_unwind"};
+    var flags: u32[MachinePartCount] = {MachoInstructions, 0, 0, MachoZeroFill, MachoFrameFlags, MachoDebugSection};
+    // All sections lie in one segment. Their addresses begin with 0, and the zeros come last.
+    var commands = MachoSegmentBytes + MachinePartCount * MachoSectionBytes + MachoBuildBytes + MachoSymbolsBytes + MachoRangesBytes;
+    var most: u32 = 8;
+    foreach (var &part in &o.parts) { if part.alignment > most { most = part.alignment; } }
+    var start = align_up_power_of_two(MachoHeaderBytes + commands, convert(u64, most));
+    machine_append(o, &o.file, null, convert(usize, machine_layout(o, start, MachoRelocBytes, maxof(u64))));
+    var end = start; var zeros = machine_part(o, MachinePartKind.Zeros);
+    foreach (var &part in &o.parts) { if part != zeros { part.address = part.at - start; if part.at + part.size > end { end = part.at + part.size; } } }
+    zeros.address = align_up_power_of_two(end - start, convert(u64, zeros.alignment));
+
+    // The symbols: first what nobody else sees, then what others find here, and then what they have.
+    var symbols = convert(u64, o.file.length); var count: u32 = 0; var ends: u32[3];
+    machine_name(o, "", "");
+    for (var i: u32 = 0 .. 4) {
+        var part = &o.parts[i];
+        part.number = count;
+        for (var k: u32 = 0 .. machine_landmarks(o, part)) {
+            var name: u8[16];
+            macho_symbol(o, machine_name(o, "", machine_landmark_name(&name[0], count++)), MachoDefined, i + 1, part.address + (convert(u64, k) << MachineLandmark));
+        }
+    }
+    var named: vector(MachoNamed) = default; defer vector_dispose(&named);
+    for (var pass: u32 = 0 .. 3) {
+        named.length = 0;
+        for (var i: u32 = 1 .. convert(u32, o.symbols.symbols.length)) {
+            var turn: u32 = !machine_is_public(&o.symbols.symbols.data[i]) ? 0 : o.spots.data[i].part != 0 ? 1 : 2;
+            if turn != pass || !machine_has_name(o, i) { continue; }
+            if !vector_push(&named, {name: object_name(o.symbols, i), symbol: i}) { o.error = WorkBudgetError.Memory; return; }
+        }
+        if pass != 0 && named.length != 0 {
+            var scratch: vector(MachoNamed) = default; defer vector_dispose(&scratch);
+            if !vector_reserve(&scratch, named.length) { o.error = WorkBudgetError.Memory; return; }
+            stable_sort(named.data, scratch.data, named.length);
+        }
+        foreach (var &entry in &named) {
+            var spot = &o.spots.data[entry.symbol];
+            macho_symbol(o, machine_name(o, "_", entry.name), pass == 0 ? MachoDefined : pass == 1 ? MachoDefined | MachoExternal : MachoExternal, spot.part, spot.part == 0 ? 0 : o.parts[spot.part - 1].address + spot.at);
+            spot.number = count++;
+        }
+        ends[pass] = count;
+    }
+    var texts = convert(u64, machine_append(o, &o.file, o.names.data, o.names.length));
+    if !machine_object_fine(o) { return; }
+
+    var file = o.file.data;
+    elf_put(file, 0, 4, MachoMagic); elf_put(file, MachoHeaderAt.Cpu, 4, convert(u64, o.arm64 ? MachoCpu.Arm64 : MachoCpu.X64)); elf_put(file, MachoHeaderAt.Subtype, 4, o.arm64 ? 0 : MachoAll);
+    elf_put(file, MachoHeaderAt.Type, 4, MachoObjectKind); elf_put(file, MachoHeaderAt.Commands, 4, 4); elf_put(file, MachoHeaderAt.CommandBytes, 4, commands);
+    var at = file + MachoHeaderBytes; var all: u64 = 7;   // Everything is allowed there.
+    macho_command_start(at, MachoCommand.Segment, MachoSegmentBytes + MachinePartCount * MachoSectionBytes);
+    elf_put(at, 32, 8, zeros.address + zeros.size); elf_put(at, 40, 8, start); elf_put(at, 48, 8, end - start); elf_put(at, 56, 4, all); elf_put(at, 60, 4, all); elf_put(at, 64, 4, 6);
+    at += MachoSegmentBytes;
+    for (var i: u32 = 0 .. MachinePartCount) {
+        var part = &o.parts[i];
+        for (var k: usize = 0; names[i][k] != 0; k++) { at[k] = names[i][k]; }
+        for (var k: u64 = 0; segments[i][k] != 0; k++) { at[convert(u64, MachoSectionAt.Segment) + k] = segments[i][k]; }
+        elf_put(at, MachoSectionAt.Address, 8, part.address); elf_put(at, MachoSectionAt.Size, 8, part.size); elf_put(at, MachoSectionAt.Data, 4, part == zeros ? 0 : part.at);
+        elf_put(at, MachoSectionAt.Align, 4, trailing_zeros(part.alignment)); elf_put(at, MachoSectionAt.Relocations, 4, part.relocations == 0 ? 0 : part.relocations_at);
+        elf_put(at, MachoSectionAt.RelocationCount, 4, part.relocations); elf_put(at, MachoSectionAt.Flags, 4, flags[i]);
+        at += MachoSectionBytes;
+    }
+    macho_command_start(at, MachoCommand.Build, MachoBuildBytes);
+    elf_put(at, 8, 4, 1); elf_put(at, 12, 4, MachoElevenZero);
+    at += MachoBuildBytes;
+    macho_command_start(at, MachoCommand.Symbols, MachoSymbolsBytes);
+    elf_put(at, 8, 4, symbols); elf_put(at, 12, 4, count); elf_put(at, 16, 4, texts); elf_put(at, 20, 4, convert(u64, o.names.length));
+    at += MachoSymbolsBytes;
+    macho_command_start(at, MachoCommand.DynamicSymbols, MachoRangesBytes);
+    elf_put(at, 12, 4, ends[0]); elf_put(at, 16, 4, ends[0]); elf_put(at, 20, 4, ends[1] - ends[0]); elf_put(at, 24, 4, ends[1]); elf_put(at, 28, 4, ends[2] - ends[1]);
+}
+struct MachoNamed { name: u8*; symbol: u32; }
+fn MachoNamed_compare(left: MachoNamed, right: MachoNamed): i32 {
+    var i: usize = 0;
+    while left.name[i] == right.name[i] && left.name[i] != 0 { i++; }
+    return convert(i32, left.name[i]) - convert(i32, right.name[i]);
+}
+fn macho_command_start(at: u8*, command: MachoCommand, bytes: u64): void { elf_put(at, 0, 4, convert(u64, command)); elf_put(at, 4, 4, bytes); }
+fn macho_symbol(o: MachineObject*, name: u32, kind: u8, section: u32, address: u64): void {
+    machine_word(o, &o.file, name, 4); machine_word(o, &o.file, kind, 1); machine_word(o, &o.file, section, 1); machine_word(o, &o.file, 0, 2); machine_word(o, &o.file, address, 8);
+}
+
+// On x64 what is added to a symbol stands at the place itself. On arm64 a relocation of its own says it,
+// in front of the other one. The linker knows where the address of a symbol lies, so nothing is added there.
+fn macho_needs_add(o: MachineObject*, note: MachineNote*, target: MachineTarget): bool {
+    return o.arm64 && target.add != 0 && (note.link == MachineLink.Page || note.link == MachineLink.Low || note.link == MachineLink.Call);
+}
+// Upstream: llvm@23.1.8 llvm/lib/Target/X86/MCTargetDesc/X86MachObjectWriter.cpp X86MachObjectWriter::RecordX86_64Relocation adapted
+// Upstream: llvm@23.1.8 llvm/lib/Target/AArch64/MCTargetDesc/AArch64MachObjectWriter.cpp AArch64MachObjectWriter::recordRelocation adapted
+fn macho_object_note(o: MachineObject*, entry: u32, at: u64, note: MachineNote*, target: MachineTarget): void {
+    var code = machine_part(o, MachinePartKind.Code);
+    if !o.arm64 {
+        machine_store(o.file.data + code.at + at, bits(u64, target.add) - note.after, 4);
+        var kind = MachoX64Reloc.Signed;
+        if note.link == MachineLink.Call { kind = MachoX64Reloc.Branch; }
+        else if note.link == MachineLink.Table { kind = MachoX64Reloc.GotLoad; }
+        else if note.after != 0 { kind = note.after == 1 ? MachoX64Reloc.Signed1 : note.after == 2 ? MachoX64Reloc.Signed2 : MachoX64Reloc.Signed4; }
+        macho_relocation(o, code, entry, at, target.number, true, 2, true, convert(u32, kind));
+        return;
+    }
+    var next = entry;
+    if macho_needs_add(o, note, target) { macho_relocation(o, code, next++, at, bits(u32, convert(i32, target.add)) & MachoRelocSymbolMask, false, 2, false, convert(u32, MachoArmReloc.Addend)); }
+    var near = note.link == MachineLink.Low || note.link == MachineLink.TableLow;
+    var kind = note.link == MachineLink.Call ? MachoArmReloc.Branch : note.link == MachineLink.Page ? MachoArmReloc.Page : note.link == MachineLink.Low ? MachoArmReloc.PageOffset
+        : note.link == MachineLink.TablePage ? MachoArmReloc.GotPage : MachoArmReloc.GotOffset;
+    macho_relocation(o, code, next, at, target.number, !near, 2, true, convert(u32, kind));
+}
+// At this place in the data stands the address of something.
+fn macho_object_address(o: MachineObject*, entry: u32, at: u64, target: MachineTarget): void {
+    var part = machine_part(o, MachinePartKind.Data);
+    machine_store(o.file.data + part.at + at, bits(u64, target.add), 8);
+    macho_relocation(o, part, entry, at, target.number, false, 3, true, 0);
+}
+fn macho_object_frame(o: MachineObject*, f: MachineFunction*, spot: MachineSpot*): void {
+    var callers = machine_part(o, MachinePartKind.Callers); var address = machine_part(o, MachinePartKind.Code).address + spot.at;
+    var at = convert(u64, spot.caller) * CompactBytes; var entry = o.file.data + callers.at + at;
+    machine_store(entry, address, 8); machine_store(entry + 8, f.bytes, 4); machine_store(entry + 12, compact_frame(f, o.arm64), 4);
+    // The address is that of this file, and the linker adds how far the section moves.
+    macho_relocation(o, callers, spot.caller, at, 1, false, 3, false, 0);
+    if spot.frame_bytes == 0 { return; }
+    var frames = machine_part(o, MachinePartKind.Frames); var b: FrameBytes = {at: o.file.data + frames.at + spot.frame, ..default};
+    dwarf_entry(&b, f, o.arm64, MachoFrameWidth, spot.frame, address - (frames.address + spot.frame + 8), spot.frame_bytes);
+}
+fn macho_relocation(o: MachineObject*, part: MachinePart*, entry: u32, at: u64, number: u32, near: bool, size: u32, external: bool, kind: u32): void {
+    var place = part.relocations_at + entry * MachoRelocBytes;
+    elf_put(o.file.data, place, 4, at);
+    elf_put(o.file.data, place + 4, 4, number | (near ? 1 : 0) << MachoRelocPcShift | size << MachoRelocLengthShift | (external ? 1 : 0) << MachoRelocExternShift | kind << MachoRelocTypeShift);
+}

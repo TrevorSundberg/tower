@@ -1,0 +1,43 @@
+import tower;
+import ..tests.engines.common;
+import ..host.memory;
+import ..host.work_dispatch;
+import ..host.work_portable;
+import .intgine.crude_port.circle_scene_fixture;
+import .intgine.crude_port.physics.colliders;
+import .intgine.crude_port.simulation;
+import .intgine.crude_port.switchable_components;
+import .intgine.crude_port.transform_store;
+import library.entity_types;
+
+// 256 circles and as many obstacles: each tick finds which of them touch, as the simulation of a
+// game does it. The input says how many ticks. ../intgine/crude_port has the comparison with C#.
+var Circles: usize = 256; var Unit: i64 = 4294967296;
+export fn abort(): void { trap("A block of memory is damaged", 1); }
+struct Mover { member: Member; shape: CircleShape*; }
+fn play(ticks: u64, sum: Sum*): void {
+    var scene: CircleScene = default; open_scene(&scene, Circles * 2 + 4); defer close_scene(&scene);
+    var world = &scene.sim.world; world.work.serial_order = true;
+    var movers: Mover[256];
+    for (var i: usize = 0 .. Circles) {
+        var x = i * 197 % Circles; var y = i * 73 % 31;
+        var member = add_member(&scene, {position: {x: {raw: convert(i64, x * 3) * Unit}, y: {raw: convert(i64, y * 3) * Unit}}, ..default});
+        var shape = add_switchable(member.node, world.kinds.mobile, default, true);
+        *shape = {radius: {raw: Unit}, filter: {layer: 1, collides: 2, contacts: 2, ..default}, ..default};
+        movers[i] = {member: member, shape: shape};
+        var wall = add_member(&scene, {position: {x: {raw: convert(i64, i * 313 % Circles * 3 + 1) * Unit}, y: {raw: convert(i64, i * 29 % 31 * 3) * Unit}}, ..default});
+        var obstacle = add_switchable(wall.node, world.kinds.obstacle, default, true);
+        *obstacle = {radius: {raw: Unit}, layer: 2, collides: 1};
+    }
+    for (var tick = hidden(0); tick < ticks; tick++) {
+        scene.sim.frame = convert(i32, tick);
+        simulation_update(&scene.sim, circle_update);
+        for (var i: usize = 0 .. Circles) {
+            var hits = &movers[i].shape.hits; sum.any(hits.count);
+            for (var j: i16 = 0; j < hits.count; j++) { sum.any(hits.items[j].other); sum.any(hits.items[j].overlap.raw); }
+        }
+    }
+}
+var result: Sum = default;
+play(number(), &result);
+show("circles", result.value);

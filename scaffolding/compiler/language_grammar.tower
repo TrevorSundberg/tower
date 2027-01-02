@@ -299,7 +299,7 @@ fn language_ancestor(node: void*, label: u8*): void* {
         if depth == 256 {
             return null;
         }
-        if sem_is(node, label) {
+        if sem_equal(sem_label(node), label) {
             return node;
         }
         node = sem_parent(node);
@@ -485,7 +485,7 @@ fn language_grammar_details(q: CompletionQuery*, leaf: void*, node: void*): void
             kind = "replacement";
             description = "Replaces a matched alternative with this parsed template; captured nodes are substituted before type checking.";
         }
-        if sem_is(sem_parent(leaf), "GrammarAlternatives") {
+        if sem_is(sem_parent(leaf), Rule.GrammarAlternatives) {
             kind = "alternative separator";
             description = "Separates alternative sequences accepted by this rule; order is not silent conflict priority.";
         }

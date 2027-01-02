@@ -167,7 +167,6 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
         var graph_bytes: usize = 0;
         var graph_owners: usize = 0;
         fast_storage_owner(&probe.machine.frames, &budget, &graph_bytes, &graph_owners);
-        fast_storage_owner(&probe.machine.node_cache, &budget, &graph_bytes, &graph_owners);
         foreach(var &frame in &probe.machine.frames) {
             fast_storage_owner(&frame.tasks, &budget, &graph_bytes, &graph_owners);
             fast_storage_owner(&frame.values, &budget, &graph_bytes, &graph_owners);

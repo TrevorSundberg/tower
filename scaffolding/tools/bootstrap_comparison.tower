@@ -210,12 +210,11 @@ fn bootstrap_comparison_target(context: BootstrapComparison*, name: u8*, target:
     return bootstrap_comparison_equal(context.directory, before.data, after.data, ".o") && ir_equal;
 }
 
-// Why today's compiler writes another text for LLVM and other machine code for a unit than the pinned one, or
-// null. In the new check the compiler compiles itself instead, see area_generations.tower.
+// Why today's compiler writes another text for LLVM and other machine code for a unit than the one in
+// bootstrap/first.txt, or null. In the new check the compiler compiles itself instead, see area_generations.tower.
 fn bootstrap_changed_code(name: u8*): u8* {
-    // The two smallest units have neither a shift nor a condition with && or ||. In the others large frames
-    // touch their pages too, and errors have the place of their statement.
-    return strcmp(name, "utf8") == 0 || strcmp(name, "bytes") == 0 ? null : "shifts stay shifts, and && and || in a condition jump directly";
+    // All units that are compared here. It ends when first.txt names a compiler that does the same.
+    return bootstrap_unit(name) == BootstrapUnit.Unknown ? null : "LLVM runs a shorter list of passes over programs that aren't recorded";
 }
 
 struct BootstrapTarget {

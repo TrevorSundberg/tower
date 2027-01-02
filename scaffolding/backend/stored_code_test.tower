@@ -1,0 +1,288 @@
+import tower;
+import library.testing;
+import .host.result_store_types;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.sha256;
+import .library.vector;
+import .library.work_budget_types;
+import bindings;
+import codegen_types;
+import context;
+import import_bindings;
+import stored_code;
+import text;
+import use_order;
+
+extern fn puts(text: u8*): i32;
+extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
+extern fn LLVMParseIRInContext(context: void*, buffer: void*, module: void**, error: u8**): i32;
+extern fn LLVMWriteBitcodeToMemoryBuffer(module: void*): void*;
+extern fn LLVMParseBitcodeInContext(context: void*, buffer: void*, module: void**, error: u8**): i32;
+extern fn LLVMSetOperand(user: void*, index: u32, value: void*): void;
+extern fn LLVMInitializeX86TargetInfo(): void;
+extern fn LLVMInitializeX86Target(): void;
+extern fn LLVMInitializeX86TargetMC(): void;
+extern fn LLVMInitializeX86AsmPrinter(): void;
+
+// The backend asks the checker for this text. Nothing here runs out of anything.
+export fn sem_resource_message(error: WorkBudgetError): u8* { return "no more room"; }
+
+fn program(): u8* {
+    return "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n@number = internal global i32 7, align 4\n@table = constant [3 x ptr] [ptr @number, ptr getelementptr (i8, ptr @number, i64 2), ptr @number]\ndeclare i32 @elsewhere(i32)\ndefine i32 @work(i32 %a, i1 %c) #0 {\nentry:\n  %x = add i32 %a, 41\n  br i1 %c, label %left, label %right\nleft:\n  %l = mul i32 %x, %a\n  br label %join\nright:\n  %r = call i32 @elsewhere(i32 %x)\n  br label %join\njoin:\n  %p = phi i32 [ %l, %left ], [ %r, %right ]\n  %v = load i32, ptr @number\n  %w = load i16, ptr getelementptr (i8, ptr @number, i64 2)\n  %s = add i32 %p, %x\n  %u = add i32 %s, %v\n  %e = zext i16 %w to i32\n  %y = add i32 %u, %e\n  %z = call i32 @elsewhere(i32 %y)\n  %q = add i32 %z, %x\n  ret i32 %q\n}\nattributes #0 = { nounwind \"target-cpu\"=\"x86-64\" }\n";
+}
+fn read_module(context: void*, text: u8*, length: usize): void* {
+    var module: void* = null; var message: u8* = null;
+    if LLVMParseIRInContext(context, LLVMCreateMemoryBufferWithMemoryRangeCopy(text, length, "text"), &module, &message) != 0 { puts(message); assert(false); }
+    return module;
+}
+
+// Who uses each value, from the front of its list: for each instruction its number, and for a constant what it is.
+fn user_number(module: void*, user: void*): u64 {
+    var number: u64 = 1;
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) { if i == user { return number; } number++; }
+        }
+    }
+    return 1000 + convert(u64, LLVMGetValueKind(user));
+}
+fn users_of(module: void*, value: void*, sum: u64): u64 {
+    for (var use = LLVMGetFirstUse(value); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        var number = user_number(module, user);
+        sum = (sum ^ number) * 1099511628211;
+        // An address within a variable has users too.
+        if number >= 1000 && LLVMIsAGlobalVariable(user) == null { sum = users_of(module, user, sum); }
+    }
+    return sum;
+}
+extern fn LLVMIsAGlobalVariable(value: void*): void*;
+fn order_of(module: void*): u64 {
+    var sum: u64 = 1469598103934665603;
+    for (var global = LLVMGetFirstGlobal(module); global != null; global = LLVMGetNextGlobal(global)) { sum = users_of(module, global, sum); }
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        sum = users_of(module, function, sum);
+        for (var i: u32 = 0 .. LLVMCountParams(function)) { sum = users_of(module, LLVMGetParam(function, i), sum); }
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            sum = users_of(module, LLVMBasicBlockAsValue(block), sum);
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) { sum = users_of(module, i, sum); }
+        }
+    }
+    return sum;
+}
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+// Every operand of every user again, from the last user to the first. So the first user comes first in each list. Who reads
+// a module puts the last one there.
+fn mix_users(user: void*): void {
+    for (var i = LLVMGetNumOperands(user); i > 0; i--) {
+        var value = LLVMGetOperand(user, convert(u32, i - 1));
+        if LLVMIsAConstantExpr(value) != null { mix_users(value); }
+        LLVMSetOperand(user, convert(u32, i - 1), value);
+    }
+}
+extern fn LLVMIsAConstantExpr(value: void*): void*;
+extern fn LLVMGetLastFunction(module: void*): void*;
+extern fn LLVMGetPreviousFunction(function: void*): void*;
+extern fn LLVMGetLastBasicBlock(function: void*): void*;
+extern fn LLVMGetPreviousBasicBlock(block: void*): void*;
+extern fn LLVMGetLastInstruction(block: void*): void*;
+extern fn LLVMGetPreviousInstruction(instruction: void*): void*;
+fn mix_module(module: void*): void {
+    for (var function = LLVMGetLastFunction(module); function != null; function = LLVMGetPreviousFunction(function)) {
+        for (var block = LLVMGetLastBasicBlock(function); block != null; block = LLVMGetPreviousBasicBlock(block)) {
+            for (var i = LLVMGetLastInstruction(block); i != null; i = LLVMGetPreviousInstruction(i)) { mix_users(i); }
+        }
+    }
+}
+
+// After the walk, the order of the users follows from the text alone: after some other order, and after bitcode.
+test() {
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var length = text_length(program());
+    var module = read_module(context, program(), length);
+    settle_use_order(module);
+    var settled = order_of(module);
+    settle_use_order(module);
+    assert(order_of(module) == settled);
+    mix_module(module);
+    assert(order_of(module) != settled);
+    settle_use_order(module);
+    assert(order_of(module) == settled);
+    mix_module(module);
+    var bitcode = LLVMWriteBitcodeToMemoryBuffer(module);
+    LLVMDisposeModule(module);
+    var message: u8* = null;
+    assert(LLVMParseBitcodeInContext(context, bitcode, &module, &message) == 0);
+    LLVMDisposeMemoryBuffer(bitcode);
+    assert(order_of(module) != settled);
+    settle_use_order(module);
+    assert(order_of(module) == settled);
+    LLVMDisposeModule(module);
+}
+
+// Another word at one place of the program. Both have the same length.
+struct Change { before: u8*; after: u8*; }
+fn changed_program(change: Change, out: vector(u8)*): void {
+    backend_text(out, program());
+    var length = text_length(change.before); var places: usize = 0;
+    for (var at: usize = 0; length != 0 && at + length < out.length; at++) {
+        if memcmp(out.data + at, change.before, length) != 0 { continue; }
+        for (var i: usize = 0 .. length) { out.data[at + i] = change.after[i]; }
+        places++;
+        break;
+    }
+    assert(length == 0 || places == 1);
+}
+struct Setting { triple: u8*; cpu: u8*; features: u8*; layout_of: u8*; codegen: BackendCodegen; relocation: u32; code_model: u32; }
+fn usual(): Setting {
+    return {triple: "x86_64-unknown-linux-gnu", cpu: "x86-64", features: "", layout_of: "x86_64-unknown-linux-gnu", codegen: BackendCodegen.Default, relocation: 2, ..default};
+}
+fn machine_for(triple: u8*, setting: Setting*): void* {
+    var target: void* = null; var error: u8* = null;
+    assert(LLVMGetTargetFromTriple(triple, &target, &error) == 0);
+    return LLVMCreateTargetMachine(target, triple, setting.cpu, setting.features, convert(u32, setting.codegen), setting.relocation, setting.code_model);
+}
+fn open_targets(): void { LLVMInitializeX86TargetInfo(); LLVMInitializeX86Target(); LLVMInitializeX86TargetMC(); LLVMInitializeX86AsmPrinter(); }
+fn open_backend(b: Backend*, setting: Setting*, change: Change, results: ResultStore*): void {
+    *b = default;
+    b.context = LLVMContextCreate();
+    b.machine = machine_for(setting.triple, setting);
+    var other = machine_for(setting.layout_of, setting);
+    b.layout = LLVMCreateTargetDataLayout(other);
+    LLVMDisposeTargetMachine(other);
+    b.codegen = setting.codegen; b.relocation = setting.relocation; b.code_model = setting.code_model;
+    b.discard_ir = true;
+    b.results = results;
+    var text: vector(u8) = default; defer vector_dispose(&text);
+    changed_program(change, &text);
+    b.module = read_module(b.context, text.data, text.length);
+}
+fn close_backend(b: Backend*): void {
+    if b.object != null { LLVMDisposeMemoryBuffer(b.object); }
+    LLVMDisposeTargetData(b.layout);
+    LLVMDisposeModule(b.module); LLVMDisposeTargetMachine(b.machine); LLVMContextDispose(b.context);
+}
+
+// Everything that LLVM reads has its part in the key. So another value at one place is another key.
+test() {
+    open_targets();
+    var keys: vector(Sha256Digest) = default; defer vector_dispose(&keys);
+    var store: ResultStore = default;
+    var changes: Change[12] = {{"", ""}, {"add i32 %a, 41", "add i32 %a, 42"}, {"internal global i32 7", "internal global i32 8"},
+        {"i32 7, align 4", "i32 7, align 8"}, {"= constant [3", "= global   [3"}, {"nounwind", "minsize "}, {"\"target-cpu\"=\"x86-64\"", "\"target-cpu\"=\"corei7\""},
+        {"phi i32 [ %l, %left ], [ %r, %right ]", "phi i32 [ %r, %right ], [ %l, %left ]"}, {"add i32 %s, %v", "sub i32 %s, %v"}, {"i64 2), ptr @number]", "i64 3), ptr @number]"},
+        {"-n8:16:32:64-", "-n8:16:32:16-"}, {"x86_64-unknown-linux", "x86_64-unknown-haiku"}};
+    for (var i: usize = 0 .. countof(changes)) {
+        var setting = usual(); var b: Backend;
+        open_backend(&b, &setting, changes[i], &store);
+        vector_push(&keys, stored_key(&b, "step", "passes"));
+        if i == 0 {
+            var again = stored_key(&b, "step", "passes");
+            assert(same_key(&again, &keys.data[0]));
+            vector_push(&keys, stored_key(&b, "stop", "passes"));
+            vector_push(&keys, stored_key(&b, "step", "passez"));
+            store.maker.bytes[31] = 1;
+            vector_push(&keys, stored_key(&b, "step", "passes"));
+            store.maker.bytes[31] = 0;
+            LLVMSetValueName2(LLVMGetNamedFunction(b.module, "elsewhere"), "elsewhat", 8);
+            vector_push(&keys, stored_key(&b, "step", "passes"));
+        }
+        close_backend(&b);
+    }
+    for (var i: u32 = 0 .. 8) {
+        var setting = usual(); var b: Backend;
+        match i {
+            0 => { setting.triple = "x86_64-pc-windows-msvc"; }
+            1 => { setting.cpu = "x86-64-v3"; }
+            2 => { setting.features = "+avx"; }
+            3 => { setting.layout_of = "i386-unknown-linux-gnu"; }
+            4 => { setting.codegen = BackendCodegen.None; }
+            5 => { setting.relocation = 1; }
+            6 => { setting.features = "-v3"; } // The processor and this are one text together, as the other processor's name.
+            _ => { setting.code_model = 6; }
+        }
+        open_backend(&b, &setting, {"", ""}, &store);
+        vector_push(&keys, stored_key(&b, "step", "passes"));
+        close_backend(&b);
+    }
+    assert(keys.length == countof(changes) + 4 + 8);
+    for (var i: usize = 0 .. keys.length) { for (var k: usize = 0 .. i) { assert(!same_key(&keys.data[i], &keys.data[k])); } }
+}
+fn same_key(a: Sha256Digest*, b: Sha256Digest*): bool { return memcmp(&a.bytes[0], &b.bytes[0], Sha256DigestBytes) == 0; }
+
+fn is_settled(module: void*): bool {
+    var order = order_of(module);
+    settle_use_order(module);
+    return order_of(module) == order;
+}
+fn mix_again(module: void*): void {
+    var order = order_of(module);
+    mix_module(module);
+    assert(order_of(module) != order);
+}
+
+// A store in memory. It can spoil what it gives. Each time that somebody asks it, LLVM would work next, so
+// the order of the users has to be settled.
+struct Kept { key: Sha256Digest; bytes: ByteBuffer; }
+struct Memory { backend: Backend*; kept: vector(Kept); found: usize; spoils: bool; }
+fn memory_find(context: void*, key: Sha256Digest*, memory: ByteBuffer*, result: ByteSpan*): bool {
+    var all = bits(Memory*, context);
+    assert(is_settled(all.backend.module));
+    foreach (var &one in &all.kept) {
+        if !same_key(&one.key, key) { continue; }
+        memory.length = 0;
+        bytes_append(memory, one.bytes.data, one.bytes.length);
+        if all.spoils { memory.data[0] = 1; }
+        *result = {data: memory.data, length: memory.length};
+        all.found++;
+        return true;
+    }
+    return false;
+}
+fn memory_keep(context: void*, key: Sha256Digest*, result: ByteSpan): void {
+    var one: Kept = {key: *key, ..default};
+    bytes_append(&one.bytes, result.data, result.length);
+    vector_push(&bits(Memory*, context).kept, one);
+}
+fn object_with(results: ResultStore*, out: ByteBuffer*): void {
+    var setting = usual(); var b: Backend;
+    open_backend(&b, &setting, {"", ""}, results);
+    if results != null { bits(Memory*, results.context).backend = &b; }
+    var options = LLVMCreatePassBuilderOptions(); var message: u8* = null;
+    mix_again(b.module);
+    assert(stored_passes(&b, "default<O2>", options) == null && is_settled(b.module));
+    mix_again(b.module);
+    assert(stored_object(&b, &message) == 0);
+    LLVMDisposePassBuilderOptions(options);
+    out.length = 0;
+    bytes_append(out, LLVMGetBufferStart(b.object), LLVMGetBufferSize(b.object));
+    close_backend(&b);
+}
+fn same_bytes(a: ByteBuffer*, b: ByteBuffer*): bool { return a.length == b.length && memcmp(a.data, b.data, a.length) == 0; }
+
+// The same object without a store, with an empty one, with a full one, and when LLVM can't read what the store gives.
+test() {
+    open_targets();
+    var memory: Memory = default; var store: ResultStore = {context: &memory, find: memory_find, keep: memory_keep, ..default};
+    var without: ByteBuffer = default; var object: ByteBuffer = default;
+    defer { foreach (var &one in &memory.kept) { bytes_dispose(&one.bytes); } vector_dispose(&memory.kept); bytes_dispose(&without); bytes_dispose(&object); }
+    object_with(null, &without);
+    assert(without.length > 400);
+    object_with(&store, &object);
+    assert(same_bytes(&without, &object) && memory.kept.length == 2 && memory.found == 0);
+    object_with(&store, &object);
+    assert(same_bytes(&without, &object) && memory.kept.length == 2 && memory.found == 2);
+    // Without the passes' result, only the object comes from the store.
+    memory.kept.data[0].key.bytes[0] ^= 1;
+    object_with(&store, &object);
+    assert(same_bytes(&without, &object) && memory.kept.length == 3 && memory.found == 3);
+    memory.kept.length = 1;
+    bytes_dispose(&memory.kept.data[0].bytes); memory.kept.length = 0;
+    object_with(&store, &object);
+    memory.kept.data[1].key.bytes[0] ^= 1;
+    memory.spoils = true;
+    object_with(&store, &object);
+    assert(same_bytes(&without, &object) && memory.found == 4);
+}

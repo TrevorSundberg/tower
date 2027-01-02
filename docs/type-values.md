@@ -36,7 +36,8 @@ internal calls/returns, aggregate fields, `==` and `!=` are supported. Equality
 uses the existing type identity rules: transparent aliases compare equal, while
 separate nominal struct declarations remain distinct. Arithmetic, numeric casts,
 printing a private type number, and a bare zero `default` for a type value are
-rejected. Initialize a type value with an actual type.
+rejected. Initialize a type value with an actual type, or with `null` for none.
+A variable without a first value holds anything, like one of any other type.
 
 Pointer suffixes remain type spelling: `return T*;` is not a value expression.
 Use `return type_value(T*);` to return that descriptor, or

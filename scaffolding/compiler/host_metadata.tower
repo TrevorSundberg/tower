@@ -169,6 +169,7 @@ fn compiler_node_copy_metadata_owned_result(source: Entity*, destination: Entity
         error = node_match_set_label_result(target, parser_match_get_label(span));
         if error != WorkBudgetError.None { return error; }
         target.id = span.id;
+        target.name = span.name;
         target.start = span.start;
         target.length = span.length;
         target.rule = span.rule;
@@ -199,6 +200,7 @@ export fn compiler_node_copy_metadata_staged_result(source: Entity*, destination
         error = node_match_set_label_result(target, parser_match_get_label(span));
         if error != WorkBudgetError.None { return error; }
         target.id = span.id;
+        target.name = span.name;
         target.start = span.start;
         target.length = span.length;
         target.rule = span.rule;

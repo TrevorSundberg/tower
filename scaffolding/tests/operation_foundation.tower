@@ -1,0 +1,250 @@
+import tower;
+import operation_difference;
+import operation_forms;
+import operation_random;
+import proof_program;
+import .compiler.compiler_kernel;
+import .compiler.format_operations;
+import .compiler.foundation_types;
+import .compiler.operation_body;
+import .compiler.operation_check;
+import .compiler.operation_program;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.entity_types;
+import .library.libc;
+import .library.text_builder;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_pool;
+
+// Writes the rows of programs as Foundation, compiles each text, and compares the rows that this
+// makes with the first ones.
+//
+//     operation_foundation ROOT DEPFILE FILE...            files below ROOT, the folder with bedrock.tower
+//     operation_foundation ROOT DEPFILE --text FILE...     shows the texts, too
+//     operation_foundation ROOT DEPFILE --with sqrt FILE   the rows of the file have to hold this operation
+//     operation_foundation ROOT DEPFILE --forms            the text of the rows in operation_forms.tower
+//     operation_foundation ROOT DEPFILE --random 200       200 programs with the rows of operation_random.tower
+//     operation_foundation ROOT DEPFILE --seed 57          only the one with this number
+//
+// DEPFILE gets the list of the files that it has read.
+struct TextTrial {
+    root: ProofRoot;
+    shows: bool;
+    wanted: vector(u8*);   // By --with, for the next file.
+    programs: usize; failed: usize;
+    functions: usize; rows: usize;
+}
+// A program with its rows.
+struct TextProgram { compiled: ProofProgram*; rows: OpProgram; }
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 4 { puts("usage: operation_foundation ROOT DEPFILE [--text] FILE..."); return 2; }
+    var t: TextTrial = {root: {path: argv[1], ..default}, ..default};
+    for (var i: i32 = 3; i < argc; i++) {
+        if strcmp(argv[i], "--text") == 0 { t.shows = true; continue; }
+        if strcmp(argv[i], "--forms") == 0 { trial_forms(&t); continue; }
+        if i + 1 < argc && strcmp(argv[i], "--with") == 0 { i++; if !t.wanted.push(argv[i]) { puts("There is no memory"); return 2; } continue; }
+        if i + 1 < argc && strcmp(argv[i], "--random") == 0 { i++; for (var seed = 0 .. atoi(argv[i])) { trial_random(&t, convert(u64, seed)); } continue; }
+        if i + 1 < argc && strcmp(argv[i], "--seed") == 0 { i++; trial_random(&t, convert(u64, atoi(argv[i]))); continue; }
+        for (var width: u32 = 4; width <= 8; width += 4) { trial_file(&t, argv[i], width); }
+        t.wanted.length = 0;
+    }
+    t.wanted.dispose();
+    trial_file_name(&t, "bedrock.tower"); trial_file_name(&t, "foundation.tower");
+    var listed = proof_depfile(&t.root, "rows", argv[2]);
+    proof_root_close(&t.root);
+    if !listed { puts("The list of files can't be written"); return 1; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.value(t.programs).text(" programs, ").value(t.functions).text(" functions, ").value(t.rows).text(" rows, ");
+    line.value(t.failed).text(" programs failed");
+    puts(line.c_text());
+    return t.failed == 0 && t.programs != 0 ? 0 : 1;
+}
+// Remembers a file below the root for the list of files.
+fn trial_file_name(t: TextTrial*, name: u8*): void {
+    var path: TextBuilder = default; defer path.dispose();
+    proof_file(&t.root, path.text(t.root.path).text("/").text(name).c_text());
+}
+fn trial_file(t: TextTrial*, name: u8*, width: u32): void {
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(t.root.path).text("/").text(name);
+    proof_file(&t.root, path.c_text());
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    t.programs++;
+    if !driver_read_file(path.c_text(), &source) { trial_fails(t, name, width, "The file can't be read"); return; }
+    var left: TextProgram = default; defer trial_close(&left);
+    if !trial_rows(t, &left, name, width, path.c_text(), {data: source.data, length: source.length}) { return; }
+    foreach (var wanted in &t.wanted) { if !trial_has(&left, wanted) { trial_fails(t, name, width, "No row is this operation"); puts(wanted); return; } }
+    trial_text(t, &left, name, width, path.c_text());
+}
+fn trial_has(p: TextProgram*, operation: u8*): bool {
+    foreach (var &function in &p.rows.functions) {
+        for (var row: u32 = 1; row < (function.body?.op_count ?? 0); row++) {
+            if strcmp(operation_facts(function.body.ops[row].code).name, operation) == 0 { return true; }
+        }
+    }
+    return false;
+}
+// Writes the rows of a program, and compares them with those that the text makes.
+fn trial_text(t: TextTrial*, left: TextProgram*, name: u8*, width: u32, path: u8*): void {
+    var text: OpText = {program: &left.rows, ..default}; defer operation_text_dispose(&text);
+    var written = operation_text(&text);
+    if t.shows {
+        var line: TextBuilder = default; defer line.dispose();
+        puts(line.text("-- ").text(name).text(", ").value(width).text(" bytes").c_text());
+        trial_shows({data: text.result.text.data, length: text.result.text.length});
+    }
+    if !written {
+        trial_fails(t, name, width, text.problem ?? "There is not enough memory for the text");
+        print(text.row);
+        return;
+    }
+    var right: TextProgram = default; defer trial_close(&right);
+    if !trial_rows(t, &right, name, width, path, {data: text.result.text.data, length: text.result.text.length}) { return; }
+    var pair: ProgramPair = {left: &left.rows, right: &right.rows, ..default}; defer program_pair_dispose(&pair);
+    if programs_differ(&pair) { trial_fails(t, name, width, "The text makes other rows"); programs_report(&pair); return; }
+    t.functions += left.rows.functions.length;
+    foreach (var &function in &left.rows.functions) { t.rows += convert(usize, function.body?.op_count ?? 0); }
+}
+// Rows that only an optimizer leaves like this. Their text has to be the one in the file.
+fn trial_forms(t: TextTrial*): void {
+    var name = "tests/operation_forms.txt";
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(t.root.path).text("/").text(name);
+    proof_file(&t.root, path.c_text());
+    var wanted: ByteBuffer = default; defer bytes_dispose(&wanted);
+    t.programs++;
+    if !driver_read_file(path.c_text(), &wanted) { trial_fails(t, name, 8, "The file can't be read"); return; }
+    var p: TextProgram = default; defer trial_close(&p);
+    if !trial_rows(t, &p, name, 8, path.c_text(), forms_source()) { return; }
+    if !forms_write(&p.rows) { trial_fails(t, name, 8, "The writer refuses a function"); return; }
+    if !trial_check(t, &p, name, 8) { return; }
+    var text: OpText = {program: &p.rows, ..default}; defer operation_text_dispose(&text);
+    var written = operation_text(&text);
+    var result: ByteSpan = {data: text.result.text.data, length: text.result.text.length};
+    if !written || !span_contains(result, {data: wanted.data, length: wanted.length}) {
+        trial_fails(t, name, 8, text.problem ?? "The text is another one:");
+        trial_shows(result);
+        return;
+    }
+    trial_text(t, &p, name, 8, path.c_text());
+}
+// Eight functions with any parameters and results. A compiled program gives them their names, and
+// then each gets random rows.
+var RandomFunctions: u32 = 8;
+fn trial_random(t: TextTrial*, seed: u64): void {
+    var width: u32 = seed % 2 == 0 ? 8 : 4;
+    var words: RandomWords = default;
+    var r: RandomRows = {words: &words, ..default}; defer random_rows_dispose(&r);
+    r.random.seed(seed, 0);
+    var name: TextBuilder = default; defer name.dispose();
+    name.text("random functions, number ").value(seed);
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(t.root.path).text("/tests/operation_random.tower");
+    var source: TextBuilder = default; defer source.dispose();
+    var takes: RandomKinds[RandomFunctions]; var gives: RandomKinds[RandomFunctions];
+    source.text("import tower; struct Pair { low: u64; high: f64; } enum Kind: u8 { First = 0, Second = 1, Last = 9 } var total: u32; fn inside(count: u32, place: Pair*): u32 { return count; } extern fn outside(count: u32, place: Pair*): u32; extern fn choose(f: function(u32, u32, Pair*)): void; choose(&inside); outside(0, null);\n");
+    for (var i: u32 = 0 .. RandomFunctions) {
+        random_kinds(&r, &takes[i]); random_kinds(&r, &gives[i]);
+        if gives[i].count > 1 { gives[i].count = 1; }
+        source.text("export fn f").value(i).text("(");
+        for (var k: u32 = 0 .. takes[i].count) { source.text(k == 0 ? "p" : ", p").value(k).text(": ").text(random_type_name(takes[i].types[k])); }
+        source.text("): ").text(gives[i].count == 0 ? "void" : random_type_name(gives[i].types[0])).text(" { trap(\"none\", 0); }\n");
+    }
+    t.programs++;
+    var p: TextProgram = default; defer trial_close(&p);
+    if !trial_rows(t, &p, name.c_text(), width, path.c_text(), source.c_text()) { return; }
+    var names: u8*[6] = {"Pair", "Kind", "choose", "inside", "outside", "total"};
+    for (var i: usize = 0 .. 6) { words.entities[i] = form_named(&p.rows, names[i]); }
+    words.entities[2] = bits(Entity*, sem_get(sem_get(words.entities[2]).parameters.data[0]).type.record);
+    r.writer.budget = p.rows.budget;
+    for (var i: u32 = 0 .. RandomFunctions) {
+        var number: u8[3] = {b'f', b'0' + convert(u8, i), 0};
+        var body = operation_program_body(&p.rows, form_named(&p.rows, &number[0]));
+        // The text of its trap is the only symbol with a text that the source has.
+        if i == 0 { words.entities[6] = trial_trap_text(body); }
+        body_dispose(body);
+        words.takes = takes[i]; words.gives = gives[i];
+        random_rows(&r, 5 + r.random.below(100), width, body);
+    }
+    if trial_check(t, &p, name.c_text(), width) { trial_text(t, &p, name.c_text(), width, path.c_text()); }
+}
+fn random_type_name(type: u16): u8* {
+    if convert(u32, type) == RandomPair { return "Pair*"; }
+    if convert(u32, type) == RandomCounts { return "u32*"; }
+    if convert(u32, type) == RandomFloats { return "f64**"; }
+    if convert(u32, type) == RandomKind { return "Kind"; }
+    if convert(u32, type) == RandomCallback { return "function(u32, u32, Pair*)"; }
+    if convert(u32, type) == RandomText { return "u8*"; }
+    if convert(u32, type) == RandomLow { return "u64*"; }
+    if convert(u32, type) == RandomHigh { return "f64*"; }
+    var names: u8*[13] = {"", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "usize", "f32", "f64"};
+    return names[type];
+}
+fn trial_trap_text(body: Body*): Entity* {
+    for (var i: u32 = 0 .. body.constant_count) { if body.constants[i].kind == OpConstantKind.Text { return body.symbols[body.constants[i].symbol]; } }
+    trap("The function has no text", 0);
+    return null;
+}
+fn trial_fails(t: TextTrial*, name: u8*, width: u32, problem: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(name).text(", ").value(width).text(" bytes: ").text(problem);
+    puts(line.c_text());
+    t.failed++;
+}
+fn trial_shows(text: ByteSpan): void {
+    var lines: TextBuilder = default; defer lines.dispose();
+    puts(lines.text(text).c_text());
+}
+
+// Compiles a source, writes its rows and lets the checker of rows look at them.
+fn trial_rows(t: TextTrial*, p: TextProgram*, name: u8*, width: u32, path: u8*, source: ByteSpan): bool {
+    p.compiled = proof_compile(&t.root, path, source.data, source.length, width);
+    if p.compiled == null { trial_fails(t, name, width, "There is no memory for a compiler world"); return false; }
+    if p.compiled.error != null {
+        trial_fails(t, name, width, p.compiled.error);
+        trial_line(source, p.compiled.program.error_offset);
+        return false;
+    }
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, 1, trial_execute) { trial_fails(t, name, width, "There is no pool"); return false; }
+    defer work_pool_close(&pool);
+    p.rows.budget = &p.compiled.budget; p.rows.pointer_bytes = width;
+    if !operation_library(&p.rows, &pool, p.compiled.program.root) {
+        trial_fails(t, name, width, p.rows.problem ?? "There is not enough memory for the rows");
+        trial_line(source, p.rows.place);
+        return false;
+    }
+    return trial_check(t, p, name, width);
+}
+fn trial_check(t: TextTrial*, p: TextProgram*, name: u8*, width: u32): bool {
+    var checker: OpChecker = {budget: &p.compiled.budget, ..default}; defer operation_checker_dispose(&checker);
+    foreach (var &function in &p.rows.functions) {
+        if function.body == null { continue; }
+        var fault = operation_check(&checker, function.body, width);
+        if fault.rule != null {
+            var text: ByteBuffer = default; defer bytes_dispose(&text);
+            operation_fault_text(&text, "its rows", function.body, fault); bytes_append(&text, "", 1);
+            trial_fails(t, name, width, text.data);
+            return false;
+        }
+    }
+    return true;
+}
+fn trial_execute(payload: void*): void { operation_rows_kernel(bits(OpLane*, bits(CompilerKernel*, payload).payload)); }
+fn trial_close(p: TextProgram*): void {
+    operation_program_dispose(&p.rows);
+    if p.compiled != null { proof_release(p.compiled); }
+}
+// The line of the source with this place.
+fn trial_line(source: ByteSpan, place: usize): void {
+    if place > source.length { return; }
+    var from = place; var to = place;
+    while from != 0 && source.data[from - 1] != b'\n' { from--; }
+    while to < source.length && source.data[to] != b'\n' { to++; }
+    trial_shows(span_slice(source, from, to));
+}

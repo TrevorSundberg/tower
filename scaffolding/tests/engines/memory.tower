@@ -48,6 +48,26 @@ fn meet(seed: u64): u64 {
     return sum.value;
 }
 
+// An index below zero leads back, whatever type it has. What was written that way has to be found, and nothing else.
+struct Row { a: u32; b: u32; c: u32; d: i16; }
+fn write_back(row: Row*, seed: u64): u64 {
+    var one: i8 = -1; var two: i16 = -2; var three: i32 = -3; var sum: Sum = default;
+    var b = &row.b; var c = &row.c; var halves = bits(u16*, c);
+    row.a = 5; row.b = 6; b[one] = convert(u32, seed & 255); sum.any(row.a); c[two] += 9; sum.any(row.a); sum.any(c[one]);
+    row.b = 8; halves[one] = 7; sum.any(row.b); halves[three] = 3; sum.any(row.a); sum.any(row.b); *(bits(u8*, &row.d) + one) = 1; sum.any(row.c);
+    return sum.value;
+}
+fn back(seed: u64): u64 {
+    var row: Row = {a: 1, b: 2, c: 3, d: 4}; var numbers: i32[4] = {1, 2, 3, 4}; var sum: Sum = default;
+    var one: i8 = -1; var two: i16 = -2; var three: i64 = -3; var known: Row = default;
+    sum.add(write_back(&row, seed)); sum.any(row.a); sum.any(row.b); sum.any(row.c); sum.any(row.d);
+    var second = &numbers[1]; var last = &numbers[3];
+    sum.any(second[one]); second[one] = convert(i32, seed & 15); last[two] = 9; sum.any(last[three]); last[three] -= 20;
+    foreach (var number in &numbers) { sum.any(number); }
+    var middle = &known.b; known.a = 4; middle[one] = 6; sum.any(known.a); sum.any(middle[one]);
+    return sum.value;
+}
+
 // Loops over two parts of one array, which overlap in some calls. Nobody may do several steps at once then.
 fn move_up(p: i32*, q: i32*, count: usize): void { for (var i: usize = 0 .. count) { q[i] = p[i] + 1; } }
 fn overlapping(seed: u64): u64 {
@@ -131,4 +151,4 @@ fn run(name: u8*, what: function(u64, u64)): void {
     show(name, sum.value);
 }
 run("widths", widths); run("beside", beside); run("pointers that meet", meet); run("overlapping", overlapping); run("copies", copies);
-run("structs", structs); run("globals", globals); run("allocated", allocated);
+run("structs", structs); run("globals", globals); run("allocated", allocated); run("back", back);

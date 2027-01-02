@@ -222,7 +222,8 @@ async function compile(options) {
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } finally {
-    rmSync(folder, {recursive:true, force:true});
+    // Windows holds a program for a moment after its end, above all one that it translates for Arm.
+    rmSync(folder, {recursive:true, force:true, maxRetries:10});
   }
 }
 
