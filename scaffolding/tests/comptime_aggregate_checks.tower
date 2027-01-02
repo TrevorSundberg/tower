@@ -97,6 +97,30 @@ fn aggregate_reject_inline_references(modules: void*, width: u32): void {
     execution_reject_staged(modules, width,
         "import tower; fn g(): i32 { return 0; } fn h(): i32 { return 1; } fn f(): function(i32) { var a: function(i32) = g; var b: function(i32) = h; var end = sizeof(a) - 1; copy(bits(u8*, &a) + end, bits(u8*, &b) + end, 1); return a; } var saved = comptime(f());",
         "same function value");
+    // Rewriting the whole word as an integer removes every reference mark.
+    // A typed scalar read must not restore the marks before the result check.
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): i32* { var a = alloc(i32, 1); var p = bits(usize*, &a); *p = *p; return a; } var saved = comptime(f());",
+        "not stored as an address");
+    execution_reject_staged(modules, width,
+        "import tower; fn g(): i32 { return 42; } fn f(): function(i32) { var a = g; var p = bits(usize*, &a); *p = *p; return a; } var saved = comptime(f());",
+        "complete function value");
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): type { var a = i32; var p = bits(u32*, &a); *p = *p; return a; } var saved = comptime(f());",
+        "complete type value");
+    // Zero can clear a pointer or callback. A type always needs an entry.
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): type { var a = i32; *bits(u32*, &a) = 0; return a; } var saved = comptime(f());",
+        "invalid type value");
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): type { var a = i32; *bits(u32*, &a) = 4294967295; return a; } var saved = comptime(f());",
+        "invalid type value");
+    execution_reject_staged(modules, width,
+        "import tower; fn g(): i32 { return 42; } fn f(): function(i32) { var a = g; *bits(usize*, &a) = 999; return a; } var saved = comptime(f());",
+        "invalid function reference");
+    execution_reject_staged(modules, width,
+        "import tower; fn g(x: i32): i32 { return x; } fn f(): function(i32) { var a = g; var p = bits(usize*, &a); *p = *p; return *bits(function(i32)*, &a); } var saved = comptime(f());",
+        "function reference signature mismatch");
     // A stored type also needs each byte at the correct position.
     execution_reject_staged(modules, width,
         "import tower; struct R { t: type; } fn f(): R* { var r = alloc(R, 1); r.t = i32; var p = bits(u8*, &r.t); copy(p + 3, p + 2, 1); return r; } var saved = comptime(f());",

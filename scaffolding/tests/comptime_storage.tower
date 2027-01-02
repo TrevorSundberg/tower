@@ -23,6 +23,11 @@ fn unpack(): Result {
     var restored: i32*;
     copy(bits(u8*, &restored), &packet.bytes[0], sizeof(restored));
     var result: Result = { first: item, second: restored, joined: null, cleared: packet, empty: pack(null) };
+    // A full zero word needs no relocation. A typed assignment restores
+    // the pointer and its identity before the record leaves the stage.
+    *bits(usize*, &result.first) = 0;
+    if result.first != null { trap("Expected a null pointer", 1); }
+    result.first = item;
     // Pieces from two aliases can arrive in either order. Keep both
     // references together so the overlapping copy crosses a slot boundary.
     var width = sizeof(item);

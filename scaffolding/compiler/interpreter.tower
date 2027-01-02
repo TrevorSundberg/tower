@@ -313,7 +313,7 @@ export fn ix_load(m: IMExecution*, address: u64, type: FoundationType*, offset: 
     // Validate before a scalar assignment or return can give the bytes a
     // fresh typed store. Generated copies of plain byte arrays stay opaque.
     if value != 0 && ix_strict(m) && (type.pointers != 0 || type.scalar == SFunction || type.scalar == SType) {
-        var error = ix_reference_error(m, address, size, type, value, false);
+        var error = ix_reference_error(m, address, size, type, value);
         if error != null { ix_fail(m, error, offset); return 0; }
     }
     return value;
@@ -463,7 +463,7 @@ fn ix_copy_origins(m: IMExecution*, dest: u64, source: u64, state: u8*, size: us
 
 // Each byte must represent the same reference, in the same position.
 // Aliases of one value are interchangeable, even across different slots.
-export fn ix_reference_error(m: IMExecution*, address: u64, size: usize, type: FoundationType*, value: u64, publishing: bool): u8* {
+export fn ix_reference_error(m: IMExecution*, address: u64, size: usize, type: FoundationType*, value: u64): u8* {
     var state = ix_state_bytes(m, address, size);
     var plain: usize = 0;
     var kind = type.pointers != 0 ? IMByteReference : type.scalar == SFunction ? IMByteFunction : IMByteType;
@@ -480,10 +480,15 @@ export fn ix_reference_error(m: IMExecution*, address: u64, size: usize, type: F
             : type.scalar == SFunction ? "Compile-time function bytes must come from the same function value in order"
             : "Compile-time type bytes must come from the same type value in order";
     }
-    // A load from plain storage still goes through the usual checks for
-    // invalid indices. Partly overwritten references cannot become fresh
-    // values on a scalar return. Published slots need every byte marked.
-    if plain != 0 && (publishing || plain != size) {
+    // A full integer store can strip every mark without changing any
+    // bits. Diagnose invalid registry entries first. Even a valid index
+    // still needs a typed store or a complete copy.
+    if plain == size && type.pointers == 0 {
+        var error = type.scalar == SFunction ? im_stage_function_error(m.state, value, type)
+            : im_stage_type_error(m.state, value);
+        if error != null { return error; }
+    }
+    if plain != 0 {
         return type.pointers != 0 ? "Compile-time pointer storage holds bytes that were not stored as an address"
             : type.scalar == SFunction ? "Compile-time function reference requires a complete function value"
             : "Compile-time type reference requires a complete type value";
@@ -3337,28 +3342,43 @@ export fn interpreter_checked_begin(invocation: IMInvocation*, root: void*, site
     return invocation.context.checked_root;
 }
 
-// Validate staged relocation through the ordinary function-reference table and
-// exact source signature. Raw local memory casts can forge values: diagnose input,
-// not an assertion about the interpreter's private reference table.
+// Untyped writes can leave a number outside the registry or select a
+// function with a different signature. Keep the same diagnostic on a
+// typed read and when resolving a stage result.
+fn im_stage_function_error(state: IMState*, reference: u64, type: FoundationType*): u8* {
+    if reference == 0 || reference > convert(u64, state.function_values.length) {
+        return "Compile-time result contains an invalid function reference";
+    }
+    var binding = state.function_values.data[convert(usize, reference - 1)];
+    if binding == null || !im_function_signature(binding, type, true) {
+        return "Compile-time function reference signature mismatch";
+    }
+    return null;
+}
+
+fn im_stage_type_error(state: IMState*, reference: u64): u8* {
+    if reference == 0 || reference > convert(u64, state.type_values.values.length) {
+        return "Compile-time result contains an invalid type value";
+    }
+    return null;
+}
+
 export fn interpreter_function_result(invocation: IMInvocation*, reference: u64, type: FoundationType*, offset: usize): void* {
     if reference == 0 { return null; }
-    var execution: IMExecution = { state: &invocation.state, context: &invocation.context };
-    if reference > convert(u64, invocation.state.function_values.length) {
-        ix_fail(&execution, "Compile-time result contains an invalid function reference", offset);
+    var error = im_stage_function_error(&invocation.state, reference, type);
+    if error != null {
+        var execution: IMExecution = { state: &invocation.state, context: &invocation.context };
+        ix_fail(&execution, error, offset);
         return null;
     }
-    var binding = invocation.state.function_values.data[convert(usize, reference - 1)];
-    if binding == null || !im_function_signature(binding, type, true) {
-        ix_fail(&execution, "Compile-time function reference signature mismatch", offset);
-        return null;
-    }
-    return binding;
+    return invocation.state.function_values.data[convert(usize, reference - 1)];
 }
 
 export fn interpreter_type_result(invocation: IMInvocation*, reference: u64, type: FoundationType*, offset: usize): bool {
-    if reference == 0 || reference > convert(u64, invocation.state.type_values.values.length) {
+    var error = im_stage_type_error(&invocation.state, reference);
+    if error != null {
         var execution: IMExecution = { state: &invocation.state, context: &invocation.context };
-        ix_fail(&execution, "Compile-time result contains an invalid type value", offset);
+        ix_fail(&execution, error, offset);
         return false;
     }
     *type = invocation.state.type_values.values.data[convert(usize, reference - 1)];

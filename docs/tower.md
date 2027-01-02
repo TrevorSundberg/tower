@@ -1952,8 +1952,23 @@ pointer value. Copies of that value can be in different variables. For
 example, taking the last byte from `item + 1` would mix two addresses
 even if their last bytes were equal. The compiler checks this when the
 stage reads the typed value or returns it in storage. The same rule
-applies to function and type values. A syntax handle in byte storage
-still requires a single complete copy as described above.
+applies to function and type values.
+
+Returning one field reads the reference just as returning the whole
+record does. For example, inserting these lines before `return pair;`
+in `make` strips the pointer information from `pair.second`.
+
+```tower
+var word = bits(usize*, &pair.second);
+*word = *word;
+```
+
+The numeric value is unchanged. The stage reports an incomplete
+address at `comptime`, even if `make` returns only `pair.second` as an
+`i32*`. Assigning `pair.second = item;` before reading it restores
+the pointer. A zero word can still clear a pointer or callback to
+`null`. A syntax handle in byte storage still requires a single
+complete copy as described above.
 
 A library built from Tower source can keep this storage in its object
 file. For example, use the `Node` and `graph` definitions above and put

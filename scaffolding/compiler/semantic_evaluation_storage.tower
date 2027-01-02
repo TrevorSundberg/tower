@@ -21,7 +21,7 @@ import .library.work_vector;
 import .library.work_budget_types;
 
 extern fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8*;
-extern fn ix_reference_error(m: IMExecution*, address: u64, size: usize, type: FoundationType*, value: u64, publishing: bool): u8*;
+extern fn ix_reference_error(m: IMExecution*, address: u64, size: usize, type: FoundationType*, value: u64): u8*;
 extern fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8*;
 
 // An object of at least this many bytes starts from its bytes in the fill
@@ -331,7 +331,7 @@ fn sem_staged_valid_leaf(c: SemanticContext*, result: SemanticEvaluation*, type:
     }
     if reference && bits_value != 0 {
         var execution = sem_staged_execution(result);
-        var error = ix_reference_error(&execution, address, size, type, bits_value, true);
+        var error = ix_reference_error(&execution, address, size, type, bits_value);
         if error != null { sem_fail(c, result.subject, error); return false; }
     }
     return true;
@@ -521,7 +521,7 @@ fn sem_staged_source_slots(c: SemanticContext*, result: SemanticEvaluation*, typ
     if !reference { return references == 0; }
     var bits_value = sem_staged_bits(data, state, size);
     if bits_value == 0 { return true; }
-    if ix_reference_error(&execution, address, size, type, bits_value, true) != null { return false; }
+    if ix_reference_error(&execution, address, size, type, bits_value) != null { return false; }
     var slot: FoundationStorageSlot = default;
     var offset = sem_get(result.subject).start;
     if type.scalar == SFunction {
