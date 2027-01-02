@@ -6849,3 +6849,61 @@ test() {
     label_rect(&t, 3, 0, 0, 6, 2.5);
     assert(!t.nodes[0].layout.overflow && !t.nodes[1].layout.overflow);
 }
+
+// A nested row first measures with a quarter of the available height.
+// Its label then stretches to a quarter of the fitted 10-point line.
+fn label_capped_row(axis: FlexAxis): void {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).items = FlexAlign.Start;
+    t.tree.scale = 0;
+    t.tree.web_basis = true;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var panel = label_box(&t, 2);
+    panel.axis = axis;
+    panel.basis = flex_points(6);
+    panel.max_height = flex_percent(25);
+    label_add(&t, 3);
+    flex_layout(&t.tree, 1, 80, 64, FlexDirection.Ltr);
+    assert(t.calls == 2);
+    assert(t.first_width.mode == FlexMode.AtMost && t.first_width.value == 6);
+    assert(t.first_height.mode == FlexMode.AtMost && t.first_height.value == 16, "initial row cap");
+    assert(t.last.mode == FlexMode.Exactly && t.last.value == 2.5);
+    label_rect(&t, 2, 0, 0, 6, 10);
+    label_rect(&t, 3, 0, 0, 6, 2.5);
+    label_rect(&t, 4, axis == FlexAxis.RowReverse ? -4 : 0, 0, 10, 2.5);
+}
+
+test() {
+    label_capped_row(FlexAxis.Row);
+    label_capped_row(FlexAxis.RowReverse);
+}
+
+// Two successive placements ask for a zero-height label. The ninth
+// measurement drops the earlier sample whose height rounds to zero.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    t.tree.scale = 1;
+    t.tree.web_basis = true;
+    t.response = { width: 23, height: 11 };
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var panel = label_box(&t, 2);
+    panel.axis = FlexAxis.Row;
+    panel.basis = flex_points(6);
+    panel.grow = 1;
+    panel.max_height = flex_percent(25);
+    flex_set(&panel.padding, FlexEdge.Top, flex_percent(12.5));
+    flex_set(&panel.margin, FlexEdge.Start, flex_percent(10));
+    flex_set(&panel.margin, FlexEdge.Top, flex_percent(5));
+    label_add(&t, 3);
+    var peer = label_box(&t, 2);
+    peer.width = flex_points(7);
+    peer.height = flex_points(7);
+    label_run(&t);
+    flex_layout(&t.tree, 1, 76, 63, FlexDirection.Ltr);
+    assert(t.calls == 6 && t.nodes[3].layout.raw.height == 0.3125, "pixel-compatible sample");
+    flex_set_wrap(&t.tree, 2, FlexWrap.Wrap);
+    flex_layout(&t.tree, 1, 19, 17, FlexDirection.Ltr);
+    assert(t.calls == 9, "ninth measurement");
+    assert(t.nodes[3].layout.raw.height == 0 && t.nodes[3].layout.size.height == 0, "retired label height");
+}

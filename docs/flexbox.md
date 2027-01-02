@@ -3555,12 +3555,31 @@ in the owner suite. `open` has no credited equivalent.
   `--label-caps` keys 579 and 1046 replay as `--caps` 1091 and 3606.
   Key 1736 tests the inner height after subtracting margins. Key
   2696 distinguishes a cached stretch from a new layout.
-- [ ] Change the nested column to a row while keeping its point
-  basis, height limit and measured child. The separate row probe
-  in ../flexbox-evidence/after-6273fd89/corrected/wrapped-diagnosis/row
-  differs on 37,787 of the 43,008 nested layouts per mode. At
-  key 3200 step 6, check the padding and height before comparing
-  the callback constraints. A row needs its own measurement rules.
+- [x] Run `intrinsic_rows --row-caps` to turn the nested column into
+  a row while preserving the point basis and the measured label.
+  The routine sweep leaves the direct cases to `--caps` and keeps
+  the original seed numbers. Both x64 modes match 6,144 histories,
+  43,008 layouts and 258,048 node observations. In 145 the parent
+  refits the row without another cached layout. In 3200 the initial
+  offer governs percentage padding. In 5815 step 5 the line loses
+  one binary32 step after removing and restoring the frame.
+- [x] Use `--scaled-row-caps` to repeat the nested rows in both
+  directions, first at scale 1 and then with changing scales.
+  Both x64 modes match 172,032 layouts and 1,032,192 node
+  observations. In 1992 and 4748 wrapping triggers the same
+  placement twice. The intervening measurement retires eight
+  samples. Recheck the height even when the offer is identical.
+  The second placement yields height 3 in 1992 and 0 in 4748.
+  Run `--scaled-caps` for the companion labels and columns.
+- [x] Reverse just the nested panel with `--reverse-row-caps` and
+  `--scaled-reverse-row-caps`. The parent still fits the panel
+  before placement. Both x64 modes matched 43,008 unscaled and
+  172,032 scaled layouts. In key 128 check the undefined width
+  offer, four measure calls and the overflow flag.
+- [ ] Extend the row comparisons beyond these six shapes. Check
+  reversed parent axes, multiple labels and interactions between ratio,
+  minimum height and maximum height. The frame round trip needs
+  separate checks when the minimum exceeds the maximum.
 - [x] Leave a measured label's 10% Start margin unresolved in an
   automatic row with FlexLegacyPercentWidth. A single 10-point label
   fits without overflow. Removing that flag resolves the margin to 1
@@ -3781,13 +3800,13 @@ eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 102 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 771 declarations with one and
+compiler's semantic memory budget. CTest runs these 773 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
-  and 332 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 334 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 161 style, configuration and event checks
   and 151 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -4562,7 +4581,7 @@ for mode in 0 1; do
     fi
     clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
     cases=(default)
-    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled --caps); fi
+    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled --caps --row-caps --scaled-caps --scaled-row-caps --reverse-row-caps --scaled-reverse-row-caps); fi
     for selection in "${cases[@]}"; do
       args=()
       if [ "$selection" != default ]; then args=("$selection"); fi

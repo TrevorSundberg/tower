@@ -12,7 +12,7 @@ import ..library.flexbox.pixels;
 
 struct Totals { calls: usize; layouts: usize; nodes: usize; visits: usize; state: usize; events: usize; missed: usize; }
 
-enum RowCaps: u8 { None, DirectPoints, All }
+enum RowCaps: u8 { None, DirectPoints, All, NestedRows, ReversedRows }
 var NestedLabel: usize = 128;
 var RowShapes: usize = 6;
 var DirectKeys: usize = RowShapes * NestedLabel;
@@ -29,7 +29,7 @@ fn nested(fixed: bool, resize: bool, scaled: bool, caps: RowCaps, name: u8*, see
         key = seed / NestedLabel % RowShapes * (2 * NestedLabel) + seed % NestedLabel;
         variant = seed / DirectKeys * 2;
     }
-    // Both cap suites exercise percentage margins, measurement and wrapping.
+    // All cap suites exercise percentage margins, measurement and wrapping.
     var options: usize = caps == RowCaps.None ? variant : 7;
     var profile = seed / ResizeHistories;
     var direction = profile % 2 == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
@@ -87,7 +87,11 @@ fn nested(fixed: bool, resize: bool, scaled: bool, caps: RowCaps, name: u8*, see
         label.width = flex_points(content);
         label.height = flex_points(11);
     }
-    if measured && (key & NestedLabel) != 0 { flex_add(&tree, 3); }
+    if measured && (key & NestedLabel) != 0 {
+        if caps == RowCaps.NestedRows { item.axis = FlexAxis.Row; }
+        if caps == RowCaps.ReversedRows { item.axis = FlexAxis.RowReverse; }
+        flex_add(&tree, 3);
+    }
     var right = flex_edit(&tree, flex_add(&tree, 2));
     right.width = flex_points(7);
     right.height = flex_points(7);
@@ -142,7 +146,7 @@ fn nested(fixed: bool, resize: bool, scaled: bool, caps: RowCaps, name: u8*, see
         var failures: VisitFailures = default;
         flex_layout(&tree, 1, width, height, direction);
         YGNodeCalculateLayout(refs[1], width, height, convert(u32, direction));
-        if wrong && seed == 0 && step == 2 { own.visits[0] ^= 1; }
+        if wrong && step == 2 { own.visits[0] ^= 1; }
         if measured {
             c.node = target;
             compare_calls(&c, &sample, &reference);
@@ -159,7 +163,7 @@ fn nested(fixed: bool, resize: bool, scaled: bool, caps: RowCaps, name: u8*, see
         }
         if c.visits != tree.count || own.count == 0 || remote.count == 0 { trap("missing observation", 0); }
         if detail || c.errors != 0 || ev.errors != 0 {
-            if caps == RowCaps.All {
+            if caps != RowCaps.None && caps != RowCaps.DirectPoints {
                 printf("FIELDS %s %zu %zu %zu %s %u %u\n", c.name, seed, step, c.errors - call_errors,
                     "calls", convert(u32, call_errors), convert(u32, reference.count));
             }
@@ -179,19 +183,31 @@ fn nested(fixed: bool, resize: bool, scaled: bool, caps: RowCaps, name: u8*, see
 export fn main(argc: i32, argv: u8**): i32 {
     if argc < 2 || argc > 3 { return 2; }
     var fixed = strcmp(argv[1], "--fixed") == 0;
-    var scaled = strcmp(argv[1], "--scaled") == 0;
-    var caps = strcmp(argv[1], "--caps") == 0 ? RowCaps.All :
+    var scaled_rows = strcmp(argv[1], "--scaled-row-caps") == 0;
+    var scaled_caps = strcmp(argv[1], "--scaled-caps") == 0;
+    var scaled_reverse = strcmp(argv[1], "--scaled-reverse-row-caps") == 0;
+    var scaled = scaled_rows || scaled_caps || scaled_reverse || strcmp(argv[1], "--scaled") == 0;
+    var caps = scaled_rows || strcmp(argv[1], "--row-caps") == 0 ? RowCaps.NestedRows :
+        scaled_reverse || strcmp(argv[1], "--reverse-row-caps") == 0 ? RowCaps.ReversedRows :
+        scaled_caps || strcmp(argv[1], "--caps") == 0 ? RowCaps.All :
         strcmp(argv[1], "--label-caps") == 0 ? RowCaps.DirectPoints : RowCaps.None;
     var resize = caps != RowCaps.None || scaled || strcmp(argv[1], "--resize") == 0;
     if !fixed && !resize && strcmp(argv[1], "--auto") != 0 { return 2; }
     var limit: usize = caps == RowCaps.DirectPoints ? DirectKeys * 4 :
         scaled ? ResizeHistories * 4 : resize ? ResizeHistories : RowKeys;
-    var name = caps == RowCaps.All ? "caps" : caps == RowCaps.DirectPoints ? "label-caps" :
+    var nested_only = caps == RowCaps.NestedRows || caps == RowCaps.ReversedRows;
+    var name = scaled_reverse ? "scaled-reverse-row-caps" :
+        caps == RowCaps.ReversedRows ? "reverse-row-caps" :
+        scaled_rows ? "scaled-row-caps" : scaled_caps ? "scaled-caps" :
+        caps == RowCaps.NestedRows ? "row-caps" : caps == RowCaps.All ? "caps" :
+        caps == RowCaps.DirectPoints ? "label-caps" :
         scaled ? "scaled" : resize ? "resize" : fixed ? "fixed-cross" : "nested";
     var wrong = argc == 3 && strcmp(argv[2], "--wrong") == 0;
     var detail = argc == 3 && !wrong;
     var first: usize = 0;
     if detail {
+        // Match the standalone row diagnostic when replaying a raw seed.
+        if caps == RowCaps.NestedRows && !scaled { name = "caps"; }
         var digit = argv[2];
         if *digit == 0 { return 2; }
         while *digit != 0 {
@@ -204,7 +220,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     var end: usize = detail ? first + 1 : limit;
     var counts: Totals = default;
     for (var key = first; key < end; key++) {
-        nested(fixed, resize, scaled, caps, name, key, &counts, detail, wrong);
+        // --caps already checks the direct labels. Keep their original keys
+        // available for individual replays without renumbering the row cases.
+        if nested_only && !detail && (key & NestedLabel) == 0 { continue; }
+        nested(fixed, resize, scaled, caps, name, key, &counts, detail, wrong && counts.layouts == 0);
     }
     printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s state=%u events=%u\n",
         name, counts.layouts, counts.nodes, counts.visits, "pairs", convert(u32, counts.state), convert(u32, counts.events));

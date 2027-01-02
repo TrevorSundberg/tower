@@ -474,6 +474,9 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
     if history.count == 8 {
         // The peak includes the incoming slot before the history wraps.
         if tree.events != null { tree.events.current.max_cache = 9; }
+        // The visible box may come from one of the samples we are
+        // retiring. Recheck the new samples even for the same offer.
+        if node.last_hit == FlexHit.Measurement { node.cached = false; }
         history.count = 0;
     }
     if layout {
