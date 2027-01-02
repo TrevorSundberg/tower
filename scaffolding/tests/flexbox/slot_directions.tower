@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: MIT
+// Two shrinking children, each with a measured label. AB uses each column
+// once. ABA, AAB and BAA reuse the same A node in both of its slots.
+// Run slot_directions MODE [SEED | --wrong] with FLEXBOX_FUSED_SIZES=MODE.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.grid;
+import ..library.flexbox.children;
+import ..library.flexbox.events;
+
+extern fn YGNodeSetChildren(parent: ReferenceNode*, children: ReferenceNode**, count: usize): void;
+extern fn YGNodeRemoveAllChildren(parent: ReferenceNode*): void;
+
+enum SlotOrder: u8 { AB, ABA, AAB, BAA }
+enum SlotChange: u8 {
+    Plain, ReverseRow, ReverseWrap, ReverseBoth, CenterLines, StretchLines,
+    CenterMain, SpaceBetween, Gap, Padding, CenterItems, EndItems,
+    Margins, ReverseMargins, Grow, MinimumWidth
+}
+enum SlotProfile: u8 { Plain, CappedColumns, CappedLabels }
+enum SlotPair: u8 { Columns, GridA, GridB, RatioA, RatioB, GridARatioB, RatioAGridB }
+enum SlotSize: u8 { Definite, Intrinsic, Bounded }
+
+// Order changes fastest. Each group runs all three profiles, with and
+// without each of wrapping, stretched items and a containing column.
+var SlotWrap: usize = convert(usize, SlotOrder.BAA) + 1;
+var SlotStretch: usize = SlotWrap * 2;
+var SlotNested: usize = SlotStretch * 2;
+var SlotProfileSize: usize = SlotNested * 2;
+var SlotGroupSize: usize = SlotProfileSize * (convert(usize, SlotProfile.CappedLabels) + 1);
+var SlotDirections: usize = SlotGroupSize * (convert(usize, SlotChange.MinimumWidth) + 1);
+var SlotPairs: usize = SlotWrap * (convert(usize, SlotPair.RatioAGridB) + 1);
+var SlotHistories: usize = SlotDirections + SlotPairs * (convert(usize, SlotSize.Bounded) + 1);
+var SlotPasses: usize = 8;
+
+struct Batch {
+    histories: usize; layouts: usize; nodes: usize; requests: usize; visits: usize;
+    views: usize; bad: usize; state: usize; calls: usize; events: usize; reads: usize;
+}
+
+struct Label {
+    local: Trace; peer: Trace; tree: FlexTree*; refs: ReferenceNode**;
+    views: FlexLayout[192]; checked: Comparison*; id: usize; detail: bool;
+}
+
+// Tower runs first. The corresponding Yoga callback compares each node's
+// position, size and horizontal margins and padding at the same call index.
+// compare_calls checks the counts and the order across both labels.
+fn snapshot(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var p = bits(Label*, context);
+    var start = p.tree.count * p.local.count;
+    if start + p.tree.count > countof(p.views) { trap("Snapshot capacity", 0); }
+    for (var i: usize = 0; i < p.tree.count; i++) {
+        p.views[start + i] = p.tree.nodes[i].layout;
+    }
+    return trace_measure(bits(usize, &p.local), x, y);
+}
+
+fn mirrored(n: ReferenceNode*, width: f32, wm: u32, height: f32, hm: u32): f64 {
+    var p = bits(Label*, YGNodeGetContext(n));
+    var c = p.checked;
+    if p.peer.count < p.local.count {
+        var start = p.peer.count * p.tree.count;
+        var left = convert(u32, FlexEdge.Left);
+        var right = convert(u32, FlexEdge.Right);
+        for (var i: usize = 1; i <= p.tree.count; i++) {
+            var other = p.refs[i];
+            var box = &p.views[start + i - 1];
+            var prior = c.errors;
+            c.node = i;
+            c.visits++;
+            compare_number(c, "left", box.position.left, YGNodeLayoutGetLeft(other));
+            compare_number(c, "right", box.position.right, YGNodeLayoutGetRight(other));
+            compare_number(c, "top", box.position.top, YGNodeLayoutGetTop(other));
+            compare_number(c, "bottom", box.position.bottom, YGNodeLayoutGetBottom(other));
+            compare_number(c, "width", box.size.width, YGNodeLayoutGetWidth(other));
+            compare_number(c, "height", box.size.height, YGNodeLayoutGetHeight(other));
+            compare_number(c, "margin-left", box.margin.left, YGNodeLayoutGetMargin(other, left));
+            compare_number(c, "margin-right", box.margin.right, YGNodeLayoutGetMargin(other, right));
+            compare_number(c, "padding-left", box.padding.left, YGNodeLayoutGetPadding(other, left));
+            compare_number(c, "padding-right", box.padding.right, YGNodeLayoutGetPadding(other, right));
+            if p.detail && prior != c.errors {
+                printf("READ %s seed=%zu step=%zu node=%zu %s=%u ordinal=%u\n", c.name, c.seed,
+                    c.pass, i, "label", convert(u32, p.id), convert(u32, p.peer.count));
+            }
+        }
+    }
+    var size = trace_measure(bits(usize, &p.peer), { mode: convert(FlexMode, wm), value: width },
+        { mode: convert(FlexMode, hm), value: height });
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+// The second part holds the wrapping and alignment fixed. A grid can
+// replace either column while its peer receives an aspect ratio.
+fn panel(style: FlexStyle*, grid: FlexGrid*, track: FlexTrack*, j: usize, pair: SlotPair, size: SlotSize): void {
+    var grid_a = pair == SlotPair.GridA || pair == SlotPair.GridARatioB;
+    var grid_b = pair == SlotPair.GridB || pair == SlotPair.RatioAGridB;
+    if j == 0 ? grid_a : grid_b {
+        style.display_grid = true;
+        style.grid = grid;
+        if size == SlotSize.Definite { track.min = { unit: FlexTrackUnit.Points, value: j == 0 ? 8 : 13 }; }
+        if size == SlotSize.Bounded { track.min = { unit: FlexTrackUnit.Percent, value: 50 }; }
+        grid.rows.tracks = { data: track, count: 1 };
+    }
+    var ratio_a = pair == SlotPair.RatioA || pair == SlotPair.RatioAGridB;
+    var ratio_b = pair == SlotPair.RatioB || pair == SlotPair.GridARatioB;
+    if j == 0 ? ratio_a : ratio_b { style.ratio = j == 0 ? 2 : 1.25; }
+    if size == SlotSize.Definite { style.width = flex_points(j == 0 ? 23 : 17); }
+    if size == SlotSize.Bounded {
+        style.max_height = flex_points(26);
+        flex_set(&style.margin, FlexEdge.Start, flex_percent(6.25));
+    }
+}
+
+fn audit(seed: usize, fused: bool, detail: bool, wrong: bool, sum: Batch*): void {
+    var mixed = seed > SlotDirections;
+    var group = mixed ? seed - SlotDirections - 1 : 0;
+    var change = mixed ? SlotChange.StretchLines : convert(SlotChange, (seed - 1) / SlotGroupSize);
+    var key = mixed ? group % SlotWrap + SlotWrap + SlotStretch : (seed - 1) % SlotGroupSize;
+    var order = convert(SlotOrder, key % SlotWrap);
+    var wrap = (key & SlotWrap) != 0;
+    var stretch = (key & SlotStretch) != 0;
+    var nested = (key & SlotNested) != 0;
+    var profile = convert(SlotProfile, key / SlotProfileSize);
+    var pair = convert(SlotPair, (group % SlotPairs) / SlotWrap);
+    var size = convert(SlotSize, group / SlotPairs);
+    var change_label = mixed ? size == SlotSize.Definite : profile == SlotProfile.Plain;
+    var grid: FlexGrid = default;
+    var track: FlexTrack = default;
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var links: FlexLink[8];
+    if order != SlotOrder.AB { flex_share_storage(&tree, &links[0], countof(links)); }
+    var root = flex_add(&tree, 0);
+    var row = nested ? flex_add(&tree, root) : root;
+    var line = flex_edit(&tree, row);
+    line.axis = FlexAxis.Row;
+    line.items = stretch ? FlexAlign.Stretch : FlexAlign.Start;
+    if wrap { line.wrap = FlexWrap.Wrap; }
+    if change == SlotChange.ReverseRow || change == SlotChange.ReverseBoth || change == SlotChange.ReverseMargins {
+        line.axis = FlexAxis.RowReverse;
+    }
+    if wrap && (change == SlotChange.ReverseWrap || change == SlotChange.ReverseBoth) {
+        line.wrap = FlexWrap.Reverse;
+    }
+    if change == SlotChange.CenterLines { line.content = FlexAlign.Center; }
+    if change == SlotChange.StretchLines { line.content = FlexAlign.Stretch; }
+    if change == SlotChange.CenterMain { line.justify = FlexAlign.Center; }
+    if change == SlotChange.SpaceBetween { line.justify = FlexAlign.Between; }
+    if change == SlotChange.Gap { line.gap = flex_points(2); }
+    if change == SlotChange.Padding {
+        flex_set(&line.padding, FlexEdge.Start, flex_points(1));
+        flex_set(&line.padding, FlexEdge.Top, flex_points(2));
+    }
+    if change == SlotChange.CenterItems && !stretch { line.items = FlexAlign.Center; }
+    if change == SlotChange.EndItems && !stretch { line.items = FlexAlign.End; }
+    if nested { line.max_width = flex_percent(80); }
+    var reads: Comparison = { name: "reads", seed: seed, verbose: detail, ..default };
+    var order_local: u32 = 0;
+    var order_peer: u32 = 0;
+    var refs: ReferenceNode*[countof(nodes) + 1];
+    var labels: Label[2] = default;
+    var columns: usize[countof(labels)];
+    for (var j: usize = 0; j < countof(labels); j++) {
+        var index = flex_add(&tree, row);
+        columns[j] = index;
+        var col = flex_edit(&tree, index);
+        col.shrink = 1;
+        if change == SlotChange.Margins || change == SlotChange.ReverseMargins {
+            flex_set(&col.margin, FlexEdge.Top, flex_points(2));
+            flex_set(&col.margin, FlexEdge.Bottom, flex_points(1));
+        }
+        if change == SlotChange.Grow { col.grow = 1; }
+        if change == SlotChange.MinimumWidth { col.min_width = flex_points(14); }
+        if mixed { panel(col, &grid, &track, j, pair, size); }
+        else if profile != SlotProfile.Plain {
+            col.max_width = flex_percent(j == 0 ? 62.5 : 75);
+            flex_set(&col.margin, FlexEdge.Start, flex_percent(6.25));
+        }
+        var p = &labels[j];
+        p.id = flex_add(&tree, index);
+        p.tree = &tree;
+        p.refs = &refs[0];
+        p.detail = detail;
+        p.checked = &reads;
+        if profile == SlotProfile.CappedLabels {
+            var leaf = flex_edit(&tree, p.id);
+            leaf.max_width = flex_percent(87.5);
+            flex_set(&leaf.padding, FlexEdge.End, flex_percent(12.5));
+        }
+        p.local.intrinsic = { width: j == 0 ? 23 : 17, height: j == 0 ? 8 : 13 };
+        p.peer.intrinsic = p.local.intrinsic;
+        p.local.response = Response.Constrained;
+        p.peer.response = Response.Constrained;
+        p.local.sequence = &order_local;
+        p.peer.sequence = &order_peer;
+        flex_set_measure(&tree, p.id, bits(usize, p), snapshot);
+    }
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    if tree.fused_sizes != fused { trap("Arithmetic mismatch", 0); }
+    for (var j: usize = 0; j < countof(labels); j++) {
+        var p = &labels[j];
+        YGNodeSetContext(refs[p.id], bits(Trace*, p));
+        YGNodeSetMeasureFunc(refs[p.id], mirrored);
+    }
+    var first = columns[0];
+    var second = columns[1];
+    var slots: usize[3] = { first, second, first };
+    if order == SlotOrder.AAB { slots[1] = first; slots[2] = second; }
+    if order == SlotOrder.BAA { slots[0] = second; slots[1] = first; }
+    var count = order == SlotOrder.AB ? countof(columns) : countof(slots);
+    if order != SlotOrder.AB {
+        var pointers: ReferenceNode*[countof(slots)];
+        for (var i: usize = 0; i < count; i++) { pointers[i] = refs[slots[i]]; }
+        if !flex_set_children(&tree, row, &slots[0], count) { trap("Repeated list rejected", 0); }
+        YGNodeSetChildren(refs[row], &pointers[0], count);
+    }
+    var state: Comparison = { name: "slots", seed: seed, verbose: detail, ..default };
+    var calls: Comparison = { name: "labels", seed: seed, verbose: detail, ..default };
+    var events: Comparison = { name: "visits", seed: seed, verbose: detail, ..default };
+    var mismatch: VisitFailures = default;
+    var local: Observed = default;
+    var peer: Observed = default;
+    var listener: FlexListener = default;
+    var stream = flex_events(&listener, 1);
+    if !flex_listen(&stream, bits(usize, &local), capture) { trap("Observer missing", 0); }
+    tree.events = &stream;
+    YGNodeSetContext(refs[root], bits(Trace*, &peer));
+    // Repeat the first layout, increase the width by one binary32 step,
+    // resize both axes, edit B then A, switch to RTL and repeat.
+    for (var step: usize = 0; step < SlotPasses; step++) {
+        var owner: f32 = step < 3 ? 56 : 44;
+        if step == 2 { owner = bits(f32, bits(u32, owner) + 1); }
+        var height: f32 = step < 3 ? 34 : 16;
+        var direction = step < 6 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        if step == 4 || (step == 5 && change_label) {
+            var p = &labels[step == 4 ? 1 : 0];
+            p.local.intrinsic = { width: step == 4 ? 11 : 9, height: step == 4 ? 21 : 15 };
+            p.peer.intrinsic = p.local.intrinsic;
+            flex_dirty(&tree, p.id);
+            YGNodeMarkDirty(refs[p.id]);
+        }
+        if step == 5 && !change_label {
+            flex_set_dimension(&tree, first, FlexDimension.MaxWidth, flex_percent(37.5));
+            YGNodeStyleSetMaxWidthPercent(refs[first], 37.5);
+        }
+        local = default;
+        peer = { refs: &refs[0], nodes: tree.count, ..default };
+        order_local = 0;
+        order_peer = 0;
+        var prior = state.errors;
+        var before = calls.errors;
+        var visit = events.errors;
+        var seen = reads.errors;
+        reads.pass = step;
+        flex_layout(&tree, root, owner, height, direction);
+        if wrong && step == 0 && labels[0].local.count > 0 { labels[0].views[first - 1].position.left += 1; }
+        YGNodeCalculateLayout(refs[root], owner, height, convert(u32, direction));
+        if tree.count != row + countof(columns) + countof(labels) || flex_child_count(&tree, row) != count ||
+            YGNodeGetChildCount(refs[row]) != count { trap("Slot count changed", 0); }
+        for (var i: usize = 0; i < count; i++) {
+            var id = slots[i];
+            if flex_child_at(&tree, row, i) != id || flex_node(&tree, id).parent != row ||
+                YGNodeGetChild(refs[row], i) != refs[id] || YGNodeGetOwner(refs[id]) != refs[row] {
+                trap("Slot identity changed", 0);
+            }
+        }
+        compare_nodes(&tree, &refs[0], &state, true);
+        calls.pass = step;
+        for (var j: usize = 0; j < countof(labels); j++) {
+            var p = &labels[j];
+            calls.node = p.id;
+            compare_calls(&calls, &p.local, &p.peer);
+            sum.requests += p.peer.count;
+            p.local.count = 0;
+            p.peer.count = 0;
+        }
+        events.pass = step;
+        inspect_events(&events, &local, &peer, &mismatch, detail);
+        sum.visits += peer.count;
+        if detail || prior != state.errors || before != calls.errors || visit != events.errors || seen != reads.errors {
+            printf("PASS %s seed=%zu step=%zu state=%zu %s=%u events=%u\n", state.name, seed, step,
+                state.errors - prior, "calls", convert(u32, calls.errors - before), convert(u32, events.errors - visit));
+            printf("VIEWS %s seed=%zu step=%zu diffs=%zu %s=%u/%u\n", reads.name, seed, step,
+                reads.errors - seen, "calls", order_local, order_peer);
+        }
+    }
+    sum.histories++;
+    sum.layouts += state.pass;
+    sum.nodes += state.visits;
+    sum.views += reads.visits;
+    sum.state += state.errors;
+    sum.calls += calls.errors;
+    sum.events += events.errors;
+    sum.reads += reads.errors;
+    if state.errors + calls.errors + events.errors + reads.errors != 0 { sum.bad++; }
+
+    // Detach the whole list before freeing each distinct subtree once.
+    flex_remove_children(&tree, row);
+    YGNodeRemoveAllChildren(refs[row]);
+    for (var i: usize = 0; i < countof(columns); i++) {
+        var id = columns[i];
+        if YGNodeGetOwner(refs[id]) != null || flex_node(&tree, id).parent != 0 { trap("Retained owner", 0); }
+        YGNodeFreeRecursive(refs[id]);
+    }
+    oracle_close(cfg, &refs[0]);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 || argc > 3 { return 2; }
+    var fused = strcmp(argv[1], "1") == 0;
+    if !fused && strcmp(argv[1], "0") != 0 { return 2; }
+    var wrong = argc > 2 && strcmp(argv[2], "--wrong") == 0;
+    // Invalid input returns 2. Reserve 1 for a comparison failure.
+    var low: usize = wrong ? 2 : 1;
+    if argc == 3 && !wrong {
+        low = 0;
+        for (var text = argv[2]; *text != 0; text++) {
+            if *text < 48 || *text > 57 { return 2; }
+            low = low * 10 + convert(usize, *text - 48);
+            if low > SlotHistories { return 2; }
+        }
+        if low == 0 { return 2; }
+    }
+    var high = argc > 2 ? low : SlotHistories;
+    var sum: Batch = default;
+    for (var seed = low; seed <= high; seed++) {
+        audit(seed, fused, argc > 2 && !wrong, wrong, &sum);
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", "slots", sum.histories,
+        sum.layouts, sum.nodes, "calls", convert(u32, sum.requests), convert(u32, sum.visits));
+    printf("TOTAL %s state=%zu requests=%zu events=%zu %s=%u failed=%u\n", "slots", sum.state,
+        sum.calls, sum.events, "reads", convert(u32, sum.reads), convert(u32, sum.bad));
+    printf("TOTAL %s views=%zu fused=%zu\n", "slots", sum.views, convert(usize, fused), 0, "", 0, 0);
+    return sum.bad != 0 ? 1 : 0;
+}

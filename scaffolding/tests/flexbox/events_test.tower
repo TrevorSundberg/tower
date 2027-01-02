@@ -3066,3 +3066,80 @@ test() {
         assert(r.log.entries[last - 1].visit == FlexVisit.Layout && r.log.entries[last].visit == FlexVisit.Layout);
     }
 }
+
+// On resize, the empty stretch item retains its place before the grid's cached layout.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    tree.scale = 0;
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.items = FlexAlign.Stretch;
+    row.content = FlexAlign.Stretch;
+    flex_edit(tree, flex_add(tree, 1)).width = flex_points(12);
+    flex_edit(tree, flex_add(tree, 1)).display_grid = true;
+    flex_set_measure(tree, flex_add(tree, 3), 0, event_stretch_label);
+    event_layout(&r, 100, 40);
+    r.log.count = 0;
+    event_layout(&r, 99, 40);
+    var first = r.log.count - 4;
+    expect_flex(&r.log, first, 2, FlexEventKind.Visit);
+    expect_flex(&r.log, first + 1, 3, FlexEventKind.Visit);
+    assert(r.log.entries[first].visit == FlexVisit.CachedLayout &&
+        r.log.entries[first + 1].visit == FlexVisit.CachedLayout);
+}
+
+fn event_ratio_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var width: f32 = context == 0 ? 23 : 17;
+    var height: f32 = context == 0 ? 8 : 13;
+    return { width: x.mode == FlexMode.Exactly || x.value < width ? x.value : width,
+        height: y.mode == FlexMode.Exactly || y.value < height ? y.value : height };
+}
+
+// The grid first uses its ratio. The sibling lays out before the grid stretches again.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    tree.errata = tree.errata & ~FlexOverrideCross;
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.content = FlexAlign.Stretch;
+    var grid: FlexGrid = default;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &grid;
+    panel.ratio = 2;
+    panel.shrink = 1;
+    flex_set(&panel.margin, FlexEdge.Left, flex_points(3));
+    flex_set(&panel.margin, FlexEdge.Top, flex_points(2));
+    flex_set(&panel.margin, FlexEdge.Bottom, flex_points(1));
+    flex_set_measure(&tree, flex_add(&tree, 2), 0, event_ratio_label);
+    flex_edit(&tree, flex_add(&tree, 1)).shrink = 1;
+    flex_set_measure(&tree, flex_add(&tree, 4), 1, event_ratio_label);
+
+    var log: FlexLog = default;
+    var slot: FlexListener = default;
+    var stream = flex_events(&slot, 1);
+    assert(flex_listen(&stream, bits(usize, &log), record_flex));
+    tree.events = &stream;
+    flex_layout(&tree, 1, 56, 34, FlexDirection.Ltr);
+    var offers = 0;
+    var layouts = 0;
+    for (var i: usize = 0; i < log.count; i++) {
+        var e = &log.entries[i];
+        if e.kind == FlexEventKind.MeasureEnd && e.id == 3 {
+            if offers == 0 { assert(e.y.mode == FlexMode.Undefined); }
+            if offers == 1 { assert(e.y.mode == FlexMode.Exactly && e.y.value == 11.5, "grid ratio height"); }
+            if offers == 2 { assert(e.y.mode == FlexMode.Exactly && e.y.value == 31 && layouts == 2); }
+            offers++;
+        }
+        if e.kind == FlexEventKind.Visit && e.visit == FlexVisit.Layout && (e.id == 2 || e.id == 4) {
+            assert(e.id == (layouts == 1 ? 4 : 2));
+            layouts++;
+        }
+    }
+    assert(offers == 3 && layouts == 3);
+}

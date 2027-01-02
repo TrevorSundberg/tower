@@ -3581,6 +3581,123 @@ test() {
     }
 }
 
+fn measure_repeated_offset(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var sample = bits(MeasureOffset*, context);
+    assert(sample.calls < 2 && width.value == (sample.calls == 0 ? 48 : 12));
+    var offset = flex_side(sample.sibling.layout.position, sample.edge, false);
+    assert(offset == (sample.calls == 0 ? 0 : 30), "repeated sibling before stretch");
+    sample.calls++;
+    return { width: width.value < 16 ? width.value : 16, height: height.mode == FlexMode.Exactly ? height.value : 8 };
+}
+
+// Both slots share A's position. The second measurement in B sees
+// the last A after shrinkage gives the three slots widths 18, 12, 18.
+test() {
+    var nodes: FlexNode[4];
+    var links: FlexLink[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    flex_share_storage(&tree, &links[0], countof(links));
+    var root = flex_add(&tree, 0);
+    flex_set_axis(&tree, root, FlexAxis.Row);
+    var a = flex_add(&tree, root);
+    var b = flex_add(&tree, root);
+    flex_set_dimension(&tree, a, FlexDimension.Width, flex_points(24));
+    flex_set_shrink(&tree, a, 1);
+    flex_set_shrink(&tree, b, 1);
+    var sample: MeasureOffset = { sibling: flex_node(&tree, a), edge: FlexEdge.Left, ..default };
+    flex_set_measure(&tree, flex_add(&tree, b), bits(usize, &sample), measure_repeated_offset);
+    var ids: usize[3] = { a, b, a };
+    assert(flex_set_children(&tree, root, &ids[0], countof(ids)));
+    flex_layout(&tree, root, 48, 24, FlexDirection.Ltr);
+    assert(sample.calls == 2 && sample.sibling.layout.position.left == 30);
+}
+
+
+struct SlotLabel { width: f32; height: f32; calls: usize; x: FlexConstraint; y: FlexConstraint; }
+
+fn slot_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var label = bits(SlotLabel*, context);
+    label.calls++;
+    label.x = x;
+    label.y = y;
+    return { width: x.mode == FlexMode.Exactly || x.value < label.width ? x.value : label.width,
+        height: y.mode == FlexMode.Exactly || y.value < label.height ? y.value : label.height };
+}
+
+// A max-content basis still uses a definite width before transferring
+// the aspect ratio. Automatic margins center the resulting height.
+test() {
+    for (var percent = 0; percent < 2; percent++) {
+        var nodes: FlexNode[5];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        tree.scale = 0;
+        var row = flex_edit(&tree, flex_add(&tree, 0));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.NoWrap;
+        row.items = FlexAlign.Stretch;
+        row.content = FlexAlign.Stretch;
+        var a: SlotLabel = { width: 23, height: 8, ..default };
+        var b: SlotLabel = { width: 17, height: 13, ..default };
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.shrink = 1;
+        panel.ratio = 2;
+        panel.width = percent == 0 ? flex_points(23) : flex_percent(50);
+        panel.basis = { unit: FlexUnit.MaxContent, value: 0 };
+        flex_set(&panel.margin, FlexEdge.Left, flex_points(3));
+        flex_set(&panel.margin, FlexEdge.Vertical, flex_auto());
+        flex_set_measure(&tree, flex_add(&tree, 2), bits(usize, &a), slot_label);
+        flex_edit(&tree, flex_add(&tree, 1)).shrink = 1;
+        flex_set_measure(&tree, flex_add(&tree, 4), bits(usize, &b), slot_label);
+        flex_layout(&tree, 1, 56, 34, FlexDirection.Ltr);
+        var width: f32 = percent == 0 ? 23 : 28;
+        var height: f32 = percent == 0 ? 11.5 : 14;
+        var box = nodes[1].layout;
+        assert(nodes[1].item.basis == width && box.size.width == width, "max-content with definite width");
+        assert(box.size.height == height && box.position.top == (34 - height) / 2);
+        assert(a.calls == 1 && b.calls == 1);
+        assert(a.x.mode == FlexMode.Exactly && a.x.value == width);
+        assert(a.y.mode == FlexMode.AtMost && a.y.value == height);
+    }
+}
+
+// The repeated panel changes lines. Its cached layout publishes the
+// panel without publishing its measured child again.
+test() {
+    for (var keep = 0; keep < 2; keep++) {
+        var nodes: FlexNode[6];
+        var links: FlexLink[8];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        tree.scale = 0;
+        flex_share_storage(&tree, &links[0], countof(links));
+        flex_add(&tree, 0);
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.max_width = flex_percent(80);
+        var a: SlotLabel = { width: 23, height: 8, ..default };
+        var b: SlotLabel = { width: 17, height: 13, ..default };
+        flex_edit(&tree, flex_add(&tree, 2)).shrink = 1;
+        flex_set_measure(&tree, flex_add(&tree, 3), bits(usize, &a), slot_label);
+        flex_edit(&tree, flex_add(&tree, 2)).shrink = 1;
+        flex_set_measure(&tree, flex_add(&tree, 5), bits(usize, &b), slot_label);
+        var slots: usize[3] = { 3, 5, 3 };
+        assert(flex_set_children(&tree, 2, &slots[0], 3));
+        flex_layout(&tree, 1, 56, 34, FlexDirection.Ltr);
+        assert(a.calls + b.calls == 2);
+        for (var id: usize = 1; id <= 6; id++) {
+            assert(flex_has_new_layout(&tree, id));
+            if keep == 0 || id != 4 { flex_mark_layout_seen(&tree, id); }
+        }
+        assert(flex_has_new_layout(&tree, 4) == (keep != 0));
+        flex_layout(&tree, 1, 44, 16, FlexDirection.Ltr);
+        assert(a.calls + b.calls == 2);
+        assert(flex_has_new_layout(&tree, 3) && flex_has_new_layout(&tree, 5));
+        assert(flex_has_new_layout(&tree, 4) == (keep != 0));
+        assert(!flex_has_new_layout(&tree, 6));
+        assert(nodes[3].layout.size.width == 23 && nodes[3].layout.size.height == 8);
+    }
+}
 // A column knows the grid height before measuring its label. Only a
 // sibling with automatic height needs to reveal its direction first.
 test() {
