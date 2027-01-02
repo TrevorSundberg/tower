@@ -1,0 +1,307 @@
+import tower;
+import array_owner;
+import byte_reader;
+import record_access;
+import returned_address;
+import local_bytes;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import .library.work_vector;
+import .library.work_buffer;
+import .library.work_buffer_types;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+// Descriptor storage never joins the ordinary record or pointer tables.
+// A field address is usable only for the corresponding typed load/store.
+// All indices into growable tables are one-based. Zero means absent.
+enum SlicePart: u8 { Storage, Alias, DataPlace, LengthPlace, DataCopy, LengthCopy }
+
+struct SliceFact {
+    slot: void*;
+    position: usize;
+    block: FoundationNode*;
+    part: SlicePart;
+    holder: usize;
+    version: usize;
+    // Only a storage entry holds a pair. A copy in progress names the
+    // exact version supplying the first field until the second arrives.
+    copying: usize;
+    revision: usize;
+    data: void*;
+    count: void*; // Original operand, even when a copy outlives a field update.
+    bound: usize; // One plus the largest possible length, including zero.
+    loan: usize;
+}
+
+struct ByteSlices {
+    storage: WorkBuffer;
+    facts: SliceFact*;
+    length: usize;
+}
+
+fn slice_dispose(state: ByteSlices*): void {
+    work_buffer_dispose(&state.storage);
+    *state = default;
+}
+
+fn slice_layout(program: SemanticProgram*, type_info: FoundationType*): bool {
+    var width = program.pointer_bytes;
+    if type_info.scalar != SStruct || type_info.pointers != 0 || type_info.record == null
+        || type_info.pointer_bytes != width || type_info.denied_arithmetic != 0 { return false; }
+    var registered = false;
+    foreach (var raw in &program.types) {
+        if raw == type_info.record { registered = true; break; }
+    }
+    if !registered { return false; }
+    var layout = sem_get(type_info.record);
+    if !record_edges(layout) || layout.kind != KType || layout.indirect || layout.left != null
+        || layout.binding != null || !record_matches(&layout.type, type_info, 0)
+        || layout.items.length != 2 || layout.items.data[0] == layout.items.data[1]
+        || layout.size != width * 2 || layout.alignment != width { return false; }
+    for (var i: usize = 0 .. 2) {
+        var field = sem_get(layout.items.data[i]);
+        if !record_edges(field) || field.kind != KFieldDeclaration || field.left != null || field.indirect
+            || field.binding != null || field.items.length != 0 || field.alignment != 1
+            || field.byte_offset != i * width || !sem_equal(sem_name(field), i == 0 ? "data" : "length")
+            || !owned_element_type(&field.type, width, i == 0 ? SU8 : SUSize, i == 0 ? 1 : 0) { return false; }
+    }
+    return true;
+}
+
+fn slice_fact(state: ByteSlices*, f: FoundationNode*, n: FoundationNode*): SliceFact* {
+    if n == null || n.kind != KOperand || state.length == 0 || !byte_slot(f, n.binding) { return null; }
+    for (var i = state.length; i != 0;) {
+        var entry = &state.facts[--i];
+        if entry.slot == n.binding { return entry; }
+    }
+    return null;
+}
+
+fn slice_operand(n: FoundationNode*): bool {
+    if !byte_node(n, KOperand) || n.constant || n.binding == null { return false; }
+    var slot = sem_get(n.binding);
+    return slot != null && record_matches(&n.type, &slot.type, slot.type.pointers);
+}
+
+fn slice_invalid(): u8* {
+    return "Stronghold needs a complete byte slice. Give it the address of a live local array element and a length, then copy both fields together.";
+}
+
+fn slice_space(): u8* {
+    return "Stronghold ran out of space checking byte slices.";
+}
+
+fn slice_bounds(): u8* {
+    return "Stronghold cannot prove this slice length fits. Check the length against the bytes remaining from the starting element.";
+}
+
+fn slice_retire(state: ByteSlices*, mark: usize): void {
+    while state.length != 0 && state.facts[state.length - 1].position >= mark {
+        state.length--;
+    }
+}
+
+// Test the path of the original loan before making another copy. A
+// competing store remains a conflict even if the stored bits agree.
+fn slice_use(holder: SliceFact*, loans: ReturnedAddresses*, at: usize*): u8* {
+    if holder.data == null || holder.count == null || holder.bound == 0 || holder.copying != 0 { return slice_invalid(); }
+    if holder.bound == 1 { return null; }
+    if holder.loan <= loans.base || holder.loan > loans.names.length { return slice_invalid(); }
+    var path = &loans.names.data[holder.loan - 1].paths;
+    if path.changed {
+        if path.call != 0 { *at = path.call; }
+        return byte_conflict();
+    }
+    if !path.ended { path.read = true; }
+    return null;
+}
+
+// The source address was checked when storing data. Check it again
+// when completing the descriptor and when changing its length. A local
+// array cannot be released during a synchronous call. Its declaration
+// must outlive the holder and all uses of the copied pair.
+fn slice_bind(holder: SliceFact*, records: RecordAccess*, loans: ReturnedAddresses*, frame: FoundationNode*,
+              position: usize, budget: WorkBudget*, at: usize*): u8* {
+    holder.loan = 0;
+    if holder.data == null || holder.bound == 0 || holder.copying != 0 { return null; }
+    var address = sem_get(holder.data);
+    var parent = local_byte_loan(loans, address);
+    if parent == null || !byte_slot(frame, parent.cell) || sem_get(parent.cell).kind != KDeclare
+        || sem_get(parent.cell).type.scalar != SArray { return slice_invalid(); }
+    var problem = local_byte_use(parent, frame, address, at);
+    if problem != null { return problem; }
+    var size = holder.bound - 1;
+    if size == 0 { return local_byte_extent(records, parent.cell, parent.element); }
+    var last = local_byte_shift(local_byte_length(parent.cell), parent.element, convert(u64, size - 1));
+    if last == 0 { return slice_bounds(); }
+    problem = local_byte_range(records, loans, parent, parent.element, last, budget, at);
+    if problem != null { return problem; }
+    // Give every potentially nonempty binding its own watch.
+    // Whole copies share it. Rebinding one descriptor leaves the saved
+    // copies on the original path through writes and branch joins.
+    var watch: ReturnedAddress = {cell:parent.cell, element:parent.element, through:last, position:position, ..default};
+    if !loans.names.push(budget, watch) { return slice_space(); }
+    holder.loan = loans.names.length;
+    return null;
+}
+
+// Return an existing slice binding only for the lowered forms which
+// manipulate the descriptor. Other locals stay on the ordinary walk.
+fn slice_source(state: ByteSlices*, frame: FoundationNode*, value: FoundationNode*): SliceFact* {
+    if value == null || state.length == 0 { return null; }
+    var source = value;
+    if value.kind == KAddress || value.kind == KLoad { source = sem_get(value.value); }
+    if source == null { return null; }
+    if source.kind == KField { source = sem_get(source.left); }
+    return slice_fact(state, frame, source);
+}
+
+fn slice_field(holder: SliceFact*, base: SliceFact*, field: FoundationNode*): bool {
+    if !record_edges(field) || field.kind != KField || field.items.length != 0 || field.binding == null
+        || !slice_operand(sem_get(field.left))
+        || base.part != (field.indirect ? SlicePart.Alias : SlicePart.Storage) { return false; }
+    var layout = sem_get(sem_get(holder.slot).type.record);
+    var data = field.binding == layout.items.data[0];
+    if !data && field.binding != layout.items.data[1] { return false; }
+    var declared = sem_get(field.binding);
+    return field.byte_offset == declared.byte_offset && sem_equal(sem_name(field), sem_name(declared))
+        && record_matches(&field.type, &declared.type, declared.type.pointers);
+}
+
+// Keep addresses of the two fields private to the copy operations.
+// They cannot supply general pointer loads, stores, calls or returns.
+fn slice_declare(state: ByteSlices*, source: SliceFact*, loans: ReturnedAddresses*, raw: void*,
+                 block: FoundationNode*, position: usize, budget: WorkBudget*, at: usize*): u8* {
+    var n = sem_get(raw);
+    var entry: SliceFact = {slot:raw, block:block, position:position, ..default};
+    if source == null {
+        if !record_edges(n) || n.indirect || n.binding != null || n.left != null || n.items.length != 0 {
+            return slice_invalid();
+        }
+        entry.part = SlicePart.Storage;
+        entry.holder = state.length + 1;
+    } else {
+        var v = sem_get(n.value);
+        if !byte_node(n, KDeclare) || v == null || !record_matches(&v.type, &n.type, n.type.pointers) {
+            return slice_invalid();
+        }
+        entry.holder = source.holder;
+        var holder = &state.facts[source.holder - 1];
+        var base = sem_get(v.value);
+        if byte_node(v, KAddress) {
+            if base == null || !record_matches(&v.type, &base.type, base.type.pointers + 1) { return slice_invalid(); }
+            if base.kind == KField {
+                if !slice_field(holder, source, base) { return slice_invalid(); }
+                entry.part = base.type.pointers == 1 ? SlicePart.DataPlace : SlicePart.LengthPlace;
+            } else {
+                if !slice_operand(base) || source.part != SlicePart.Storage { return slice_invalid(); }
+                entry.part = SlicePart.Alias;
+            }
+        } else if slice_operand(v) && source.part == SlicePart.Alias {
+            entry.part = SlicePart.Alias;
+        } else if byte_node(v, KLoad) && slice_operand(base) {
+            if source.part != SlicePart.DataPlace && source.part != SlicePart.LengthPlace
+                || !record_matches(&base.type, &v.type, v.type.pointers + 1) { return slice_invalid(); }
+            var issue = slice_use(holder, loans, at);
+            if issue != null { return issue; }
+            entry.part = source.part == SlicePart.DataPlace ? SlicePart.DataCopy : SlicePart.LengthCopy;
+            entry.version = holder.version;
+        } else { return slice_invalid(); }
+    }
+    // No borrowed entry survives a resize. References between facts
+    // are indices and the new entry is already complete.
+    var capacity = state.storage.capacity / sizeof(SliceFact);
+    if state.length == capacity {
+        if work_buffer_grow_elements(&state.storage, budget, state.length, capacity, state.length + 1,
+            sizeof(SliceFact), alignof(SliceFact)) != WorkBudgetError.None { return slice_space(); }
+        state.facts = bits(SliceFact*, state.storage.data);
+    }
+    state.facts[state.length] = entry;
+    state.length++;
+    return null;
+}
+
+fn slice_place(state: ByteSlices*, frame: FoundationNode*, target: FoundationNode*): SliceFact* {
+    if target == null || target.kind != KLoad { return null; }
+    return slice_fact(state, frame, sem_get(target.value));
+}
+
+// A lowered copy consists of two field stores. Require each loaded
+// temporary immediately before its store so that no alias can replace
+// the value on the way. The original pair must stay unchanged between
+// the two stores. A new descriptor retains the original shared loan.
+fn slice_copy(state: ByteSlices*, loans: ReturnedAddresses*, holder: SliceFact*, source: SliceFact*,
+              data: bool, block: FoundationNode*, statement: usize, at: usize*): u8* {
+    if source.part != (data ? SlicePart.DataCopy : SlicePart.LengthCopy)
+        || statement == 0 || statement > block.items.length || block.items.data[statement - 1] != source.slot
+        || source.block != block || source.holder == holder.holder { return slice_invalid(); }
+    var from = &state.facts[source.holder - 1];
+    if from.version != source.version || sem_get(from.slot).type.record != sem_get(holder.slot).type.record {
+        return slice_invalid();
+    }
+    var issue = slice_use(from, loans, at);
+    if issue != null { return issue; }
+    if data {
+        if holder.copying != 0 || holder.data != null || holder.bound != 0 { return slice_invalid(); }
+        holder.copying = source.holder;
+        holder.revision = source.version;
+        return null;
+    }
+    if holder.copying != source.holder || holder.revision != source.version { return slice_invalid(); }
+    holder.copying = 0;
+    holder.version++;
+    holder.data = from.data;
+    holder.count = from.count;
+    holder.bound = from.bound;
+    holder.loan = from.loan;
+    return null;
+}
+
+// Updating a field changes only this holder. Restrict updates to the
+// declaring block, where a newly borrowed local lives through every
+// later use. No branch may replace an outer pair on just one path.
+fn slice_store(state: ByteSlices*, place: SliceFact*, records: RecordAccess*, loans: ReturnedAddresses*,
+               frame: FoundationNode*, n: FoundationNode*, block: FoundationNode*, statement: usize,
+               position: usize, bound: usize, budget: WorkBudget*, at: usize*): u8* {
+    var target = sem_get(n.target);
+    var pointer = sem_get(target.value);
+    var value = sem_get(n.value);
+    var holder = &state.facts[place.holder - 1];
+    var data = place.part == SlicePart.DataPlace;
+    if block == null || block != holder.block || !byte_node(n, KAssign)
+        || !byte_node(target, KLoad) || !slice_operand(pointer) || !byte_node(value, KOperand)
+        || !data && place.part != SlicePart.LengthPlace
+        || !record_matches(&pointer.type, &target.type, target.type.pointers + 1)
+        || !record_matches(&value.type, &target.type, target.type.pointers)
+        || !owned_element_type(&target.type, sem_get(holder.slot).type.pointer_bytes,
+            data ? SU8 : SUSize, data ? 1 : 0) { return slice_invalid(); }
+    var source = slice_fact(state, frame, value);
+    if source != null {
+        if !slice_operand(value) { return slice_invalid(); }
+        return slice_copy(state, loans, holder, source, data, block, statement, at);
+    }
+    if holder.copying != 0 { return slice_invalid(); }
+    if data {
+        var origin = local_byte_loan(loans, value);
+        if origin == null || sem_get(origin.cell).kind != KDeclare || !byte_slot(frame, origin.cell)
+            || sem_get(origin.cell).type.scalar != SArray { return slice_invalid(); }
+        var issue = local_byte_use(origin, frame, value, at);
+        if issue != null { return issue; }
+        holder.data = n.value;
+    } else {
+        if bound == 0 { return slice_bounds(); }
+        if holder.data != null && holder.bound != 0 {
+            var issue = slice_use(holder, loans, at);
+            if issue != null { return issue; }
+        }
+        holder.count = n.value;
+        holder.bound = bound;
+    }
+    holder.version++;
+    return slice_bind(holder, records, loans, frame, position, budget, at);
+}

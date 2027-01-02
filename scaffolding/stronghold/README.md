@@ -88,8 +88,10 @@ fields first. A private helper can take one record address and return
 copies. Writing through a copy allows its parent address to resume.
 Writing through the parent ends the earlier copy's loan.
 
-Global records, pointer fields, nested records, raw `default` fills,
-recursive record loans and arrays of records still need other rules.
+For a record with a byte pointer and a length, see
+[Pass a byte slice](#pass-a-byte-slice). Other pointer fields, global
+records, nested records, raw `default` fills, recursive record loans and
+arrays of records still need other rules.
 The [field checks and proof boundaries](../../docs/research/stronghold-safety-goal.md#borrowing-one-field)
 describe what has been verified.
 
@@ -396,6 +398,46 @@ cannot store it, pass it on or write through it. There is no general
 slice rule yet. This build check has a [separate model and limited proof
 coverage](../../docs/research/stronghold-safety-goal.md#guarded-byte-reads).
 
+## Pass a byte slice
+
+Try [the slice example](../examples/stronghold_slice.tower) with
+`"$BUILD/tower" scaffolding/examples/stronghold_slice.tower --profile stronghold --interpret`.
+It borrows part of an array without copying the bytes. Import
+`library.slice` and use the usual Tower type.
+
+```tower
+fn read(view: slice(u8), index: usize): u8 {
+    if index >= view.length { return 99; }
+    return view.data[index];
+}
+```
+
+Inside a function you can save the view, then include one more byte
+in the original.
+
+```tower
+var packet: u8[6] = {7, 3, 65, 0, 66, 67};
+var body: slice(u8) = {data: &packet[2], length: 3};
+var saved = body;
+body.length = 4;
+print(read(saved, 3));
+print(read(body, 3));
+```
+
+The first call returns 99 without touching the trailer. The second
+returns 67. Try setting `body.length = 5;`. Only four bytes remain
+from `packet[2]`. For a length supplied at runtime, first rule out
+values above four. A zero length is fine when the address still points
+inside the array.
+
+Keep each view local. Initialize every byte the view could expose.
+Use a fresh variable for a whole copy and update fields in the block
+that declared the view. Finish using every view that covers a byte
+before writing to that byte. The private reader currently needs the
+early return above with a constant byte and a single guarded load.
+Extracting a pointer, returning the view and writing through it remain
+unsupported. See [what is proved](../../docs/research/stronghold-safety-goal.md#passing-a-saved-byte-slice).
+
 ## Look up a byte
 
 Try [the decoder](../examples/stronghold_lookup.tower) with
@@ -695,10 +737,11 @@ define the function in the program or remove the declaration.
 
 The profile compares each public declaration in the expanded program
 with the compiler's function table. Each must appear once in both
-places and refer to the same function. For every function the checker
-visits, including a private callback, the parameters must match their
-frame slots in order. A disagreement here indicates inconsistent
-compiler data. The optional [proof audit](../examples/proofs/README.md#reconstructing-the-checked-program)
+places and refer to the same function. The ordinary walk, including
+private callbacks, requires the parameter slots in signature order.
+Lowering a slice can allocate its incoming pointer after the index.
+The slice reader follows signature order to distinct verified slots,
+independently of physical placement. The optional [proof audit](../examples/proofs/README.md#reconstructing-the-checked-program)
 also reconstructs the entry and exports from the checker’s visits on
 supported single-root programs.
 

@@ -1,0 +1,519 @@
+import tower;
+import utility_checks;
+import proof_program;
+import proof_lean_nat;
+import proof_packet_script;
+import .stronghold.array_owner;
+import .stronghold.byte_reader;
+import .stronghold.profile;
+import .stronghold.byte_slices;
+import .stronghold.slice_reader;
+import .library.work_budget;
+import .library.work_budget_types;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.work_vector_types;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+// Independently follow direct addresses and immutable copies in inspect.
+// Project slot numbers only within one caller, with zero denoting failure.
+// Byte stores precede all descriptor stores. A descriptor field is never
+// an ordinary slot assignment, so following the slot initializer is sound.
+fn sample_descriptor(f: FoundationNode*, use: void*, layout: void*, indirect: bool): usize {
+    if indirect {
+        var address = packet_definition(f, use);
+        if !byte_node(address, KAddress) { return 0; }
+        use = address.value;
+    }
+    var slot = packet_origin(f, use);
+    if slot == null { return 0; }
+    var d = sem_get(slot);
+    if d.kind != KDeclare || d.value != null || d.type.record != layout || d.type.pointers != 0 { return 0; }
+    return d.index + 1;
+}
+
+fn sample_field(f: FoundationNode*, use: void*, layout: void*, data: bool): usize {
+    var address = packet_definition(f, use);
+    if !byte_node(address, KAddress) { return 0; }
+    var field = sem_get(address.value);
+    if field == null || field.kind != KField || field.binding != sem_get(layout).items.data[data ? 0 : 1] { return 0; }
+    return sample_descriptor(f, field.left, layout, field.indirect);
+}
+
+fn sample_field_store(f: FoundationNode*, n: FoundationNode*, owner: void*, layout: void*, width: u32, pending: void*): bool {
+    var target = sem_get(n.target);
+    var data = target.type.scalar == SU8 && target.type.pointers == 1;
+    var dst = sample_field(f, target.value, layout, data);
+    if dst == 0 { return false; }
+    lean_text("    .put "); lean_index(dst); lean_text(data ? " true " : " false ");
+    if pending == null && !data && array_literal(n.value, width, SUSize) {
+        lean_text("(.literal "); lean_decimal(sem_get(n.value).bits);
+    } else {
+        var v = packet_definition(f, n.value);
+        if pending == null && data && byte_node(v, KAddress) {
+            var p = packet_position(f, sem_get(v.value), owner, width);
+            if p == 0 { return false; }
+            lean_text("(.literal "); lean_decimal(p);
+        } else {
+            if pending == null || !byte_node(v, KLoad) || sem_get(sem_get(pending).value) != v
+                || !byte_node(sem_get(n.value), KOperand) || sem_get(n.value).constant
+                || sem_get(n.value).binding != pending { return false; }
+            var src = sample_field(f, v.value, layout, data);
+            if src == 0 { return false; }
+            lean_text("(.copy "); lean_index(src);
+        }
+    }
+    puts("),");
+    return true;
+}
+
+// The normal reader check established the guard and the indexed load.
+// Keep the actual early return literal and require both calls to use the
+// same unchanged index. Compare the original operands and the watch with
+// the independently replayed stores in Lean, not here.
+fn sample_slice_call(row: StrongholdByteRange*, layout: void*, width: u32): bool {
+    var f = row.frame;
+    var call = row.call;
+    if row.kind != ByteReadKind.Slice || !byte_slot(f, row.view)
+        || sample_descriptor(f, call.items.data[0], layout, true) != sem_get(row.view).index + 1
+        || packet_origin(f, call.items.data[1]) != f.parameters.data[0]
+        || !array_literal(row.count, width, SUSize) { return false; }
+    var ptr = packet_definition(f, row.data);
+    if !byte_node(ptr, KAddress) { return false; }
+    var pos = packet_position(f, sem_get(ptr.value), row.owner, width);
+    if pos == 0 { return false; }
+    var prelude = sem_get(sem_get(call.binding).body);
+    var body = sem_get(prelude.items.data[prelude.items.length - 1]);
+    foreach (var raw in &body.items) {
+        var branch = sem_get(raw);
+        if branch.kind != KIf { continue; }
+        var end = sem_get(sem_get(branch.body).items.data[0]);
+        if !array_literal(end.value, width, SU8) { return false; }
+        lean_text("    .ask "); lean_index(sem_get(row.view).index + 1);
+        lean_text(" ⟨"); lean_decimal(pos); lean_text(","); lean_decimal(sem_get(row.count).bits);
+        lean_text(","); lean_index(row.start); lean_text(","); lean_index(row.maximum);
+        lean_text(","); lean_index(row.first); lean_text(","); lean_index(row.last);
+        lean_text(","); lean_decimal(sem_get(end.value).bits); puts("⟩,");
+        return true;
+    }
+    return false;
+}
+
+// Check a denial and a retry against the very same typed reader.
+// The table is larger than one byte. The only receipt after denial
+// must still be the caller's reservation.
+fn sample_reader_budget(reader: FoundationNode*, layout: void*, width: u32): void {
+    var budget: WorkBudget = default;
+    utility_check(work_budget_init(&budget, 1, 4096, 1), "slice reader budget");
+    defer utility_check(work_budget_dispose(&budget), "slice reader storage");
+    var held: WorkReservation = default;
+    utility_check(work_budget_reserve(&budget, 0, 0, budget.bytes - 1, &held), "slice reader reservation");
+    var issue = slice_reader(reader, layout, width, &budget);
+    utility_check(issue != null && sem_equal(issue, slice_space()) && budget.error == WorkBudgetError.Capacity
+        && budget.live == 1 && budget.used_bytes == budget.bytes - 1 && budget.generation == held.generation,
+        "slice reader must distinguish storage denial from an invalid guard");
+    utility_check(work_budget_release(&budget, &held), "slice reader lost the outstanding receipt");
+    var generation = budget.generation;
+    utility_check(slice_reader(reader, layout, width, &budget) == null && work_budget_ok(&budget)
+        && budget.generation == generation + 1 && budget.live == 0 && budget.used_bytes == 0 && budget.used_lanes == 0,
+        "slice reader retry did not release its storage");
+}
+
+fn slice_observation(p: ProofProgram*, audit: StrongholdByteAudit*): bool {
+    if audit.ranges.length != 2 || audit.watches.length != 0 || audit.indices.length != 0
+        || audit.helpers.length != 0 { return false; }
+    var a = &audit.ranges.data[0];
+    var b = &audit.ranges.data[1];
+    var f = a.frame;
+    if f == null || f != b.frame || f.parameters.length != 1 || !sem_equal(sem_name(f), "inspect")
+        || a.owner != b.owner || !byte_slot(f, a.owner) || a.capacity != 6 || b.capacity != a.capacity
+        || a.view == b.view || !byte_slot(f, a.view) || !byte_slot(f, b.view)
+        || a.call.binding != b.call.binding || !sem_equal(sem_name(sem_get(a.call.binding)), "read") { return false; }
+    var layout = sem_get(a.view).type.record;
+    sample_reader_budget(sem_get(a.call.binding), layout, p.width);
+    var owner = sem_get(a.owner).index + 1;
+    var writes: usize = 0;
+    var count: usize = 0;
+    var printed: void* = null;
+    var pending: void* = null;
+    lean_text("  ⟨"); lean_index(convert(usize, p.width)); lean_text(","); lean_index(owner);
+    lean_text(","); lean_index(a.capacity); puts(",[");
+    foreach (var item in &sem_get(f.body).items) {
+        var n = sem_get(item);
+        if pending != null && n.kind != KAssign { return false; }
+        if printed != null {
+            if !byte_node(n, KPrint) || packet_origin(f, n.value) != printed { return false; }
+            printed = null;
+        } else if n.kind == KAssign {
+            var dest = sem_get(n.target);
+            if !byte_node(dest, KLoad) { return false; }
+            if writes == a.capacity {
+                if !sample_field_store(f, n, a.owner, layout, p.width, pending) { return false; }
+                pending = null;
+                continue;
+            }
+            if !array_literal(n.value, p.width, SU8) { return false; }
+            var address = packet_definition(f, dest.value);
+            if !byte_node(address, KAddress) { return false; }
+            var pos = packet_position(f, sem_get(address.value), a.owner, p.width);
+            if pos == 0 { return false; }
+            lean_text("    (⟨"); lean_index(owner); lean_text(","); lean_decimal(pos);
+            lean_text("⟩,"); lean_decimal(sem_get(n.value).bits); puts("),");
+            if ++writes == a.capacity { puts("  ],["); }
+        } else if n.kind == KDeclare {
+            if n.value == null { continue; }
+            var rhs = sem_get(n.value);
+            if rhs.kind == KAddress || rhs.kind == KOperand || rhs.kind == KBits { continue; }
+            if rhs.kind == KLoad && writes == a.capacity { pending = item; continue; }
+            if rhs.kind != KCall || count >= 2 || writes != a.capacity || rhs != audit.ranges.data[count].call
+                || !sample_slice_call(&audit.ranges.data[count], layout, p.width) { return false; }
+            ++count;
+            printed = item;
+        } else { return false; }
+    }
+    puts("  ]⟩,");
+    return count == 2 && printed == null && pending == null;
+}
+
+fn lean_slice_header(): void {
+    puts("namespace MeasuredSlice");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange");
+    puts("set_option maxRecDepth 8192");
+    puts("set_option maxHeartbeats 4000000");
+    puts("structure Claim where");
+    puts("  origin : Nat");
+    puts("  length : Nat");
+    puts("  start : Nat");
+    puts("  maximum : Nat");
+    puts("  first : Nat");
+    puts("  last : Nat");
+    puts("  sentinel : Nat");
+    puts("inductive Source where");
+    puts("  | literal (n : Nat)");
+    puts("  | copy (slot : Nat)");
+    puts("inductive Event where");
+    puts("  | put (slot : Nat) (data : Bool) (value : Source)");
+    puts("  | ask (slot : Nat) (claim : Claim)");
+    puts("structure Sample where");
+    puts("  width : Nat");
+    puts("  owner : Nat");
+    puts("  capacity : Nat");
+    puts("  writes : Stores");
+    puts("  events : List Event");
+    puts("def samples : List Sample := [");
+}
+
+fn lean_slice_proofs(): void {
+    puts("-- Replay field stores rather than supplying a pair at the point of use.");
+    puts("-- An uninitialized slot has no value, including when the value should be zero.");
+    puts("abbrev File := Nat → Bool → Option Nat");
+    puts("structure Request where");
+    puts("  slot : Nat");
+    puts("  pointer : Nat");
+    puts("  count : Nat");
+    puts("  claim : Claim");
+    puts("def get (m : File) (data : Bool) : Source → Option Nat");
+    puts("  | .literal v => some v");
+    puts("  | .copy slot => m slot data");
+    puts("def replay : List Event → File → Option (List Request)");
+    puts("  | [], _ => some []");
+    puts("  | .put dst data src :: tail, m => do");
+    puts("      let v ← get m data src");
+    puts("      replay tail (fun slot side => if dst == slot && data == side then some v else m slot side)");
+    puts("  | .ask slot c :: tail, m => do");
+    puts("      let p ← m slot true");
+    puts("      let n ← m slot false");
+    puts("      let later ← replay tail m");
+    puts("      return ⟨slot,p,n,c⟩ :: later");
+    puts("def requests (x : Sample) := replay x.events (fun _ _ => none)");
+    puts("");
+    puts("-- A model address of 16 with the supplied live array identity. No packet");
+    puts("-- writes follow the initial stores in these projections.");
+    puts("def loan (x : Sample) (r : Request) : Loan :=");
+    puts("  let c := r.claim");
+    puts("  ⟨x.width,x.owner,16,x.capacity,c.start,c.maximum,");
+    puts("   (List.range c.maximum).map (fun i => c.first+i),");
+    puts("   Packet.written x.writes, applyStores x.writes (fun _ => 0), []⟩");
+    puts("def watch (x : Sample) (r : Request) : RangeWatch.Watch :=");
+    puts("  ⟨r.slot,x.owner,r.claim.first,r.claim.last⟩");
+    puts("def agrees (x : Sample) (r : Request) : Bool :=");
+    puts("  let c := r.claim");
+    puts("  decide (r.pointer = c.origin ∧ c.origin = c.start+1 ∧ r.count = c.length ∧");
+    puts("          c.length ≤ c.maximum ∧ c.sentinel < 256) &&");
+    puts("    (holds (loan x r) && RangeWatch.matchesRange (watch x r) r.slot (loan x r) c.maximum)");
+    puts("def valid (x : Sample) : Bool :=");
+    puts("  match requests x with");
+    puts("  | none => false");
+    puts("  | some rs => rs.length == 2 && rs.all (agrees x)");
+    puts("");
+    puts("-- Run on the two loaded words, never the checker's claimed maximum.");
+    puts("def read (x : Sample) (r : Request) (i : Nat) : Option Load :=");
+    puts("  if eval .ge false r.count i then none");
+    puts("  else some (load (applyStores x.writes (fun _ => 0)) ⟨x.owner,r.pointer⟩ i)");
+    puts("def result (x : Sample) (r : Request) (i : Nat) :=");
+    puts("  match read x r i with");
+    puts("  | none => r.claim.sentinel");
+    puts("  | some item => item.2");
+    puts("theorem safe {x r i} (ok : agrees x r = true) :");
+    puts("    (i ≥ r.count ∧ read x r i = none ∧ result x r i = r.claim.sentinel ∧ result x r i < 256) ∨");
+    puts("    (i < r.count ∧ ∃ item, read x r i = some item ∧ Safe (loan x r) i item ∧");
+    puts("                      result x r i = item.2 ∧ result x r i < 256) := by");
+    puts("  obtain ⟨pair,rest⟩ := both ok");
+    puts("  obtain ⟨ptr,addr,len,bound,byte⟩ := of_decide_eq_true pair");
+    puts("  obtain ⟨held,watched⟩ := both rest");
+    puts("  cases gate : eval .ge false r.count i with");
+    puts("  | true =>");
+    puts("    have skip : read x r i = none := by rw [read,gate]; rfl");
+    puts("    refine .inl ⟨of_decide_eq_true gate,skip,?_,?_⟩");
+    puts("    · rw [result,skip]");
+    puts("    · rw [result,skip]; exact byte");
+    puts("  | false =>");
+    puts("    have lt : i < r.count := Nat.lt_of_not_ge (of_decide_eq_false gate)");
+    puts("    have within : i < r.claim.maximum := Nat.lt_of_lt_of_le lt (Nat.le_trans (Nat.le_of_eq len) bound)");
+    puts("    have p : Member.mk x.owner r.pointer = ⟨(loan x r).owner,(loan x r).start+1⟩ :=");
+    puts("      congrArg (Member.mk x.owner) (ptr.trans addr)");
+    puts("    have h := (RangeWatch.read (s := loan x r) held p within (Nat.le_refl _) watched rfl).2");
+    puts("    let item := load (applyStores x.writes (fun _ => 0)) ⟨x.owner,r.pointer⟩ i");
+    puts("    have taken : read x r i = some item := by rw [read,gate]; rfl");
+    puts("    have bounded : item.2 < 256 := by");
+    puts("      obtain ⟨_,_,_,_,_,small,_,sameValue⟩ := h");
+    puts("      change item = _ at sameValue");
+    puts("      rw [sameValue]; exact small");
+    puts("    refine .inr ⟨lt,item,taken,h,?_,?_⟩");
+    puts("    · rw [result,taken]");
+    puts("    · rw [result,taken]; exact bounded");
+    puts("");
+    puts("-- Lowering and formatting allocate the two named descriptors in different");
+    puts("-- orders. Require both actual copy routes, even when their pointers agree.");
+    puts("def expected (w body saved : Nat) : Sample :=");
+    puts("  ⟨w,2,6,[(⟨2,1⟩,7),(⟨2,2⟩,3),(⟨2,3⟩,65),(⟨2,4⟩,0),(⟨2,5⟩,66),(⟨2,6⟩,67)],");
+    puts("   [.put body true (.literal 3), .put body false (.literal 3),");
+    puts("    .put 31 true (.copy body), .put 31 false (.copy body),");
+    puts("    .put saved true (.copy 31), .put saved false (.copy 31), .put body false (.literal 4),");
+    puts("    .put 57 true (.copy saved), .put 57 false (.copy saved), .ask 57 ⟨3,3,2,3,3,5,99⟩,");
+    puts("    .put 73 true (.copy body), .put 73 false (.copy body), .ask 73 ⟨3,4,2,4,3,6,99⟩]⟩");
+    puts("theorem projected : samples = [expected 4 3 4,expected 4 22 29,expected 8 3 4,expected 8 22 29] := rfl");
+    puts("theorem checked : samples.all valid = true := rfl");
+    puts("theorem member {α : Type} {xs : List α} {f : α → Bool} {a}");
+    puts("    (ok : xs.all f = true) (h : a ∈ xs) : f a = true := by");
+    puts("  induction h with");
+    puts("  | head => rw [List.all_cons] at ok; exact (both ok).1");
+    puts("  | tail _ _ ih => rw [List.all_cons] at ok; exact ih (both ok).2");
+    puts("theorem measured {x} (seen : x ∈ samples) :");
+    puts("    ∃ rs, requests x = some rs ∧ rs.length = 2 ∧ ∀ r ∈ rs, ∀ i : Nat,");
+    puts("      (i ≥ r.count ∧ read x r i = none ∧ result x r i = r.claim.sentinel ∧ result x r i < 256) ∨");
+    puts("      (i < r.count ∧ ∃ item, read x r i = some item ∧ Safe (loan x r) i item ∧");
+    puts("                        result x r i = item.2 ∧ result x r i < 256) := by");
+    puts("  have ok := member checked seen");
+    puts("  unfold valid at ok");
+    puts("  cases h : requests x with");
+    puts("  | none => rw [h] at ok; cases ok");
+    puts("  | some rs =>");
+    puts("    rw [h] at ok");
+    puts("    obtain ⟨size,all⟩ := both ok");
+    puts("    exact ⟨rs,rfl,Nat.eq_of_beq_eq_true size,fun _ hit _ => safe (member all hit)⟩");
+    puts("");
+    puts("def outputs (x : Sample) : List (List Nat) :=");
+    puts("  ((requests x).getD []).map fun r => [1,2,3,4].map (result x r)");
+    puts("def answer := [[0,66,99,99],[0,66,67,99]]");
+    puts("theorem examples : samples.map outputs = [answer,answer,answer,answer] := rfl");
+    puts("-- A modeled control, separate from the four literal-length projections.");
+    puts("-- A runtime length can be strictly smaller than its proven upper bound.");
+    puts("def bounded (n : Nat) : Request := ⟨73,3,n,⟨3,n,2,4,3,6,99⟩⟩");
+    puts("theorem shorter {w n i} (width : w = 4 ∨ w = 8) (fits : n ≤ 4) (stop : i ≥ n) :");
+    puts("    agrees (expected w 3 4) (bounded n) = true ∧");
+    puts("    read (expected w 3 4) (bounded n) i = none ∧");
+    puts("    result (expected w 3 4) (bounded n) i = 99 := by");
+    puts("  have ok : agrees (expected w 3 4) (bounded n) = true := by");
+    puts("    unfold agrees");
+    puts("    have head : decide ((bounded n).pointer = (bounded n).claim.origin ∧");
+    puts("        (bounded n).claim.origin = (bounded n).claim.start+1 ∧ (bounded n).count = (bounded n).claim.length ∧");
+    puts("        (bounded n).claim.length ≤ (bounded n).claim.maximum ∧ (bounded n).claim.sentinel < 256) = true :=");
+    puts("      decide_eq_true ⟨rfl,rfl,rfl,fits,show 99 < 256 from of_decide_eq_true rfl⟩");
+    puts("    dsimp only");
+    puts("    rw [head]");
+    puts("    cases width with | inl h | inr h => subst w; rfl");
+    puts("  cases safe (i := i) ok with");
+    puts("  | inl skip => exact ⟨ok,skip.2.1,skip.2.2.1⟩");
+    puts("  | inr took => exact False.elim (Nat.not_lt_of_le stop took.1)");
+    puts("end MeasuredSlice");
+    puts("#print axioms MeasuredSlice.safe");
+    puts("#print axioms MeasuredSlice.projected");
+    puts("#print axioms MeasuredSlice.checked");
+    puts("#print axioms MeasuredSlice.measured");
+    puts("#print axioms MeasuredSlice.examples");
+    puts("#print axioms MeasuredSlice.shorter");
+}
+
+// Contract of a clamped subrange. This model does not grant permission
+// to return a descriptor from a function in the Stronghold profile.
+fn lean_subrange_proofs(): void {
+    puts("namespace ReturnedSpan");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange");
+    puts("set_option maxRecDepth 8192");
+    puts("set_option maxHeartbeats 4000000");
+    puts("structure Span where");
+    puts("  data : Option Member");
+    puts("  length : Nat");
+    puts("def stop (count hi : Nat) := if count < hi then count else hi");
+    puts("def slice (s : Loan) (count lo hi : Nat) : Span :=");
+    puts("  let endAt := stop count hi");
+    puts("  if lo < endAt then ⟨some ⟨s.owner,s.start+1+lo⟩,endAt-lo⟩ else ⟨none,0⟩");
+    puts("def read (m : Memory) (v : Span) (i : Nat) : Option Load :=");
+    puts("  if i < v.length then v.data.map (fun p => load m p i) else none");
+    puts("def watch (s : Loan) (lo len : Nat) : RangeWatch.Watch :=");
+    puts("  ⟨1,s.owner,s.start+lo+1,s.start+lo+len⟩");
+    puts("def clean (s : Loan) (lo len : Nat) :=");
+    puts("  if len == 0 then true else !(RangeWatch.changed (watch s lo len) s.changes)");
+    puts("theorem clamped (count hi : Nat) : stop count hi ≤ count ∧ stop count hi ≤ hi := by");
+    puts("  unfold stop");
+    puts("  cases Nat.lt_or_ge count hi with");
+    puts("  | inl lt => rw [ite_eq_left lt]; exact ⟨Nat.le_refl _,Nat.le_of_lt lt⟩");
+    puts("  | inr ge => rw [ite_eq_right (Nat.not_lt.mpr ge)]; exact ⟨ge,Nat.le_refl _⟩");
+    puts("theorem empty (s : Loan) (count lo hi i : Nat) (noneLeft : stop count hi ≤ lo) :");
+    puts("    slice s count lo hi = ⟨none,0⟩ ∧ clean s lo 0 = true ∧");
+    puts("    read (applyStores s.changes s.memory) (slice s count lo hi) i = none := by");
+    puts("  unfold slice");
+    puts("  dsimp only");
+    puts("  rw [ite_eq_right (Nat.not_lt.mpr noneLeft)]");
+    puts("  exact ⟨rfl,rfl,ite_eq_right (Nat.not_lt_zero i)⟩");
+    puts("theorem lengthFit {count lo hi : Nat} (live : lo < stop count hi) :");
+    puts("    lo + (stop count hi - lo) = stop count hi ∧ lo < count :=");
+    puts("  ⟨remainder (Nat.le_of_lt live),Nat.lt_of_lt_of_le live (clamped count hi).1⟩");
+    puts("");
+    puts("theorem inside (s : Loan) (count lo hi i : Nat)");
+    puts("    (takes : i < (slice s count lo hi).length) :");
+    puts("    (slice s count lo hi).data = some ⟨s.owner,s.start+1+lo⟩ ∧");
+    puts("    lo+i < count ∧ lo+i < hi := by");
+    puts("  cases Nat.lt_or_ge lo (stop count hi) with");
+    puts("  | inr gone =>");
+    puts("    rw [(empty s count lo hi i gone).1] at takes");
+    puts("    exact False.elim (Nat.not_lt_zero _ takes)");
+    puts("  | inl live =>");
+    puts("    have pair : slice s count lo hi = ⟨some ⟨s.owner,s.start+1+lo⟩,stop count hi-lo⟩ :=");
+    puts("      ite_eq_left live");
+    puts("    rw [pair] at takes");
+    puts("    have fit := Nat.add_lt_add_left (show i < stop count hi - lo from takes) lo");
+    puts("    rw [(lengthFit live).1] at fit");
+    puts("    exact ⟨congrArg Span.data pair, Nat.lt_of_lt_of_le fit (clamped count hi).1,");
+    puts("      Nat.lt_of_lt_of_le fit (clamped count hi).2⟩");
+    puts("");
+    puts("theorem preserved {s : Loan} {lo len i : Nat} (holdsNow : clean s lo len = true) (takes : i < len) :");
+    puts("    allows ⟨s.owner,s.start+(lo+i)+1⟩ s.changes = true := by");
+    puts("  have pos : 0 < len := Nat.lt_of_le_of_lt (Nat.zero_le _) takes");
+    puts("  have guard : (len == 0) ≠ true := fun h => Nat.ne_of_gt pos (Nat.eq_of_beq_eq_true h)");
+    puts("  unfold clean at holdsNow");
+    puts("  rw [ite_eq_right guard] at holdsNow");
+    puts("  have kept : RangeWatch.changed (watch s lo len) s.changes = false := by");
+    puts("    cases h : RangeWatch.changed (watch s lo len) s.changes with");
+    puts("    | false => rfl");
+    puts("    | true => rw [h] at holdsNow; cases holdsNow");
+    puts("  have here : RangeWatch.matchesRange (watch s lo len) 1 { s with start := s.start+lo } len = true :=");
+    puts("    decide_eq_true ⟨by decide,rfl,rfl,rfl,rfl⟩");
+    puts("  rw [← Nat.add_assoc]");
+    puts("  exact RangeWatch.untouched (RangeWatch.covered here takes) kept");
+    puts("-- Clamp the end to the captured count. A nonempty span keeps the");
+    puts("-- same owner. Only its selected bytes need to stay unchanged.");
+    puts("theorem safe {s : Loan} {count lo hi : Nat}");
+    puts("    (ready : holds {s with changes := []} = true) (fits : count ≤ s.bound)");
+    puts("    (clear : clean s lo (slice s count lo hi).length = true) (i : Nat) :");
+    puts("    let view := slice s count lo hi");
+    puts("    (i ≥ view.length ∧ read (applyStores s.changes s.memory) view i = none) ∨");
+    puts("    (lo+i < count ∧ lo+i < hi ∧ ∃ item, read (applyStores s.changes s.memory) view i = some item ∧");
+    puts("      Safe s (lo+i) item) := by");
+    puts("  dsimp only");
+    puts("  cases Nat.lt_or_ge i (slice s count lo hi).length with");
+    puts("  | inr past => exact .inl ⟨past,ite_eq_right (Nat.not_lt.mpr past)⟩");
+    puts("  | inl takes =>");
+    puts("    obtain ⟨base,lt,under⟩ := inside s count lo hi i takes");
+    puts("    obtain ⟨_,a,b,c,d,e,f,_,_⟩ := index ready rfl fits lt");
+    puts("    have kept := preserved clear takes");
+    puts("    refine .inr ⟨lt,under,⟨⟨s.owner,s.start+(lo+i)+1⟩,s.memory ⟨s.owner,s.start+(lo+i)+1⟩⟩,?_,a,b,c,d,e,f,kept,rfl⟩");
+    puts("    unfold read");
+    puts("    rw [ite_eq_left takes,base]");
+    puts("    change some (load _ _ _) = _");
+    puts("    unfold load");
+    puts("    dsimp only");
+    puts("    rw [Nat.add_assoc (s.start+1) lo i,Nat.succ_add,stable _ _ _ kept]");
+    puts("");
+    puts("theorem size (s : Loan) (count lo hi : Nat) :");
+    puts("    (slice s count lo hi).length = stop count hi - lo := by");
+    puts("  cases Nat.lt_or_ge lo (stop count hi) with");
+    puts("  | inl live =>");
+    puts("    unfold slice");
+    puts("    dsimp only");
+    puts("    rw [ite_eq_left live]");
+    puts("  | inr gone =>");
+    puts("    have zero {a b : Nat} (le : a ≤ b) : a-b = 0 := by");
+    puts("      induction b generalizing a with");
+    puts("      | zero => rw [Nat.sub_zero]; exact Nat.eq_zero_of_le_zero le");
+    puts("      | succ b ih =>");
+    puts("        cases a with");
+    puts("        | zero => exact Nat.zero_sub _");
+    puts("        | succ a => rw [Nat.succ_sub_succ_eq_sub]; exact ih (Nat.le_of_succ_le_succ le)");
+    puts("    rw [(empty s count lo hi 0 gone).1,zero gone]");
+    puts("");
+    puts("theorem readable (s : Loan) (count lo hi i : Nat) (m : Memory) :");
+    puts("    (∃ item, read m (slice s count lo hi) i = some item) ↔");
+    puts("      lo+i < count ∧ lo+i < hi := by");
+    puts("  constructor");
+    puts("  · intro taken");
+    puts("    cases Nat.lt_or_ge i (slice s count lo hi).length with");
+    puts("    | inl valid => exact (inside s count lo hi i valid).2");
+    puts("    | inr outside =>");
+    puts("      obtain ⟨item,hit⟩ := taken");
+    puts("      unfold read at hit");
+    puts("      rw [ite_eq_right (Nat.not_lt.mpr outside)] at hit");
+    puts("      cases hit");
+    puts("  · intro fit");
+    puts("    have before : lo+i < stop count hi := by");
+    puts("      unfold stop");
+    puts("      cases Nat.lt_or_ge count hi with");
+    puts("      | inl lt => rw [ite_eq_left lt]; exact fit.1");
+    puts("      | inr ge => rw [ite_eq_right (Nat.not_lt.mpr ge)]; exact fit.2");
+    puts("    have enough : i < (slice s count lo hi).length := by");
+    puts("      rw [size]");
+    puts("      apply ShiftedOffset.cancel (a := lo) (b := i+1)");
+    puts("      rw [remainder (Nat.le_trans (Nat.le_add_right lo i) (Nat.le_of_lt before))]");
+    puts("      exact before");
+    puts("    exact ⟨load m ⟨s.owner,s.start+1+lo⟩ i,by");
+    puts("      unfold read");
+    puts("      rw [ite_eq_left enough,(inside s count lo hi i enough).1]");
+    puts("      rfl⟩");
+    puts("");
+    puts("-- Form the data pointer only on the nonempty path, even for unused spans.");
+    puts("theorem address {s : Loan} {count lo hi : Nat}");
+    puts("    (ready : holds {s with changes := []} = true) (fits : count ≤ s.bound)");
+    puts("    (someLeft : lo < stop count hi) :");
+    puts("    (slice s count lo hi).data = some ⟨s.owner,s.start+1+lo⟩ ∧");
+    puts("    s.start+lo < s.capacity ∧ s.address+(s.start+lo) < limit s.width := by");
+    puts("  obtain ⟨_,bound,addr,_⟩ := index ready rfl fits (lengthFit someLeft).2");
+    puts("  exact ⟨congrArg Span.data (show slice s count lo hi =");
+    puts("    ⟨some ⟨s.owner,s.start+1+lo⟩,stop count hi-lo⟩ from ite_eq_left someLeft),bound,addr⟩");
+    puts("");
+    puts("def packet (w : Nat) (later : Stores) : Loan :=");
+    puts("  ⟨w,1,16,6,0,6,[1,2,3,4,5,6],fun _ => true,");
+    puts("    fun p => if p.field == 3 then 65 else if p.field == 4 then 0 else if p.field == 5 then 66 else 7,later⟩");
+    puts("theorem examples :");
+    puts("    holds (packet 4 []) = true ∧ holds (packet 8 []) = true ∧");
+    puts("    clean (packet 8 [(⟨1,6⟩,90)]) 2 3 = true ∧ clean (packet 8 [(⟨1,4⟩,0)]) 2 3 = false ∧");
+    puts("    (slice (packet 4 []) 6 2 9).length = 4 ∧ (slice (packet 4 []) 6 5 5).data = none ∧");
+    puts("    read (packet 8 []).memory (slice (packet 8 []) 6 2 5) 1 = some (⟨1,4⟩,0) ∧");
+    puts("    read (packet 8 []).memory (slice (packet 8 []) 6 2 5) 3 = none :=");
+    puts("  ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩");
+    puts("end ReturnedSpan");
+    puts("#print axioms ReturnedSpan.clamped");
+    puts("#print axioms ReturnedSpan.empty");
+    puts("#print axioms ReturnedSpan.lengthFit");
+    puts("#print axioms ReturnedSpan.inside");
+    puts("#print axioms ReturnedSpan.preserved");
+    puts("#print axioms ReturnedSpan.safe");
+    puts("#print axioms ReturnedSpan.size");
+    puts("#print axioms ReturnedSpan.readable");
+    puts("#print axioms ReturnedSpan.address");
+    puts("#print axioms ReturnedSpan.examples");
+}

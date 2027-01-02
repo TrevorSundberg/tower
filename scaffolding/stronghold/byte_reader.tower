@@ -19,7 +19,7 @@ var ByteLast: u8 = 6;
 
 // Only the proof observer reads this distinction. Classify the actual
 // indexing operation, independently of the name on the call.
-enum ByteReadKind: u8 { First, Last, Indexed }
+enum ByteReadKind: u8 { First, Last, Indexed, Slice }
 
 fn byte_node(n: FoundationNode*, kind: u32): bool {
     return array_edges(n, kind, false, kind == KCall ? 2 : 0)

@@ -1,0 +1,25 @@
+import tower;
+import library.slice;
+
+fn read(view: slice(u8), index: usize): u8 {
+    if index >= view.length { return 99; }
+    return view.data[index];
+}
+
+fn inspect(index: usize): void {
+    // Skip the two header bytes. The payload includes a zero.
+    var packet: u8[6] = {7, 3, 65, 0, 66, 67};
+    var body: slice(u8) = {data: &packet[2], length: 3};
+    var saved = body;
+
+    // Include the trailer in body. The saved slice keeps its length.
+    // Try 5 with --profile stronghold. Only four bytes remain.
+    body.length = 4;
+    print(read(saved, index));
+    print(read(body, index));
+}
+
+inspect(1); // Both read the zero byte.
+inspect(2); // Both read the final payload byte, 66.
+inspect(3); // The saved slice ends here. Only body reads 67.
+inspect(4); // Both return 99.

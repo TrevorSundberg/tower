@@ -241,8 +241,9 @@ The [loop check](../../scaffolding/stronghold/range_reader.tower) ties
 each index to a comparison with this reader's length. A store through
 an alias invalidates the target's bound. A new trip needs its own test.
 The rule still requires a fixed starting offset, an initialized prefix,
-a private reader and a numeric result. Passing or returning a `slice(u8)`
-record by value, writing through this pair or handing it to a callback
+a private reader and a numeric result. A [separate rule](#passing-a-saved-byte-slice)
+accepts a local `slice(u8)` passed by value to a guarded reader.
+Returning a slice, writing through it or handing it to a callback
 needs further evidence.
 
 In [the model](../../scaffolding/tests/proof_lean_byte_range.tower)
@@ -390,6 +391,67 @@ correspondence of the compiler's whole slot state. We still trust
 faithful extraction, pointer identity, one live allocation at model
 address 16 and the complete write sequence on the continuing path.
 See the [replay and limitations](../journal/2027-01-01.md#stronghold--protect-a-copied-address-between-writes).
+
+## Passing a saved byte slice
+
+[The example](../../scaffolding/examples/stronghold_slice.tower)
+borrows a three-byte payload, saves the slice and includes a fourth
+byte in the original. A read at index 3 skips the load through the copy
+and reads 67 through the original. Neither view owns the packet.
+
+[The caller](../../scaffolding/stronghold/byte_slices.tower) recognizes
+a registered two-word layout with `data: u8*` and `length: usize`.
+It follows typed field addresses and restricts stores to the block that
+declares the descriptor. It checks the live array, starting element,
+largest possible length, and initialization of the entire exposed range.
+A fieldwise copy must read both fields from one unchanged version of
+its source into fresh storage. If the largest possible length is
+positive, the new binding gets its own range watch.
+A saved copy keeps the old watch, including through a branch or a loop.
+
+[The reader](../../scaffolding/stronghold/slice_reader.tower) recovers
+the two fields through local copies of the incoming argument. Its
+unsigned guard must return a byte constant if the index reaches or
+exceeds the length. The fallthrough reads one byte at that same index.
+The checker validates each direct call separately. The generated program
+uses Tower's existing layout and guard. The range watches stay in the
+compiler.
+
+[The proof exporter](../../scaffolding/tests/proof_lean_slice.tower)
+records the two admitted calls, the six initial byte writes and the
+caller's ordered field stores for both target widths before and after
+Foundation reload. `MeasuredSlice.projected` checks the actual copy
+routes. Replay starts with empty slots, follows both field copies and
+compares the resulting pointer and length with the recorded origins
+and watched interval. `MeasuredSlice.measured` proves for each
+projected call and every index that the guard skips the load and
+returns the sentinel or selects an initialized byte inside that owner.
+The model uses one live object at address 16 and no later packet stores.
+It trusts correct lowering, extraction and the reader check, including
+its validation of the callee's field copies. It does not establish those
+premises for arbitrary Stronghold programs. The [journal](../journal/2027-01-02.md#stronghold--pass-a-saved-byte-slice)
+distinguishes test coverage from proof coverage.
+
+### Returning a subrange
+
+For the [library helper](../../scaffolding/library/byte_span.tower),
+the proof exporter also defines a model called `ReturnedSpan`.
+It uses the length captured by the parent descriptor. The end is the
+smaller of that length and the requested end. A start at or beyond it
+gives a null, zero-length result. Otherwise the new pointer keeps the
+owner and lies within its allocation. The guarded read at index `i`
+succeeds exactly when `start + i` is below both ends, using mathematical
+addition in the specification. A read returns the original initialized
+byte if the parent was valid, the captured count fits its bound and the
+recorded writes leave the selected interval untouched. A store of the
+same value still conflicts. Adjacent stores leave this watch intact.
+
+This is a contract for a live parent and a complete store history.
+It does not establish either premise for the four-argument Foundation
+call, its output slot or the lifetime of a returned view. The profile
+still declines that call. Admission needs evidence linking the two
+callee exits, their output fields and the caller's subsequent copies
+to that same owner and captured count.
 
 ## Acceptance order
 

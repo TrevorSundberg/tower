@@ -6,6 +6,8 @@ import call_arguments;
 import returned_address;
 import record_access;
 import local_bytes;
+import byte_slices;
+import slice_reader;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.semantic_program_types;
@@ -729,6 +731,53 @@ fn stronghold_count_position(frame: FoundationNode*, call: FoundationNode*, coun
     return call.start;
 }
 
+// Slice arguments are lowered to private descriptor addresses. The
+// callee must recover both fields from that same argument and compare
+// the supplied index to the recovered length before every load.
+fn stronghold_slice_call(program: SemanticProgram*, frame: FoundationNode*, call: FoundationNode*,
+                         result: void*, live: work_vector(void*)*, slices: ByteSlices*, loans: ReturnedAddresses*,
+                         readings: work_vector(StrongholdByteRange)*, budget: WorkBudget*, at: usize*): u8* {
+    var width = program.pointer_bytes;
+    if !byte_node(call, KCall) || call.binding == null || frame.kind != KFunction
+        || !owned_element_type(&call.type, width, SU8, 0) || !stronghold_local(frame, result)
+        || stronghold_live(live, result) != live.length || !byte_node(sem_get(result), KDeclare)
+        || sem_get(sem_get(result).value) != call || !owned_element_type(&sem_get(result).type, width, SU8, 0) {
+        return slice_invalid();
+    }
+    var arg = sem_get(call.items.data[0]);
+    var word = sem_get(call.items.data[1]);
+    if !byte_node(word, KOperand) || word.constant != (word.binding == null)
+        || !owned_element_type(&word.type, width, SUSize, 0) { return slice_invalid(); }
+    var alias = slice_fact(slices, frame, arg);
+    if alias == null || alias.part != SlicePart.Alias || !slice_operand(arg) { return slice_invalid(); }
+    var holder = &slices.facts[alias.holder - 1];
+    var issue = slice_use(holder, loans, at);
+    if issue != null { return issue; }
+    var reader = sem_get(call.binding);
+    if reader == null || reader.index == 0 || reader.index >= program.functions.length
+        || program.functions.data[reader.index] != call.binding { return slice_invalid(); }
+    issue = stronghold_frame(reader, width, at);
+    if issue != null { return issue; }
+    issue = slice_reader(reader, arg.type.record, width, budget);
+    if issue != null { return issue; }
+    if readings != null {
+        var origin = local_byte_loan(loans, sem_get(holder.data));
+        if origin == null || origin.element == 0 { return slice_invalid(); }
+        var row: StrongholdByteRange = {kind:ByteReadKind.Slice, call:call, view:holder.slot,
+            owner:origin.cell, capacity:local_byte_length(origin.cell), start:origin.element - 1,
+            maximum:holder.bound - 1, frame:frame, data:holder.data, count:holder.count, ..default};
+        if holder.loan != 0 {
+            if holder.loan <= loans.base || holder.loan > loans.names.length { return slice_invalid(); }
+            var watch = &loans.names.data[holder.loan - 1];
+            if watch.cell != row.owner || watch.slot != null { return slice_invalid(); }
+            row.first = watch.element;
+            row.last = watch.through;
+        }
+        if !readings.push(budget, row) { return slice_space(); }
+    }
+    return null;
+}
+
 // A private byte reader takes a temporary shared loan. Resolve the
 // address and its referent separately on each call, even when the
 // function has already been reached through another call site.
@@ -789,7 +838,7 @@ fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call:
     }
     if readings != null && element != null {
         var row: StrongholdByteRange = {call:call, owner:element.cell, view:element.view, kind:kind,
-            start:element.element - 1, capacity:local_byte_length(element.cell), maximum:bound - 1};
+            start:element.element - 1, capacity:local_byte_length(element.cell), maximum:bound - 1, ..default};
         if !readings.push(budget, row) { return "Stronghold ran out of space recording a byte range."; }
     }
     return null;
@@ -1221,6 +1270,13 @@ struct StrongholdByteRange {
     start: usize;
     capacity: usize;
     maximum: usize;
+    // For a slice, view names the descriptor passed by address. Record
+    // the original operands independently of the range watch and bound.
+    frame: FoundationNode*;
+    data: void*;
+    count: void*;
+    first: usize;
+    last: usize;
 }
 
 struct StrongholdIndexRead {
@@ -1233,6 +1289,8 @@ struct StrongholdIndexRead {
 }
 
 struct StrongholdByteAudit {
+    // Old projections must not silently omit a new class of accesses.
+    observe_slices: bool;
     indices: work_vector(StrongholdIndexRead);
     ranges: work_vector(StrongholdByteRange);
     watches: work_vector(ByteWatch);
@@ -1298,6 +1356,8 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
     // Indices below it may have been reused and still need identity checks.
     // Leaving a scope need not lower the bound. Parameters are never KDeclare.
     var declaration_limit: usize = 0;
+    var slices: ByteSlices = default;
+    defer slice_dispose(&slices);
     var records: RecordAccess = default;
     defer records.slots.dispose();
     defer records.initialized.dispose();
@@ -1454,6 +1514,7 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
             }
             // Complete field declarations already pushed their own facts.
             if !(n.kind == KDeclare && visit.record) {
+                slice_retire(&slices, visit.mark);
                 while records.slots.length != 0 && records.slots.data[records.slots.length - 1].position >= visit.mark {
                     records.slots.length--;
                 }
@@ -1655,8 +1716,28 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
             || sem_get(n.value).type.scalar != SBool || sem_get(n.value).type.pointers != 0) {
             return "Stronghold needs a boolean condition. Compare the value explicitly.";
         }
+        if slices.length != 0 && n.kind == KAssign {
+            var place = slice_place(&slices, frame, sem_get(n.target));
+            if place != null {
+                if live.length == 0 { return slice_invalid(); }
+                var maximum = stronghold_byte_count(frame, n.value, width, &live, &counts);
+                var issue = slice_store(&slices, place, &records, &loans, frame, n, visit.parent, visit.mark,
+                    live.length - 1, convert(usize, maximum.high), budget, at);
+                if issue != null { return issue; }
+                continue;
+            }
+        }
+        var slice_base: SliceFact* = null;
+        var slice_local = false;
+        if n.kind == KDeclare && frame.kind == KFunction {
+            slice_base = slice_source(&slices, frame, sem_get(n.value));
+            slice_local = slice_base != null || n.value == null && slice_layout(program, &n.type);
+            if slice_local && bytes != null && !bytes.observe_slices {
+                return "Stronghold needs a proof projection that includes byte slice copies.";
+            }
+        }
         var local_bytes = n.kind == KDeclare && frame.kind == KFunction && local_byte_declaration(n, &loans);
-        if local_bytes || n.kind == KDeclare && frame.kind == KFunction && record_declaration(n, &loans) {
+        if slice_local || local_bytes || n.kind == KDeclare && frame.kind == KFunction && record_declaration(n, &loans) {
             if trace != null || array != null || held != null {
                 return "Stronghold needs a proof projection that includes record fields and local byte arrays.";
             }
@@ -1672,8 +1753,9 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
                     interval = stronghold_byte_count(frame, value.right, width, &live, &counts);
                 }
             }
-            var issue = local_bytes
-                ? local_byte_declare(&records, &loans, program, frame, node, live.length, interval, budget, at)
+            var issue = slice_local
+                ? slice_declare(&slices, slice_base, &loans, node, visit.parent, live.length, budget, at)
+                : local_bytes ? local_byte_declare(&records, &loans, program, frame, node, live.length, interval, budget, at)
                 : record_declare(&records, &loans, program, frame, node, live.length, budget, at);
             if issue != null { return issue; }
             if bytes != null && interval.high != 0 {
@@ -1856,6 +1938,22 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
         // stronghold_operation_at has already matched the argument and result
         // types. Resolve this call separately, without marking the reader
         // visited. A function reference must still pass the ordinary walk.
+        if slices.length != 0 && n.kind == KCall && n.items.length == 2
+            && sem_get(n.items.data[0]).type.scalar == SStruct
+            && sem_get(n.items.data[0]).type.pointers == 1 && sem_get(n.items.data[1]).type.scalar == SUSize
+            && sem_get(n.items.data[1]).type.pointers == 0 {
+            if reference != n.binding || trace != null || array != null || held != null
+                || bytes != null && !bytes.observe_slices {
+                return slice_invalid();
+            }
+            var issue = stronghold_slice_call(program, frame, n, visit.initializer, &live, &slices, &loans,
+                bytes == null ? null : &readings, budget, at);
+            if issue != null { return issue; }
+            // The first argument was consumed above. The ordinary walker
+            // still checks the index, including its live variable binding.
+            if !stronghold_visit(&pending, budget, n.items.data[1]) { return full; }
+            continue;
+        }
         var byte_call = n.kind == KCall && n.items.length == 2 && sem_get(n.items.data[0]).type.pointers == 1
             && sem_get(n.items.data[0]).type.scalar == SU8 && sem_get(n.items.data[1]).type.pointers == 0
             && sem_get(n.items.data[1]).type.scalar == SUSize;

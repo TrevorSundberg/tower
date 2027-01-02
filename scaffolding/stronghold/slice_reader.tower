@@ -1,0 +1,254 @@
+import tower;
+import array_owner;
+import byte_reader;
+import byte_slices;
+import record_access;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+import .library.work_buffer;
+import .library.work_buffer_types;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+enum SliceReaderOrigin: u8 {
+    Unseen, Pending, Empty, Complete, Descriptor, DataAddress, LengthAddress,
+    Data, Length, Index, Outside, Loaded
+}
+
+// Reserve the whole table once. A holder points into that table and
+// identifies the incoming descriptor or one particular local copy.
+struct SliceReaderSlot {
+    origin: SliceReaderOrigin;
+    holder: SliceReaderSlot*;
+}
+
+struct SliceReader {
+    frame: FoundationNode*;
+    layout: FoundationNode*;
+    width: u32;
+    slots: SliceReaderSlot*;
+    current: SliceReaderSlot*;
+    writing: SliceReaderSlot*;
+    guarded: bool;
+    loaded: bool;
+}
+
+fn slice_reader_operand(r: SliceReader*, raw: void*): SliceReaderSlot* {
+    var n = sem_get(raw);
+    if !byte_node(n, KOperand) || n.constant || !byte_slot(r.frame, n.binding) { return null; }
+    var source = sem_get(n.binding);
+    var slot = &r.slots[source.index];
+    if slot.origin == SliceReaderOrigin.Unseen || slot.origin == SliceReaderOrigin.Pending
+        || !record_matches(&n.type, &source.type, source.type.pointers) { return null; }
+    return slot;
+}
+
+// An indirect field occurs only under address formation in the copy
+// prelude. Direct projections must use the last completed local copy.
+fn slice_reader_field(r: SliceReader*, n: FoundationNode*, address: bool, out: SliceReaderSlot*): bool {
+    if !record_edges(n) || n.kind != KField || n.items.length != 0 || n.indirect != address
+        || n.binding == null { return false; }
+    var data = n.binding == r.layout.items.data[0];
+    if !data && n.binding != r.layout.items.data[1] { return false; }
+    var field = sem_get(n.binding);
+    if field == null || field.kind != KFieldDeclaration
+        || n.byte_offset != field.byte_offset || !sem_equal(sem_name(n), sem_name(field))
+        || !owned_element_type(&n.type, r.width, data ? SU8 : SUSize, data ? 1 : 0)
+        || !record_matches(&field.type, &n.type, n.type.pointers) { return false; }
+    var base = slice_reader_operand(r, n.left);
+    if base == null { return false; }
+    if address {
+        if base.origin != SliceReaderOrigin.Descriptor { return false; }
+        out.origin = data ? SliceReaderOrigin.DataAddress : SliceReaderOrigin.LengthAddress;
+    } else {
+        if base != r.current || base.origin != SliceReaderOrigin.Complete || data != r.guarded { return false; }
+        out.origin = data ? SliceReaderOrigin.Data : SliceReaderOrigin.Length;
+    }
+    out.holder = base.holder;
+    return true;
+}
+
+fn slice_reader_address(r: SliceReader*, n: FoundationNode*, out: SliceReaderSlot*): bool {
+    if !byte_node(n, KAddress) { return false; }
+    var place = sem_get(n.value);
+    if place == null || !record_matches(&n.type, &place.type, place.type.pointers + 1) { return false; }
+    if place.kind == KField { return slice_reader_field(r, place, true, out); }
+    var base = slice_reader_operand(r, n.value);
+    if base == null || base.origin != SliceReaderOrigin.Empty && base.origin != SliceReaderOrigin.Complete {
+        return false;
+    }
+    out.origin = SliceReaderOrigin.Descriptor;
+    out.holder = base;
+    return true;
+}
+
+// For either a read or a write, only a field address can be dereferenced.
+fn slice_reader_place(r: SliceReader*, n: FoundationNode*): SliceReaderSlot* {
+    if !byte_node(n, KLoad) { return null; }
+    var address = slice_reader_operand(r, n.value);
+    if address == null { return null; }
+    if address.origin == SliceReaderOrigin.DataAddress && owned_element_type(&n.type, r.width, SU8, 1)
+        || address.origin == SliceReaderOrigin.LengthAddress && owned_element_type(&n.type, r.width, SUSize, 0) {
+        return address;
+    }
+    return null;
+}
+
+// The only writes fill a fresh local, data first and then length.
+// Advance the source of subsequent copies only after both stores.
+fn slice_reader_store(r: SliceReader*, n: FoundationNode*): bool {
+    if !byte_node(n, KAssign) { return false; }
+    var to = slice_reader_place(r, sem_get(n.target));
+    var from = slice_reader_operand(r, n.value);
+    if to == null || to.holder.origin != SliceReaderOrigin.Empty || from == null || from.holder != r.current {
+        return false;
+    }
+    if to.origin == SliceReaderOrigin.DataAddress {
+        if r.writing != null || from.origin != SliceReaderOrigin.Data { return false; }
+        r.writing = to.holder;
+    } else {
+        if r.writing != to.holder || from.origin != SliceReaderOrigin.Length { return false; }
+        r.writing.origin = SliceReaderOrigin.Complete;
+        r.current = r.writing;
+        r.writing = null;
+    }
+    return true;
+}
+
+fn slice_reader_declare(r: SliceReader*, raw: void*, n: FoundationNode*, prelude: bool): bool {
+    if !byte_slot(r.frame, raw) { return false; }
+    var out = &r.slots[n.index];
+    if out.origin != SliceReaderOrigin.Pending { return false; }
+    if prelude && n.value == null {
+        if !record_edges(n) || n.indirect || n.binding != null || n.left != null || n.items.length != 0
+            || !record_matches(&n.type, &r.layout.type, 0) { return false; }
+        out.origin = SliceReaderOrigin.Empty;
+        out.holder = out;
+        return true;
+    }
+    var v = sem_get(n.value);
+    if !byte_node(n, KDeclare) || v == null || !record_matches(&v.type, &n.type, n.type.pointers) { return false; }
+    if v.kind == KOperand {
+        var source = slice_reader_operand(r, n.value);
+        if source == null || source.origin == SliceReaderOrigin.Empty || source.origin == SliceReaderOrigin.Complete {
+            return false;
+        }
+        *out = *source;
+        return true;
+    }
+    if prelude {
+        if v.kind == KAddress { return slice_reader_address(r, v, out); }
+        var address = slice_reader_place(r, v);
+        if address == null || address.holder != r.current { return false; }
+        out.origin = address.origin == SliceReaderOrigin.DataAddress ? SliceReaderOrigin.Data : SliceReaderOrigin.Length;
+        out.holder = address.holder;
+        return true;
+    }
+    if v.kind == KField { return slice_reader_field(r, v, false, out); }
+    if v.kind != KBinary && v.kind != KIndex || !byte_node(v, v.kind) { return false; }
+    var a = slice_reader_operand(r, v.left);
+    var b = slice_reader_operand(r, v.right);
+    if a == null || b == null { return false; }
+    if v.kind == KBinary {
+        if r.guarded || v.op != OGe || !owned_element_type(&v.type, r.width, SBool, 0)
+            || a.origin != SliceReaderOrigin.Index || b.origin != SliceReaderOrigin.Length
+            || b.holder != r.current { return false; }
+        out.origin = SliceReaderOrigin.Outside;
+    } else {
+        if !r.guarded || r.loaded || v.byte_offset != 0 || !owned_element_type(&v.type, r.width, SU8, 0)
+            || a.origin != SliceReaderOrigin.Data || a.holder != r.current
+            || b.origin != SliceReaderOrigin.Index { return false; }
+        r.loaded = true;
+        out.origin = SliceReaderOrigin.Loaded;
+    }
+    return true;
+}
+
+fn slice_reader_exit(r: SliceReader*, branch: FoundationNode*): bool {
+    if r.guarded || !byte_node(branch, KIf) { return false; }
+    var test = slice_reader_operand(r, branch.value);
+    var arm = sem_get(branch.body);
+    if test == null || test.origin != SliceReaderOrigin.Outside || !byte_node(arm, KBlock)
+        || arm.locals.length != 0 || arm.items.length != 1 { return false; }
+    var stop = sem_get(arm.items.data[0]);
+    if !byte_node(stop, KReturn) { return false; }
+    var sentinel = sem_get(stop.value);
+    return byte_node(sentinel, KOperand) && sentinel.constant && sentinel.binding == null
+        && owned_element_type(&sentinel.type, r.width, SU8, 0) && sentinel.bits <= maxof(u8);
+}
+
+// Consume each block's own declaration list once, in executable order.
+// The final item is the nested body or the return of the indexed byte.
+fn slice_reader_block(r: SliceReader*, body: FoundationNode*, prelude: bool): bool {
+    if !byte_node(body, KBlock) || body.items.length == 0 { return false; }
+    foreach (var member in &body.locals) {
+        if !byte_slot(r.frame, member) || sem_get(member).kind != KDeclare { return false; }
+        var slot = &r.slots[sem_get(member).index];
+        if slot.origin != SliceReaderOrigin.Unseen { return false; }
+        slot.origin = SliceReaderOrigin.Pending;
+    }
+    var count: usize = 0;
+    for (var i = 0 .. body.items.length - 1) {
+        var raw = body.items.data[i];
+        var n = sem_get(raw);
+        if n == null { return false; }
+        if n.kind == KDeclare {
+            if !slice_reader_declare(r, raw, n, prelude) { return false; }
+            count++;
+        } else if prelude {
+            if !slice_reader_store(r, n) { return false; }
+        } else {
+            if !slice_reader_exit(r, n) { return false; }
+            r.guarded = true;
+        }
+    }
+    if count != body.locals.length { return false; }
+    if prelude { return r.writing == null && r.current.origin == SliceReaderOrigin.Complete; }
+    var end = sem_get(body.items.data[body.items.length - 1]);
+    if !r.loaded || !byte_node(end, KReturn) { return false; }
+    var result = slice_reader_operand(r, end.value);
+    return result != null && result.origin == SliceReaderOrigin.Loaded;
+}
+
+// The caller checks the registered slice layout, the physical frame and
+// this direct call's arguments. Signature order determines the two roles,
+// independently of where aggregate lowering placed the incoming pointer.
+fn slice_reader(f: FoundationNode*, layout: void*, width: u32, budget: WorkBudget*): u8* {
+    var invalid = "Stronghold needs a private byte slice reader. Return a byte if index >= view.length, then read view.data[index] without changing the view or index.";
+    var t = sem_get(layout);
+    if !byte_node(f, KFunction) || f.index == 0 || !owned_element_type(&f.type, width, SU8, 0)
+        || f.parameters.length != 2 || f.locals.length < 2 || width != 4 && width != 8
+        || t == null || t.kind != KType || t.items.length != 2 || t.type.scalar != SStruct
+        || t.type.record != layout || t.type.pointer_bytes != width || t.type.pointers != 0 { return invalid; }
+    var incoming = f.parameters.data[0];
+    var index = f.parameters.data[1];
+    if !byte_slot(f, incoming) || !byte_slot(f, index) || incoming == index
+        || !byte_node(sem_get(incoming), KParameter) || !byte_node(sem_get(index), KParameter)
+        || !record_matches(&sem_get(incoming).type, &t.type, 1)
+        || !owned_element_type(&sem_get(index).type, width, SUSize, 0) { return invalid; }
+    var r: SliceReader = {frame:f, layout:t, width:width, ..default};
+    var storage: WorkBuffer = default;
+    defer work_buffer_dispose(&storage);
+    if work_buffer_grow_elements(&storage, budget, 0, 0, f.locals.length, sizeof(SliceReaderSlot),
+        alignof(SliceReaderSlot)) != WorkBudgetError.None { return slice_space(); }
+    fill(storage.data, 0, f.locals.length * sizeof(SliceReaderSlot));
+    r.slots = bits(SliceReaderSlot*, storage.data);
+    r.current = &r.slots[sem_get(incoming).index];
+    r.current.origin = SliceReaderOrigin.Descriptor;
+    r.current.holder = r.current;
+    r.slots[sem_get(index).index].origin = SliceReaderOrigin.Index;
+    var prelude = sem_get(f.body);
+    if !slice_reader_block(&r, prelude, true)
+        || !slice_reader_block(&r, sem_get(prelude.items.data[prelude.items.length - 1]), false) { return invalid; }
+    // Every other physical slot must have been a unique, executed local.
+    for (var i = 0 .. f.locals.length) {
+        var slot = &r.slots[i];
+        if slot.origin == SliceReaderOrigin.Unseen || slot.origin == SliceReaderOrigin.Pending
+            || slot.origin == SliceReaderOrigin.Empty { return invalid; }
+    }
+    return null;
+}

@@ -965,6 +965,85 @@ fn profile_fields(compiler: u8*): void {
     profile_field_edit(compiler, "view_backedge", "payload[2] = 0;", "payload[4] = 67;", write);
 }
 
+fn profile_slice_edit(compiler: u8*, name: u8*, before: u8*, after: u8*, reason: u8*): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    driver_check(driver_read_file("slice_reader.tower", &text), name);
+    held_edit(&text, before, after);
+    held_rejection(compiler, name, &text, reason);
+}
+
+// At index 3 the saved length excludes a real byte. At index 2 the
+// saved address still selects 66, even after the original moves.
+fn profile_slice_readers(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\nimport library.slice;\n")
+        && driver_text(&source, "fn read(data: slice(u8), index: usize): u8 {\n")
+        && driver_text(&source, "    if index >= data.length { return 99; }\n    return data.data[index];\n}\n")
+        && driver_text(&source, "fn inspect(index: usize): void {\n    var packet: u8[6];\n")
+        && driver_text(&source, "    packet[0] = 7; packet[1] = 3; packet[2] = 65;\n")
+        && driver_text(&source, "    packet[3] = 0; packet[4] = 66; packet[5] = 67;\n")
+        && driver_text(&source, "    var body: slice(u8) = {data: &packet[2], length: 3};\n")
+        && driver_text(&source, "    var saved = body;\n    packet[1] = 77;\n    body.length = 4;\n")
+        && driver_text(&source, "    print(read(saved, index));\n    print(read(body, index));\n")
+        && driver_text(&source, "    packet[4] = 90;\n    print(packet[4]);\n}\n")
+        && driver_text(&source, "fn moved(index: usize, count: usize): void {\n    if count > 3 { print(98); return; }\n")
+        && driver_text(&source, "    var alias = &count;\n    var row: u8[6] = {7, 3, 65, 0, 66, 67};\n")
+        // Changing count after copying it cannot change either descriptor.
+        && driver_text(&source, "    var view: slice(u8) = {data: &row[2], length: count};\n    *alias = 5;\n")
+        && driver_text(&source, "    var old = view;\n    view.data = &row[3];\n")
+        && driver_text(&source, "    print(read(old, index));\n    print(read(view, index));\n")
+        && driver_text(&source, "    var empty: slice(u8) = {data: &row[2], length: 0};\n    print(read(empty, index));\n}\n")
+        && driver_text(&source, "inspect(1);\ninspect(3);\ninspect(~convert(usize, 0));\n")
+        && driver_text(&source, "moved(0, 3);\nmoved(2, 3);\nmoved(2, 2);\nmoved(2, 4);\n")
+        && host_text_terminate(&source), "Prepare guarded slice reads");
+    driver_units_fixture("slice_reader.tower", source.data);
+    inventory_program(compiler, "slice_reader", "slice_reader.tower",
+        "0\n0\n90\n99\n67\n90\n99\n99\n90\n65\n0\n99\n66\n67\n99\n99\n99\n99\n98\n", null);
+
+    profile_slice_edit(compiler, "slice_count_store", "var alias = &count;", "var alias = &count; *alias = 5;", "slice length");
+    profile_slice_edit(compiler, "slice_overlong", "body.length = 4;", "body.length = 5;", "slice length");
+    profile_slice_edit(compiler, "slice_hole", "packet[3] = 0;", "", "this byte is initialized");
+    profile_slice_edit(compiler, "slice_guard", "index >= data.length", "index > data.length", "index >=");
+    profile_slice_edit(compiler, "slice_stale", "return data.data[index];",
+        "index = data.length; return data.data[index];", "index >=");
+    profile_slice_edit(compiler, "slice_alias", "packet[1] = 77;",
+        "var zero = &packet[3]; var other = zero; *other = 0;", "write to this byte");
+    profile_slice_edit(compiler, "slice_reuse", "print(packet[4]);",
+        "print(packet[4]); print(read(saved, index));", "write to this byte");
+    profile_slice_edit(compiler, "slice_extract", "packet[1] = 77;",
+        "var leaked = saved.data; print(*leaked);", "complete byte slice");
+    profile_slice_edit(compiler, "slice_inner", "packet[1] = 77;",
+        "{ var local: u8[4] = {1, 2, 3, 4}; saved.data = &local[0]; }", "complete byte slice");
+    profile_slice_edit(compiler, "slice_escape", "fn inspect",
+        "export fn expose(): u8* { var p: u8[1] = {7}; var span: slice(u8) = {data: &p[0], length: 1}; return span.data; }\nfn inspect",
+        "cannot export a returned address");
+
+    // Insert a fieldwise copy immediately after widening body. Use the
+    // source names and unique store, independent of temporary numbering.
+    driver_check(driver_read_file("slice_reader.foundation", &source), "slice_reader.foundation");
+    var pair: ByteBuffer = default;
+    defer bytes_dispose(&pair);
+    driver_check(driver_text(&pair, " = 4;\n    var joined: `slice(u8)`;\n")
+        && driver_text(&pair, "    var dst: u8** = &joined.data;\n    var src: u8** = &saved.data;\n")
+        && driver_text(&pair, "    var ptr: u8* = *src;\n    *dst = ptr;\n")
+        && driver_text(&pair, "    var size: usize* = &joined.length;\n    var len: usize* = &saved.length;\n")
+        && driver_text(&pair, "    var count: usize = *len;\n    *size = count;\n")
+        && driver_text(&pair, "    var arg: `slice(u8)`* = &joined;\n    var result: u8 = read(arg, index);\n    print(result);\n")
+        && host_text_terminate(&pair), "Prepare fieldwise slice copy");
+    held_edit(&source, " = 4;\n", pair.data);
+    driver_units_fixture("slice_pair.foundation", source.data);
+    profile_output(compiler, "slice_pair.foundation", "--interpret-fast", null,
+        "0\n0\n0\n90\n99\n99\n67\n90\n99\n99\n99\n90\n65\n0\n99\n66\n67\n99\n99\n99\n99\n98\n");
+    // Only the source of the length changes. The widened length still
+    // fits the array, so rejection must come from mixing the two views.
+    held_edit(&source, "&saved.length;", "&body.length;");
+    driver_units_fixture("slice_mixed.foundation", source.data);
+    profile_build(compiler, "slice_mixed.foundation", "1", false, "slice_parsed.foundation", null);
+    profile_build(compiler, "slice_mixed.foundation", "1", true, "denied.foundation", "complete byte slice");
+}
+
 fn profile_byte_readers(compiler: u8*): void {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
@@ -1427,6 +1506,7 @@ fn driver_test_stronghold(compiler: u8*, split_copies: bool): void {
     profile_reject(compiler, "import tower; parse Statement |= 'allow' $code:CoreBlock => run { replace { $code }; } check { }; allow { var x:i32; print(x); }", initial);
     profile_reject(compiler, "import tower; fn read():i32{return x;} print(read()); var x:i32=17;", "Initialize it before this use");
     profile_byte_readers(compiler);
+    profile_slice_readers(compiler);
     profile_fields(compiler);
     profile_local_values(compiler);
     var conflict = "while the second reads the same local";
