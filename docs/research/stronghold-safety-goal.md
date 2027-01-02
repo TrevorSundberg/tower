@@ -365,7 +365,7 @@ at both pointer widths and independently compiles its printed
 Foundation. The [observer](../../scaffolding/tests/utf8_observations.tower)
 runs the ordinary Foundation meaning, using the
 [typed frame layout](../../scaffolding/tests/utf8_layout.tower)
-to check the call arguments. `measured` pins eight inputs
+to check the call arguments. `measured` pins nine inputs
 and NUL policies and requires identical projections in all
 four views. `checked` establishes the walk theorem for those
 rows. It assumes the projection is faithful. In particular,
@@ -375,10 +375,47 @@ output writes in the observed executions.
 
 The [larger sweep and replay](../journal/2027-01-02.md#stronghold--verify-the-ordered-reads-of-the-utf-8-validator)
 exercise a separate oracle. A proof for every execution would
-also have to derive the trace from Foundation, prove the
-output stores and show that each caller satisfies the loan
+also have to derive the trace from Foundation, verify the
+physical stores and show that each caller satisfies the loan
 and writable destination contracts. The Stronghold profile
 still rejects the raw compiler interface.
+
+### What happens to the decoder output on failure
+
+Consider `C2 A2 C2 41 42`. The first call clears the output,
+reads two bytes, writes 162 and returns two. The next call
+clears the same cell, reads `C2 41` and returns zero. It never
+reads `42`. The validator fails, leaving zero in the cell.
+A stale 162 or an extra write of zero would produce the same
+verdict. Both violate the checked order of actions.
+
+The [effect proof](../../scaffolding/tests/proof_lean_utf8_output.tower)
+treats the output as a separate writable scalar.
+For any byte supplier, `Utf8Plan.successful` proves that on
+success the plan consumes one through four bytes, probes that
+exact prefix and constructs a value at most U+10FFFF outside
+the surrogate range. `Utf8Plan.committed` proves that the
+first action is a clear, followed by the probes and, only on
+success, a store of that value.
+
+For any authorized walk and matching actions, `walkCells`
+threads the scalar through the steps. Each validator head
+gets one list of actions. When ASCII skips the decoder,
+including rejection of NUL, the list is empty and the scalar
+is unchanged. An invoked decoder that fails leaves zero.
+`checkedActions` joins these facts to the read proof for the
+nine captured examples at both widths. `cleared` verifies
+the transition from any prior value through 162 to zero on
+the final example. The actual validator starts with zero.
+
+The observer records both projections from the same execution.
+It checks the address, four initialized bytes and separation
+from the original input. The proof records *cursor positions*
+on writes. It assumes that the observer identifies the correct
+live, exclusive destination and reports every relevant event.
+The [proof replay and controls](../journal/2027-01-02.md#stronghold--check-the-scalar-stores-of-the-utf-8-decoder)
+do not establish caller permission, physical store correctness,
+or admission of the raw compiler module.
 
 ## Looking up a byte
 

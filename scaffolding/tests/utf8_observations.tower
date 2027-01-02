@@ -272,7 +272,7 @@ fn utf8_select_export(p: SemanticProgram*, name: u8*): void* {
     return hit;
 }
 
-// A proof export takes the eight named examples. The execution suite also
+// A proof export takes the nine named examples. The execution suite also
 // sweeps lead and continuation boundaries and both NUL policies.
 fn utf8_observe(p: SemanticProgram*, context: void*, visit: function(bool, void*, u8*, usize, u32, u64, vector(Utf8Event)*)): bool {
     var width = convert(usize, p.pointer_bytes);
@@ -305,10 +305,10 @@ fn utf8_observe(p: SemanticProgram*, context: void*, visit: function(bool, void*
     if !utf8_walk(&s, &sample[0], 2, 0) { return false; }
     sample[0] = 65; sample[1] = 194; sample[2] = 162;
     if !utf8_walk(&s, &sample[0], 3, 0) || !utf8_walk(&s, &sample[0], 2, 0) { return false; }
-    if visit != null { return true; }
     // A successful scalar must be cleared even if the next call fails.
     var buf: u8[5] = {194, 162, 194, 65, 66};
     if !utf8_walk(&s, &buf[0], 5, 0) { return false; }
+    if visit != null { return true; }
     buf[0] = 65;
     var leads: u8[9] = {193, 194, 223, 224, 237, 239, 240, 244, 245};
     var edge: u8[8] = {0, 127, 128, 143, 144, 159, 191, 192};

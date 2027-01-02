@@ -75,9 +75,10 @@ consumed. The [journal](../journal/2027-01-02.md#stronghold--check-borrowed-read
 distinguishes the measured packet from the more general model.
 
 The [UTF-8 walk](stronghold-safety-goal.md#checking-which-bytes-the-utf-8-validator-actually-reads)
-checks the order and values of the decoder's reads even on failure.
-The [journal](../journal/2027-01-02.md#stronghold--verify-the-ordered-reads-of-the-utf-8-validator)
-distinguishes the eight proven projections from the larger test sweep.
+checks the ordered reads and the [scalar effect](stronghold-safety-goal.md#what-happens-to-the-decoder-output-on-failure)
+of each call, including clears before failed decodes. The
+[journal](../journal/2027-01-02.md#stronghold--check-the-scalar-stores-of-the-utf-8-decoder)
+distinguishes the nine proven projections from the larger test sweep.
 
 ## Short answer
 

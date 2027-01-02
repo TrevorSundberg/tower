@@ -4,19 +4,46 @@ import frontend_units;
 import proof_program;
 import proof_lean_nat;
 import proof_lean_utf8_walk;
+import proof_lean_utf8_output;
 import utf8_observations;
 import .compiler.format_types;
 import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
 
-// Project actual input reads, including the second lead read made by
-// the decoder. Scalar stores are verified separately by the observer.
+// Group the observer's actions by validator head. An ASCII step contributes
+// an empty row. Keep the actual offsets and bytes, including failed probes.
+fn utf8_actions(events: vector(Utf8Event)*): bool {
+    lean_text("[");
+    var i: usize = 0;
+    while i < events.length {
+        if i != 0 { lean_text(","); }
+        if events.data[i++].kind != Utf8Action.Head { return false; }
+        lean_text("[");
+        var first = true;
+        while i < events.length && events.data[i].kind != Utf8Action.Head {
+            var e = &events.data[i++];
+            if e.kind == Utf8Action.Start || e.kind == Utf8Action.Finish || e.kind == Utf8Action.Advance { continue; }
+            if !first { lean_text(","); }
+            first = false;
+            if e.kind == Utf8Action.Clear { lean_text(".clear "); }
+            else if e.kind == Utf8Action.Probe { lean_text(".probe "); }
+            else if e.kind == Utf8Action.Store { lean_text(".store "); }
+            else { return false; }
+            lean_index(e.offset); lean_text(" "); lean_decimal(e.value);
+        }
+        lean_text("]");
+    }
+    lean_text("]");
+    return true;
+}
+
+// Project reads and actions from the same observed execution.
 fn utf8_row(context: void*, input: u8*, length: usize, reject: u32, result: u64, events: vector(Utf8Event)*): bool {
     var rows = bits(usize*, context);
     if *rows != 0 { puts(","); }
     *rows = *rows + 1;
-    lean_text("⟨[");
+    lean_text("(⟨[");
     for (var j = 0 .. length) {
         if j != 0 { lean_text(","); }
         lean_decimal(convert(u64, input[j]));
@@ -57,16 +84,20 @@ fn utf8_row(context: void*, input: u8*, length: usize, reject: u32, result: u64,
         } else if i != events.length || advance != 0 { return false; }
         lean_text("],"); lean_decimal(advance); lean_text("⟩");
     }
-    lean_text("]⟩");
+    lean_text("]⟩,");
+    if !utf8_actions(events) { return false; }
+    lean_text(")");
     return true;
 }
 
 fn utf8_rows(p: ProofProgram*, name: u8*): bool {
     if p.error != null { puts(p.error); return false; }
-    lean_text("def "); lean_text(name); puts(" : List Sample := [");
+    lean_text("def "); lean_text(name); puts("Captured : List (Sample × List (List Action)) := [");
     var count: usize = 0;
-    if !utf8_observe(&p.program, bits(void*, &count), utf8_row) || count != 8 { return false; }
-    return puts("]") >= 0;
+    if !utf8_observe(&p.program, bits(void*, &count), utf8_row) || count != 9 { return false; }
+    if puts("]") < 0 { return false; }
+    lean_text("def "); lean_text(name); lean_text(" : List Sample := "); lean_text(name);
+    return puts("Captured.map Prod.fst") >= 0;
 }
 
 // The compiler module uses ordinary Tower. Observing its typed Foundation
@@ -94,6 +125,8 @@ fn lean_utf8_samples(root: ProofRoot*): bool {
     defer bytes_dispose(&source);
     proof_file(root, path.data);
     if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
-    return lean_utf8_walk() && utf8_pair(root, path.data, &source, 4)
-        && utf8_pair(root, path.data, &source, 8) && lean_utf8_measured();
+    return lean_utf8_walk() && lean_utf8_output()
+        && utf8_pair(root, path.data, &source, 4)
+        && utf8_pair(root, path.data, &source, 8)
+        && lean_utf8_measured() && lean_utf8_verified();
 }

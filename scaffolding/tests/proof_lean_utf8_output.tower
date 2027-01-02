@@ -1,0 +1,279 @@
+import tower;
+import utility_checks;
+
+// The scalar cell is separate from the input loan. Its physical binding
+// and initialization marks are checked by the observer. The proof checks
+// the order and values of the observed actions, including failed calls.
+fn lean_utf8_output(): bool {
+    if puts("end Utf8Walk") < 0 { return false; }
+    if puts("namespace Utf8Plan") < 0 { return false; }
+    if puts("open FieldJoin") < 0 { return false; }
+    if puts("-- Reconstruct a successful result from exactly the lead and payload probes.") < 0 { return false; }
+    if puts("def scalar (get : Nat → Nat) : Nat → Nat") < 0 { return false; }
+    if puts("  | 1 => get 0") < 0 { return false; }
+    if puts("  | 2 => add (get 0 % 32) (get 1)") < 0 { return false; }
+    if puts("  | 3 => add (add (get 0 % 16) (get 1)) (get 2)") < 0 { return false; }
+    if puts("  | 4 => add (add (add (get 0 % 8) (get 1)) (get 2)) (get 3)") < 0 { return false; }
+    if puts("  | _ => 0") < 0 { return false; }
+    if puts("def Scalar (v : Nat) : Prop := v ≤ 1114111 ∧ ¬(55296 ≤ v ∧ v ≤ 57343)") < 0 { return false; }
+    if puts("def Successful (get : Nat → Nat) (d : Choice) : Prop :=") < 0 { return false; }
+    if puts("  d.advance = 0 ∨ (d.probes = List.range d.advance ∧ 0 < d.advance ∧") < 0 { return false; }
+    if puts("    d.advance ≤ 4 ∧ Scalar (scalar get d.advance))") < 0 { return false; }
+    if puts("theorem scalarValid {x m v} (ok : (x && valid m v) = true) : Scalar v := by") < 0 { return false; }
+    if puts("  have good := both (both ok).2") < 0 { return false; }
+    if puts("  refine ⟨of_decide_eq_true (both good.1).2, ?_⟩") < 0 { return false; }
+    if puts("  intro excluded") < 0 { return false; }
+    if puts("  have bad := good.2") < 0 { return false; }
+    if puts("  rw [decide_eq_true excluded.1,decide_eq_true excluded.2] at bad") < 0 { return false; }
+    if puts("  cases bad") < 0 { return false; }
+    if puts("theorem scalarBranch {get} {P : Prop} [test : Decidable P] {a b}") < 0 { return false; }
+    if puts("    (yes : P → Successful get a) (no : ¬P → Successful get b) :") < 0 { return false; }
+    if puts("    Successful get (if P then a else b) := by") < 0 { return false; }
+    if puts("  cases test with") < 0 { return false; }
+    if puts("  | isTrue h => exact yes h") < 0 { return false; }
+    if puts("  | isFalse h => exact no h") < 0 { return false; }
+    if puts("theorem successful (n : Nat) (get : Nat → Nat) : Successful get (decode n get) := by") < 0 { return false; }
+    if puts("  repeat' (apply scalarBranch <;> intro)") < 0 { return false; }
+    if puts("  all_goals first | exact .inl rfl | refine .inr ⟨rfl,by decide,by decide,?_⟩") < 0 { return false; }
+    if puts("  all_goals first | exact scalarValid (by assumption) | skip") < 0 { return false; }
+    if puts("  have small : get 0 < 128 := by assumption") < 0 { return false; }
+    if puts("  exact ⟨Nat.le_trans (Nat.le_of_lt small) (by decide),") < 0 { return false; }
+    if puts("    fun h => Nat.not_le_of_lt (Nat.lt_of_lt_of_le small (by decide)) h.1⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- A decoder invocation receives a writable output disjoint from the input.") < 0 { return false; }
+    if puts("-- Event indices are relative to the beginning of the current suffix.") < 0 { return false; }
+    if puts("inductive Effect where") < 0 { return false; }
+    if puts("  | clear (value : Nat)") < 0 { return false; }
+    if puts("  | probe (offset byte : Nat)") < 0 { return false; }
+    if puts("  | store (value : Nat)") < 0 { return false; }
+    if puts("  deriving DecidableEq") < 0 { return false; }
+    if puts("def finish (v : Nat) : List Effect → Nat") < 0 { return false; }
+    if puts("  | [] => v") < 0 { return false; }
+    if puts("  | .clear x :: rest => finish x rest") < 0 { return false; }
+    if puts("  | .probe _ _ :: rest => finish v rest") < 0 { return false; }
+    if puts("  | .store x :: rest => finish x rest") < 0 { return false; }
+    if puts("def probes (get : Nat → Nat) (ks : List Nat) :=") < 0 { return false; }
+    if puts("  ks.map (fun k => Effect.probe k (get k))") < 0 { return false; }
+    if puts("def events (n : Nat) (get : Nat → Nat) : List Effect :=") < 0 { return false; }
+    if puts("  let d := decode n get") < 0 { return false; }
+    if puts("  .clear 0 :: (probes get d.probes ++") < 0 { return false; }
+    if puts("    if d.advance = 0 then [] else [.store (scalar get d.advance)])") < 0 { return false; }
+    if puts("theorem unchanged (v : Nat) (get : Nat → Nat) (ks : List Nat) (xs : List Effect) :") < 0 { return false; }
+    if puts("    finish v (probes get ks ++ xs) = finish v xs := by") < 0 { return false; }
+    if puts("  induction ks with") < 0 { return false; }
+    if puts("  | nil => rfl") < 0 { return false; }
+    if puts("  | cons _ _ ih => exact ih") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem noStores (es : List Effect) : es ++ [] = es := by") < 0 { return false; }
+    if puts("  induction es with") < 0 { return false; }
+    if puts("  | nil => rfl") < 0 { return false; }
+    if puts("  | cons e es ih => exact congrArg (List.cons e) ih") < 0 { return false; }
+    if puts("theorem committed {n get xs} (prior : Nat) (record : xs = events n get) :") < 0 { return false; }
+    if puts("    let d := decode n get") < 0 { return false; }
+    if puts("    (d.advance = 0 ∧ xs = .clear 0 :: probes get d.probes ∧ finish prior xs = 0) ∨") < 0 { return false; }
+    if puts("    (0 < d.advance ∧ d.advance ≤ 4 ∧ d.probes = List.range d.advance ∧") < 0 { return false; }
+    if puts("      xs = .clear 0 :: (probes get d.probes ++ [.store (scalar get d.advance)]) ∧") < 0 { return false; }
+    if puts("      finish prior xs = scalar get d.advance ∧ Scalar (finish prior xs)) := by") < 0 { return false; }
+    if puts("  dsimp only") < 0 { return false; }
+    if puts("  subst xs") < 0 { return false; }
+    if puts("  unfold events") < 0 { return false; }
+    if puts("  dsimp only") < 0 { return false; }
+    if puts("  cases successful n get with") < 0 { return false; }
+    if puts("  | inl zero =>") < 0 { return false; }
+    if puts("    rw [ite_eq_left zero]") < 0 { return false; }
+    if puts("    exact .inl ⟨zero,congrArg (List.cons _) (noStores _),unchanged 0 get _ []⟩") < 0 { return false; }
+    if puts("  | inr ok =>") < 0 { return false; }
+    if puts("    obtain ⟨ps,pos,small,good⟩ := ok") < 0 { return false; }
+    if puts("    rw [ite_eq_right (Nat.ne_of_gt pos)]") < 0 { return false; }
+    if puts("    have value := unchanged 0 get (decode n get).probes [.store (scalar get (decode n get).advance)]") < 0 { return false; }
+    if puts("    refine .inr ⟨pos,small,ps,rfl,value,?_⟩") < 0 { return false; }
+    if puts("    exact value.symm ▸ good") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("end Utf8Plan") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("namespace Utf8Walk") < 0 { return false; }
+    if puts("open FieldJoin FieldJoin.ByteRange Utf8Plan") < 0 { return false; }
+    if puts("set_option maxRecDepth 8192") < 0 { return false; }
+    if puts("set_option maxHeartbeats 4000000") < 0 { return false; }
+    if puts("-- The index on clear/store is the validator cursor at the observed write.") < 0 { return false; }
+    if puts("-- Probe indices are absolute offsets within the original input.") < 0 { return false; }
+    if puts("inductive Action where") < 0 { return false; }
+    if puts("  | clear (index value : Nat)") < 0 { return false; }
+    if puts("  | probe (index value : Nat)") < 0 { return false; }
+    if puts("  | store (index value : Nat)") < 0 { return false; }
+    if puts("  deriving DecidableEq") < 0 { return false; }
+    if puts("def absolute (i : Nat) : Effect → Action") < 0 { return false; }
+    if puts("  | .clear v => .clear i v") < 0 { return false; }
+    if puts("  | .probe k b => .probe (i+k) b") < 0 { return false; }
+    if puts("  | .store v => .store i v") < 0 { return false; }
+    if puts("def resultCell (prior : Nat) : List Action → Nat") < 0 { return false; }
+    if puts("  | [] => prior") < 0 { return false; }
+    if puts("  | .clear _ v :: xs => resultCell v xs") < 0 { return false; }
+    if puts("  | .probe _ _ :: xs => resultCell prior xs") < 0 { return false; }
+    if puts("  | .store _ v :: xs => resultCell v xs") < 0 { return false; }
+    if puts("theorem cellMap (prior i : Nat) (xs : List Effect) :") < 0 { return false; }
+    if puts("    resultCell prior (xs.map (absolute i)) = finish prior xs := by") < 0 { return false; }
+    if puts("  induction xs generalizing prior with") < 0 { return false; }
+    if puts("  | nil => rfl") < 0 { return false; }
+    if puts("  | cons x xs ih => cases x <;> exact ih _") < 0 { return false; }
+    if puts("def observedReads (xs : List (Nat × Nat)) := xs.map (fun p => Action.probe p.1 p.2)") < 0 { return false; }
+    if puts("theorem mergeReads (s : Loan) (i : Nat) (ks : List Nat) (tail : List Effect) :") < 0 { return false; }
+    if puts("    (probes (byteAt s i) ks ++ tail).map (absolute i) =") < 0 { return false; }
+    if puts("      observedReads (expected s i ks) ++ tail.map (absolute i) := by") < 0 { return false; }
+    if puts("  induction ks with") < 0 { return false; }
+    if puts("  | nil => rfl") < 0 { return false; }
+    if puts("  | cons k ks ih => exact congrArg (List.cons (.probe (i+k) (byteAt s i k))) ih") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def writes (s : Loan) (x : Step) : List Action :=") < 0 { return false; }
+    if puts("  if x.called then") < 0 { return false; }
+    if puts("    .clear x.index 0 :: (observedReads x.reads ++") < 0 { return false; }
+    if puts("      if x.advance = 0 then [] else [.store x.index (scalar (byteAt s x.index) x.advance)])") < 0 { return false; }
+    if puts("  else []") < 0 { return false; }
+    if puts("def checkWrites (s : Loan) (x : Step) (xs : List Action) := decide (xs = writes s x)") < 0 { return false; }
+    if puts("theorem accountedWrites {s n v i reject x xs} (prior : Nat)") < 0 { return false; }
+    if puts("    (run : Accounted s n v i reject x) (ok : checkWrites s x xs = true) :") < 0 { return false; }
+    if puts("    Accounted s n v i reject x ∧") < 0 { return false; }
+    if puts("    ((x.called = false ∧ xs = [] ∧ resultCell prior xs = prior) ∨") < 0 { return false; }
+    if puts("     (x.called = true ∧ xs = (events x.count (byteAt s i)).map (absolute i) ∧") < 0 { return false; }
+    if puts("      ((x.advance = 0 ∧ resultCell prior xs = 0) ∨") < 0 { return false; }
+    if puts("       (0 < x.advance ∧ resultCell prior xs = scalar (byteAt s i) x.advance ∧") < 0 { return false; }
+    if puts("        Scalar (resultCell prior xs))))) := by") < 0 { return false; }
+    if puts("  refine ⟨run,?_⟩") < 0 { return false; }
+    if puts("  obtain ⟨index,head,called,reads,advance,auth⟩ := run") < 0 { return false; }
+    if puts("  have eq := of_decide_eq_true ok") < 0 { return false; }
+    if puts("  unfold writes at eq") < 0 { return false; }
+    if puts("  cases act : x.called with") < 0 { return false; }
+    if puts("  | false =>") < 0 { return false; }
+    if puts("    rw [act] at eq") < 0 { return false; }
+    if puts("    exact .inl ⟨rfl,eq,by rw [eq]; rfl⟩") < 0 { return false; }
+    if puts("  | true =>") < 0 { return false; }
+    if puts("    have large := of_decide_eq_true (called.symm.trans act)") < 0 { return false; }
+    if puts("    rw [head] at large") < 0 { return false; }
+    if puts("    rw [choose,ite_eq_right (Nat.not_lt_of_ge large)] at reads advance") < 0 { return false; }
+    if puts("    have count : x.count = n-i := auth.2.1") < 0 { return false; }
+    if puts("    have trace : xs = (events (n-i) (byteAt s i)).map (absolute i) := by") < 0 { return false; }
+    if puts("      rw [eq,ite_eq_left act,index,reads,advance]") < 0 { return false; }
+    if puts("      unfold selected events") < 0 { return false; }
+    if puts("      dsimp only") < 0 { return false; }
+    if puts("      rw [List.map_cons,mergeReads]") < 0 { return false; }
+    if puts("      split <;> rfl") < 0 { return false; }
+    if puts("    refine .inr ⟨rfl,by rw [count]; exact trace,?_⟩") < 0 { return false; }
+    if puts("    rw [trace,cellMap,advance]") < 0 { return false; }
+    if puts("    cases committed (n := n-i) (get := byteAt s i) prior rfl with") < 0 { return false; }
+    if puts("    | inl h => exact .inl ⟨h.1,h.2.2⟩") < 0 { return false; }
+    if puts("    | inr h => exact .inr ⟨h.1,h.2.2.2.2⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Require one row per validator step, even when there is no decoder call.") < 0 { return false; }
+    if puts("def checkEffects (s : Loan) (xs : List Step) (rows : List (List Action)) : Bool :=") < 0 { return false; }
+    if puts("  decide (rows = xs.map (writes s))") < 0 { return false; }
+    if puts("def CellStep (s : Loan) (prior : Nat) (x : Step) (a : List Action) : Prop :=") < 0 { return false; }
+    if puts("  (x.called = false ∧ a = [] ∧ resultCell prior a = prior) ∨") < 0 { return false; }
+    if puts("  (x.called = true ∧ a = (events x.count (byteAt s x.index)).map (absolute x.index) ∧") < 0 { return false; }
+    if puts("   ((x.advance = 0 ∧ resultCell prior a = 0) ∨") < 0 { return false; }
+    if puts("    (0 < x.advance ∧ resultCell prior a = scalar (byteAt s x.index) x.advance ∧") < 0 { return false; }
+    if puts("     Scalar (resultCell prior a))))") < 0 { return false; }
+    if puts("inductive Cells (s : Loan) : Nat → List Step → List (List Action) → Nat → Prop where") < 0 { return false; }
+    if puts("  | done {prior} : Cells s prior [] [] prior") < 0 { return false; }
+    if puts("  | next {prior x xs a as final} : CellStep s prior x a →") < 0 { return false; }
+    if puts("      Cells s (resultCell prior a) xs as final → Cells s prior (x::xs) (a::as) final") < 0 { return false; }
+    if puts("theorem cellStep {s n v i reject x} (prior : Nat) (run : Accounted s n v i reject x) :") < 0 { return false; }
+    if puts("    CellStep s prior x (writes s x) := by") < 0 { return false; }
+    if puts("  have one := (accountedWrites prior run (xs := writes s x) (decide_eq_true rfl)).2") < 0 { return false; }
+    if puts("  rw [←run.1] at one") < 0 { return false; }
+    if puts("  exact one") < 0 { return false; }
+    if puts("theorem walkCells {s n reject verdict v i xs rows} (prior : Nat)") < 0 { return false; }
+    if puts("    (run : Walk s n reject verdict v i xs) (ok : checkEffects s xs rows = true) :") < 0 { return false; }
+    if puts("    Cells s prior xs rows (rows.foldl resultCell prior) := by") < 0 { return false; }
+    if puts("  rw [of_decide_eq_true ok]") < 0 { return false; }
+    if puts("  clear ok") < 0 { return false; }
+    if puts("  induction run generalizing prior with") < 0 { return false; }
+    if puts("  | done => exact .done") < 0 { return false; }
+    if puts("  | stop step _ => exact .next (cellStep prior step) .done") < 0 { return false; }
+    if puts("  | more step _ _ ih => exact .next (cellStep prior step) (ih _)") < 0 { return false; }
+    return true;
+}
+
+// The four independent captures and read proofs precede this section.
+fn lean_utf8_verified(): bool {
+    if puts("namespace Utf8Walk") < 0 { return false; }
+    if puts("open FieldJoin FieldJoin.ByteRange Utf8Plan") < 0 { return false; }
+    if puts("set_option maxRecDepth 8192") < 0 { return false; }
+    if puts("set_option maxHeartbeats 4000000") < 0 { return false; }
+    if puts("abbrev Capture := Sample × List (List Action)") < 0 { return false; }
+    if puts("def records (w : Nat) (r : Capture) : Bool :=") < 0 { return false; }
+    if puts("  checkEffects (loan w r.1.bytes) r.1.steps r.2") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Verified (w : Nat) (r : Capture) (prior : Nat) : Prop :=") < 0 { return false; }
+    if puts("  Correct w r.1 ∧ Cells (loan w r.1.bytes) prior r.1.steps r.2 (r.2.foldl resultCell prior)") < 0 { return false; }
+    if puts("theorem captured {w} {rows : List Capture}") < 0 { return false; }
+    if puts("    (reads : (rows.map Prod.fst).all (test w) = true)") < 0 { return false; }
+    if puts("    (writesOk : rows.all (records w) = true) :") < 0 { return false; }
+    if puts("    ∀ r, r ∈ rows → ∀ prior, Verified w r prior := by") < 0 { return false; }
+    if puts("  intro r hit") < 0 { return false; }
+    if puts("  induction hit with") < 0 { return false; }
+    if puts("  | head =>") < 0 { return false; }
+    if puts("    intro prior") < 0 { return false; }
+    if puts("    have valid := batch reads _ (.head _)") < 0 { return false; }
+    if puts("    rw [List.all_cons] at writesOk") < 0 { return false; }
+    if puts("    exact ⟨valid,walkCells prior valid.2 (both writesOk).1⟩") < 0 { return false; }
+    if puts("  | tail _ _ ih =>") < 0 { return false; }
+    if puts("    rw [List.map_cons,List.all_cons] at reads") < 0 { return false; }
+    if puts("    rw [List.all_cons] at writesOk") < 0 { return false; }
+    if puts("    exact ih (both reads).2 (both writesOk).2") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Compare both projections together. The independent read proof pins the") < 0 { return false; }
+    if puts("-- inputs, dispatch policy, attempted reads and returned counts.") < 0 { return false; }
+    if puts("theorem sameActions :") < 0 { return false; }
+    if puts("    source32Captured = reload32Captured ∧ source32Captured = source64Captured ∧") < 0 { return false; }
+    if puts("    source32Captured = reload64Captured ∧ source32Captured.all (records 4) = true ∧") < 0 { return false; }
+    if puts("    source32Captured.all (records 8) = true := ⟨rfl,rfl,rfl,rfl,rfl⟩") < 0 { return false; }
+    if puts("theorem checkedActions :") < 0 { return false; }
+    if puts("    ∀ r, r ∈ source32Captured → ∀ prior, Verified 4 r prior ∧ Verified 8 r prior := by") < 0 { return false; }
+    if puts("  intro r hit prior") < 0 { return false; }
+    if puts("  obtain ⟨_,_,_,_,a,b⟩ := measured") < 0 { return false; }
+    if puts("  obtain ⟨_,_,_,c,d⟩ := sameActions") < 0 { return false; }
+    if puts("  exact ⟨captured a c r hit prior,captured b d r hit prior⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- In the last execution the second decoder fails after the first stores") < 0 { return false; }
+    if puts("-- a nonzero result. Verify the transition for every prior value.") < 0 { return false; }
+    if puts("theorem cleared (prior : Nat) :") < 0 { return false; }
+    if puts("    (source32Captured.drop 8).map (fun r =>") < 0 { return false; }
+    if puts("      (r.1.verdict, r.2.scanl resultCell prior)) = [(0,[prior,162,0])] := by") < 0 { return false; }
+    if puts("  rfl") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Alter the actions alone. The input and both return values stay fixed.") < 0 { return false; }
+    if puts("-- Even a second clear or a redundant store of zero changes the history.") < 0 { return false; }
+    if puts("def changed (w : Nat) : Bool :=") < 0 { return false; }
+    if puts("  (source32Captured.drop 8).any fun e =>") < 0 { return false; }
+    if puts("    let r := e.1") < 0 { return false; }
+    if puts("    let a := e.2.headD []") < 0 { return false; }
+    if puts("    let b := (e.2.drop 1).headD []") < 0 { return false; }
+    if puts("    let ok := checkEffects (loan w r.bytes) r.steps") < 0 { return false; }
+    if puts("    (e.2.length == 2) && ok [a,b] &&") < 0 { return false; }
+    if puts("    !(ok [a,b.drop 1]) &&") < 0 { return false; }
+    if puts("    !(ok [a,.clear 2 0 :: b]) &&") < 0 { return false; }
+    if puts("    !(ok [a,b ++ [.store 2 0]]) &&") < 0 { return false; }
+    if puts("    !(ok [a,b ++ [.store 2 162]]) &&") < 0 { return false; }
+    if puts("    !(ok [a,[],b]) &&") < 0 { return false; }
+    if puts("    !(ok [a.take 3,b]) &&") < 0 { return false; }
+    if puts("    !(ok [a.take 2 ++ [.store 0 162] ++ (a.drop 2).take 1,b])") < 0 { return false; }
+    if puts("theorem changedRejected : changed 4 = true ∧ changed 8 = true := ⟨rfl,rfl⟩") < 0 { return false; }
+    if puts("end Utf8Walk") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.scalarValid") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.scalarBranch") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.successful") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.unchanged") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.noStores") < 0 { return false; }
+    if puts("#print axioms Utf8Plan.committed") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.cellMap") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.mergeReads") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.accountedWrites") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.cellStep") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.walkCells") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.captured") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.sameActions") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.checkedActions") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.cleared") < 0 { return false; }
+    if puts("#print axioms Utf8Walk.changedRejected") < 0 { return false; }
+    return true;
+}
