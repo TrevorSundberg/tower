@@ -9,8 +9,14 @@ import .library.work_budget_types;
 // type is u8. Zero means uninitialized. Addresses, functions and type values
 // need relocation. Each syntax byte records its position in the u64 identity.
 var IMByteData: u8 = 1;
-var IMByteReference: u8 = 2;
 var IMByteSyntax: u8 = 3;
+
+// An intact reference records its kind and the byte position in the low
+// three bits. Only split slots need a separate record of the original value.
+var IMByteReference: u8 = 16;
+var IMByteFunction: u8 = 24;
+var IMByteType: u8 = 32;
+var IMByteFragment: u8 = 64;
 
 // One reached constructor retains evaluated operands until the coordinator
 // publishes a descriptor. Owner and sequence distinguish recursion/loop visits;
@@ -138,6 +144,9 @@ struct IMContext {
     staged: work_vector(IMStagedCopy);
     staged_index: work_vector(IMEntry);
     literal_states: work_vector(u8);
+    // Guest byte address to original reference. A fragment mark guards
+    // each lookup, so overwritten bytes and reused frames ignore old entries.
+    reference_origins: work_vector(IMEntry);
     // Checked-tree inspection and diagnostic reporting for grammar check hooks.
     checked_active: bool;
     // The original function while checking syntax in an unused template.

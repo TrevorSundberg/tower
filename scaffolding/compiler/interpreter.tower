@@ -308,7 +308,15 @@ fn im_touch(m: IMState*, address: usize, count: usize): u8* {
 }
 
 export fn ix_load(m: IMExecution*, address: u64, type: FoundationType*, offset: usize): u64 {
-    return ix_load_size(m, address, im_type_size(type), offset);
+    var size = im_type_size(type);
+    var value = ix_load_size(m, address, size, offset);
+    // Validate before a scalar assignment or return can give the bytes a
+    // fresh typed store. Generated copies of plain byte arrays stay opaque.
+    if value != 0 && ix_strict(m) && (type.pointers != 0 || type.scalar == SFunction || type.scalar == SType) {
+        var error = ix_reference_error(m, address, size, type, value, false);
+        if error != null { ix_fail(m, error, offset); return 0; }
+    }
+    return value;
 }
 
 // Returns true for a serviced historical access or a rejected access. Only
@@ -394,6 +402,107 @@ fn ix_load_bytes(m: IMExecution*, address: u64, size: usize, offset: usize): u64
     return result;
 }
 
+fn ix_mark_reference(state: u8*, kind: u8, size: usize): void {
+    for (var i: usize = 0 .. size) { state[i] = kind + convert(u8, i); }
+}
+
+// Before splitting a slot, remember its entire value for each byte. The
+// untouched side needs the same treatment as the side being copied.
+fn ix_split_reference(m: IMExecution*, at: u64, mark: u8, first: bool, offset: usize): void {
+    if mark < IMByteReference || mark >= IMByteFragment { return; }
+    var lane = mark & 7;
+    var size = mark >= IMByteType ? sizeof(u32) : ix_pointer_bytes(m);
+    if first ? lane == 0 : convert(usize, lane) + 1 == size { return; }
+    var address = at - convert(u64, lane);
+    var state = ix_state_bytes(m, address, size);
+    if state == null { return; }
+    var data = ix_bytes(m, address, size, offset);
+    if data == null { return; }
+    var value: u64 = 0;
+    for (var i: usize = 0 .. size) {
+        if state[i] != mark - lane + convert(u8, i) {
+            ix_fail(m, "Cannot split an incomplete compile-time reference", offset);
+            return;
+        }
+        value |= convert(u64, data[i]) << convert(u64, i * 8);
+    }
+    for (var i: usize = 0 .. size) {
+        if !im_map_set(m.state, &m.context.reference_origins, address + convert(u64, i), value) {
+            ix_fail(m, "Cannot record a split compile-time reference", offset);
+            return;
+        }
+        state[i] += IMByteFragment;
+    }
+}
+
+fn ix_reference_edges(m: IMExecution*, at: u64, state: u8*, size: usize, offset: usize): void {
+    if state == null || size == 0 { return; }
+    if state[0] >= IMByteReference { ix_split_reference(m, at, state[0], true, offset); }
+    if state[size - 1] >= IMByteReference && ix_ok(m) {
+        ix_split_reference(m, at + convert(u64, size - 1), state[size - 1], false, offset);
+    }
+}
+
+// The state bytes have already moved. Visit the corresponding origin
+// records in memmove order, so overlapping transfers keep the old source.
+fn ix_copy_origins(m: IMExecution*, dest: u64, source: u64, state: u8*, size: usize, offset: usize): void {
+    var origins = &m.context.reference_origins;
+    if origins.length == 0 || dest == source || state == null { return; }
+    var backward = dest > source && dest - source < convert(u64, size);
+    for (var i: usize = 0 .. size) {
+        var at = backward ? size - 1 - i : i;
+        if state[at] < IMByteFragment { continue; }
+        var found = false;
+        var value = im_map_get(origins, source + convert(u64, at), &found);
+        if !found || !im_map_set(m.state, origins, dest + convert(u64, at), value) {
+            ix_fail(m, "Cannot copy a split compile-time reference", offset);
+            return;
+        }
+    }
+}
+
+// Each byte must represent the same reference, in the same position.
+// Aliases of one value are interchangeable, even across different slots.
+export fn ix_reference_error(m: IMExecution*, address: u64, size: usize, type: FoundationType*, value: u64, publishing: bool): u8* {
+    var state = ix_state_bytes(m, address, size);
+    var plain: usize = 0;
+    var kind = type.pointers != 0 ? IMByteReference : type.scalar == SFunction ? IMByteFunction : IMByteType;
+    for (var i: usize = 0 .. size) {
+        if state == null || state[i] < IMByteReference { plain++; continue; }
+        var mark = kind + convert(u8, i);
+        if state[i] == mark { continue; }
+        if state[i] == IMByteFragment + mark {
+            var found = false;
+            var original = im_map_get(&m.context.reference_origins, address + convert(u64, i), &found);
+            if found && original == value { continue; }
+        }
+        return type.pointers != 0 ? "Compile-time pointer bytes must come from the same pointer value in order"
+            : type.scalar == SFunction ? "Compile-time function bytes must come from the same function value in order"
+            : "Compile-time type bytes must come from the same type value in order";
+    }
+    // A load from plain storage still goes through the usual checks for
+    // invalid indices. Partly overwritten references cannot become fresh
+    // values on a scalar return. Published slots need every byte marked.
+    if plain != 0 && (publishing || plain != size) {
+        return type.pointers != 0 ? "Compile-time pointer storage holds bytes that were not stored as an address"
+            : type.scalar == SFunction ? "Compile-time function reference requires a complete function value"
+            : "Compile-time type reference requires a complete type value";
+    }
+    return null;
+}
+
+// A rejected write must not allocate any fragment records. Check access
+// first, then keep the old marks until both ends of the range are known.
+fn ix_prepare_write(m: IMExecution*, address: u64, count: usize, copying: bool, offset: usize): bool {
+    if !ix_strict(m) { return true; }
+    if !ix_initialized(m, address, count, IMAccess.CopyDestination, offset) { return false; }
+    var state = ix_state_bytes(m, address, count);
+    ix_reference_edges(m, address, state, count, offset);
+    if !ix_ok(m) { return false; }
+    if !copying && count != 0 { fill(state, IMByteData, count); }
+    return true;
+}
+
 // Aggregate moves lower to checked loads and stores. A store alone would
 // erase an address copied as data, or label ordinary bytes as a pointer.
 // Preserve the source marks until the stage actually publishes a result.
@@ -406,10 +515,13 @@ fn ix_transfer_references(m: IMExecution*, target: void*, at: u64, size: usize, 
     var from = ix_state_bytes(m, source, size);
     var to = ix_state_bytes(m, at, size);
     if to == null { return; }
+    ix_reference_edges(m, source, from, size, offset);
+    if !ix_ok(m) { return; }
     for (var i: usize = 0 .. size) {
-        if from != null && from[i] == IMByteReference { to[i] = IMByteReference; }
-        else if to[i] == IMByteReference { to[i] = IMByteData; }
+        if from != null && from[i] >= IMByteReference { to[i] = from[i]; }
+        else if to[i] >= IMByteReference { to[i] = IMByteData; }
     }
+    ix_copy_origins(m, at, source, to, size, offset);
 }
 
 // The loop has already performed the data movement. Restore only complete
@@ -451,7 +563,8 @@ export fn ix_write(m: IMExecution*, address: u64, value: u64, type: FoundationTy
         // A null pointer has no evaluator address to relocate.
         if type.pointers != 0 && value == 0 { return; }
         var state = ix_state_bytes(m, address, size);
-        if state != null { fill(state, IMByteReference, size); }
+        var kind = type.pointers != 0 ? IMByteReference : type.scalar == SFunction ? IMByteFunction : IMByteType;
+        if state != null { ix_mark_reference(state, kind, size); }
     } else if type.scalar == SSyntax {
         var state = ix_state_bytes(m, address, size);
         if state != null { ix_mark_syntax(state); }
@@ -473,9 +586,7 @@ fn ix_write_bytes(m: IMExecution*, address: u64, value: u64, size: usize, offset
     if missing {
         return;
     }
-    if m.context != null && !ix_initialized(m, address, size, IMAccess.Write, offset) {
-        return;
-    }
+    if m.context != null && !ix_prepare_write(m, address, size, false, offset) { return; }
     if m.state.temporal != null && !temporal_record(m.state.temporal, TemporalAccess.Store,
         address, p, 0, null, value, size) {
         ix_fail(m, "Temporal region event buffer exhausted", offset);
@@ -692,6 +803,10 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
                 : "Invalid allocation passed to realloc", offset);
             return 0;
         }
+        if convert(u64, count) < previous {
+            ix_reference_edges(m, at, ix_state_bytes(m, at, count), count, offset);
+            if !ix_ok(m) { return 0; }
+        }
         if convert(u64, count) < capacity {
             if convert(u64, count) > previous {
                 var start = convert(usize, at + previous) - InterpreterStackBytes;
@@ -712,6 +827,8 @@ fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 
         from -= InterpreterStackBytes;
         var initialized = m.context.heap_initialized.data;
         copy(initialized + to, initialized + from, previous);
+        ix_copy_origins(m, result, at, initialized + to, convert(usize, previous), offset);
+        if !ix_ok(m) { return 0; }
     }
     if m.state.opcodes != null { opcode_move(m.state.opcodes, null, to, from, previous, 0, 0); }
     if m.state.graph != null && m.state.graph.memory != null {
@@ -822,7 +939,7 @@ fn ix_staged_pointer(m: IMExecution*, declaration: void*, offset: usize): u64 {
     var slot: IMStagedStorage = { data: &bytes[0], bytes: size, ..default };
     if !ix_staged_append(m, declaration, &slot, offset) { return 0; }
     address = im_map_get(&m.context.staged_index, im_key(declaration), &found);
-    fill(m.context.literal_states.data + (convert(usize, address) - InterpreterHeapBytes), IMByteReference, size);
+    ix_mark_reference(m.context.literal_states.data + (convert(usize, address) - InterpreterHeapBytes), IMByteReference, size);
     return address;
 }
 
@@ -866,7 +983,8 @@ fn ix_staged_copy(m: IMExecution*, declaration: void*, offset: usize): u64 {
             for (var b: usize = 0 .. slot.size) {
                 m.context.literal_bytes.data[base + slot.offset + b] = im_byte(value >> convert(u64, b * 8));
             }
-            fill(m.context.literal_states.data + base + slot.offset, IMByteReference, slot.size);
+            var kind = slot.target != null ? IMByteReference : slot.function != null ? IMByteFunction : IMByteType;
+            ix_mark_reference(m.context.literal_states.data + base + slot.offset, kind, slot.size);
         }
     }
     return im_map_get(&m.context.staged_index, im_key(declaration), &found);
@@ -3057,7 +3175,7 @@ fn ix_copy_states(to: u8*, from: u8*, count: usize): void {
     copy(to, from, count);
     // An identity assembled from fragments must not become a lookup root.
     // Break any sequence that would straddle either edge of this transfer.
-    if to[0] > IMByteSyntax { to[0] = IMByteData; }
+    if to[0] > IMByteSyntax && to[0] < IMByteReference { to[0] = IMByteData; }
     var last = count - 1;
     if to[last] >= IMByteSyntax && to[last] < IMByteSyntax + convert(u8, sizeof(u64) - 1) {
         to[last] = IMByteData;
@@ -3086,8 +3204,16 @@ fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: b
     // A graph observer that accepted a range fault keeps the machine
     // running: the faulting transfer writes nothing.
     if p == null || copying && q == null { return; }
-    if !ix_ok(m) || copying && !ix_initialized(m, source, count, IMAccess.Read, offset)
-        || !ix_initialized(m, dest, count, copying ? IMAccess.CopyDestination : IMAccess.Write, offset) { return; }
+    if !ix_ok(m) || copying && !ix_initialized(m, source, count, IMAccess.Read, offset) { return; }
+    if ix_strict(m) && copying && dest == source {
+        ix_initialized(m, dest, count, IMAccess.CopyDestination, offset);
+        return;
+    }
+    if !ix_prepare_write(m, dest, count, copying, offset) { return; }
+    if ix_strict(m) && copying {
+        ix_reference_edges(m, source, ix_state_bytes(m, source, count), count, offset);
+        if !ix_ok(m) { return; }
+    }
     if m.state.temporal != null && !temporal_record(m.state.temporal,
         copying ? TemporalAccess.Copy : TemporalAccess.Fill, dest, p, source, q, source, count) {
         ix_fail(m, "Temporal region event buffer exhausted", offset);
@@ -3096,7 +3222,9 @@ fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: b
     if q != null {
         copy(p, q, count);
         if ix_strict(m) {
-            ix_copy_states(ix_state_bytes(m, dest, count), ix_state_bytes(m, source, count), count);
+            var state = ix_state_bytes(m, dest, count);
+            ix_copy_states(state, ix_state_bytes(m, source, count), count);
+            ix_copy_origins(m, dest, source, state, count, offset);
         }
     } else {
         fill(p, im_byte(source), count);
@@ -3192,6 +3320,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     invocation.context.staged.dispose();
     invocation.context.staged_index.dispose();
     invocation.context.literal_states.dispose();
+    invocation.context.reference_origins.dispose();
     invocation.context.checked_nodes.dispose();
     invocation.context.checked_index.dispose();
     invocation.context.check_report_text.dispose();

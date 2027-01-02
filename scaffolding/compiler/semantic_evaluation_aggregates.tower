@@ -135,11 +135,11 @@ fn sem_evaluation_aggregate_publish(c: SemanticContext*, result: SemanticEvaluat
         // preserve the more specific diagnostic for an unknown registry entry.
         var size = semantic_size(&leaf.type);
         var references = sem_staged_reference_bytes(ix_state_bytes(&execution, address, size), size);
-        if leaf.type.pointers != 0 && !sem_staged_valid_leaf(c, result, &leaf.type, bits_value, references, size) { return; }
+        if leaf.type.pointers != 0 && !sem_staged_valid_leaf(c, result, &leaf.type, address, bits_value, references, size) { return; }
         sem_evaluation_value(c, result, leaf.subject, bits_value);
         if !sem_ok(c) { return; }
         if invocation.state.failed { sem_evaluation_failed(c, result); return; }
-        if leaf.type.pointers == 0 && !sem_staged_valid_leaf(c, result, &leaf.type, bits_value, references, size) { return; }
+        if leaf.type.pointers == 0 && !sem_staged_valid_leaf(c, result, &leaf.type, address, bits_value, references, size) { return; }
     }
     sem_evaluation_byte_slots(c, result, &execution);
 }

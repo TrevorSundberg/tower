@@ -107,6 +107,7 @@ export fn main(): i32 {
     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "sem_match", "sem_match_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "ix_bytes", "ix_bytes_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "ix_state_bytes", "ix_state_bytes_extra");
+    symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "ix_reference_error", "ix_reference_error_extra");
     symbol_admission_cases(BootstrapUnit.TemplateBuild, BootstrapUnit.ParserNodes, "graph_components_result", "graph_components_result_extra");
     symbol_admission_cases(BootstrapUnit.TemplateBuild, BootstrapUnit.Semantics, "graph_components_dispose", "graph_components_dispose_extra");
     // The parser's two units: one reads with the tables that the other makes.

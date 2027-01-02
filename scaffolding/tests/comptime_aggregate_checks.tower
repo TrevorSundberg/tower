@@ -79,6 +79,28 @@ fn aggregate_reject_inline_references(modules: void*, width: u32): void {
     execution_reject_staged(modules, width,
         "import tower; struct Record { item: u8*; } fn f(): Record { var r: Record = { item: alloc(u8, 1) }; bits(u8*, &r.item)[sizeof(u8*) - 1] = 0; return r; } var saved = comptime(f());",
         "not stored as an address");
+    // Adjacent elements have equal high bytes but distinct pointer values.
+    execution_reject_staged(modules, width,
+        "import tower; struct Box { item: i32*; } fn f(): Box { var a = alloc(i32, 2); var b = &a[1]; var r: Box = { item: a }; var end = sizeof(a) - 1; copy(bits(u8*, &r.item) + end, bits(u8*, &b) + end, 1); return r; } var saved = comptime(f());",
+        "same pointer value");
+    // A scalar return must validate the read before it loses its byte marks.
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): i32* { var a = alloc(i32, 2); var b = &a[1]; var end = sizeof(a) - 1; copy(bits(u8*, &a) + end, bits(u8*, &b) + end, 1); return a; } var saved = comptime(f());",
+        "same pointer value");
+    // An ordinary byte cannot hide the wrong origin of a later byte.
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): i32* { var a = alloc(i32, 2); var b = &a[1]; var p = bits(u8*, &a); p[0] = p[0]; var end = sizeof(a) - 1; copy(p + end, bits(u8*, &b) + end, 1); return a; } var saved = comptime(f());",
+        "same pointer value");
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): i32* { var a = alloc(i32, 1); var p = bits(u8*, &a); p[0] = p[0]; return a; } var saved = comptime(f());",
+        "not stored as an address");
+    execution_reject_staged(modules, width,
+        "import tower; fn g(): i32 { return 0; } fn h(): i32 { return 1; } fn f(): function(i32) { var a: function(i32) = g; var b: function(i32) = h; var end = sizeof(a) - 1; copy(bits(u8*, &a) + end, bits(u8*, &b) + end, 1); return a; } var saved = comptime(f());",
+        "same function value");
+    // A stored type also needs each byte at the correct position.
+    execution_reject_staged(modules, width,
+        "import tower; struct R { t: type; } fn f(): R* { var r = alloc(R, 1); r.t = i32; var p = bits(u8*, &r.t); copy(p + 3, p + 2, 1); return r; } var saved = comptime(f());",
+        "same type value");
     // The registry still recognizes this id. The byte store broke its slot.
     execution_reject_staged(modules, width,
         "import tower; struct Task { run: function(i32); } fn g(): i32 { return 42; } fn f(): Task { var t: Task = { run: g }; var p = bits(u8*, &t.run); p[0] = p[0]; return t; } var saved = comptime(f());",

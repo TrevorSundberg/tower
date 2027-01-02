@@ -7,7 +7,7 @@ enum Mode: u8 { Idle, Busy }
 struct Named { name: u8*; next: Named*; apply: function(i32, i32); mode: Mode; }
 struct Window { first: u8*; end: u8*; }
 struct Packet { bytes: u8[sizeof(i32*)]; }
-struct Result { first: i32*; second: i32*; cleared: Packet; empty: Packet; }
+struct Result { first: i32*; second: i32*; joined: i32*; cleared: Packet; empty: Packet; }
 
 fn pack(item: i32*): Packet {
     var packet: Packet;
@@ -22,8 +22,25 @@ fn unpack(): Result {
     var packet = pack(item);
     var restored: i32*;
     copy(bits(u8*, &restored), &packet.bytes[0], sizeof(restored));
-    fill(&packet.bytes[0], 7, sizeof(restored));
-    return { first: item, second: restored, cleared: packet, empty: pack(null) };
+    var result: Result = { first: item, second: restored, joined: null, cleared: packet, empty: pack(null) };
+    // Pieces from two aliases can arrive in either order. Keep both
+    // references together so the overlapping copy crosses a slot boundary.
+    var width = sizeof(item);
+    var temp = alloc(u8, width * 2);
+    var other = item + 1;
+    copy(temp + 1, &packet.bytes[1], width - 1);
+    copy(temp, bits(u8*, &item), 1);
+    copy(temp + width, bits(u8*, &other), 1);
+    copy(temp + width + 1, bits(u8*, &other) + 1, width - 1);
+    temp = realloc(u8, temp, width * 3);
+    copy(temp + 1, temp, width * 2);
+    copy(bits(u8*, &result.joined), temp + 1, width);
+    var end: i32*;
+    copy(bits(u8*, &end), temp + width + 1, width);
+    if end != other { result.joined = null; }
+    free(temp);
+    fill(&result.cleared.bytes[0], 7, sizeof(restored));
+    return result;
 }
 
 fn empty_packet(): Packet* {
@@ -83,6 +100,7 @@ var failures = 0;
 var saved = comptime(unpack());
 var empty = comptime(empty_packet());
 if saved.first != saved.second || *saved.second != 42 { failures++; }
+if saved.first != saved.joined || *saved.joined != 42 { failures++; }
 for (var i: usize = 0 .. sizeof(i32*)) {
     if saved.cleared.bytes[i] != 7 || saved.empty.bytes[i] != 0 || empty.bytes[i] != 0 { failures++; }
 }

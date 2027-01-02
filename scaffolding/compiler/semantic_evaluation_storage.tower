@@ -21,6 +21,7 @@ import .library.work_vector;
 import .library.work_budget_types;
 
 extern fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8*;
+extern fn ix_reference_error(m: IMExecution*, address: u64, size: usize, type: FoundationType*, value: u64, publishing: bool): u8*;
 extern fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8*;
 
 // An object of at least this many bytes starts from its bytes in the fill
@@ -315,24 +316,23 @@ fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usi
 fn sem_staged_reference_bytes(state: u8*, size: usize): usize {
     var references: usize = 0;
     for (var i: usize = 0; state != null && i < size; i++) {
-        if state[i] == IMByteReference { references++; }
+        if state[i] >= IMByteReference { references++; }
     }
     return references;
 }
 
 // Apply the same relocation rule to inline results and allocated storage.
 // Check the bytes of each published leaf, excluding padding and temporaries.
-fn sem_staged_valid_leaf(c: SemanticContext*, result: SemanticEvaluation*, type: FoundationType*, bits_value: u64, references: usize, size: usize): bool {
+fn sem_staged_valid_leaf(c: SemanticContext*, result: SemanticEvaluation*, type: FoundationType*, address: u64, bits_value: u64, references: usize, size: usize): bool {
     var reference = sem_staged_references(c, type);
     if !reference && references != 0 {
         sem_fail(c, result.subject, "Compile-time storage holds an address in non-pointer data; relocation requires typed pointer fields");
         return false;
     }
-    if reference && bits_value != 0 && references != size {
-        sem_fail(c, result.subject, type.pointers != 0 ? "Compile-time pointer storage holds bytes that were not stored as an address"
-            : type.scalar == SFunction ? "Compile-time function reference requires a complete function value"
-            : "Compile-time type reference requires a complete type value");
-        return false;
+    if reference && bits_value != 0 {
+        var execution = sem_staged_execution(result);
+        var error = ix_reference_error(&execution, address, size, type, bits_value, true);
+        if error != null { sem_fail(c, result.subject, error); return false; }
     }
     return true;
 }
@@ -350,7 +350,7 @@ fn sem_staged_patched(c: SemanticContext*, result: SemanticEvaluation*, type: Fo
     result.storage.data[origin].reference_bytes += references;
     var bits_value = sem_staged_bits(data, state, size);
     if bits_value == 0 { return true; }
-    if !sem_staged_valid_leaf(c, result, type, bits_value, references, size) { return false; }
+    if !sem_staged_valid_leaf(c, result, type, address, bits_value, references, size) { return false; }
     var index = sem_staged_object(c, result, bits_value);
     if index == 0 { return false; }
     var object = result.storage.data[index - 1];
@@ -435,7 +435,7 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
     }
     var bits_value = sem_staged_bits(data, state, size);
     var references = sem_staged_reference_bytes(state, size);
-    if !sem_staged_valid_leaf(c, result, type, bits_value, references, size) { return null; }
+    if !sem_staged_valid_leaf(c, result, type, address, bits_value, references, size) { return null; }
     if !sem_staged_references(c, type) { return sem_surface_constant(c, parent, type, bits_value); }
     result.storage.data[origin].reference_bytes += references;
     if type.pointers != 0 && bits_value != 0 {
@@ -476,7 +476,7 @@ fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: 
     for (var i = 0 .. size) {
         entry.data.data[i] = state == null || state[i] != 0 ? data[i] : 0;
         if state == null { continue; }
-        if state[i] == IMByteReference { references++; }
+        if state[i] >= IMByteReference { references++; }
         // Keep only complete identities, even in unaligned byte storage.
         if !entry.source && ix_syntax_slot(state + i, size - i) {
             var error = entry.syntax_offsets.push_result(result.invocation.state.budget, i);
@@ -521,7 +521,7 @@ fn sem_staged_source_slots(c: SemanticContext*, result: SemanticEvaluation*, typ
     if !reference { return references == 0; }
     var bits_value = sem_staged_bits(data, state, size);
     if bits_value == 0 { return true; }
-    if references != size { return false; }
+    if ix_reference_error(&execution, address, size, type, bits_value, true) != null { return false; }
     var slot: FoundationStorageSlot = default;
     var offset = sem_get(result.subject).start;
     if type.scalar == SFunction {

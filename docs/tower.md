@@ -1926,9 +1926,11 @@ fn make(): Pair {
     *item = 42;
     var bytes: u8[sizeof(i32*)];
     copy(&bytes[0], bits(u8*, &item), sizeof(item));
-    var restored: i32*;
-    copy(bits(u8*, &restored), &bytes[0], sizeof(restored));
-    return { first: item, second: restored };
+    var pair: Pair = { first: item, second: null };
+    var out = bits(u8*, &pair.second);
+    copy(out + 1, &bytes[1], sizeof(item) - 1);
+    copy(out, bits(u8*, &item), 1);
+    return pair;
 }
 
 var saved = comptime(make());
@@ -1941,8 +1943,17 @@ an address in non-pointer data. The compiler reports this at `comptime`
 even if only one byte from the `copy` remains. Replacing all those bytes
 with ordinary data clears the marks. A null pointer contributes only zeros
 and needs no relocation. A non-null pointer, function or type field must
-keep its complete reference. Writing a single byte back to that field
-breaks the reference even if the byte's value is unchanged.
+keep its complete reference. A scalar byte assignment breaks the reference
+even when the byte's value is unchanged.
+
+As the example shows, separate `copy` calls can restore a pointer in
+either order. Each byte must come from the same position in the same
+pointer value. Copies of that value can be in different variables. For
+example, taking the last byte from `item + 1` would mix two addresses
+even if their last bytes were equal. The compiler checks this when the
+stage reads the typed value or returns it in storage. The same rule
+applies to function and type values. A syntax handle in byte storage
+still requires a single complete copy as described above.
 
 A library built from Tower source can keep this storage in its object
 file. For example, use the `Node` and `graph` definitions above and put
