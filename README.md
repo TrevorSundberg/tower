@@ -47,10 +47,13 @@ print(total);   // 42
 ## Install
 
 **[Run Tower in your browser](https://tower-lang.org/playground/)** on a phone,
-tablet or computer. No installation required.
+tablet or computer. Choose **New project** and give it a name. Its
+`main.tower` prints `42` under **Instructions & results**. If **Auto execute**
+is off, choose **Execute**.
 
-For a local compiler, run one command or [download an archive](https://github.com/TrevorSundberg/tower/releases/latest).
-The compiler includes its runtime and linker.
+To compile locally, run one command or [download an archive](https://github.com/TrevorSundberg/tower/releases/latest).
+The portable release bundles Node, the WebAssembly compiler and its linker.
+You can build native programs without installing any other tools.
 
 **macOS** (Apple silicon or Intel) **or Linux** (Arm64 or x64 with glibc)
 
@@ -64,15 +67,31 @@ curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/inst
 irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1 | iex
 ```
 
-Open a new terminal. Save the program above as `hello.tower`, then compile it.
+On macOS or Linux, open a new terminal. In PowerShell, you can use the
+same window. Run `tower --version` to check the installation.
+
+### Your first program
+
+Save these two lines as `hello.tower` in an empty folder.
+
+```zig
+import tower;
+print(42);
+```
+
+In that folder, compile and run it in one step. It prints `42`.
+
+```sh
+tower --run hello.tower
+```
+
+To keep the executable, compile it with just the file name.
 
 ```sh
 tower hello.tower
 ```
 
-Run `./hello` on macOS or Linux, or `.\hello.exe` on Windows. It prints `42`.
-To compile and run in one step, use `tower --run hello.tower`.
-Run `tower --version` to see which release or source build you are using.
+Run `./hello` on macOS or Linux, or `.\hello.exe` in Windows PowerShell.
 
 [Install a specific version or commit](docs/install.md) ·
 [Build from source](docs/install.md#build-from-source) ·

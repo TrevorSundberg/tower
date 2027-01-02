@@ -6,7 +6,8 @@ compiles to native code through LLVM, runs in the browser, and can rerun
 only the parts of a program that a change reaches.
 
 This tour walks through the language with small programs you can paste into
-the [playground](https://tower-lang.org/playground/). Each one runs as shown.
+the [playground](https://tower-lang.org/playground/). Choose **New project**
+and replace the contents of `main.tower` with the example you want to run.
 Tower is a pilot: some goals below are still in progress, and the tour says
 so where it matters.
 
@@ -25,6 +26,9 @@ fn sum_to(count: i32): i32 {
 
 print(sum_to(10));   // 55
 ```
+
+To try this example locally, [install Tower](install.md), save the code as
+`sum.tower` and run `tower --run sum.tower`. It prints `55`.
 
 `import tower;` loads the Tower language itself, from an ordinary source
 file named `tower.tower`. Nothing about it is built into the compiler, which

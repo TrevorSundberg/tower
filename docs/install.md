@@ -3,23 +3,21 @@
 [Try Tower in your browser](https://tower-lang.org/playground/) on desktop or
 mobile. To compile locally, use the [one-line installer](../README.md#install)
 or a [GitHub release](https://github.com/TrevorSundberg/tower/releases).
-Each archive includes a private runtime, LLVM compiler, linkers and target files.
-You don't need administrator access, a separate compiler or a system Node install.
+The portable release runs the WebAssembly compiler with a bundled copy of
+Node. It includes LLVM, linkers and target files for building native programs.
+You don't need administrator access or a separate Node installation.
+The [native compiler package](native-download.md) is a separate build.
 
 ## Choose a release
 
-These commands install the latest portable release for your computer. To pin a
-version, change the final argument from `latest` to a tag such as `v0.2.13` or
-a full 40-character lowercase commit ID from the [release list](https://github.com/TrevorSundberg/tower/releases/latest/download/releases.txt).
-A commit ID selects its first release. Use a tag to select a particular rebuild.
-The installer checks the chosen tag and commit against `release.txt`.
-An unpublished ID leaves your current installation in place. For an older
-release, use `tower --help` to see which options it supports.
+For the newest version, use the [one-line installer](../README.md#install).
+To pin a version, keep `latest` in the installer URL and pass the release tag
+as the last argument. Both commands below install [v0.2.113](https://github.com/TrevorSundberg/tower/releases/tag/v0.2.113).
 
 **macOS or Linux**
 
 ```sh
-curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh -s -- latest
+curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh -s -- v0.2.113
 ```
 
 With wget, replace `curl -fsSL` with `wget -qO-`.
@@ -27,11 +25,19 @@ With wget, replace `curl -fsSL` with `wget -qO-`.
 **Windows PowerShell**
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1))) latest
+& ([scriptblock]::Create((irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1))) 'v0.2.113'
 ```
 
-Open a new terminal and run `tower --version` to see the version and commit.
-Rerun the installer to upgrade, verify an installation or switch between releases.
+You can replace `v0.2.113` with `latest` or a full lowercase commit ID from the
+[release list](https://github.com/TrevorSundberg/tower/releases/latest/download/releases.txt).
+For example, `b715675a295eca5146325eea331ed1326de1bc61` selects the same release.
+A commit ID selects its first release. Use a tag for a particular rebuild.
+The installer checks the tag and commit against `release.txt`. An unpublished
+ID leaves your current installation in place.
+
+On macOS or Linux, open a new terminal or [update your PATH](#path-and-removal).
+In PowerShell you can continue in the same window. Run `tower --version` to
+see the version and commit, and `tower --help` for that version's options.
 
 ## Manual download
 
@@ -62,10 +68,15 @@ archives, set these modes on the extracted copy before sharing it.
 
 ## Use the compiler
 
-Save `import tower; print(42);` as `hello.tower`. Run `tower hello.tower` to
-write `hello` or `hello.exe` in the current directory. Use `-o NAME` to name the
-output, or `tower --run hello.tower` to run it and remove the temporary program.
-Only run code you trust. The resulting executable has your normal permissions.
+Save the [first program](../README.md#your-first-program) as `hello.tower`.
+Run `tower --run hello.tower` to print `42`. Tower removes the temporary
+program afterward and leaves any earlier build in place. Only run code you
+trust. The resulting executable has your normal permissions.
+
+To keep the program, run `tower hello.tower`, then `./hello` on macOS or Linux
+or `.\hello.exe` in PowerShell. The executable goes in the current directory
+even when the source is in a subdirectory, as in `tower example/hello.tower`.
+Use `-o NAME` to choose another output path.
 
 Start with one source file. Imports can read other Tower files in its
 directory and subdirectories. See the [two-file example](../distribution/example).
@@ -210,9 +221,10 @@ entry and its installation directory.
 
 ## Build from source
 
-The source build and the GitHub releases both provide `tower`. Run
-`tower --version` to see which one your terminal selected. A release
-identifies its version and commit. The native compiler reads
+The source build and the GitHub releases both provide `tower`. To see which
+copy your terminal selected, use `command -v tower` on macOS or Linux, or
+`Get-Command tower` in PowerShell. A release reports its version and
+commit with `tower --version`. The native compiler reads
 `lib/version.txt` beside the executable, even through a symbolic link.
 It reserves that name for the installer. If the file is missing, the
 compiler reports `Tower development`. If the file is unreadable or

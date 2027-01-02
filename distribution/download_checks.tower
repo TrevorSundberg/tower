@@ -189,6 +189,7 @@ fn unchanged(path: u8*, before: ByteSpan): void {
 fn launcher(): void {
     // From another folder, in a path with a space.
     second_download("my tower");
+    write_file("hello.tower", "import tower;\nprint(55);\n");
     if own.exe[0] != 0 {
         launches("'./my tower/tower.cmd' ");
         if native() { launches("'./my tower/tower.exe' "); }
@@ -206,7 +207,14 @@ fn launches(command: u8*): void {
         stop_with("The launcher shows no help", command, text_of("said.txt"));
     }
     assert(run(joined(command, "example/none.tower")) == 1, "passes the status on");
+    // The two sources have the same name. --run must run the second one
+    // without replacing the executable made from the first.
+    prints(joined(command, "hello.tower").data, "");
+    var before = text_of("hello{exe}");
     prints(joined(command, "--run example/hello.tower").data, "42\n");
+    unchanged("hello{exe}", before);
+    prints("'./hello{exe}'", "55\n");
+    assert(file_remove(filled("hello{exe}").data) == 0, "removes the program before the next launch");
 }
 
 // Programs for this computer run. Those for the others have to link.

@@ -398,7 +398,7 @@ fn latest(): void {
         var profile = text_of(joined("my home/", own.profile));
         if !span_equal(profile, "alias a=b\nexport PATH=\"$HOME/.tower/bin:$PATH\"\n") { stop("The profile is now", profile); }
     }
-    installs(null, NewTag, NewRevision, NewTag);
+    installs("latest", NewTag, NewRevision, NewTag);
     if !span_equal(state(), before) || file_exists("told") { stop("The same version again changed something", state()); }
     if own.windows {
         // An installation without the second name gets it, too.
@@ -566,7 +566,11 @@ fn download(archive: u8*, folder: u8*): void {
     check_installation(null, tag, revision, tag, true);
     var example = joined({data: own.distribution.data, length: own.distribution.length}, "/example");
     if directory_copy(example, "example", false) != 0 { stop("Cannot copy the folder", example); }
-    in_terminal(own.windows ? "tower example/hello.tower -o hello.exe; ./hello.exe" : "tower example/hello.tower -o hello && ./hello");
+    // The executable belongs in the current directory, even with the source in a subdirectory.
+    var output = own.windows ? "hello.exe" : "hello";
+    if file_exists(output) { stop("A program was already there", output); }
+    in_terminal(own.windows ? "tower example/hello.tower; if (!$?) { exit 1 }; ./hello.exe; if (!$?) { exit 1 }"
+        : "tower example/hello.tower && ./hello");
     if own.status != 0 || !span_equal(said(), "42\n") { stop_with("The installed compiler did not build this program", "42"); }
     var installed = joined(own.windows ? "my home/Tower/" : "my home/.tower/versions/", tag);
     if own.windows && file_remove(joined(installed, "/tower.com")) != 0 { stop("The second name is missing", names_in(installed)); }
